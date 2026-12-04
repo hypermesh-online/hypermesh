@@ -291,6 +291,7 @@ impl HyperMeshEbpf {
     ///     admits this source's HyperMesh traffic), and
     ///   - `policy_map[src_ip].requires_pos = 1` (so the gate is armed for
     ///     that source),
+    ///
     /// keyed on the SAME IPv6 source address P1 authenticated. Removing a
     /// peer (`valid = false`) marks the source invalid. No-op (graceful)
     /// when the XDP program is not attached.

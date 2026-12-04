@@ -49,8 +49,7 @@ impl AfXdpSocket {
 
         #[cfg(feature = "kernel-attach")]
         {
-            self.send_kernel(_data)?;
-            return Ok(());
+            self.send_kernel(_data)
         }
 
         #[cfg(not(feature = "kernel-attach"))]
@@ -159,7 +158,7 @@ impl AfXdpSocket {
 
         #[cfg(feature = "kernel-attach")]
         {
-            return self.receive_kernel();
+            self.receive_kernel()
         }
 
         #[cfg(not(feature = "kernel-attach"))]
@@ -397,5 +396,22 @@ mod rejected_send_tests {
         let stats = socket.get_stats();
         assert_eq!(stats.packets_sent, 7);
         assert_eq!(stats.bytes_sent, 11);
+    }
+
+    #[tokio::test]
+    async fn kernel_backed_missing_state_rejects_io_without_accounting() {
+        let socket = AfXdpSocket {
+            interface: "no-state".to_string(),
+            queue_id: 0,
+            stats: Arc::new(parking_lot::RwLock::new(AfXdpStats::default())),
+            kernel_backed: true,
+            #[cfg(feature = "kernel-attach")]
+            kernel_state: None,
+        };
+        assert!(socket.send(b"x").await.is_err() && socket.receive().await.is_err());
+        assert!(socket.send_batch(&[b"x".as_slice()]).await.is_err());
+        assert!(socket.receive_batch(1).await.is_err());
+        let s = socket.get_stats();
+        assert_eq!(s.packets_sent + s.rx_ring_empty, 0);
     }
 }

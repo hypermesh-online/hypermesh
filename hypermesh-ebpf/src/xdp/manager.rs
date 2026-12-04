@@ -337,7 +337,7 @@ impl XdpManager {
                     match BpfHashMap::<_, [u8; 32], u32>::try_from(map) {
                         Ok(mut filter_map) => {
                             filter_map
-                                .insert(&key, &action_val, 0)
+                                .insert(key, action_val, 0)
                                 .map_err(|e| anyhow!("Failed to update filter map: {}", e))?;
                             tracing::debug!("Updated XDP filter rule");
                         }
@@ -416,7 +416,7 @@ impl XdpManager {
                         let mut key = [0u8; 16];
                         key[..8].copy_from_slice(&conn_id.to_le_bytes());
                         let bytes = policy_to_bytes(policy);
-                        bpf_map.insert(&key, &bytes, 0).map_err(|e| {
+                        bpf_map.insert(key, bytes, 0).map_err(|e| {
                             anyhow!("Failed to insert policy for conn {}: {}", conn_id, e)
                         })?;
                     }
@@ -459,7 +459,7 @@ impl XdpManager {
                     match BpfHashMap::<_, [u8; 16], [u8; 16]>::try_from(map) {
                         Ok(mut m) => {
                             let bytes = policy_to_bytes(policy);
-                            m.insert(&src_ip, &bytes, 0).map_err(|e| {
+                            m.insert(src_ip, bytes, 0).map_err(|e| {
                                 anyhow!("Failed to write policy_map for source: {}", e)
                             })?;
                             tracing::debug!(
@@ -498,7 +498,7 @@ impl XdpManager {
                         Ok(mut m) => {
                             let value =
                                 asset_hash_entry_to_bytes(&content_hash, shard_count, registered);
-                            m.insert(&content_hash, &value, 0)
+                            m.insert(content_hash, value, 0)
                                 .map_err(|e| anyhow!("Failed to write asset_hash_map: {}", e))?;
                             tracing::debug!(
                                 "asset_hash_map[{}] registered={}",
@@ -542,7 +542,7 @@ impl XdpManager {
                             // with CLOCK_MONOTONIC which shares the same base.
                             let now_ns = monotonic_now_ns();
                             let value = pos_validation_to_bytes(algorithm, validated, now_ns);
-                            m.insert(&src_ip, &value, 0)
+                            m.insert(src_ip, value, 0)
                                 .map_err(|e| anyhow!("Failed to write pos_header_map: {}", e))?;
                             tracing::debug!("pos_header_map[src] validated={}", validated);
                         }
@@ -579,7 +579,7 @@ impl XdpManager {
                             let mut value = [0u8; 8];
                             value[0..4].copy_from_slice(&egress_ifindex.to_le_bytes());
                             value[4..8].copy_from_slice(&(active as u32).to_le_bytes());
-                            m.insert(&position_bytes, &value, 0)
+                            m.insert(position_bytes, value, 0)
                                 .map_err(|e| anyhow!("Failed to write routing_map: {}", e))?;
                             tracing::debug!(
                                 "routing_map[pos] egress_if={} active={}",
@@ -628,7 +628,7 @@ impl XdpManager {
                         Ok(mut array) => {
                             let bytes = config.to_bytes();
                             array
-                                .set(0, &bytes, 0)
+                                .set(0, bytes, 0)
                                 .map_err(|e| anyhow!("Failed to write pos_config_map: {}", e))?;
                             tracing::info!(
                                 "Kernel PoS config synced: ttl={}ns, enabled={}",

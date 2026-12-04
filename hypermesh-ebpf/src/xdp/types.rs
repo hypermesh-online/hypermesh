@@ -147,20 +147,15 @@ pub enum XdpAttachMode {
 }
 
 /// Policy for handling XDP hardware offload
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OffloadPolicy {
     /// Never attempt hardware offload (default)
+    #[default]
     Disabled,
     /// Try hardware offload, fall back to native XDP if unavailable
     Opportunistic,
     /// Require hardware offload, fail if NIC doesn't support it
     Required,
-}
-
-impl Default for OffloadPolicy {
-    fn default() -> Self {
-        Self::Disabled
-    }
 }
 
 /// XDP program statistics aggregated from kernel maps.

@@ -27,7 +27,7 @@ impl AfXdpSocket {
 
         #[cfg(feature = "kernel-attach")]
         {
-            return self.send_batch_kernel(_packets);
+            self.send_batch_kernel(_packets)
         }
 
         #[cfg(not(feature = "kernel-attach"))]
@@ -133,7 +133,7 @@ impl AfXdpSocket {
 
         #[cfg(feature = "kernel-attach")]
         {
-            return self.receive_batch_kernel(max_packets);
+            self.receive_batch_kernel(max_packets)
         }
 
         #[cfg(not(feature = "kernel-attach"))]
