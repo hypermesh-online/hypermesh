@@ -7,6 +7,9 @@ on:
     branches: [main, develop]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 env:
   RUST_BACKTRACE: 1
   CARGO_TERM_COLOR: always
@@ -364,32 +367,34 @@ jobs:
 
       - name: Download all reports
         uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           path: reports
 
       - name: Generate consolidated report
+        if: always()
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GATE_COMPILATION: ${{ needs.compilation-gate.result }}
+          GATE_SECURITY: ${{ needs.security-gate.result }}
+          GATE_PERFORMANCE: ${{ needs.performance-gate.result }}
+          GATE_COVERAGE: ${{ needs.coverage-gate.result }}
+          GATE_DOCUMENTATION: ${{ needs.documentation-gate.result }}
         run: |
-          cat > quality-gate-summary.json << EOF
-          {
-            "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-            "commit": "${{ github.sha }}",
-            "pull_request": "${{ github.event.pull_request.number }}",
-            "gates": {
-              "compilation": "${{ needs.compilation-gate.result }}",
-              "security": "${{ needs.security-gate.result }}",
-              "performance": "${{ needs.performance-gate.result }}",
-              "coverage": "${{ needs.coverage-gate.result }}",
-              "documentation": "${{ needs.documentation-gate.result }}"
-            },
-            "overall_status": "${{ contains(needs.*.result, 'failure') && 'failed' || 'passed' }}"
-          }
-          EOF
+          jq -n --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
+            {compilation:(env.GATE_COMPILATION//""),security:(env.GATE_SECURITY//""),performance:(env.GATE_PERFORMANCE//""),
+             coverage:(env.GATE_COVERAGE//""),documentation:(env.GATE_DOCUMENTATION//"")} as $g |
+            {timestamp:$ts,commit:(env.COMMIT_SHA//""),event:(env.EVENT_NAME//""),pull_request:(if (env.PR_NUMBER//"")=="" then null else env.PR_NUMBER end),
+             gates:($g|with_entries(.value|=if .=="" then "unknown" else . end)),
+             overall_status:(if ($g|to_entries|all(.value=="success")) then "passed" else "failed" end)}
+          ' > quality-gate-summary.json
 
-      - name: Comment on PR
-        if: github.event_name == 'pull_request'
-        uses: actions/github-script@v7
-        with:
-          script: |
+      - name: Write job summary
+        if: always()
+        run: |
+          node - <<'EOF'
             const fs = require('fs');
             const summary = JSON.parse(fs.readFileSync('quality-gate-summary.json', 'utf8'));
 
@@ -406,33 +411,33 @@ jobs:
             **Time:** ${summary.timestamp}
 
             ### Gate Results:
-            - ${statusIcon[summary.gates.compilation]} **Compilation:** ${summary.gates.compilation}
-            - ${statusIcon[summary.gates.security]} **Security:** ${summary.gates.security}
-            - ${statusIcon[summary.gates.performance]} **Performance:** ${summary.gates.performance}
-            - ${statusIcon[summary.gates.coverage]} **Test Coverage:** ${summary.gates.coverage}
-            - ${statusIcon[summary.gates.documentation]} **Documentation:** ${summary.gates.documentation}
+            - ${statusIcon[summary.gates.compilation] || 'UNKNOWN'} **Compilation:** ${summary.gates.compilation}
+            - ${statusIcon[summary.gates.security] || 'UNKNOWN'} **Security:** ${summary.gates.security}
+            - ${statusIcon[summary.gates.performance] || 'UNKNOWN'} **Performance:** ${summary.gates.performance}
+            - ${statusIcon[summary.gates.coverage] || 'UNKNOWN'} **Test Coverage:** ${summary.gates.coverage}
+            - ${statusIcon[summary.gates.documentation] || 'UNKNOWN'} **Documentation:** ${summary.gates.documentation}
 
             ### Overall Status: ${summary.overall_status === 'passed' ? '**PASSED**' : '**FAILED**'}
 
-            ${summary.overall_status === 'failed' ? '> This PR cannot be merged until all quality gates pass.' : '> All quality gates passed. Ready for review.'}
+            ${summary.overall_status === 'passed' ? '> All required quality gates passed.' : '> Quality gates failed. All required gates must pass.'}
             `;
 
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-              body: comment
-            });
+            const md = comment.replace(/^  /gm, '').trimEnd() + '\n';
+            if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md);
+            else process.stdout.write(md);
+          EOF
 
       - name: Upload final report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: quality-gate-summary
           path: quality-gate-summary.json
 
       - name: Fail if any gate failed
-        if: contains(needs.*.result, 'failure')
+        if: always()
         run: |
+          if [ "$(jq -r '.overall_status // "failed"' quality-gate-summary.json 2>/dev/null || true)" = "passed" ]; then exit 0; fi
           echo "QUALITY GATES FAILED"
           echo "One or more quality gates did not pass."
           echo "Check the individual gate reports for details."
