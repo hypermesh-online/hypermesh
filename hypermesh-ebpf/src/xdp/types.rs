@@ -136,11 +136,12 @@ pub enum FilterAction {
 // -----------------------------------------------------------------------
 
 /// XDP attach mode
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum XdpAttachMode {
     /// Native mode (fastest, requires driver support)
     Native,
     /// Generic/SKB mode (slower, works everywhere)
+    #[default]
     Generic,
     /// Offloaded to NIC hardware (if supported)
     Offload,
@@ -198,6 +199,19 @@ impl Default for XdpFilterConfig {
 // Attached program tracking
 // -----------------------------------------------------------------------
 
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct XdpKernelAttachment {
+    pub object_path: std::path::PathBuf,
+    pub prog_name: String,
+    pub prog_id: u32,
+    pub prog_type: u32,
+    pub prog_tag: String,
+    pub interface: String,
+    pub ifindex: u32,
+    pub attach_mode: XdpAttachMode,
+    pub map_ids: Vec<u32>,
+}
+#[derive(Default)]
 pub(crate) struct AttachedProgram {
     pub _interface: String,
     pub _attach_mode: XdpAttachMode,

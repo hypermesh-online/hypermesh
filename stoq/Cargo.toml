@@ -102,7 +102,7 @@ futures = { workspace = true }
 default = ["high-performance"]
 high-performance = [] # Zero-copy operations, connection multiplexing
 benchmark = []
-ebpf = [] # Enable eBPF integration tests and examples
+ebpf = ["hypermesh-ebpf/kernel-attach"] # Enable eBPF kernel-attach, integration tests, and examples
 wasm = ["dep:wasm-bindgen", "dep:js-sys", "dep:web-sys"]
 ngauge = ["dep:ngauge"] # Enable STOQ METRICS frame type for NGauge streaming
 

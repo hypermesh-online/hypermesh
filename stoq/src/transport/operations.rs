@@ -13,6 +13,7 @@ use tracing::{debug, info, warn};
 use super::adaptive::AdaptiveConnection;
 use super::config::NetworkTier;
 use super::connection::{Connection, Endpoint, FrameBatch};
+use super::ebpf::{XdpAttachMode, XdpKernelAttachment, XdpStats};
 use super::manager::StoqTransport;
 
 impl StoqTransport {
@@ -360,6 +361,30 @@ impl StoqTransport {
         } else {
             Err(anyhow!("eBPF transport not available"))
         }
+    }
+    fn ebpf(&self) -> Result<&parking_lot::RwLock<super::ebpf::StoqEbpfTransport>> {
+        let t = self.ebpf_transport.as_deref();
+        t.ok_or_else(|| anyhow::anyhow!("eBPF unavailable"))
+    }
+    pub fn attach_xdp_strict(
+        &self,
+        iface: &str,
+        mode: XdpAttachMode,
+        obj: &std::path::Path,
+    ) -> Result<XdpKernelAttachment> {
+        Ok(self.ebpf()?.write().attach_xdp_strict(iface, mode, obj)?)
+    }
+    pub fn detach_xdp_interface(&self, iface: &str) -> Result<()> {
+        Ok(self.ebpf()?.write().detach_xdp_interface(iface)?)
+    }
+    pub fn xdp_kernel_attachment(&self) -> Option<XdpKernelAttachment> {
+        self.ebpf().ok()?.read().xdp_kernel_attachment()
+    }
+    pub fn xdp_kernel_stats(&self) -> Result<XdpStats> {
+        Ok(self.ebpf()?.read().xdp_kernel_stats()?)
+    }
+    pub fn xdp_connection_map_packets(&self, port: u16) -> Result<u64> {
+        Ok(self.ebpf()?.read().xdp_connection_map_packets(port)?)
     }
 
     /// Create AF_XDP zero-copy socket for interface (delegates to hypermesh-ebpf)

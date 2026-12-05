@@ -179,19 +179,16 @@ impl EbpfCapabilities {
         (0, 0)
     }
 
+    pub fn parse_cap_eff_has_net_admin(s: &str) -> bool {
+        let hex = s.lines().find_map(|l| l.strip_prefix("CapEff:"));
+        hex.and_then(|h| u64::from_str_radix(h.trim(), 16).ok())
+            .is_some_and(|m| (m & (1u64 << 12)) != 0)
+    }
     fn check_cap_net_admin() -> bool {
         #[cfg(target_os = "linux")]
         {
-            use std::process::Command;
-
-            Command::new("capsh")
-                .args(["--print"])
-                .output()
-                .map(|output| {
-                    let stdout = String::from_utf8_lossy(&output.stdout);
-                    stdout.contains("cap_net_admin")
-                })
-                .unwrap_or(false)
+            std::fs::read_to_string("/proc/self/status")
+                .is_ok_and(|s| Self::parse_cap_eff_has_net_admin(&s))
         }
 
         #[cfg(not(target_os = "linux"))]
@@ -327,5 +324,12 @@ mod tests {
             .nic_capabilities
             .expect("test: nic capabilities should be populated");
         assert_eq!(nic.interface, "lo");
+    }
+    #[test]
+    fn test_parse_cap_eff_has_net_admin() {
+        let f = EbpfCapabilities::parse_cap_eff_has_net_admin;
+        assert!(!f("CapEff:\t0000000000000000\nCapBnd:\t000001ffffffffff\n"));
+        assert!(f("CapEff:\t0000000000001000\n") && f("CapEff:\t000001ffffffffff\n"));
+        assert!(!f("CapEff:\t0000000000000fff\n") && !f("CapBnd:\t1\n") && !f("CapEff:\tbad\n"));
     }
 }

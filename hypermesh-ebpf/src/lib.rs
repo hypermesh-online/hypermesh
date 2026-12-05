@@ -67,7 +67,7 @@ pub use validation::{
 };
 pub use xdp::{
     FilterAction, KernelPosConfig, OffloadPolicy, PacketDecision, XdpAttachMode, XdpFilterConfig,
-    XdpManager, XdpStats,
+    XdpKernelAttachment, XdpManager, XdpStats,
 };
 
 use parking_lot::RwLock;
@@ -516,6 +516,41 @@ impl HyperMeshEbpf {
             tracing::info!("HyperMesh XDP detached");
         }
         Ok(())
+    }
+    fn xdp_ref(&self) -> Result<&XdpManager, EbpfError> {
+        let x = self.xdp_manager.as_ref();
+        x.ok_or_else(|| EbpfError::Xdp("no XDP".into()))
+    }
+    pub fn attach_xdp_strict(
+        &mut self,
+        iface: &str,
+        mode: XdpAttachMode,
+        obj: &std::path::Path,
+    ) -> Result<XdpKernelAttachment, EbpfError> {
+        if let Some(x) = &mut self.xdp_manager {
+            return Ok(x.attach_with_object_required(iface, mode, obj)?);
+        }
+        let mut x = XdpManager::new(self.policy_manager.clone())?;
+        let att = x.attach_with_object_required(iface, mode, obj)?;
+        self.xdp_manager = Some(x);
+        Ok(att)
+    }
+    pub fn detach_xdp_interface(&mut self, iface: &str) -> Result<(), EbpfError> {
+        if let Some(mut x) = self.xdp_manager.take() {
+            let res = x.detach(iface);
+            self.xdp_manager = x.has_attachments().then_some(x);
+            res?;
+        }
+        Ok(())
+    }
+    pub fn xdp_kernel_attachment(&self) -> Option<XdpKernelAttachment> {
+        self.xdp_manager.as_ref()?.kernel_attachment()
+    }
+    pub fn xdp_kernel_stats(&self) -> Result<XdpStats, EbpfError> {
+        Ok(self.xdp_ref()?.read_kernel_stats()?)
+    }
+    pub fn xdp_connection_map_packets(&self, port: u16) -> Result<u64, EbpfError> {
+        Ok(self.xdp_ref()?.read_connection_map_packets(port)?)
     }
 
     /// Create an AF_XDP socket for zero-copy I/O on an interface

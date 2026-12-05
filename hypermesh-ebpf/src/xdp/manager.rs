@@ -78,6 +78,7 @@ pub struct XdpManager {
     /// available at the point of the kernel write.
     #[cfg(feature = "kernel-attach")]
     bpf: Arc<parking_lot::Mutex<Option<aya::Bpf>>>,
+    kernel_attachment: Arc<RwLock<Option<XdpKernelAttachment>>>,
 }
 
 impl XdpManager {
@@ -100,6 +101,7 @@ impl XdpManager {
             offload_policy: OffloadPolicy::Disabled,
             #[cfg(feature = "kernel-attach")]
             bpf: Arc::new(parking_lot::Mutex::new(None)),
+            kernel_attachment: Arc::new(RwLock::new(None)),
         })
     }
 
@@ -219,71 +221,71 @@ impl XdpManager {
         Ok(())
     }
 
+    pub fn attach_with_object_required(
+        &mut self,
+        i: &str,
+        mode: XdpAttachMode,
+        obj: &std::path::Path,
+    ) -> Result<XdpKernelAttachment> {
+        #[cfg(feature = "kernel-attach")]
+        {
+            use aya::programs::{Xdp, XdpFlags};
+            anyhow::ensure!(self.kernel_attachment.read().is_none(), "already attached");
+            anyhow::ensure!(self.available && obj.is_file(), "no bpffs or obj");
+            let c_if = std::ffi::CString::new(i)?;
+            let ifindex = unsafe { libc::if_nametoindex(c_if.as_ptr()) }; // SAFETY: CString
+            anyhow::ensure!(ifindex != 0, "Unknown interface: {i}");
+            let mut bpf = aya::Bpf::load_file(obj)?;
+            let (hm, st) = ("hypermesh_xdp_filter", "stoq_xdp_filter");
+            let name = if bpf.program(hm).is_some() { hm } else { st };
+            let xdp =
+                <&mut Xdp>::try_from(bpf.program_mut(name).ok_or_else(|| anyhow!("no prog"))?)?;
+            xdp.load()?;
+            let flags = [XdpFlags::default(), XdpFlags::SKB_MODE, XdpFlags::HW_MODE][mode as usize];
+            xdp.attach(i, flags)?;
+            let info = xdp.info()?;
+            let att = XdpKernelAttachment {
+                object_path: obj.to_path_buf(),
+                prog_name: name.into(),
+                prog_id: info.id(),
+                prog_type: info.program_type(),
+                prog_tag: format!("{:016x}", info.tag()),
+                interface: i.into(),
+                ifindex,
+                attach_mode: mode,
+                map_ids: info.map_ids()?,
+            };
+            *self.bpf.lock() = Some(bpf);
+            *self.kernel_attachment.write() = Some(att.clone());
+            self.attached.write().insert(i.into(), Default::default());
+            self.sync_policies_to_bpf()
+                .inspect_err(|_| drop(self.detach(i)))?;
+            Ok(att)
+        }
+        #[cfg(not(feature = "kernel-attach"))]
+        Err(anyhow!("{i} ({mode:?}, {:?}) needs kernel-attach", obj))
+    }
     #[cfg(feature = "kernel-attach")]
     fn try_kernel_attach(&mut self, interface: &str, mode: XdpAttachMode) -> Result<()> {
-        use aya::programs::{Xdp, XdpFlags};
-
         let bpf_paths = [
             std::path::PathBuf::from("/sys/fs/bpf/hypermesh_xdp"),
             std::path::PathBuf::from("target/bpf/hypermesh_xdp.o"),
             std::path::PathBuf::from("target/bpf/stoq_xdp.o"),
         ];
 
-        let load_path = bpf_paths.iter().find(|p| p.exists());
-
-        if let Some(path) = load_path {
-            match aya::Bpf::load_file(path) {
-                Ok(mut bpf) => {
-                    // Try hypermesh program name first, then stoq
-                    let prog_name = if bpf.program("hypermesh_xdp_filter").is_some() {
-                        "hypermesh_xdp_filter"
-                    } else {
-                        "stoq_xdp_filter"
-                    };
-
-                    if let Some(program) = bpf.program_mut(prog_name) {
-                        let xdp: &mut Xdp = program
-                            .try_into()
-                            .map_err(|e| anyhow!("Not an XDP program: {}", e))?;
-                        xdp.load()
-                            .map_err(|e| anyhow!("Failed to load XDP: {}", e))?;
-                        let flags = match mode {
-                            XdpAttachMode::Native => XdpFlags::default(),
-                            XdpAttachMode::Generic => XdpFlags::SKB_MODE,
-                            XdpAttachMode::Offload => XdpFlags::HW_MODE,
-                        };
-                        xdp.attach(interface, flags)
-                            .map_err(|e| anyhow!("Failed to attach XDP to {}: {}", interface, e))?;
-                        *self.bpf.lock() = Some(bpf);
-                        tracing::info!(
-                            "XDP program '{}' attached to {} from {:?}",
-                            prog_name,
-                            interface,
-                            path
-                        );
-                    } else {
-                        tracing::warn!(
-                            "No XDP filter program found in {:?}, using userspace",
-                            path
-                        );
-                    }
-                }
-                Err(e) => {
-                    tracing::warn!(
-                        "Failed to load eBPF from {:?}: {}. Userspace fallback.",
-                        path,
-                        e
-                    );
-                }
+        if let Some(p) = bpf_paths.iter().find(|p| p.is_file()) {
+            if let Err(e) = self.attach_with_object_required(interface, mode, p) {
+                tracing::warn!("XDP kernel attach failed ({}): {e}", p.display());
             }
-        } else {
-            tracing::info!(
-                "No compiled eBPF object found, userspace fallback for {}",
-                interface
-            );
         }
 
         Ok(())
+    }
+    pub fn kernel_attachment(&self) -> Option<XdpKernelAttachment> {
+        self.kernel_attachment.read().clone()
+    }
+    pub fn has_attachments(&self) -> bool {
+        !self.attached.read().is_empty() || self.kernel_attachment.read().is_some()
     }
 
     /// Detach XDP program from a specific interface
@@ -291,12 +293,18 @@ impl XdpManager {
         if self.attached.write().remove(interface).is_some() {
             tracing::info!("XDP program detached from {}", interface);
         }
+        let mut a = self.kernel_attachment.write();
+        if a.take_if(|k| k.interface == interface).is_some() {
+            #[cfg(feature = "kernel-attach")]
+            self.bpf.lock().take();
+        }
         Ok(())
     }
 
     /// Detach all XDP programs
     pub fn detach_all(&mut self) -> Result<()> {
         self.attached.write().clear();
+        self.kernel_attachment.write().take();
 
         #[cfg(feature = "kernel-attach")]
         {
@@ -356,6 +364,40 @@ impl XdpManager {
         self.stats.read().clone()
     }
 
+    pub fn read_kernel_stats(&self) -> Result<XdpStats> {
+        #[cfg(feature = "kernel-attach")]
+        {
+            let g = self.bpf.lock();
+            let b = g.as_ref().ok_or_else(|| anyhow!("no kernel XDP"))?;
+            let m = b.map("stats_map").ok_or_else(|| anyhow!("no stats_map"))?;
+            let a = aya::maps::PerCpuArray::<_, [u64; 4]>::try_from(m)?;
+            let mut s = XdpStats::default();
+            for v in a.get(&0, 0)?.iter() {
+                s.packets_passed += v[0];
+                s.packets_dropped += v[1];
+                s.packets_redirected += v[2];
+            }
+            Ok(s)
+        }
+        #[cfg(not(feature = "kernel-attach"))]
+        Err(anyhow!("kernel-attach required"))
+    }
+    pub fn read_connection_map_packets(&self, port: u16) -> Result<u64> {
+        #[cfg(feature = "kernel-attach")]
+        {
+            let g = self.bpf.lock();
+            let b = g.as_ref().ok_or_else(|| anyhow!("no kernel XDP"))?;
+            let m = b.map("connection_map").ok_or_else(|| anyhow!("no map"))?;
+            let want = u32::from(port.to_be()).to_ne_bytes();
+            let cm = aya::maps::HashMap::<_, [u8; 40], [u64; 3]>::try_from(m)?;
+            cm.iter().try_fold(0u64, |n, r| {
+                let (k, i) = r?;
+                Ok(n + i[0] * u64::from(k[32..36] == want || k[36..40] == want))
+            })
+        }
+        #[cfg(not(feature = "kernel-attach"))]
+        Err(anyhow!("kernel-attach required ({port})"))
+    }
     /// Update stats by reading from kernel eBPF maps
     pub fn update_stats(&mut self) -> Result<()> {
         #[cfg(feature = "kernel-attach")]
@@ -661,5 +703,31 @@ impl XdpManager {
 impl Drop for XdpManager {
     fn drop(&mut self) {
         let _ = self.detach_all();
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn test_required_attach_maps_and_detach_isolation() {
+        let mut m = XdpManager::new(PolicyManager::new().expect("pm")).expect("m");
+        let (g, miss) = (XdpAttachMode::Generic, std::path::Path::new("/no.o"));
+        let exe = std::env::current_exe().expect("exe");
+        assert!(m.attach_with_object_required("lo", g, miss).is_err());
+        assert!(m.attach_with_object_required("no_if", g, &exe).is_err());
+        assert!(m.attach_with_object_required("lo", g, &exe).is_err());
+        assert!(m.kernel_attachment().is_none() && m.read_kernel_stats().is_err());
+        assert!(m.read_connection_map_packets(9292).is_err());
+        let mut att = XdpKernelAttachment::default();
+        att.interface.push('a');
+        *m.kernel_attachment.write() = Some(att.clone());
+        m.attached.write().insert("a".into(), Default::default());
+        m.attached.write().insert("b".into(), Default::default());
+        assert!(m.detach("b").is_ok() && m.has_attachments());
+        let k = cfg!(feature = "kernel-attach");
+        let exp = if k { "already" } else { "kernel-attach" };
+        let e = m.attach_with_object_required("c", g, miss).expect_err("g");
+        assert!(e.to_string().contains(exp) && m.kernel_attachment() == Some(att));
+        assert!(m.detach("a").is_ok() && m.kernel_attachment().is_none() && !m.has_attachments());
     }
 }
