@@ -16,12 +16,14 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 pub mod asset_integration;
+pub mod contextual_authority;
 pub mod hypermesh_client;
 pub mod proof;
 pub mod validation;
 pub mod validator;
 
 pub use asset_integration::*;
+pub use contextual_authority::*;
 pub use proof::*;
 pub use validation::*;
 // Re-export validator types explicitly to avoid ambiguous glob with
