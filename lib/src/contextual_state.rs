@@ -28,6 +28,19 @@ fn hash_scope(h: &mut blake3::Hasher, scope: &OperationScope) {
         GrantScope::Transfer => 2u8,
     }]);
 }
+fn hash_expiry(h: &mut blake3::Hasher, not_after: Option<SystemTime>) {
+    let Some(t) = not_after else {
+        h.update(&[0u8]);
+        return;
+    };
+    let (tag, d) = match t.duration_since(SystemTime::UNIX_EPOCH) {
+        Ok(d) => (1u8, d),
+        Err(e) => (2u8, e.duration()),
+    };
+    h.update(&[tag])
+        .update(&d.as_secs().to_le_bytes())
+        .update(&d.subsec_nanos().to_le_bytes());
+}
 
 /// Operation class bound into a contextual state proof and capability token.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -36,7 +49,21 @@ pub enum OperationScope {
     Asset(AssetId, GrantScope),
 }
 
-/// Caller-supplied verification context bound into `WorkProof::work_hash`.
+/// Live trusted context supplied by a caller when consuming a [`VerifiedStateToken`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TokenUseContext {
+    pub network_id: NetworkId,
+    pub session_id: [u8; 32],
+    pub challenge: [u8; 32],
+    pub epoch: u64,
+}
+
+/// Caller-supplied verification context for a contextual state proof.
+///
+/// Committed into `WorkProof::work_hash` (`expected_work_hash`): `peer_pubkey`,
+/// `session_id`, `challenge`, `epoch`, `network_id`, `legacy_scope`, `scope`, and
+/// `work_preimage`. Local verifier-side inputs (not hashed into `expected_work_hash`):
+/// `requirements` and `now`.
 #[derive(Clone, Debug)]
 pub struct ProofVerifyContext {
     pub session_id: [u8; 32],
@@ -51,7 +78,16 @@ pub struct ProofVerifyContext {
     pub now: SystemTime,
 }
 impl ProofVerifyContext {
-    /// Canonical length-prefixed BLAKE3 commitment over all context fields.
+    /// Extract the live `(network_id, session_id, challenge, epoch)` tuple for token consumption.
+    pub fn token_use_context(&self) -> TokenUseContext {
+        TokenUseContext {
+            network_id: self.network_id,
+            session_id: self.session_id,
+            challenge: self.challenge,
+            epoch: self.epoch,
+        }
+    }
+    /// Canonical length-prefixed BLAKE3 commitment over the committed context fields.
     pub fn expected_work_hash(&self) -> [u8; 32] {
         let mut h = blake3::Hasher::new();
         h.update(b"hm:pos:commit:v1")
@@ -78,12 +114,13 @@ pub struct ScopedGrant {
     pub provenance_sig: Vec<u8>,
 }
 impl ScopedGrant {
-    /// Canonical BLAKE3 binding digest covering `(network_id, asset_id, grant)`.
+    /// Canonical BLAKE3 binding digest covering `(network_id, asset_id, grant, exact not_after)`.
     pub fn scope_digest(network_id: NetworkId, asset_id: &AssetId, grant: &Grant) -> [u8; 32] {
         let mut h = blake3::Hasher::new();
         h.update(b"hm:grant:scope:v1").update(&network_id.0);
         hash_bytes(&mut h, asset_id.0.as_bytes());
         h.update(&grant.signing_digest_bytes());
+        hash_expiry(&mut h, grant.not_after);
         *h.finalize().as_bytes()
     }
 }
@@ -129,45 +166,60 @@ impl VerifierKey {
         Self { secret }
     }
     pub fn mint(&self, peer_id: String, ctx: &ProofVerifyContext) -> VerifiedStateToken {
-        let mut tok = VerifiedStateToken {
+        let use_ctx = ctx.token_use_context();
+        let tag = *self.tag(&peer_id, &use_ctx, &ctx.scope).as_bytes();
+        VerifiedStateToken {
             peer_id,
             network_id: ctx.network_id,
             scope: ctx.scope.clone(),
             session_id: ctx.session_id,
             challenge: ctx.challenge,
             epoch: ctx.epoch,
-            tag: [0u8; 32],
-        };
-        tok.tag = *self.tag(&tok, tok.network_id, &tok.scope).as_bytes();
-        tok
+            tag,
+        }
     }
     pub fn authorize_asset(
         &self,
         token: VerifiedStateToken,
-        net: NetworkId,
+        use_ctx: &TokenUseContext,
         id: &AssetId,
         act: GrantScope,
     ) -> Result<String> {
-        self.auth(token, net, &OperationScope::Asset(id.clone(), act))
+        self.auth(token, use_ctx, &OperationScope::Asset(id.clone(), act))
     }
-    pub fn authorize_channel(&self, token: VerifiedStateToken, net: NetworkId) -> Result<String> {
-        self.auth(token, net, &OperationScope::Channel)
+    pub fn authorize_channel(
+        &self,
+        token: VerifiedStateToken,
+        use_ctx: &TokenUseContext,
+    ) -> Result<String> {
+        self.auth(token, use_ctx, &OperationScope::Channel)
     }
-    fn auth(&self, t: VerifiedStateToken, net: NetworkId, s: &OperationScope) -> Result<String> {
-        let ok = blake3::Hash::from(t.tag) == self.tag(&t, net, s);
-        if !ok || t.network_id != net || &t.scope != s {
-            bail!("verified state token rejected for requested network/scope");
+    fn auth(
+        &self,
+        t: VerifiedStateToken,
+        use_ctx: &TokenUseContext,
+        s: &OperationScope,
+    ) -> Result<String> {
+        let ok = blake3::Hash::from(t.tag) == self.tag(&t.peer_id, use_ctx, s);
+        if !ok
+            || t.network_id != use_ctx.network_id
+            || t.session_id != use_ctx.session_id
+            || t.challenge != use_ctx.challenge
+            || t.epoch != use_ctx.epoch
+            || &t.scope != s
+        {
+            bail!("verified state token rejected for requested context/scope");
         }
         Ok(t.peer_id)
     }
-    fn tag(&self, t: &VerifiedStateToken, net: NetworkId, s: &OperationScope) -> blake3::Hash {
+    fn tag(&self, peer_id: &str, use_ctx: &TokenUseContext, s: &OperationScope) -> blake3::Hash {
         let mut h = blake3::Hasher::new_keyed(&self.secret);
         h.update(b"hm:token:v1");
-        hash_bytes(&mut h, t.peer_id.as_bytes());
-        h.update(&net.0);
+        hash_bytes(&mut h, peer_id.as_bytes());
+        h.update(&use_ctx.network_id.0);
         hash_scope(&mut h, s);
-        h.update(&t.session_id).update(&t.challenge);
-        h.update(&t.epoch.to_le_bytes()).finalize()
+        h.update(&use_ctx.session_id).update(&use_ctx.challenge);
+        h.update(&use_ctx.epoch.to_le_bytes()).finalize()
     }
 }
 
@@ -178,17 +230,22 @@ pub trait ContextualProofVerifier: Send + Sync {
     fn authorize_asset(
         &self,
         token: VerifiedStateToken,
-        net: NetworkId,
+        use_ctx: &TokenUseContext,
         id: &AssetId,
         act: GrantScope,
     ) -> Result<String>;
-    fn authorize_channel(&self, token: VerifiedStateToken, net: NetworkId) -> Result<String>;
+    fn authorize_channel(
+        &self,
+        token: VerifiedStateToken,
+        use_ctx: &TokenUseContext,
+    ) -> Result<String>;
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{authz::GrantSig, types::DEFAULT_NETWORK};
+    use std::time::Duration;
     use GrantScope::{Read, Transfer, Use};
     use OperationScope::{Asset, Channel};
     fn ctx(net: NetworkId, scope: OperationScope, pre: &[u8]) -> ProofVerifyContext {
@@ -241,30 +298,49 @@ mod tests {
         let (n1, n2) = (NetworkId([1; 16]), NetworkId([2; 16]));
         let (a, b) = (AssetId::from("a"), AssetId::from("b"));
         let mint = |c: &ProofVerifyContext| k.mint("p1".into(), c);
-        let ch_auth = |c, n| k.authorize_channel(mint(c), n);
-        let as_auth = |c, n, id, act| k.authorize_asset(mint(c), n, id, act);
+        let ch_auth = |c: &ProofVerifyContext, u: &TokenUseContext| k.authorize_channel(mint(c), u);
+        let as_auth = |c: &ProofVerifyContext, u: &TokenUseContext, id, act| {
+            k.authorize_asset(mint(c), u, id, act)
+        };
         let ch = ctx(n1, Channel, b"p1");
+        let (u1, mut u2) = (ch.token_use_context(), ch.token_use_context());
+        u2.network_id = n2;
         let tok = mint(&ch);
         assert!(tok.peer_id() == "p1" && tok.network_id() == n1 && tok.scope() == &Channel);
-        assert_eq!(k.authorize_channel(tok, n1).expect("ch"), "p1");
+        assert_eq!(k.authorize_channel(tok, &u1).ok().as_deref(), Some("p1"));
         let rd = ctx(n1, Asset(a.clone(), Read), b"p1");
-        assert_eq!(as_auth(&rd, n1, &a, Read).expect("rd"), "p1");
-        assert!(as_auth(&ch, n1, &a, Read).is_err() && ch_auth(&rd, n1).is_err());
-        assert!(as_auth(&rd, n2, &a, Read).is_err() && as_auth(&rd, n1, &b, Read).is_err());
-        assert!(as_auth(&rd, n1, &a, Use).is_err() && as_auth(&rd, n1, &a, Transfer).is_err());
-        assert!(as_auth(&ctx(n1, Asset(a.clone(), Transfer), b"p1"), n1, &a, Read).is_err());
+        assert_eq!(as_auth(&rd, &u1, &a, Read).ok().as_deref(), Some("p1"));
+        assert!(as_auth(&ch, &u1, &a, Read).is_err() && ch_auth(&rd, &u1).is_err());
+        assert!(as_auth(&rd, &u2, &a, Read).is_err() && as_auth(&rd, &u1, &b, Read).is_err());
+        assert!(as_auth(&rd, &u1, &a, Use).is_err() && as_auth(&rd, &u1, &a, Transfer).is_err());
+        assert!(as_auth(&ctx(n1, Asset(a.clone(), Transfer), b"p1"), &u1, &a, Read).is_err());
+        let muts: [fn(&mut TokenUseContext); 3] = [
+            |u| u.session_id[0] ^= 1,
+            |u| u.challenge[0] ^= 1,
+            |u| u.epoch += 1,
+        ];
+        for f in muts {
+            let mut bad = u1;
+            f(&mut bad);
+            assert!(ch_auth(&ch, &bad).is_err() && as_auth(&rd, &bad, &a, Read).is_err());
+        }
         let def = ctx(DEFAULT_NETWORK, Channel, b"p1");
-        assert_eq!(ch_auth(&def, DEFAULT_NETWORK).expect("def"), "p1");
-        assert!(ch_auth(&def, n1).is_err());
+        assert_eq!(
+            ch_auth(&def, &def.token_use_context()).ok().as_deref(),
+            Some("p1")
+        );
+        assert!(ch_auth(&def, &u1).is_err());
     }
     #[test]
     fn verifier_key_rejects_wrong_issuer_and_redacts_debug() {
         let (k1, k2) = (VerifierKey::generate(), VerifierKey::generate());
         let (net, a) = (NetworkId([3; 16]), AssetId::from("a"));
-        let at = k2.mint("px".into(), &ctx(net, Asset(a.clone(), Read), b"p"));
+        let ac = ctx(net, Asset(a.clone(), Read), b"p");
+        let u = ac.token_use_context();
+        let at = k2.mint("px".into(), &ac);
         let ct = k2.mint("px".into(), &ctx(net, Channel, b"p"));
-        assert!(k1.authorize_asset(at, net, &a, Read).is_err());
-        assert!(k1.authorize_channel(ct, net).is_err());
+        assert!(k1.authorize_asset(at, &u, &a, Read).is_err());
+        assert!(k1.authorize_channel(ct, &u).is_err());
         assert_eq!(format!("{k1:?}"), "VerifierKey([REDACTED])");
     }
     #[test]
@@ -289,5 +365,22 @@ mod tests {
         let d0 = d(n1, &a, &grant);
         assert_eq!(d0, d(n1, &a, &grant));
         assert!(d0 != d(n2, &a, &grant) && d0 != d(n1, &b, &grant) && d0 != d(n1, &a, &g2));
+        let ep = SystemTime::UNIX_EPOCH;
+        let exps = [
+            None,
+            Some(ep),
+            Some(ep + Duration::from_nanos(1)),
+            Some(ep - Duration::from_secs(1)),
+        ];
+        let mut ds = Vec::new();
+        for na in exps {
+            let mut g = grant.clone();
+            g.not_after = na;
+            assert!(g.proof_bytes_match());
+            ds.push(ScopedGrant::scope_digest(n1, &a, &g));
+        }
+        for i in 0..ds.len() {
+            assert!(!ds[i + 1..].contains(&ds[i]));
+        }
     }
 }
