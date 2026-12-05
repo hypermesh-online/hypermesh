@@ -19,12 +19,14 @@ pub mod asset_integration;
 pub mod contextual_authority;
 pub mod hypermesh_client;
 pub mod proof;
+pub mod replay_table;
 pub mod validation;
 pub mod validator;
 
 pub use asset_integration::*;
 pub use contextual_authority::*;
 pub use proof::*;
+pub use replay_table::*;
 pub use validation::*;
 // Re-export validator types explicitly to avoid ambiguous glob with
 // hypermesh_client::ValidationMetrics (different struct, same name).
