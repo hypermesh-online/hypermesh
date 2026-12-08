@@ -78,10 +78,18 @@ pub struct XdpManager {
     /// available at the point of the kernel write.
     #[cfg(feature = "kernel-attach")]
     bpf: Arc<parking_lot::Mutex<Option<aya::Bpf>>>,
-    kernel_attachment: Arc<RwLock<Option<XdpKernelAttachment>>>,
+    pub(crate) kernel_attachment: Arc<RwLock<Option<XdpKernelAttachment>>>,
 }
 
 impl XdpManager {
+    pub const DEFAULT_OBJECT_PATHS: [&str; 3] = [
+        "/sys/fs/bpf/hypermesh_xdp",
+        "target/bpf/hypermesh_xdp.o",
+        "target/bpf/stoq_xdp.o",
+    ];
+    pub fn default_object_paths() -> &'static [&'static str] {
+        &Self::DEFAULT_OBJECT_PATHS
+    }
     /// Create a new XDP manager
     pub fn new(policy_manager: PolicyManager) -> Result<Self> {
         let available = Self::check_xdp_support();
@@ -211,7 +219,12 @@ impl XdpManager {
         tracing::info!(
             "XDP manager attached to {} ({} mode)",
             interface,
-            if self.available {
+            if self
+                .kernel_attachment
+                .read()
+                .as_ref()
+                .is_some_and(|k| k.interface == interface)
+            {
                 "kernel"
             } else {
                 "userspace"
@@ -241,7 +254,11 @@ impl XdpManager {
             let xdp =
                 <&mut Xdp>::try_from(bpf.program_mut(name).ok_or_else(|| anyhow!("no prog"))?)?;
             xdp.load()?;
-            let flags = [XdpFlags::default(), XdpFlags::SKB_MODE, XdpFlags::HW_MODE][mode as usize];
+            let flags = match mode {
+                XdpAttachMode::Native => XdpFlags::default(),
+                XdpAttachMode::Generic => XdpFlags::SKB_MODE,
+                XdpAttachMode::Offload => XdpFlags::HW_MODE,
+            };
             xdp.attach(i, flags)?;
             let info = xdp.info()?;
             let att = XdpKernelAttachment {
@@ -267,13 +284,11 @@ impl XdpManager {
     }
     #[cfg(feature = "kernel-attach")]
     fn try_kernel_attach(&mut self, interface: &str, mode: XdpAttachMode) -> Result<()> {
-        let bpf_paths = [
-            std::path::PathBuf::from("/sys/fs/bpf/hypermesh_xdp"),
-            std::path::PathBuf::from("target/bpf/hypermesh_xdp.o"),
-            std::path::PathBuf::from("target/bpf/stoq_xdp.o"),
-        ];
-
-        if let Some(p) = bpf_paths.iter().find(|p| p.is_file()) {
+        if let Some(p) = Self::default_object_paths()
+            .iter()
+            .map(std::path::Path::new)
+            .find(|p| p.is_file())
+        {
             if let Err(e) = self.attach_with_object_required(interface, mode, p) {
                 tracing::warn!("XDP kernel attach failed ({}): {e}", p.display());
             }
@@ -712,10 +727,10 @@ mod tests {
     fn test_required_attach_maps_and_detach_isolation() {
         let mut m = XdpManager::new(PolicyManager::new().expect("pm")).expect("m");
         let (g, miss) = (XdpAttachMode::Generic, std::path::Path::new("/no.o"));
-        let exe = std::env::current_exe().expect("exe");
+        let non_elf = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
         assert!(m.attach_with_object_required("lo", g, miss).is_err());
-        assert!(m.attach_with_object_required("no_if", g, &exe).is_err());
-        assert!(m.attach_with_object_required("lo", g, &exe).is_err());
+        assert!(m.attach_with_object_required("no_if", g, &non_elf).is_err());
+        assert!(m.attach_with_object_required("lo", g, &non_elf).is_err());
         assert!(m.kernel_attachment().is_none() && m.read_kernel_stats().is_err());
         assert!(m.read_connection_map_packets(9292).is_err());
         let mut att = XdpKernelAttachment::default();

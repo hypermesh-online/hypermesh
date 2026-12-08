@@ -500,6 +500,11 @@ impl HyperMeshEbpf {
 
     /// Attach XDP program to a network interface
     pub fn attach_xdp(&mut self, interface: &str) -> Result<(), EbpfError> {
+        if let Some(xdp) = &mut self.xdp_manager {
+            return xdp
+                .attach(interface)
+                .map_err(|e| EbpfError::Xdp(e.to_string()));
+        }
         let mut xdp = XdpManager::new(self.policy_manager.clone())
             .map_err(|e| EbpfError::Xdp(e.to_string()))?;
         xdp.attach(interface)
@@ -1025,6 +1030,23 @@ mod tests {
         assert!(ebpf.register_asset_hash(hash, metadata).is_ok());
         assert_eq!(ebpf.asset_hash_count(), 1);
         assert!(ebpf.get_asset_hash(&hash).is_some());
+    }
+
+    #[test]
+    fn test_attach_xdp_reuses_existing_manager() {
+        let mut ebpf = HyperMeshEbpf::default();
+        let xdp = XdpManager::new(ebpf.policy_manager.clone()).expect("xdp");
+        let mut att = XdpKernelAttachment::default();
+        att.interface.push_str("eth0");
+        let slot = Arc::clone(&xdp.kernel_attachment);
+        *slot.write() = Some(att.clone());
+        ebpf.xdp_manager = Some(xdp);
+        assert!(ebpf.attach_xdp("lo").is_ok());
+        assert!(Arc::ptr_eq(
+            &slot,
+            &ebpf.xdp_ref().expect("xdp").kernel_attachment
+        ));
+        assert_eq!(ebpf.xdp_kernel_attachment(), Some(att));
     }
 
     // -------------------------------------------------------------------

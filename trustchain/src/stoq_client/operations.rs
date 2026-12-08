@@ -44,6 +44,7 @@ fn client_transport_config(config: &TrustChainStoqConfig) -> TransportConfig {
         enable_falcon_crypto: true,
         falcon_variant: stoq::FalconVariant::Falcon1024,
         enable_kernel_acceleration: true,
+        require_kernel_acceleration: false,
         ebpf_interface: None,
         interface: None,
         ewma_alpha: 0.125,

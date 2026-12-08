@@ -43,6 +43,7 @@ fn server_transport_config(addr: SocketAddr, ipv6_addr: std::net::Ipv6Addr) -> S
         enable_falcon_crypto: false,
         falcon_variant: stoq::transport::falcon::FalconVariant::Falcon1024,
         enable_kernel_acceleration: true,
+        require_kernel_acceleration: false,
         ebpf_interface: None,
         interface: None,
         ewma_alpha: 0.125,

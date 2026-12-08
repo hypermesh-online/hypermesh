@@ -7,7 +7,7 @@
 mod attachment;
 
 use crate::transport::config::TransportConfig;
-use crate::transport::ebpf::{AfXdpSocket, StoqEbpfTransport};
+use crate::transport::ebpf::{AfXdpSocket, StoqEbpfTransport, XdpAttachMode, XdpManager};
 use parking_lot::RwLock;
 use std::{net::Ipv6Addr, sync::Arc};
 use tracing::{debug, info, warn};
@@ -66,13 +66,30 @@ pub(super) fn resolve_ebpf_interface(config: &TransportConfig) -> String {
     detect_outbound_interface()
 }
 
-pub(super) fn initialize(config: &TransportConfig) -> Acceleration {
+pub(super) fn initialize(config: &TransportConfig) -> anyhow::Result<Acceleration> {
     if !config.enable_kernel_acceleration {
-        return (None, None);
+        anyhow::ensure!(!config.require_kernel_acceleration, "conflict: disabled");
+        return Ok((None, None));
     }
     let interface = resolve_ebpf_interface(config);
     info!("eBPF interface resolved to: {}", interface);
-    match StoqEbpfTransport::new() {
+    if config.require_kernel_acceleration {
+        let mut ebpf = StoqEbpfTransport::new()?;
+        anyhow::ensure!(ebpf.is_available(), "eBPF capability unavailable");
+        let obj = XdpManager::default_object_paths()
+            .iter()
+            .map(std::path::Path::new)
+            .find(|p| p.is_file())
+            .ok_or_else(|| anyhow::anyhow!("no XDP object in default paths"))?;
+        ebpf.attach_xdp_strict(&interface, XdpAttachMode::Generic, obj)?;
+        let socket = ebpf
+            .create_af_xdp_socket(&interface, 0)
+            .ok()
+            .filter(|s| s.is_kernel_backed())
+            .map(Arc::new);
+        return Ok((Some(Arc::new(RwLock::new(ebpf))), socket));
+    }
+    Ok(match StoqEbpfTransport::new() {
         Ok(mut ebpf) if ebpf.is_available() => {
             info!("eBPF capability available; attempting XDP attachment");
             match attach_and_create_socket(&mut ebpf, &interface) {
@@ -96,7 +113,7 @@ pub(super) fn initialize(config: &TransportConfig) -> Acceleration {
             warn!("Failed to initialize eBPF: {}", e);
             (None, None)
         }
-    }
+    })
 }
 
 fn attach_and_create_socket(
@@ -136,15 +153,19 @@ mod tests {
     fn default_and_disabled_kernel_acceleration() {
         let mut config = TransportConfig::default();
         assert!(config.enable_kernel_acceleration);
+        assert!(!config.require_kernel_acceleration);
         config.enable_kernel_acceleration = false;
         config.bind_address = Ipv6Addr::LOCALHOST;
         config.port = 0;
         assert_eq!(config.bind_address, Ipv6Addr::LOCALHOST);
         assert_eq!(config.port, 0);
         assert!(config.max_datagram_size > 0);
-        let (ebpf, socket) = initialize(&config);
+        let (ebpf, socket) = initialize(&config).expect("disabled");
         assert!(ebpf.is_none());
         assert!(socket.is_none());
+        config.require_kernel_acceleration = true;
+        let err = initialize(&config).err().expect("conflict");
+        assert!(err.to_string().contains("conflict"));
     }
 
     #[test]
@@ -154,7 +175,12 @@ mod tests {
             .as_object_mut()
             .expect("config object")
             .remove("enable_kernel_acceleration");
+        value
+            .as_object_mut()
+            .expect("config object")
+            .remove("require_kernel_acceleration");
         let config: TransportConfig = serde_json::from_value(value).expect("deserialize config");
         assert!(config.enable_kernel_acceleration);
+        assert!(!config.require_kernel_acceleration);
     }
 }

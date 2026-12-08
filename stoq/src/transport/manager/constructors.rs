@@ -129,7 +129,7 @@ impl StoqTransport {
         let adaptation_manager = Arc::new(AdaptationManager::new(Duration::from_secs(1)));
         let pos_integration = Arc::new(StoqPosIntegration::new(Duration::from_secs(300)));
         let pos_fast_validator = construction::pos_fast_validator();
-        let (ebpf_transport, af_xdp_socket) = kernel_acceleration::initialize(&config);
+        let (ebpf_transport, af_xdp_socket) = kernel_acceleration::initialize(&config)?;
         Ok(Self {
             config,
             endpoint: Arc::new(endpoint),

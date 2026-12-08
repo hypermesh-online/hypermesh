@@ -156,6 +156,9 @@ pub struct TransportConfig {
     /// Enable optional eBPF/XDP and AF_XDP acceleration.
     #[serde(default = "kernel_acceleration_enabled_by_default")]
     pub enable_kernel_acceleration: bool,
+    /// Fail startup unless strict kernel XDP attachment succeeds.
+    #[serde(default)]
+    pub require_kernel_acceleration: bool,
     /// Network interface for eBPF XDP attachment.
     /// When `None`, automatically resolved from `bind_address`
     /// (localhost -> "lo", unspecified/other -> system default).
@@ -224,6 +227,7 @@ impl Default for TransportConfig {
             enable_falcon_crypto: true,      // Quantum-resistant FALCON cryptography
             falcon_variant: FalconVariant::Falcon1024, // Maximum security level
             enable_kernel_acceleration: true,
+            require_kernel_acceleration: false,
             ebpf_interface: None,        // Auto-detect from bind_address
             interface: None,             // Substrate-injected by the node binary
             ewma_alpha: 0.125,           // Conservative smoothing
