@@ -9,6 +9,7 @@ use crate::types::{AssetId, NetworkId, NodeId};
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 use std::{fmt, time::SystemTime};
+use zeroize::{Zeroize, ZeroizeOnDrop};
 
 /// Hard upper bound on serialized proof envelopes accepted by contextual verifiers.
 pub const MAX_ENVELOPE_BYTES: usize = 64 * 1024;
@@ -117,7 +118,7 @@ impl ScopedGrant {
     /// Canonical BLAKE3 binding digest covering `(network_id, asset_id, grant, exact not_after)`.
     pub fn scope_digest(network_id: NetworkId, asset_id: &AssetId, grant: &Grant) -> [u8; 32] {
         let mut h = blake3::Hasher::new();
-        h.update(b"hm:grant:scope:v1").update(&network_id.0);
+        h.update(b"hm:grant:scope:v2").update(&network_id.0);
         hash_bytes(&mut h, asset_id.0.as_bytes());
         h.update(&grant.signing_digest_bytes());
         hash_expiry(&mut h, grant.not_after);
@@ -156,14 +157,28 @@ impl fmt::Debug for VerifierKey {
         f.write_str("VerifierKey([REDACTED])")
     }
 }
+impl Drop for VerifierKey {
+    fn drop(&mut self) {
+        self.zeroize_secret();
+    }
+}
+impl ZeroizeOnDrop for VerifierKey {}
 impl VerifierKey {
-    pub fn generate() -> Self {
-        let mut h = blake3::Hasher::new();
-        h.update(b"hm:verifier:key:v1");
-        h.update(uuid::Uuid::new_v4().as_bytes());
-        h.update(uuid::Uuid::new_v4().as_bytes());
-        let secret = *h.finalize().as_bytes();
-        Self { secret }
+    pub fn generate() -> Result<Self> {
+        Self::generate_with(getrandom::getrandom)
+    }
+    fn generate_with<E: fmt::Display>(
+        fill: impl FnOnce(&mut [u8]) -> std::result::Result<(), E>,
+    ) -> Result<Self> {
+        let mut key = Self { secret: [0u8; 32] };
+        if let Err(err) = fill(&mut key.secret) {
+            key.zeroize_secret();
+            bail!("OS CSPRNG failure generating VerifierKey: {err}");
+        }
+        Ok(key)
+    }
+    fn zeroize_secret(&mut self) {
+        self.secret.zeroize();
     }
     pub fn mint(&self, peer_id: String, ctx: &ProofVerifyContext) -> VerifiedStateToken {
         let use_ctx = ctx.token_use_context();
@@ -293,8 +308,8 @@ mod tests {
         assert_ne!(h_ab, h_a);
     }
     #[test]
-    fn capability_enforces_exact_scope_and_network() {
-        let k = VerifierKey::generate();
+    fn capability_enforces_exact_scope_and_network() -> Result<()> {
+        let k = VerifierKey::generate()?;
         let (n1, n2) = (NetworkId([1; 16]), NetworkId([2; 16]));
         let (a, b) = (AssetId::from("a"), AssetId::from("b"));
         let mint = |c: &ProofVerifyContext| k.mint("p1".into(), c);
@@ -330,10 +345,11 @@ mod tests {
             Some("p1")
         );
         assert!(ch_auth(&def, &u1).is_err());
+        Ok(())
     }
     #[test]
-    fn verifier_key_rejects_wrong_issuer_and_redacts_debug() {
-        let (k1, k2) = (VerifierKey::generate(), VerifierKey::generate());
+    fn verifier_key_rejects_wrong_issuer_and_redacts_debug() -> Result<()> {
+        let (k1, k2) = (VerifierKey::generate()?, VerifierKey::generate()?);
         let (net, a) = (NetworkId([3; 16]), AssetId::from("a"));
         let ac = ctx(net, Asset(a.clone(), Read), b"p");
         let u = ac.token_use_context();
@@ -342,6 +358,29 @@ mod tests {
         assert!(k1.authorize_asset(at, &u, &a, Read).is_err());
         assert!(k1.authorize_channel(ct, &u).is_err());
         assert_eq!(format!("{k1:?}"), "VerifierKey([REDACTED])");
+        Ok(())
+    }
+    #[test]
+    fn verifier_key_csprng_fail_closed_and_zeroizes() -> Result<()> {
+        fn assert_zeroize_on_drop<T: ZeroizeOnDrop>() {}
+        assert_zeroize_on_drop::<VerifierKey>();
+        let (k1, k2) = (VerifierKey::generate()?, VerifierKey::generate()?);
+        assert_ne!(k1.secret, [0u8; 32]);
+        assert_ne!(k2.secret, [0u8; 32]);
+        assert_ne!(k1.secret, k2.secret);
+        let fail = VerifierKey::generate_with(|buf| {
+            buf.fill(0xAA);
+            Err("os rng unavailable")
+        });
+        assert!(fail.is_err());
+        let mut seeded = VerifierKey::generate_with(|b| -> std::result::Result<(), &str> {
+            b.fill(0x5A);
+            Ok(())
+        })?;
+        assert_eq!(seeded.secret, [0x5A; 32]);
+        seeded.zeroize_secret();
+        assert_eq!(seeded.secret, [0u8; 32]);
+        Ok(())
     }
     #[test]
     fn scoped_grant_digest_binds_network_asset_and_grant() {
@@ -363,6 +402,14 @@ mod tests {
         let (a, b) = (AssetId::from("a"), AssetId::from("b"));
         let d = |n, id, g| ScopedGrant::scope_digest(n, id, g);
         let d0 = d(n1, &a, &grant);
+        let tagged = |tag: &[u8]| {
+            let mut h = blake3::Hasher::new();
+            h.update(tag).update(&n1.0).update(&1u64.to_le_bytes());
+            h.update(b"a").update(&grant.signing_digest_bytes());
+            *h.update(&[0u8]).finalize().as_bytes()
+        };
+        assert_eq!(d0, tagged(b"hm:grant:scope:v2"));
+        assert_ne!(d0, tagged(b"hm:grant:scope:v1"));
         assert_eq!(d0, d(n1, &a, &grant));
         assert!(d0 != d(n2, &a, &grant) && d0 != d(n1, &b, &grant) && d0 != d(n1, &a, &g2));
         let ep = SystemTime::UNIX_EPOCH;

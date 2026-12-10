@@ -21,6 +21,8 @@ postcard = { workspace = true }
 async-trait = { workspace = true }
 serde_bytes = { workspace = true }
 hex = { workspace = true }
+getrandom = "0.2"
+zeroize = "1.8"
 
 [features]
 test-utils = []
