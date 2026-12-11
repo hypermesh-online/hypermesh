@@ -10,6 +10,7 @@
 pub mod asset;
 pub mod attestation;
 pub mod authz;
+pub mod contextual_state;
 pub mod crypto;
 pub mod economic;
 pub mod encoding;
@@ -36,6 +37,7 @@ pub use authz::{
     AuthDecision, AuthorizationSet, CapacityDimension, CapacityProfile, Grant, GrantScope,
     GrantSig, Owner,
 };
+pub use contextual_state::*;
 pub use economic::*;
 pub use encoding::{decode, encode, encode_bounded, EncodingError};
 pub use error::HypermeshError;
