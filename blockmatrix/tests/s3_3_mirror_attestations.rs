@@ -461,7 +461,8 @@ async fn s3_3_seal_is_hash_committed_through_proof_hash() {
     // The entry's proof_hash really is BLAKE3(serialize(state_proof)) INCLUDING
     // the seal, and the block hash is computed over it.
     let entry = &block.entries[0];
-    let bytes = serde_json::to_vec(&entry.state_proof).expect("test: serialize proof");
+    assert_eq!(entry.state_proof.mirror_seal.as_ref(), Some(&receipt.seal));
+    let bytes = bincode::serialize(&entry.state_proof).expect("test: serialize proof");
     assert_eq!(*blake3::hash(&bytes).as_bytes(), entry.proof_hash);
     assert_eq!(block.hash, block.calculate_hash());
 
@@ -476,8 +477,12 @@ async fn s3_3_seal_is_hash_committed_through_proof_hash() {
     root_chars[0] = if root_chars[0] == '0' { '1' } else { '0' };
     seal.root = root_chars.into_iter().collect();
     forged.entries[0].state_proof.mirror_seal = Some(seal);
-    let bytes = serde_json::to_vec(&forged.entries[0].state_proof).expect("test: serialize");
+    let bytes = bincode::serialize(&forged.entries[0].state_proof).expect("test: serialize");
     forged.entries[0].proof_hash = *blake3::hash(&bytes).as_bytes();
+    assert_ne!(
+        forged.entries[0].proof_hash, entry.proof_hash,
+        "mutating the sealed root must change proof_hash"
+    );
     assert_ne!(
         forged.calculate_hash(),
         block.hash,
