@@ -19,6 +19,7 @@
 //! signature over `BLAKE3(proof_bytes || nonce)`, carrying the signer's
 //! public key so the grant is cryptographically bound to the grantor.
 
+use crate::types::{AssetId, NetworkId};
 use serde::{Deserialize, Serialize};
 use std::time::SystemTime;
 
@@ -251,6 +252,54 @@ fn scope_covers(held: GrantScope, requested: GrantScope) -> bool {
     rank(held) >= rank(requested)
 }
 
+/// Which way an operation flows between the parties of a bilateral exchange.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum Direction {
+    InitiatorToResponder = 1,
+    ResponderToInitiator = 2,
+}
+impl Direction {
+    /// The opposite direction.
+    pub fn reverse(self) -> Self {
+        match self {
+            Self::InitiatorToResponder => Self::ResponderToInitiator,
+            Self::ResponderToInitiator => Self::InitiatorToResponder,
+        }
+    }
+    /// Stable one-byte code: the explicit discriminant.
+    pub fn code(self) -> u8 {
+        self as u8
+    }
+}
+
+/// Exact authorization triple: unlike [`AuthorizationSet::decide`], matching never widens.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ExactAuthorization {
+    pub network_id: NetworkId,
+    pub asset_id: AssetId,
+    pub scope: GrantScope,
+}
+impl ExactAuthorization {
+    /// Canonical digest (`hm:authz:exact:v1`); the asset id is length-prefixed.
+    pub fn digest(&self) -> [u8; 32] {
+        let id = self.asset_id.0.as_bytes();
+        let mut h = blake3::Hasher::new();
+        h.update(b"hm:authz:exact:v1").update(&self.network_id.0);
+        h.update(&(id.len() as u64).to_le_bytes()).update(id);
+        h.update(&[match self.scope {
+            GrantScope::Read => 0,
+            GrantScope::Use => 1,
+            GrantScope::Transfer => 2,
+        }]);
+        *h.finalize().as_bytes()
+    }
+    /// Token-consumption match: the same triple in the same direction, exactly.
+    pub fn permits(&self, held: Direction, requested: &Self, wanted: Direction) -> bool {
+        self == requested && held == wanted
+    }
+}
+
 // ---------------------------------------------------------------------------
 // CapacityProfile — descriptive, never a proof
 // ---------------------------------------------------------------------------
@@ -441,5 +490,27 @@ mod tests {
         };
         assert_eq!(profile.units("cpu_cores"), Some(8));
         assert_eq!(profile.units("missing"), None);
+    }
+
+    #[test]
+    fn exact_authorization_never_widens_or_reverses() {
+        const GOLDEN: &str = "54a54542d60f144a62db26f8160cf4d0ad72975a71854dfb2319d4102e233741";
+        use Direction::{InitiatorToResponder as Fwd, ResponderToInitiator as Back};
+        use GrantScope::{Read, Transfer, Use};
+        assert!((Fwd.reverse(), Back.reverse(), Fwd.code(), Back.code()) == (Back, Fwd, 1, 2));
+        let auth = |net: u8, asset: &str, scope| ExactAuthorization {
+            network_id: NetworkId([net; 16]),
+            asset_id: asset.into(),
+            scope,
+        };
+        let held = auth(1, "a", Transfer);
+        assert!(held.permits(Fwd, &held, Fwd) && held.permits(Back, &held, Back));
+        assert!(!held.permits(Fwd, &held, Back) && !held.permits(Back, &held, Fwd));
+        let narrower = [auth(1, "a", Read), auth(1, "a", Use)];
+        let others = [auth(2, "a", Transfer), auth(1, "b", Transfer)];
+        for other in narrower.iter().chain(&others) {
+            assert!(!held.permits(Fwd, other, Fwd) && held.digest() != other.digest());
+        }
+        assert_eq!(hex::encode(held.digest()), GOLDEN);
     }
 }

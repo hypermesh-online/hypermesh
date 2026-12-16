@@ -803,6 +803,60 @@ impl WireSignedProof {
     }
 }
 
+/// Commitment (`hm:pos:op:v1`) to an operation and its inputs, made before execution.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct OperationCommitment(pub [u8; 32]);
+impl OperationCommitment {
+    /// Commit to the BLAKE3 hash of the inputs, then the operation name (sole variable field).
+    pub fn new(operation: &str, input_hash: &[u8; 32]) -> Self {
+        let mut h = blake3::Hasher::new();
+        h.update(b"hm:pos:op:v1").update(input_hash);
+        Self(*h.update(operation.as_bytes()).finalize().as_bytes())
+    }
+}
+
+/// Receipt after execution: `answered` binds operation and context; `output` hashes the result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ExecutionReceipt {
+    pub answered: [u8; 32],
+    pub output: [u8; 32],
+}
+impl ExecutionReceipt {
+    /// Receipt (`hm:pos:receipt:v1`) for `operation` executed under bilateral `context`.
+    pub fn new(operation: &OperationCommitment, context: &[u8; 32], output: [u8; 32]) -> Self {
+        let mut h = blake3::Hasher::new();
+        h.update(b"hm:pos:receipt:v1").update(&operation.0);
+        let answered = *h.update(context).finalize().as_bytes();
+        Self { answered, output }
+    }
+    /// True iff this receipt answers exactly `operation` under `context`.
+    pub fn answers(&self, operation: &OperationCommitment, context: &[u8; 32]) -> bool {
+        *self == Self::new(operation, context, self.output)
+    }
+}
+
+/// One exchange: presenter's [`StateProof::hash`], bilateral context, operation and receipt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ExchangeRecord {
+    pub presenter_proof: [u8; 32],
+    pub context: [u8; 32],
+    pub operation: OperationCommitment,
+    pub receipt: ExecutionReceipt,
+}
+impl ExchangeRecord {
+    /// Commitment (`hm:pos:exchange:v1`) over every field; fails unless the receipt answers.
+    pub fn commitment(&self) -> anyhow::Result<[u8; 32]> {
+        let answered = self.receipt.answers(&self.operation, &self.context);
+        anyhow::ensure!(answered, "receipt answers another operation or context");
+        let mut h = blake3::Hasher::new();
+        h.update(b"hm:pos:exchange:v1");
+        h.update(&self.presenter_proof).update(&self.context);
+        h.update(&self.operation.0).update(&self.receipt.answered);
+        h.update(&self.receipt.output);
+        Ok(*h.finalize().as_bytes())
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Validatable trait — interface only, TrustChain implements
 // ---------------------------------------------------------------------------
@@ -1031,6 +1085,34 @@ mod tests {
         // WHO must be bound — authorization, not a magnitude.
         pos.stake_proof.stake_holder_id = String::new();
         assert!(!pos.validate_with_requirements(&reqs));
+    }
+
+    #[test]
+    fn exchange_binds_golden_presenter_and_rejects_foreign_receipt() {
+        const PROOF: &str = "444fd604de5275626b465d2d21e1461b9160ff53980d1d7f8f1e5dfd834ebeb8";
+        const OPERATION: &str = "45c1cd9331e0081d995f86c0c8dc45c8c514a0aead04b8130c1eb59878abaad5";
+        const RECORD: &str = "71f337d2bd644b53fa9cbc7e2b637654b13e6c217542d590f824cad40be4945b";
+        let hash = StateProof::golden_for_testing().hash().expect("test: hash");
+        assert_eq!(hex::encode(hash), PROOF);
+        let op = OperationCommitment::new("read", &[1; 32]);
+        let other_op = OperationCommitment::new("use", &[1; 32]);
+        let (context, other_context) = ([2; 32], [3; 32]);
+        let receipt = ExecutionReceipt::new(&op, &context, [4; 32]);
+        let record = ExchangeRecord {
+            presenter_proof: hash,
+            context,
+            operation: op,
+            receipt,
+        };
+        let commitment = record.commitment().expect("test: receipt answers");
+        for (operation, context) in [(other_op, context), (op, other_context)] {
+            assert!(!receipt.answers(&operation, &context));
+            let mut foreign = record;
+            (foreign.operation, foreign.context) = (operation, context);
+            assert!(foreign.commitment().is_err());
+        }
+        assert_eq!(hex::encode(op.0), OPERATION);
+        assert_eq!(hex::encode(commitment), RECORD);
     }
 
     // --- WireSignedProof ---
