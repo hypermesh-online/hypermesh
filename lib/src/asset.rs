@@ -16,8 +16,9 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
+use super::proof::StateProof;
 use super::protocol::HardwareCapabilities;
-use super::types::{AssetAddress, AssetId, ContentHash};
+use super::types::{AssetAddress, AssetId, ContentHash, NodeId};
 
 // ---------------------------------------------------------------------------
 // Pillar 1: AssetKind — two-level classification
@@ -462,6 +463,29 @@ pub struct IdentityAssetRecord {
     pub registered_at: u64,
 }
 
+/// Logical asset identity, constant across content versions and locations.
+#[derive(Debug, Clone, Copy, Hash, Eq, PartialEq, Serialize, Deserialize)]
+pub struct LogicalAssetId(pub [u8; 32]);
+impl LogicalAssetId {
+    /// Derive (`hm:asset:logical:v1`) from the lineage root: origin network genesis
+    /// commitment, creator and the asset's genesis entry. Fails closed on any other entry.
+    pub fn derive(origin: &[u8; 32], creator: &NodeId, root: &StateProof) -> anyhow::Result<Self> {
+        anyhow::ensure!(root.is_asset_genesis(), "not an asset genesis entry");
+        let mut h = blake3::Hasher::new();
+        h.update(b"hm:asset:logical:v1").update(origin);
+        h.update(&creator.0).update(&root.hash()?);
+        Ok(Self(*h.finalize().as_bytes()))
+    }
+}
+
+/// One content version of a logical asset at one location.
+#[derive(Debug, Clone, Copy, Hash, Eq, PartialEq, Serialize, Deserialize)]
+pub struct AssetRef {
+    pub logical_id: LogicalAssetId,
+    pub version: ContentHash,
+    pub location: AssetAddress,
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -662,5 +686,30 @@ mod tests {
         assert!(!back.valid);
         assert_eq!(back.errors.len(), 1);
         assert_eq!(back.warnings.len(), 1);
+    }
+
+    #[test]
+    fn logical_id_stable_across_versions_and_bound_to_lineage_root() {
+        const GOLDEN: &str = "5838af6c6d2d2eb0508573f2ee3faced92c3484702cdbc92d63b745d3bf5c042";
+        let root = StateProof::golden_for_testing();
+        let derive = |n, c, e| LogicalAssetId::derive(&[n; 32], &NodeId([c; 32]), e).ok();
+        let id = derive(4, 5, &root).expect("test: genesis entry derives");
+        let at = |v: u8| AssetRef {
+            logical_id: id,
+            version: ContentHash([v; 32]),
+            location: AssetAddress::from_bytes([v; 16]),
+        };
+        let (a, b) = (at(1), at(2));
+        assert!(a.logical_id == b.logical_id && a.version != b.version && a.location != b.location);
+        let (mut next, mut other) = (root.clone(), root.clone());
+        next.asset_seq = 1;
+        other.work_proof.workload_id = "wl-2".into();
+        assert_eq!(derive(4, 5, &next), None);
+        for (net, creator, entry) in [(6, 5, &root), (4, 6, &root), (4, 5, &other)] {
+            assert_ne!(derive(net, creator, entry), Some(id));
+        }
+        let json = serde_json::to_string(&a).expect("test: serialize");
+        assert_eq!(serde_json::from_str::<AssetRef>(&json).ok(), Some(a));
+        assert_eq!(hex::encode(id.0), GOLDEN);
     }
 }

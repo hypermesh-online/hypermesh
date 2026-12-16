@@ -706,6 +706,18 @@ impl StateProof {
     pub fn default_for_testing() -> Self {
         Self::new_for_testing()
     }
+
+    /// Fully deterministic proof whose hash is pinned against the 494666a8 baseline.
+    #[cfg(test)]
+    pub(crate) fn golden_for_testing() -> Self {
+        let t = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let mut space = SpaceProof::new("node-alpha".into(), "/hypermesh/a".into(), 4096);
+        (space.total_size, space.file_hash, space.proof_timestamp) = (1024, "abcd".into(), t);
+        let stake = StakeProof::new_at("holder-a".into(), "node-alpha".into(), t);
+        let time = TimeProof::new_at(Duration::from_millis(150), t, 7);
+        let work = WorkProof::new_at("node-alpha".into(), "wl-1".into(), [0xAB; 32], t);
+        Self::new(stake, time, space, work)
+    }
 }
 
 impl fmt::Display for StateProof {

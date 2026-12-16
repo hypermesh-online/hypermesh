@@ -687,6 +687,46 @@ impl fmt::Display for AssetAddress {
     }
 }
 
+/// Founding record of a Network chain; the founder's Device genesis is referenced by hash only.
+#[derive(Debug, Clone, Copy, Hash, Eq, PartialEq, Serialize, Deserialize)]
+pub struct NetworkGenesis {
+    pub network_id: NetworkId,
+    pub founder: NodeId,
+    pub founder_device_genesis: ContentHash,
+    pub created_epoch: u64,
+}
+impl NetworkGenesis {
+    /// Deterministic commitment (`hm:net:genesis:v1`) over every field.
+    pub fn commitment(&self) -> [u8; 32] {
+        let mut h = blake3::Hasher::new();
+        h.update(b"hm:net:genesis:v1").update(&self.network_id.0);
+        h.update(&self.founder.0);
+        h.update(&self.founder_device_genesis.0);
+        h.update(&self.created_epoch.to_le_bytes());
+        *h.finalize().as_bytes()
+    }
+}
+
+/// Admission of a node, with its unchanged Device genesis hash, to one network's genesis.
+#[derive(Debug, Clone, Copy, Hash, Eq, PartialEq, Serialize, Deserialize)]
+pub struct NetworkMembership {
+    pub network_genesis: [u8; 32],
+    pub member: NodeId,
+    pub member_device_genesis: ContentHash,
+    pub admitted_epoch: u64,
+}
+impl NetworkMembership {
+    /// Deterministic commitment (`hm:net:member:v1`) over every field.
+    pub fn commitment(&self) -> [u8; 32] {
+        let mut h = blake3::Hasher::new();
+        h.update(b"hm:net:member:v1").update(&self.network_genesis);
+        h.update(&self.member.0);
+        h.update(&self.member_device_genesis.0);
+        h.update(&self.admitted_epoch.to_le_bytes());
+        *h.finalize().as_bytes()
+    }
+}
+
 // ===========================================================================
 // Identity and Proof Traits (API boundaries between crates)
 // ===========================================================================
@@ -1026,5 +1066,41 @@ mod tests {
         assert_eq!(PipelineStage::Encrypt.to_string(), "Encrypt");
         assert_eq!(PipelineStage::Shard.to_string(), "Shard");
         assert_eq!(PipelineStage::Distribute.to_string(), "Distribute");
+    }
+
+    #[test]
+    fn network_genesis_and_membership_commitments() {
+        const GENESIS: &str = "984599365ca0a3afbbd4629389e7e1411834194170223d9fba69b41ef820a9a9";
+        const MEMBER: &str = "6ad9bef473a72fa49e843070d778b99547c2bf404c5c2bade2747bd97e8d02a1";
+        let device = ContentHash([7; 32]);
+        let g1 = NetworkGenesis {
+            network_id: NetworkId([1; 16]),
+            founder: NodeId([1; 32]),
+            founder_device_genesis: ContentHash([2; 32]),
+            created_epoch: 10,
+        };
+        let mut g2 = g1;
+        g2.network_id.0[0] = 2;
+        let join = |g: &NetworkGenesis| NetworkMembership {
+            network_genesis: g.commitment(),
+            member: NodeId([3; 32]),
+            member_device_genesis: device,
+            admitted_epoch: 11,
+        };
+        let (m1, m2) = (join(&g1), join(&g2));
+        assert!(m1 != m2 && [m1, m2].iter().all(|m| m.member_device_genesis == device));
+        let subs: [fn(&mut NetworkGenesis, &mut NetworkMembership); 4] = [
+            |g, m| (g.network_id.0[0], m.network_genesis[0]) = (9, 9),
+            |g, m| (g.founder.0[0], m.member.0[0]) = (9, 9),
+            |g, m| (g.founder_device_genesis.0[0], m.member_device_genesis.0[0]) = (9, 9),
+            |g, m| (g.created_epoch, m.admitted_epoch) = (0, 0),
+        ];
+        for substitute in subs {
+            let (mut g, mut m) = (g1, m1);
+            substitute(&mut g, &mut m);
+            assert!(g.commitment() != g1.commitment() && m.commitment() != m1.commitment());
+        }
+        assert_eq!(hex::encode(g1.commitment()), GENESIS);
+        assert_eq!(hex::encode(m1.commitment()), MEMBER);
     }
 }
