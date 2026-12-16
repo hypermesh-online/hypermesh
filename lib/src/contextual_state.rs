@@ -3,9 +3,9 @@
 // See the LICENSE file in the repository root for full license text.
 
 //! Shared contextual Proof-of-State seam: canonical commitment, scoped grant digest, and capability tokens.
-use crate::authz::{Grant, GrantScope};
-use crate::proof::StateRequirements;
-use crate::types::{AssetId, NetworkId, NodeId};
+use crate::authz::{Direction, Grant, GrantScope};
+use crate::proof::{OperationCommitment, StateRequirements};
+use crate::types::{AssetAddress, AssetId, NetworkId, NodeId};
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 use std::{fmt, time::SystemTime};
@@ -57,6 +57,19 @@ pub struct TokenUseContext {
     pub session_id: [u8; 32],
     pub challenge: [u8; 32],
     pub epoch: u64,
+    pub direction: Direction,
+    pub bilateral: Option<[u8; 32]>,
+}
+
+/// Bilateral dimensions a [`ProofVerifyContext`] lacks; the peer is derived from `peer_pubkey`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct BilateralBinding {
+    pub local_node: NodeId,
+    pub peer_initiated: bool,
+    pub local_locality: AssetAddress,
+    pub peer_locality: AssetAddress,
+    pub network_genesis: [u8; 32],
+    pub operation: OperationCommitment,
 }
 
 /// Caller-supplied verification context for a contextual state proof.
@@ -64,7 +77,7 @@ pub struct TokenUseContext {
 /// Committed into `WorkProof::work_hash` (`expected_work_hash`): `peer_pubkey`,
 /// `session_id`, `challenge`, `epoch`, `network_id`, `legacy_scope`, `scope`, and
 /// `work_preimage`. Local verifier-side inputs (not hashed into `expected_work_hash`):
-/// `requirements` and `now`.
+/// `requirements` and `now`. Bound contexts add [`Self::bilateral_commitment`] under a v2 tag.
 #[derive(Clone, Debug)]
 pub struct ProofVerifyContext {
     pub session_id: [u8; 32],
@@ -77,21 +90,44 @@ pub struct ProofVerifyContext {
     pub work_preimage: Vec<u8>,
     pub requirements: StateRequirements,
     pub now: SystemTime,
+    pub direction: Direction,
+    pub bilateral: Option<BilateralBinding>,
 }
 impl ProofVerifyContext {
-    /// Extract the live `(network_id, session_id, challenge, epoch)` tuple for token consumption.
+    /// Extract the live token context: network, session, challenge, epoch, direction, binding.
     pub fn token_use_context(&self) -> TokenUseContext {
         TokenUseContext {
             network_id: self.network_id,
             session_id: self.session_id,
             challenge: self.challenge,
             epoch: self.epoch,
+            direction: self.direction,
+            bilateral: self.bilateral_commitment(),
         }
+    }
+    /// Bilateral commitment (`hm:pos:bilateral:v1`): initiator then responder identity and
+    /// locality, network, genesis, session, direction, challenge, epoch, operation and scope.
+    pub fn bilateral_commitment(&self) -> Option<[u8; 32]> {
+        let b = self.bilateral.as_ref()?;
+        let peer = NodeId::from_public_key(&self.peer_pubkey);
+        let (ids, places) = ([b.local_node, peer], [b.local_locality, b.peer_locality]);
+        let (i, r) = if b.peer_initiated { (1, 0) } else { (0, 1) };
+        let mut h = blake3::Hasher::new();
+        h.update(b"hm:pos:bilateral:v1").update(&ids[i].0);
+        h.update(&ids[r].0).update(places[i].as_bytes());
+        h.update(places[r].as_bytes()).update(&self.network_id.0);
+        h.update(&b.network_genesis).update(&self.session_id);
+        h.update(&[self.direction.code()]).update(&self.challenge);
+        h.update(&self.epoch.to_le_bytes()).update(&b.operation.0);
+        hash_scope(&mut h, &self.scope);
+        Some(*h.finalize().as_bytes())
     }
     /// Canonical length-prefixed BLAKE3 commitment over the committed context fields.
     pub fn expected_work_hash(&self) -> [u8; 32] {
+        let bilateral = self.bilateral_commitment();
+        let tag = bilateral.map_or(&b"hm:pos:commit:v1"[..], |_| b"hm:pos:commit:v2");
         let mut h = blake3::Hasher::new();
-        h.update(b"hm:pos:commit:v1")
+        h.update(tag)
             .update(&NodeId::from_public_key(&self.peer_pubkey).0);
         h.update(&self.session_id).update(&self.challenge);
         h.update(&self.epoch.to_le_bytes())
@@ -102,6 +138,7 @@ impl ProofVerifyContext {
         };
         hash_scope(&mut h, &self.scope);
         hash_bytes(&mut h, &self.work_preimage);
+        h.update(bilateral.as_slice().as_flattened()); // empty when unbound
         *h.finalize().as_bytes()
     }
 }
@@ -134,6 +171,8 @@ pub struct VerifiedStateToken {
     session_id: [u8; 32],
     challenge: [u8; 32],
     epoch: u64,
+    direction: Direction,
+    bilateral: Option<[u8; 32]>,
     tag: [u8; 32],
 }
 impl VerifiedStateToken {
@@ -190,6 +229,8 @@ impl VerifierKey {
             session_id: ctx.session_id,
             challenge: ctx.challenge,
             epoch: ctx.epoch,
+            direction: use_ctx.direction,
+            bilateral: use_ctx.bilateral,
             tag,
         }
     }
@@ -221,6 +262,8 @@ impl VerifierKey {
             || t.session_id != use_ctx.session_id
             || t.challenge != use_ctx.challenge
             || t.epoch != use_ctx.epoch
+            || t.direction != use_ctx.direction
+            || t.bilateral != use_ctx.bilateral
             || &t.scope != s
         {
             bail!("verified state token rejected for requested context/scope");
@@ -229,11 +272,13 @@ impl VerifierKey {
     }
     fn tag(&self, peer_id: &str, use_ctx: &TokenUseContext, s: &OperationScope) -> blake3::Hash {
         let mut h = blake3::Hasher::new_keyed(&self.secret);
-        h.update(b"hm:token:v1");
+        h.update(b"hm:token:v2");
         hash_bytes(&mut h, peer_id.as_bytes());
         h.update(&use_ctx.network_id.0);
         hash_scope(&mut h, s);
         h.update(&use_ctx.session_id).update(&use_ctx.challenge);
+        h.update(&[use_ctx.direction.code(), use_ctx.bilateral.is_some() as u8]);
+        h.update(&use_ctx.bilateral.unwrap_or_default());
         h.update(&use_ctx.epoch.to_le_bytes()).finalize()
     }
 }
@@ -275,6 +320,8 @@ mod tests {
             work_preimage: pre.to_vec(),
             requirements: StateRequirements::default(),
             now: SystemTime::UNIX_EPOCH,
+            direction: Direction::InitiatorToResponder,
+            bilateral: None,
         }
     }
     #[test]
@@ -345,6 +392,51 @@ mod tests {
             Some("p1")
         );
         assert!(ch_auth(&def, &u1).is_err());
+        Ok(())
+    }
+    fn bind(c: &mut ProofVerifyContext) -> &mut BilateralBinding {
+        c.bilateral.as_mut().expect("test: bound context")
+    }
+    #[test]
+    fn bilateral_binding_pinned_and_every_substitution_rejects() -> Result<()> {
+        const V1_ASSET: &str = "bc69901735195d37be691f8360b6e8bea690e699a6d4440a4a3d1818114cfae0";
+        const BILATERAL: &str = "0f48628b2bbda333b5deb72c60dd74a8ebb5370a8a68f18fc447f90f04d9b051";
+        const V2_BOUND: &str = "491cf9f5ef316431e1dd02e7de7dd9f9398e2c1dd266b3a082d96456f8f930c8";
+        let mut base = ctx(NetworkId([9; 16]), Asset("a".into(), Read), b"p1");
+        assert_eq!(hex::encode(base.expected_work_hash()), V1_ASSET);
+        base.bilateral = Some(BilateralBinding {
+            local_node: NodeId([5; 32]),
+            peer_initiated: true,
+            local_locality: AssetAddress::from_bytes([1; 16]),
+            peer_locality: AssetAddress::from_bytes([2; 16]),
+            network_genesis: [6; 32],
+            operation: OperationCommitment::new("read", &[3; 32]),
+        });
+        let (c0, w0) = (base.bilateral_commitment(), base.expected_work_hash());
+        assert_eq!(c0.map(hex::encode).as_deref(), Some(BILATERAL));
+        assert_eq!(hex::encode(w0), V2_BOUND);
+        let subs: [fn(&mut ProofVerifyContext); 10] = [
+            |c| bind(c).peer_initiated = false,
+            |c| c.peer_pubkey = b"pk-z".to_vec(),
+            |c| bind(c).peer_locality = AssetAddress::from_bytes([0; 16]),
+            |c| c.direction = c.direction.reverse(),
+            |c| c.network_id.0[0] ^= 1,
+            |c| bind(c).network_genesis[0] ^= 1,
+            |c| c.session_id[0] ^= 1,
+            |c| c.scope = Asset("b".into(), Read),
+            |c| bind(c).operation.0[0] ^= 1,
+            |c| c.epoch += 1,
+        ];
+        let k = VerifierKey::generate()?;
+        for substitute in subs {
+            let mut c = base.clone();
+            substitute(&mut c);
+            assert!(c.bilateral_commitment() != c0 && c.expected_work_hash() != w0);
+            let token = k.mint("p".into(), &base);
+            assert!(k.auth(token, &c.token_use_context(), &c.scope).is_err());
+        }
+        let token = k.mint("p".into(), &base);
+        assert_eq!(k.auth(token, &base.token_use_context(), &base.scope)?, "p");
         Ok(())
     }
     #[test]

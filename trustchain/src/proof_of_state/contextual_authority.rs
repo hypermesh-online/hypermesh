@@ -175,6 +175,8 @@ mod tests {
                 work_preimage: b"w".to_vec(),
                 requirements: StateRequirements::default(),
                 now: SystemTime::UNIX_EPOCH + Duration::from_secs(secs),
+                direction: hypermesh_lib::authz::Direction::InitiatorToResponder,
+                bilateral: None,
             }
         }
         fn ok(&self, a: &TrustedStaticAuthority, n: NetworkId, s: OperationScope, t: u64) -> bool {
