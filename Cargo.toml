@@ -178,7 +178,6 @@ rustls = { workspace = true }
 socket2 = { workspace = true }
 bytes = { workspace = true }
 stoq = { path = "stoq" }  # Local STOQ protocol implementation
-caesar = { path = "caesar" }  # Local Caesar economic system
 
 # HTTP/3 Bridge for browser compatibility
 # h3 = ... # REMOVED: Never used, STOQ-only transport

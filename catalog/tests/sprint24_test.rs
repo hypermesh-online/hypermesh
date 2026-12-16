@@ -263,7 +263,7 @@ async fn search_version_count_affects_scoring() {
 // Track 2 -- Contribution Rewards (8 tests)
 // ============================================================================
 
-use caesar::upi::EgressAdapter;
+use caesar_sdk::EgressAdapter;
 use catalog::settlement::{
     CatalogRewardAdapter, ContributionMetrics, ContributionTracker, RewardService,
 };

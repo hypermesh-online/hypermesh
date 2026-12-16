@@ -20,8 +20,7 @@ trustchain = { path = "../trustchain", default-features = false }
 # STOQ transport layer for P2P communication
 stoq = { path = "../stoq" }
 
-# Caesar EVP integration for asset transactions
-caesar = { path = "../caesar" }
+caesar-sdk = { path = "../caesar-sdk" }
 
 # Core async runtime
 tokio = { workspace = true }

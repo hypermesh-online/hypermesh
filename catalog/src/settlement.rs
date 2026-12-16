@@ -24,7 +24,7 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::{debug, info};
 
-use caesar::upi::{EgressAdapter, SettlementFinality, SettlementReceipt, UpiError};
+use caesar_sdk::{EgressAdapter, SettlementFinality, SettlementReceipt, UpiError};
 use hypermesh_lib::{GoldGrams, NodeId};
 
 // ---------------------------------------------------------------------------

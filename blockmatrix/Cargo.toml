@@ -203,7 +203,7 @@ ctor = "0.2"  # Test initialization functions
 trustchain = { path = "../trustchain", default-features = false, features = ["ca", "ct", "dns", "proof-of-state", "localhost-testing"] }
 
 [features]
-default = ["proof-of-state", "assets", "intelligence", "caesar"]
+default = ["proof-of-state", "assets", "intelligence"]
 proof-of-state = []
 assets = []
 multi-node = []
