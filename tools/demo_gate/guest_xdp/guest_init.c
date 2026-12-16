@@ -5,6 +5,7 @@
 #include <bpf/libbpf.h>
 #include <errno.h>
 #include <linux/if_link.h>
+#include <linux/if_xdp.h>
 #include <net/if.h>
 #include <stdio.h>
 #include <string.h>
@@ -22,8 +23,10 @@
 #define MX 2147483647
 #define MN (-MX - 1)
 static int tx, bind_fd, boot_fd, stats_fd, pos_fd, policy_fd, failures;
+static int route_fd, xstats_fd, xsk_fd, filter_fd;
 static const unsigned char SID_A[32] = {0xA1}, SID_B[32] = {0xB2}, COMMIT[32] = {0xC3};
 static const unsigned char DSTOPTS[8] = { 0, 0, 1, 4 }; /* destination-options header, PadN only */
+static const unsigned char MATRIX[16] = { 0x48, 0x4D, 3, 13, 0, 0, 0x80, 0x3F }; /* MATRIX header at x = 1.0f */
 static const struct in6_addr V4_LOOPBACK = { .s6_addr = { [10] = 0xFF, [11] = 0xFF, [12] = 127, [15] = 1 } };
 
 /* {x_re, x_im, x_sigma, y_re, y_im, equilibrium}, generated from the authorities, not hm_binding.h:
@@ -45,9 +48,10 @@ static const struct vec VECS[] = {
 
 /* y(A,1) = (3,-4), y(A,2) = (6,-8); budget -1 leaves the bootstrap budget as is (unset until BOOTSTRAP).
  * (4,3) collides with, not conjugates, (3,4). DROPS: magnitude, sign, stale epoch, no claim; a control. */
-enum { REFERENCE, BOUNDARY, COLLISION, DROPS, BOOTSTRAP, SESSION, DIRECTION, ITEMS };
+enum { REFERENCE, BOUNDARY, COLLISION, DROPS, BOOTSTRAP, SESSION, DIRECTION, LOOKUP, FORWARD, DISPATCH, ITEMS };
 static const char *const NAMES[ITEMS] = { "reference_vectors", "arithmetic_boundaries", "equilibrium_collision",
-    "unauthorized_drops", "bounded_bootstrap", "session_separation", "direction_separation" };
+    "unauthorized_drops", "bounded_bootstrap", "session_separation", "direction_separation", "failed_lookup",
+    "bootstrap_no_forward", "bootstrap_no_dispatch" };
 static int bad[ITEMS], rows[ITEMS], delivered[ITEMS];
 struct pkt { int item; const unsigned char *sid; int dir, re, im, sig, ep, budget, delivered, ctr; };
 #define A1(re, im, sig, ep) SID_A, 1, re, im, sig, ep
@@ -56,9 +60,10 @@ enum { EQ = HM_CTR_EQUILIBRIUM, ADMIT = HM_CTR_BOOTSTRAP_ADMIT, DEV = HM_CTR_DEV
 static const struct pkt PKTS[] = {
     {COLLISION, A1(4, 3, 1, 42), -1, 1, EQ}, {DROPS, A1(3, 5, 1, 42), -1, 0, DEV}, {DROPS, A1(3, -4, -1, 42), -1, 0, DEV},
     {DROPS, A1(3, 4, 1, 43), -1, 0, HM_CTR_CONTEXT}, {DROPS, NO_CLAIM, -1, 0, DENY}, {DROPS, A1(3, 4, 1, 42), -1, 1, EQ},
-    {BOOTSTRAP, NO_CLAIM, 3, 1, ADMIT}, {BOOTSTRAP, NO_CLAIM, -1, 1, ADMIT}, {BOOTSTRAP, SID_B, 1, 3, 4, 1, 42, -1, 1, ADMIT},
-    {BOOTSTRAP, NO_CLAIM, -1, 0, DENY}, {BOOTSTRAP, SID_B, 1, 3, 4, 1, 42, -1, 0, DENY},
-    {SESSION, A1(3, 4, 1, 42), 0, 1, EQ}, {SESSION, SID_B, 1, 3, 4, 1, 42, -1, 0, DENY},
+    {BOOTSTRAP, NO_CLAIM, 3, 1, ADMIT}, {BOOTSTRAP, NO_CLAIM, -1, 1, ADMIT}, {BOOTSTRAP, NO_CLAIM, -1, 1, ADMIT},
+    {BOOTSTRAP, NO_CLAIM, -1, 0, DENY}, {LOOKUP, SID_B, 1, 3, 4, 1, 42, 1, 0, HM_CTR_CONTEXT},
+    {LOOKUP, NO_CLAIM, -1, 1, ADMIT}, {LOOKUP, SID_B, 1, 3, 4, 1, 42, -1, 0, HM_CTR_CONTEXT},
+    {SESSION, A1(3, 4, 1, 42), 0, 1, EQ}, {SESSION, SID_B, 1, 3, 4, 1, 42, -1, 0, HM_CTR_CONTEXT},
     {DIRECTION, SID_A, 2, 3, 4, 1, 42, -1, 0, DEV}, {DIRECTION, SID_A, 2, 6, 8, 1, 42, -1, 1, EQ},
     {DIRECTION, A1(6, 8, 1, 42), -1, 0, DEV}};
 
@@ -73,6 +78,17 @@ static int loopback_up(void) {
     int result = rc ? -errno : 0;
     close(fd);
     return result;
+}
+
+/* AF_XDP copy-mode socket on lo queue 0 with no fill buffers: a packet redirected to it counts in rx_dropped. */
+static int xsk_open(void) {
+    static unsigned char umem[4 * 4096] __attribute__((aligned(4096)));
+    struct xdp_umem_reg reg = { .addr = (__u64)(unsigned long)umem, .len = sizeof(umem), .chunk_size = 4096 };
+    struct sockaddr_xdp at = { .sxdp_family = AF_XDP, .sxdp_ifindex = if_nametoindex("lo"), .sxdp_flags = XDP_COPY };
+    int n = 64, fd = socket(AF_XDP, SOCK_RAW, 0);
+    return fd < 0 || setsockopt(fd, SOL_XDP, XDP_UMEM_REG, &reg, sizeof(reg)) || setsockopt(fd, SOL_XDP, XDP_RX_RING, &n, 4) ||
+           setsockopt(fd, SOL_XDP, XDP_UMEM_FILL_RING, &n, 4) || setsockopt(fd, SOL_XDP, XDP_UMEM_COMPLETION_RING, &n, 4) ||
+           bind(fd, (struct sockaddr *)&at, sizeof(at)) ? (n = -errno, close(fd), n) : fd;
 }
 
 static int receiver(const struct in6_addr *ip, unsigned short port) {
@@ -116,13 +132,18 @@ static int state(int put, const unsigned char *sid, __u32 dir, struct hm_binding
 }
 
 /* Sum each per-CPU gate counter; ~0 marks a failed read. */
+enum { RDR = HM_CTR_COUNT, SPENT, NS }; /* then stats_map packets_redirected and hm_bootstrap.spent */
 static void snap(__u64 *out) {
     __u64 v[64];
+    __u64 x[256]; /* stats_map: struct xdp_stats per CPU */
     int cpus = libbpf_num_possible_cpus();
     for (__u32 i = 0; i < HM_CTR_COUNT; i++) {
         out[i] = cpus < 1 || cpus > 64 || bpf_map_lookup_elem(stats_fd, &i, v) ? ~0ULL : 0;
         for (int c = 0; c < cpus && out[i] != ~0ULL; c++) out[i] += v[c];
     }
+    out[RDR] = cpus < 1 || cpus > 64 || bpf_map_lookup_elem(xstats_fd, &(__u32){0}, x) ? ~0ULL : 0;
+    for (int c = 0; c < cpus && out[RDR] != ~0ULL; c++) out[RDR] += x[c * 4 + 2]; /* packets_redirected */
+    failures += out[RDR] == ~0ULL || bpf_map_lookup_elem(boot_fd, &(__u32){0}, x), out[SPENT] = x[1];
 }
 
 static int count_keys(int fd) {
@@ -157,17 +178,20 @@ static int split_chain(int rx, unsigned short port) {
 /* One real packet to [::1]:9292: require its delivery outcome and exactly one tick of its counter. */
 static void row(int rx, const struct pkt *p, int tag, int shape) { /* 1: dest-opts header, 2: fragmented */
     unsigned char b[3000] = { 0 };
-    __u64 c0[HM_CTR_COUNT], c1[HM_CTR_COUNT], moved = 0;
+    __u64 c0[NS], c1[NS], moved = 0;
     size_t len = p->sid ? claim(b, p->sid, p->dir, p->re, p->im, p->sig, p->ep, tag)
                         : (size_t)snprintf((char *)b, sizeof(b), "no-claim-%d", tag);
     len = shape == 2 ? sizeof(b) : len;
+    if (shape == 3) memcpy(b, MATRIX, 16), b[16] = tag, len = 17; /* 3: claimless MATRIX header, hop count = tag */
     snap(c0);
     int got = setsockopt(tx, IPPROTO_IPV6, IPV6_DSTOPTS, DSTOPTS, shape == 1 ? 8 : 0) ? -errno
               : deliver(rx, &in6addr_loopback, 9292, b, len);
     snap(c1);
     for (int c = 0; c < HM_CTR_COUNT; c++) moved += D(c);
-    int good = got == p->delivered && D(p->ctr) == 1 && moved == 1;
-    printf("GUEST: packet item=%s row=%d delivered=%d expect_counter=%d ok=%d\n", NAMES[p->item], tag, got, p->ctr, good);
+    int good = got == p->delivered && D(p->ctr) == 1 && moved == 1 && D(SPENT) == (p->ctr == ADMIT) &&
+               D(RDR) == (p->ctr == EQ && !p->delivered); /* equilibrium is undelivered only when redirected */
+    printf("GUEST: packet item=%s row=%d delivered=%d expect_counter=%d moved=%llu redirected=%llu spent=%llu ok=%d\n",
+           NAMES[p->item], tag, got, p->ctr, moved, D(RDR), D(SPENT), good);
     bad[p->item] += !good, rows[p->item]++, delivered[p->item] += got == 1;
 }
 
@@ -186,18 +210,32 @@ static void packet_items(int rx, int rx9293, int rx4) {
         struct hm_bootstrap budget = { .budget = PKTS[i].budget };
         __u32 zero = 0;
         if (PKTS[i].budget >= 0) set |= bpf_map_update_elem(boot_fd, &zero, &budget, BPF_ANY);
-        row(rx, &PKTS[i], NVEC + i, 0);
+        row(rx, &PKTS[i], 2 * NVEC + i, 0); /* clear of the tags below */
     }
     row(rx, &PKTS[4], NVEC + 16, 1); /* DROPS no claim and claim again with a destination-options */
     row(rx, &PKTS[5], NVEC + 17, 1); /* header, then no claim as 3000 bytes fragmented at MTU 1280 */
     row(rx, &PKTS[4], NVEC + 18, 2);
-    __u64 c0[HM_CTR_COUNT], c1[HM_CTR_COUNT];
+    __u64 c0[NS], c1[NS];
     snap(c0);
     int split = split_chain(rx, 9292), split9293 = split_chain(rx9293, 9293); /* dropped whatever the port */
     snap(c1);
     printf("GUEST: packet item=unauthorized_drops split_chain_9292=%d split_chain_9293=%d gate_counters_unchanged=%d\n",
            split, split9293, !memcmp(c0, c1, sizeof(c0)));
     bad[DROPS] += split || split9293 || memcmp(c0, c1, sizeof(c0)), rows[DROPS] += 2;
+    unsigned char filter[32] = { [15] = 1, [31] = 1 }; /* filter_map (::1, ::1) */
+    __u32 zero = 0, route[2] = { 1, 1 }, redirect = 3; /* routing_map: egress lo, active; filter action 3 */
+    struct hm_bootstrap one = { .budget = 1 };
+    bad[FORWARD] += bpf_map_update_elem(route_fd, MATRIX + 4, route, 0) || bpf_map_update_elem(boot_fd, &zero, &one, 0);
+    row(rx, &(struct pkt){ FORWARD, NO_CLAIM, 1, 1, ADMIT }, NVEC + 19, 3);
+    int xsk = xsk_open();
+    bad[DISPATCH] += xsk < 0 || bpf_map_update_elem(xsk_fd, &zero, &xsk, 0) ||
+                     bpf_map_update_elem(filter_fd, filter, &redirect, 0) || bpf_map_update_elem(boot_fd, &zero, &one, 0);
+    row(rx, &(struct pkt){ DISPATCH, NO_CLAIM, 1, 1, ADMIT }, NVEC + 20, 0);
+    row(rx, &(struct pkt){ DISPATCH, A1(3, 4, 1, 42), -1, 0, EQ }, NVEC + 21, 0); /* control: equilibrium redirects */
+    struct xdp_statistics xst = { 0 };
+    bad[DISPATCH] += getsockopt(xsk, SOL_XDP, XDP_STATISTICS, &xst, &(socklen_t){ sizeof(xst) }) || xst.rx_dropped != 1 ||
+                     bpf_map_delete_elem(xsk_fd, &zero) || bpf_map_delete_elem(filter_fd, filter) || close(xsk);
+    printf("GUEST: packet item=bootstrap_no_dispatch xsk=%d xsk_rx_dropped=%llu\n", xsk, xst.rx_dropped);
     int same = !set && !state(0, SID_A, 1, &after[0]) && !state(0, SID_A, 2, &after[1]) &&
                !memcmp(y, after, sizeof(y)) && count_keys(bind_fd) == 2;
     int pos = count_keys(pos_fd), policy = count_keys(policy_fd);
@@ -249,6 +287,7 @@ static int run_trial(void) {
 #define MAP_FD(name) bpf_map__fd(bpf_object__find_map_by_name(obj, name))
     bind_fd = MAP_FD(HM_MAP_BINDING), boot_fd = MAP_FD(HM_MAP_BOOTSTRAP), stats_fd = MAP_FD(HM_MAP_STATS);
     pos_fd = MAP_FD("pos_header_map"), policy_fd = MAP_FD("policy_map");
+    route_fd = MAP_FD("routing_map"), xstats_fd = MAP_FD("stats_map"), xsk_fd = MAP_FD("xsk_map"), filter_fd = MAP_FD("filter_map");
     if (!prog || (bind_fd | boot_fd | stats_fd | pos_fd | policy_fd) < 0) { result = -ENOENT; goto cleanup; }
     result = bpf_obj_get_info_by_fd(bpf_program__fd(prog), &info, &len);
     if (result) goto cleanup;

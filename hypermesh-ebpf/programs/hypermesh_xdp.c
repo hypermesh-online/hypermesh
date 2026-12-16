@@ -29,6 +29,7 @@
 //   bootstrap budget. Later legacy IP-keyed checks can only drop. UDP is
 //   found through up to 8 IPv6 extension headers; a longer chain, or a first
 //   fragment cut before its UDP header (RFC 8200 4.5), is dropped.
+//   A bootstrap admission only ever reaches the local stack: never XDP_TX or a redirect.
 //
 // Capabilities:
 //   - IPv6-only QUIC/UDP filtering on HYPERMESH_PORT (9292)
@@ -518,7 +519,7 @@ static __always_inline __u32 hm_binding_gate(void *payload, void *data_end)
     key.direction = claim.direction;
     struct hm_binding_value *y = bpf_map_lookup_elem(&hm_binding_map, &key);
     if (!y)
-        return hm_bootstrap_take();
+        return HM_CTR_CONTEXT; /* a claim without its binding is not first contact */
     if (bpf_be64_to_cpu(claim.epoch) != y->epoch)
         return HM_CTR_CONTEXT;
     if (hm_equilibrium_mismatch((__s32)bpf_ntohl(claim.re), (__s32)bpf_ntohl(claim.im),
@@ -751,7 +752,7 @@ int hypermesh_xdp_filter(struct xdp_md *ctx)
                                  sizeof(struct hmesh_matrix_header));
                 struct route_value *rv =
                     bpf_map_lookup_elem(&routing_map, rmh.position);
-                if (rv && rv->active) {
+                if (rv && rv->active && gate == HM_CTR_EQUILIBRIUM) {
                     stats->packets_redirected++;
                     return XDP_TX;
                 }
@@ -767,7 +768,7 @@ int hypermesh_xdp_filter(struct xdp_md *ctx)
      * -------------------------------------------------------- */
     __u32 queue_idx = ctx->rx_queue_index;
     __u32 *xsk_entry = bpf_map_lookup_elem(&xsk_map, &queue_idx);
-    if (xsk_entry) {
+    if (xsk_entry && gate == HM_CTR_EQUILIBRIUM) { /* first contact: local stack only */
         stats->packets_redirected++;
         return bpf_redirect_map(&xsk_map, queue_idx, XDP_PASS);
     }
@@ -792,6 +793,8 @@ int hypermesh_xdp_filter(struct xdp_md *ctx)
                 stats->packets_dropped++;
                 return XDP_DROP;
             case 3: /* REDIRECT to AF_XDP */
+                if (gate != HM_CTR_EQUILIBRIUM)
+                    break; /* first contact: local stack only */
                 stats->packets_redirected++;
                 return bpf_redirect_map(&xsk_map, ctx->rx_queue_index, XDP_PASS);
             default:

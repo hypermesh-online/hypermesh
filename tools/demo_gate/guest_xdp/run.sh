@@ -78,7 +78,8 @@ if ! grep -Fq 'GUEST: detach=0 post_query=0 post_id=0' "$out/qemu.stdout"; then
     echo "guest detach not confirmed; see $out" >&2; exit 1
 fi
 for item in kernel_load reference_vectors arithmetic_boundaries equilibrium_collision unauthorized_drops \
-    bounded_bootstrap session_separation direction_separation control_traffic detach; do
+    bounded_bootstrap session_separation direction_separation failed_lookup bootstrap_no_forward bootstrap_no_dispatch \
+    control_traffic detach; do
     grep -Fq "GUEST: item=$item pass=1 " "$out/qemu.stdout" || { echo "item $item failed; see $out" >&2; exit 1; }
 done
 printf 'guest_result=PASS\n' >> "$out/manifest.txt"

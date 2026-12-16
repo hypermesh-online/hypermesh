@@ -22,12 +22,13 @@ raw logs stay in a mode-0700 SSD directory printed as `evidence=...`; nothing
 is written to the host kernel or tracked source tree by the run.
 
 Pass requires each `GUEST: item=<name> pass=1` line listed in `run.sh`: 37
-authority-pinned vectors and 19 scenario packets on 9292 (three behind a
+authority-pinned vectors and 24 scenario packets on 9292 (three behind a
 destination-options header or fragmented, with lo MTU 1280) delivered or dropped
 as expected, each moving exactly its gate counter; a raw fragment pair whose
 first fragment ends inside its extension chain, to 9292 and to 9293, never
 delivered and moving no counter; 9293 (plain, destination options, fragmented)
 and IPv4 controls; `post_id=0`.
+Each also moves `hm_bootstrap.spent` only on admission and `packets_redirected` only for equilibrium: a claim with no binding drops as CONTEXT, and a bootstrap admission reaches only the local stack despite an active matrix route, an AF_XDP socket in `xsk_map` and a REDIRECT rule.
 Exit is nonzero on any setup, QEMU, guest or item failure. A pass establishes this narrow guest
 kernel prerequisite only; it does **not** establish production STOQ/eBPF usage,
 PoS/Catalog authorization, transfer-linked counters, two-node functionality,
