@@ -125,7 +125,6 @@ clap = { version = "4.5", features = ["derive", "env"] }
 
 # Storage (BlockMatrix Asset-based, no traditional databases)
 # sled = "0.34"  # REMOVED: Zero usage in source code, unmaintained since 2021
-redis = { version = "0.25", features = ["tokio-comp", "connection-manager"] }  # For caching only
 
 # Testing
 criterion = { version = "0.5", features = ["async_tokio", "html_reports"] }

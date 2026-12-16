@@ -27,9 +27,6 @@ async-trait = { workspace = true }
 # tower = ... # REMOVED: STOQ-only transport (HTTP middleware)
 # tower-http = ... # REMOVED: STOQ-only transport
 
-# Storage (using BlockMatrix assets, not traditional databases)
-redis = { workspace = true }  # For caching only
-
 # Serialization
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -81,9 +78,8 @@ bytes = { workspace = true }
 
 [features]
 default = ["production"]
-production = ["redis-cache"]
+production = []
 development = []
-redis-cache = []
 hypermesh = []
 ngauge = ["dep:ngauge"]
 ethereum = ["dep:ethers", "dep:primitive-types"]
