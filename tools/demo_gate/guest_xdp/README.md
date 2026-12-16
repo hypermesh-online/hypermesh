@@ -22,8 +22,10 @@ raw logs stay in a mode-0700 SSD directory printed as `evidence=...`; nothing
 is written to the host kernel or tracked source tree by the run.
 
 Pass requires each `GUEST: item=<name> pass=1` line listed in `run.sh`: 37
-authority-pinned vectors and 16 scenario packets on 9292 delivered or dropped as
-expected, each moving exactly its gate counter; 9293/IPv4 controls; `post_id=0`.
+authority-pinned vectors and 19 scenario packets on 9292 (three behind a
+destination-options header or fragmented, with lo MTU 1280) delivered or dropped
+as expected, each moving exactly its gate counter; 9293 (plain, destination
+options, fragmented) and IPv4 controls; `post_id=0`.
 Exit is nonzero on any setup, QEMU, guest or item failure. A pass establishes this narrow guest
 kernel prerequisite only; it does **not** establish production STOQ/eBPF usage,
 PoS/Catalog authorization, transfer-linked counters, two-node functionality,

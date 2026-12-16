@@ -23,6 +23,7 @@
 #define MN (-MX - 1)
 static int tx, bind_fd, boot_fd, stats_fd, pos_fd, policy_fd, failures;
 static const unsigned char SID_A[32] = {0xA1}, SID_B[32] = {0xB2}, COMMIT[32] = {0xC3};
+static const unsigned char DSTOPTS[8] = { 0, 0, 1, 4 }; /* destination-options header, PadN only */
 static const struct in6_addr V4_LOOPBACK = { .s6_addr = { [10] = 0xFF, [11] = 0xFF, [12] = 127, [15] = 1 } };
 
 /* {x_re, x_im, x_sigma, y_re, y_im, equilibrium}, generated from the authorities, not hm_binding.h:
@@ -68,6 +69,7 @@ static int loopback_up(void) {
     strcpy(iface.ifr_name, "lo");
     int rc = ioctl(fd, SIOCGIFFLAGS, &iface);
     if (!rc) { iface.ifr_flags |= IFF_UP; rc = ioctl(fd, SIOCSIFFLAGS, &iface); }
+    if (!rc) { iface.ifr_mtu = 1280; rc = ioctl(fd, SIOCSIFMTU, &iface); } /* IPv6 minimum: UDP fragments */
     int result = rc ? -errno : 0;
     close(fd);
     return result;
@@ -91,7 +93,7 @@ static int receiver(const struct in6_addr *ip, unsigned short port) {
 /* Real packet over the attached loopback: 1 delivered intact, 0 not, <0 error. */
 static int deliver(int rx, const struct in6_addr *ip, unsigned short port, const void *buf, size_t len) {
     struct sockaddr_in6 dst = { .sin6_family = AF_INET6, .sin6_port = htons(port), .sin6_addr = *ip };
-    unsigned char got[128];
+    unsigned char got[3072];
     if (sendto(tx, buf, len, 0, (struct sockaddr *)&dst, sizeof(dst)) != (ssize_t)len) return -EIO;
     ssize_t n = recv(rx, got, sizeof(got), 0);
     return n < 0 ? (errno == EAGAIN ? 0 : -errno) : (n == (ssize_t)len && !memcmp(got, buf, len) ? 1 : -EIO);
@@ -131,13 +133,15 @@ static int count_keys(int fd) {
 }
 
 /* One real packet to [::1]:9292: require its delivery outcome and exactly one tick of its counter. */
-static void row(int rx, const struct pkt *p, int tag) {
-    unsigned char b[96];
+static void row(int rx, const struct pkt *p, int tag, int shape) { /* 1: dest-opts header, 2: fragmented */
+    unsigned char b[3000] = { 0 };
     __u64 c0[HM_CTR_COUNT], c1[HM_CTR_COUNT], moved = 0;
     size_t len = p->sid ? claim(b, p->sid, p->dir, p->re, p->im, p->sig, p->ep, tag)
                         : (size_t)snprintf((char *)b, sizeof(b), "no-claim-%d", tag);
+    len = shape == 2 ? sizeof(b) : len;
     snap(c0);
-    int got = deliver(rx, &in6addr_loopback, 9292, b, len);
+    int got = setsockopt(tx, IPPROTO_IPV6, IPV6_DSTOPTS, DSTOPTS, shape == 1 ? 8 : 0) ? -errno
+              : deliver(rx, &in6addr_loopback, 9292, b, len);
     snap(c1);
     for (int c = 0; c < HM_CTR_COUNT; c++) moved += D(c);
     int good = got == p->delivered && D(p->ctr) == 1 && moved == 1;
@@ -152,7 +156,7 @@ static void packet_items(int rx, int rx9293, int rx4) {
         struct pkt p = { i < NVEC - 12 ? REFERENCE : BOUNDARY, A1(v->xre, v->xim, v->xsig, 42), -1, v->ok, v->ok ? EQ : DEV };
         struct hm_binding_value expect = { .epoch = 42, .re = v->yre, .im = v->yim };
         bad[p.item] += state(1, SID_A, 1, &expect) || hm_equilibrium_mismatch(v->xre, v->xim, v->xsig, v->yre, v->yim) == v->ok;
-        row(rx, &p, i);
+        row(rx, &p, i, 0);
     }
     int set = state(1, SID_A, 1, &y[0]) || state(1, SID_A, 2, &y[1]) || state(0, SID_A, 1, &y[0]) ||
               state(0, SID_A, 2, &y[1]);
@@ -160,22 +164,28 @@ static void packet_items(int rx, int rx9293, int rx4) {
         struct hm_bootstrap budget = { .budget = PKTS[i].budget };
         __u32 zero = 0;
         if (PKTS[i].budget >= 0) set |= bpf_map_update_elem(boot_fd, &zero, &budget, BPF_ANY);
-        row(rx, &PKTS[i], NVEC + i);
+        row(rx, &PKTS[i], NVEC + i, 0);
     }
+    row(rx, &PKTS[4], NVEC + 16, 1); /* DROPS no claim and claim again with a destination-options */
+    row(rx, &PKTS[5], NVEC + 17, 1); /* header, then no claim as 3000 bytes fragmented at MTU 1280 */
+    row(rx, &PKTS[4], NVEC + 18, 2);
     int same = !set && !state(0, SID_A, 1, &after[0]) && !state(0, SID_A, 2, &after[1]) &&
                !memcmp(y, after, sizeof(y)) && count_keys(bind_fd) == 2;
     int pos = count_keys(pos_fd), policy = count_keys(policy_fd);
     for (int i = 0; i < ITEMS; i++)
         ITEM(NAMES[i], !bad[i] && same && !pos && !policy, "rows=%d delivered=%d failed=%d binding_unchanged=%d "
              "pos_header_entries=%d policy_entries=%d", rows[i], delivered[i], bad[i], same, pos, policy);
-    unsigned char b[96];
+    unsigned char b[3000] = { 0 };
     __u64 c0[HM_CTR_COUNT], c1[HM_CTR_COUNT];
     size_t len = claim(b, SID_A, 1, 3, 5, 1, 42, 0); /* a claim the gate would drop on 9292 */
     snap(c0);
     int p9293 = deliver(rx9293, &in6addr_loopback, 9293, b, len), v4 = deliver(rx4, &V4_LOOPBACK, 9292, b, len);
+    int opt = !setsockopt(tx, IPPROTO_IPV6, IPV6_DSTOPTS, DSTOPTS, 8) && deliver(rx9293, &in6addr_loopback, 9293, b, len) == 1;
+    int frag = !setsockopt(tx, IPPROTO_IPV6, IPV6_DSTOPTS, NULL, 0) && deliver(rx9293, &in6addr_loopback, 9293, b, 3000) == 1;
     snap(c1);
-    ITEM("control_traffic", p9293 == 1 && v4 == 1 && !memcmp(c0, c1, sizeof(c0)), "ipv6_udp9293=%d ipv4_udp9292=%d "
-         "gate_counters_unchanged=%d", p9293, v4, !memcmp(c0, c1, sizeof(c0)));
+    ITEM("control_traffic", p9293 == 1 && v4 == 1 && opt && frag && !memcmp(c0, c1, sizeof(c0)), "ipv6_udp9293=%d "
+         "ipv4_udp9292=%d dstopts_9293=%d fragmented_9293=%d gate_counters_unchanged=%d", p9293, v4, opt, frag,
+         !memcmp(c0, c1, sizeof(c0)));
 }
 
 static int detach_checked(int ifindex) {
