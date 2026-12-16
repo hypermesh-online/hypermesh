@@ -16,8 +16,50 @@
 #include <unistd.h>
 #include "hm_binding.h"
 
-struct conn_key { unsigned char src[16], dst[16]; __u32 sport, dport; };
-struct conn_info { __u64 packets, bytes, last_seen; };
+#define ITEM(name, ok, fmt, ...) do { int ok_ = (ok); failures += !ok_; \
+    printf("GUEST: item=%s pass=%d " fmt "\n", name, ok_, __VA_ARGS__); } while (0)
+#define D(i) (c1[i] - c0[i])
+#define MX 2147483647
+#define MN (-MX - 1)
+static int tx, bind_fd, boot_fd, stats_fd, pos_fd, policy_fd, failures;
+static const unsigned char SID_A[32] = {0xA1}, SID_B[32] = {0xB2}, COMMIT[32] = {0xC3};
+static const struct in6_addr V4_LOOPBACK = { .s6_addr = { [10] = 0xFF, [11] = 0xFF, [12] = 127, [15] = 1 } };
+
+/* {x_re, x_im, x_sigma, y_re, y_im, equilibrium}, generated from the authorities, not hm_binding.h:
+ * cbvs_is_inverse_complement(cbvs_bind(x), cbvs_bind(y)) (cumulos src/core/binding.c sha256 6728310b)
+ * AND x_sigma == libqpe_lane_sigma(x_im) (qpe lib/build/libqpe.so sha256 c679e737); the generator
+ * also asserted libqpe_lane_fold == cbvs e wherever the fold is not its sentinel (a component == MN,
+ * where overflow-free cbvs decides). The last 12 are the int32/zero/sigma-0 boundaries. */
+struct vec { int xre, xim, xsig, yre, yim, ok; };
+static const struct vec VECS[] = {
+    {3,4,1,3,-4,1}, {4,3,1,3,-4,1}, {-3,4,1,3,-4,1}, {0,5,1,3,-4,1}, {3,-4,-1,3,-4,0}, {3,5,1,3,-4,0},
+    {5,0,0,3,-4,0}, {5,0,1,3,-4,0}, {5,0,0,5,0,1}, {-5,0,0,5,0,1}, {0,0,0,0,0,1}, {0,0,0,0,1,0},
+    {1,-7,-1,7,1,1}, {5,5,1,1,-7,1}, {65536,1,1,0,-1,0}, {1,1,1,1,-1,1}, {2,-1,-1,1,2,1}, {2,1,1,2,1,0},
+    {6,8,1,3,-4,0}, {3,4,2,3,-4,0}, {3,4,-128,3,-4,0}, {3,4,-1,3,-4,0}, {0,-5,-1,4,3,1},
+    {46341,46340,1,46340,-46341,1}, {46341,46340,1,46341,-46341,0},
+    {MX,MX,1,MX,-MX,1}, {MN,5,1,MN,-5,1}, {MN,5,1,MN,-7,0}, {MN,MN,-1,MN,MX,0}, {MN,0,0,MN,0,1},
+    {MN,0,0,0,MN,0}, {0,MN,-1,0,MX,0}, {0,MN,-1,MN,0,0}, {MX,0,0,-MX,0,1}, {0,0,1,0,0,0},
+    {MN,MN,-1,MN,MN,0}, {-MX,MX,1,MX,-MX,1}};
+#define NVEC ((int)(sizeof(VECS) / sizeof(*VECS)))
+
+/* y(A,1) = (3,-4), y(A,2) = (6,-8); budget -1 leaves the bootstrap budget as is (unset until BOOTSTRAP).
+ * (4,3) collides with, not conjugates, (3,4). DROPS: magnitude, sign, stale epoch, no claim; a control. */
+enum { REFERENCE, BOUNDARY, COLLISION, DROPS, BOOTSTRAP, SESSION, DIRECTION, ITEMS };
+static const char *const NAMES[ITEMS] = { "reference_vectors", "arithmetic_boundaries", "equilibrium_collision",
+    "unauthorized_drops", "bounded_bootstrap", "session_separation", "direction_separation" };
+static int bad[ITEMS], rows[ITEMS], delivered[ITEMS];
+struct pkt { int item; const unsigned char *sid; int dir, re, im, sig, ep, budget, delivered, ctr; };
+#define A1(re, im, sig, ep) SID_A, 1, re, im, sig, ep
+#define NO_CLAIM NULL, 0, 0, 0, 0, 0
+enum { EQ = HM_CTR_EQUILIBRIUM, ADMIT = HM_CTR_BOOTSTRAP_ADMIT, DEV = HM_CTR_DEVIATION, DENY = HM_CTR_BOOTSTRAP_DENY };
+static const struct pkt PKTS[] = {
+    {COLLISION, A1(4, 3, 1, 42), -1, 1, EQ}, {DROPS, A1(3, 5, 1, 42), -1, 0, DEV}, {DROPS, A1(3, -4, -1, 42), -1, 0, DEV},
+    {DROPS, A1(3, 4, 1, 43), -1, 0, HM_CTR_CONTEXT}, {DROPS, NO_CLAIM, -1, 0, DENY}, {DROPS, A1(3, 4, 1, 42), -1, 1, EQ},
+    {BOOTSTRAP, NO_CLAIM, 3, 1, ADMIT}, {BOOTSTRAP, NO_CLAIM, -1, 1, ADMIT}, {BOOTSTRAP, SID_B, 1, 3, 4, 1, 42, -1, 1, ADMIT},
+    {BOOTSTRAP, NO_CLAIM, -1, 0, DENY}, {BOOTSTRAP, SID_B, 1, 3, 4, 1, 42, -1, 0, DENY},
+    {SESSION, A1(3, 4, 1, 42), 0, 1, EQ}, {SESSION, SID_B, 1, 3, 4, 1, 42, -1, 0, DENY},
+    {DIRECTION, SID_A, 2, 3, 4, 1, 42, -1, 0, DEV}, {DIRECTION, SID_A, 2, 6, 8, 1, 42, -1, 1, EQ},
+    {DIRECTION, A1(6, 8, 1, 42), -1, 0, DEV}};
 
 static int loopback_up(void) {
     struct ifreq iface = {0};
@@ -31,12 +73,14 @@ static int loopback_up(void) {
     return result;
 }
 
-static int receiver(unsigned short port) {
+static int receiver(const struct in6_addr *ip, unsigned short port) {
+    struct timeval wait = { .tv_usec = 200000 };
     int fd = socket(AF_INET6, SOCK_DGRAM, 0);
     if (fd < 0) return -errno;
     struct sockaddr_in6 addr = { .sin6_family = AF_INET6, .sin6_port = htons(port) };
-    addr.sin6_addr = in6addr_loopback;
-    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr))) {
+    addr.sin6_addr = *ip;
+    if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof(wait)) ||
+        bind(fd, (struct sockaddr *)&addr, sizeof(addr))) {
         int error = -errno;
         close(fd);
         return error;
@@ -44,48 +88,94 @@ static int receiver(unsigned short port) {
     return fd;
 }
 
-static int send_once(int fd, unsigned short port) {
-    struct sockaddr_in6 dst = { .sin6_family = AF_INET6, .sin6_port = htons(port) };
-    dst.sin6_addr = in6addr_loopback;
-    static const char payload[] = "guest-only-udp-control";
-    ssize_t sent = sendto(fd, payload, sizeof(payload), 0,
-                          (struct sockaddr *)&dst, sizeof(dst));
-    return sent == sizeof(payload) ? 0 : (sent < 0 ? -errno : -EIO);
+/* Real packet over the attached loopback: 1 delivered intact, 0 not, <0 error. */
+static int deliver(int rx, const struct in6_addr *ip, unsigned short port, const void *buf, size_t len) {
+    struct sockaddr_in6 dst = { .sin6_family = AF_INET6, .sin6_port = htons(port), .sin6_addr = *ip };
+    unsigned char got[128];
+    if (sendto(tx, buf, len, 0, (struct sockaddr *)&dst, sizeof(dst)) != (ssize_t)len) return -EIO;
+    ssize_t n = recv(rx, got, sizeof(got), 0);
+    return n < 0 ? (errno == EAGAIN ? 0 : -errno) : (n == (ssize_t)len && !memcmp(got, buf, len) ? 1 : -EIO);
 }
 
-static int send_pair(void) {
-    int on = receiver(9292), off = receiver(9293);
-    if (on < 0) return on;
-    if (off < 0) { close(on); return off; }
-    int tx = socket(AF_INET6, SOCK_DGRAM, 0);
-    if (tx < 0) { close(on); close(off); return -errno; }
-    int on_rc = send_once(tx, 9292);
-    int off_rc = send_once(tx, 9293);
-    printf("GUEST: udp9292_send=%d udp9293_send=%d\n", on_rc, off_rc);
-    usleep(10000);
-    close(tx); close(on); close(off);
-    return on_rc ? on_rc : off_rc;
+/* HMESH_HDR_BINDING claim; `tag` lands in the ignored reserved byte to make payloads unique. */
+static size_t claim(unsigned char *buf, const unsigned char *sid, int dir, int re, int im, int sig, __u64 ep, int tag) {
+    struct hm_binding_claim c = { .epoch = htobe64(ep), .re = htonl(re), .im = htonl(im),
+                                  .direction = dir, .sigma = sig, .reserved = { tag } };
+    memcpy(c.session_id, sid, 32), memcpy(c.commitment, COMMIT, 32);
+    memcpy(buf, (unsigned char[4]){ 0x48, 0x4D, HMESH_HDR_BINDING, sizeof(c) }, 4), memcpy(buf + 4, &c, sizeof(c));
+    return 4 + sizeof(c);
 }
 
-static int inspect_connections(int fd) {
-    struct conn_key cursor = {0}, next = {0};
-    struct conn_info info = {0};
-    int first = 1, on = 0, off = 0, entries = 0;
-    __u64 on_packets = 0;
-    while (bpf_map_get_next_key(fd, first ? NULL : &cursor, &next) == 0) {
-        if (bpf_map_lookup_elem(fd, &next, &info)) return -errno;
-        unsigned short port = ntohs((unsigned short)next.dport);
-        if (port == 9292) { on++; on_packets += info.packets; }
-        if (port == 9293) off++;
-        entries++;
-        if (entries > 16) return -E2BIG;
-        cursor = next;
-        first = 0;
+/* Write (put) or read back the userspace expected state y for (sid, dir). */
+static int state(int put, const unsigned char *sid, __u32 dir, struct hm_binding_value *v) {
+    struct hm_binding_key k = { .direction = dir };
+    memcpy(k.session_id, sid, 32), memcpy(k.commitment, COMMIT, 32);
+    return put ? bpf_map_update_elem(bind_fd, &k, v, BPF_ANY) : bpf_map_lookup_elem(bind_fd, &k, v);
+}
+
+/* Sum each per-CPU gate counter; ~0 marks a failed read. */
+static void snap(__u64 *out) {
+    __u64 v[64];
+    int cpus = libbpf_num_possible_cpus();
+    for (__u32 i = 0; i < HM_CTR_COUNT; i++) {
+        out[i] = cpus < 1 || cpus > 64 || bpf_map_lookup_elem(stats_fd, &i, v) ? ~0ULL : 0;
+        for (int c = 0; c < cpus && out[i] != ~0ULL; c++) out[i] += v[c];
     }
-    if (errno != ENOENT) return -errno;
-    printf("GUEST: connection_map_entries=%d on9292=%d on_packets=%llu off9293=%d\n",
-           entries, on, (unsigned long long)on_packets, off);
-    return on == 1 && on_packets >= 1 && off == 0 ? 0 : -ENODATA;
+}
+
+static int count_keys(int fd) {
+    unsigned char a[64], b[64];
+    int n = 0;
+    while (!bpf_map_get_next_key(fd, n ? (n % 2 ? b : a) : NULL, n % 2 ? a : b)) n++;
+    return n;
+}
+
+/* One real packet to [::1]:9292: require its delivery outcome and exactly one tick of its counter. */
+static void row(int rx, const struct pkt *p, int tag) {
+    unsigned char b[96];
+    __u64 c0[HM_CTR_COUNT], c1[HM_CTR_COUNT], moved = 0;
+    size_t len = p->sid ? claim(b, p->sid, p->dir, p->re, p->im, p->sig, p->ep, tag)
+                        : (size_t)snprintf((char *)b, sizeof(b), "no-claim-%d", tag);
+    snap(c0);
+    int got = deliver(rx, &in6addr_loopback, 9292, b, len);
+    snap(c1);
+    for (int c = 0; c < HM_CTR_COUNT; c++) moved += D(c);
+    int good = got == p->delivered && D(p->ctr) == 1 && moved == 1;
+    printf("GUEST: packet item=%s row=%d delivered=%d expect_counter=%d ok=%d\n", NAMES[p->item], tag, got, p->ctr, good);
+    bad[p->item] += !good, rows[p->item]++, delivered[p->item] += got == 1;
+}
+
+static void packet_items(int rx, int rx9293, int rx4) {
+    struct hm_binding_value y[2] = { { .epoch = 42, .re = 3, .im = -4 }, { .epoch = 42, .re = 6, .im = -8 } }, after[2];
+    for (int i = 0; i < NVEC; i++) {
+        const struct vec *v = &VECS[i];
+        struct pkt p = { i < NVEC - 12 ? REFERENCE : BOUNDARY, A1(v->xre, v->xim, v->xsig, 42), -1, v->ok, v->ok ? EQ : DEV };
+        struct hm_binding_value expect = { .epoch = 42, .re = v->yre, .im = v->yim };
+        bad[p.item] += state(1, SID_A, 1, &expect) || hm_equilibrium_mismatch(v->xre, v->xim, v->xsig, v->yre, v->yim) == v->ok;
+        row(rx, &p, i);
+    }
+    int set = state(1, SID_A, 1, &y[0]) || state(1, SID_A, 2, &y[1]) || state(0, SID_A, 1, &y[0]) ||
+              state(0, SID_A, 2, &y[1]);
+    for (int i = 0; i < (int)(sizeof(PKTS) / sizeof(*PKTS)); i++) {
+        struct hm_bootstrap budget = { .budget = PKTS[i].budget };
+        __u32 zero = 0;
+        if (PKTS[i].budget >= 0) set |= bpf_map_update_elem(boot_fd, &zero, &budget, BPF_ANY);
+        row(rx, &PKTS[i], NVEC + i);
+    }
+    int same = !set && !state(0, SID_A, 1, &after[0]) && !state(0, SID_A, 2, &after[1]) &&
+               !memcmp(y, after, sizeof(y)) && count_keys(bind_fd) == 2;
+    int pos = count_keys(pos_fd), policy = count_keys(policy_fd);
+    for (int i = 0; i < ITEMS; i++)
+        ITEM(NAMES[i], !bad[i] && same && !pos && !policy, "rows=%d delivered=%d failed=%d binding_unchanged=%d "
+             "pos_header_entries=%d policy_entries=%d", rows[i], delivered[i], bad[i], same, pos, policy);
+    unsigned char b[96];
+    __u64 c0[HM_CTR_COUNT], c1[HM_CTR_COUNT];
+    size_t len = claim(b, SID_A, 1, 3, 5, 1, 42, 0); /* a claim the gate would drop on 9292 */
+    snap(c0);
+    int p9293 = deliver(rx9293, &in6addr_loopback, 9293, b, len), v4 = deliver(rx4, &V4_LOOPBACK, 9292, b, len);
+    snap(c1);
+    ITEM("control_traffic", p9293 == 1 && v4 == 1 && !memcmp(c0, c1, sizeof(c0)), "ipv6_udp9293=%d ipv4_udp9292=%d "
+         "gate_counters_unchanged=%d", p9293, v4, !memcmp(c0, c1, sizeof(c0)));
 }
 
 static int detach_checked(int ifindex) {
@@ -93,13 +183,13 @@ static int detach_checked(int ifindex) {
     int detach = bpf_xdp_detach(ifindex, XDP_FLAGS_SKB_MODE, NULL);
     int query = bpf_xdp_query_id(ifindex, XDP_FLAGS_SKB_MODE, &after);
     printf("GUEST: detach=%d post_query=%d post_id=%u\n", detach, query, after);
+    ITEM("detach", !detach && !query && !after, "post_id=%u", after);
     return detach ? detach : (query ? query : (after ? -EIO : 0));
 }
 
 static int run_trial(void) {
     struct bpf_object *obj = NULL;
     struct bpf_program *prog;
-    struct bpf_map *map;
     struct bpf_prog_info info = {0};
     struct rlimit limit = {RLIM_INFINITY, RLIM_INFINITY};
     __u32 len = sizeof(info), attached_id = 0;
@@ -118,16 +208,13 @@ static int run_trial(void) {
     printf("GUEST: kernel_load=%d\n", result);
     if (result) goto cleanup;
     prog = bpf_object__find_program_by_name(obj, "hypermesh_xdp_filter");
-    map = bpf_object__find_map_by_name(obj, "connection_map");
-    struct bpf_map *boot = bpf_object__find_map_by_name(obj, HM_MAP_BOOTSTRAP);
-    if (!prog || !map || !boot) { result = -ENOENT; goto cleanup; }
-    /* The 9292 probe carries no binding claim: admit it through a bootstrap budget of one. */
-    struct hm_bootstrap budget = { .budget = 1 };
-    result = bpf_map_update_elem(bpf_map__fd(boot), &(__u32){ 0 }, &budget, BPF_ANY);
-    if (result) goto cleanup;
+#define MAP_FD(name) bpf_map__fd(bpf_object__find_map_by_name(obj, name))
+    bind_fd = MAP_FD(HM_MAP_BINDING), boot_fd = MAP_FD(HM_MAP_BOOTSTRAP), stats_fd = MAP_FD(HM_MAP_STATS);
+    pos_fd = MAP_FD("pos_header_map"), policy_fd = MAP_FD("policy_map");
+    if (!prog || (bind_fd | boot_fd | stats_fd | pos_fd | policy_fd) < 0) { result = -ENOENT; goto cleanup; }
     result = bpf_obj_get_info_by_fd(bpf_program__fd(prog), &info, &len);
     if (result) goto cleanup;
-    printf("GUEST: program_id=%u type=%u map_fd=%d\n", info.id, info.type, bpf_map__fd(map));
+    printf("GUEST: program_id=%u type=%u abi=%d\n", info.id, info.type, HM_BINDING_ABI_VERSION);
     result = bpf_xdp_attach(ifindex, bpf_program__fd(prog),
                             XDP_FLAGS_SKB_MODE | XDP_FLAGS_UPDATE_IF_NOEXIST, NULL);
     printf("GUEST: attach=%d\n", result);
@@ -135,9 +222,16 @@ static int run_trial(void) {
     attached = 1;
     result = bpf_xdp_query_id(ifindex, XDP_FLAGS_SKB_MODE, &attached_id);
     printf("GUEST: attached_query=%d attached_id=%u\n", result, attached_id);
-    if (!result && attached_id != info.id) result = -EIO;
-    if (!result) result = send_pair();
-    if (!result) result = inspect_connections(bpf_map__fd(map));
+    ITEM("kernel_load", !result && attached_id == info.id, "program_id=%u attached_id=%u", info.id, attached_id);
+    int rx = receiver(&in6addr_loopback, 9292), rx9293 = receiver(&in6addr_loopback, 9293);
+    int rx4 = receiver(&V4_LOOPBACK, 9292);
+    tx = socket(AF_INET6, SOCK_DGRAM, 0);
+    result = rx < 0 ? rx : rx9293 < 0 ? rx9293 : rx4 < 0 ? rx4 : tx < 0 ? -EBADF : 0;
+    if (!result) {
+        packet_items(rx, rx9293, rx4);
+        result = failures ? -EPROTO : 0;
+    }
+    close(rx); close(rx9293); close(rx4); close(tx);
 cleanup:
     if (attached) { int det = detach_checked(ifindex); if (!result) result = det; }
     else printf("GUEST: detach=skipped_not_attached\n");

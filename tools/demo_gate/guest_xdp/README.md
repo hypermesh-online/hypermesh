@@ -3,9 +3,9 @@
 `./tools/demo_gate/guest_xdp/run.sh` compiles the **tracked**
 `hypermesh-ebpf/programs/hypermesh_xdp.c` with its `build.rs` BPF flags and
 boots a disposable Linux guest. The guest uses direct libbpf to load the exact
-object, attach generic XDP to guest loopback, send **one ordinary IPv6 UDP
-packet to port 9292** and **one to control port 9293**, read the program's
-`connection_map`, detach, and confirm that the kernel reports no attachment.
+object, attach generic XDP to guest loopback, drive its binding gate
+(`hm_binding.h`) with **real UDP packets**, detach, and confirm that the kernel
+reports no attachment.
 This is not STOQ protocol traffic or the production Aya loader.
 
 Requirements: Linux KVM (`/dev/kvm`), packaged kernel (default
@@ -21,10 +21,10 @@ the project BPF object, and host-distro runtime libraries. All artifacts and
 raw logs stay in a mode-0700 SSD directory printed as `evidence=...`; nothing
 is written to the host kernel or tracked source tree by the run.
 
-Pass requires a real kernel XDP program ID, matching attached ID, at least one
-port-9292 connection-map entry with packet count, zero port-9293 entries, and
-confirmed detachment (`post_id=0`). Exit is nonzero on setup, QEMU, guest,
-traffic-attribution or detach failures. A pass establishes this narrow guest
+Pass requires each `GUEST: item=<name> pass=1` line listed in `run.sh`: 37
+authority-pinned vectors and 16 scenario packets on 9292 delivered or dropped as
+expected, each moving exactly its gate counter; 9293/IPv4 controls; `post_id=0`.
+Exit is nonzero on any setup, QEMU, guest or item failure. A pass establishes this narrow guest
 kernel prerequisite only; it does **not** establish production STOQ/eBPF usage,
 PoS/Catalog authorization, transfer-linked counters, two-node functionality,
 or asset durability.
