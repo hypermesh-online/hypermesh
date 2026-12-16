@@ -23,7 +23,6 @@ async-trait = { workspace = true }
 # QUIC implementation
 quinn = { workspace = true }
 rustls = { workspace = true }
-rustls-pemfile = { workspace = true }
 rcgen = { workspace = true }
 
 # Networking

@@ -31,7 +31,6 @@ ring = { workspace = true }
 ed25519-dalek = { workspace = true }
 # rsa = { workspace = true }  # REMOVED: RUSTSEC-2023-0071 - Using FALCON-1024 instead
 pem = { workspace = true }
-der = { workspace = true }
 rustls = { workspace = true }
 rcgen = { workspace = true }
 

@@ -137,7 +137,6 @@ toml = { workspace = true }
 # Networking
 quinn = { workspace = true }
 rustls = { workspace = true }
-rustls-pemfile = { workspace = true }
 rcgen = { workspace = true }
 bytes = { workspace = true }
 socket2 = { workspace = true, features = ["all"] }

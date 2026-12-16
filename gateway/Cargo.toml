@@ -23,7 +23,7 @@ h3 = "0.0.8"
 h3-quinn = "0.0.10"
 quinn = { workspace = true }
 rustls = { workspace = true }
-rustls-pemfile = { workspace = true }
+rustls-pemfile = "2.2"
 rustls-native-certs = "0.8"
 rcgen = { workspace = true }
 http = "1.1"

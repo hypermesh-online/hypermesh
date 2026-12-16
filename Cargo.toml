@@ -37,15 +37,19 @@ tokio-test = "0.4"
 async-trait = "0.1"
 futures = "0.3"
 
-# QUIC and networking
+# QUIC/TLS: Gateway HTTP/3 compatibility is the long-term owner. stoq,
+# trustchain, blockmatrix, catalog and the ngauge `server` feature keep them
+# only until the native STOQ transport replaces QUIC/TLS.
 quinn = "0.11"
-# Post-quantum QUIC: X25519MLKEM768 hybrid key exchange via aws-lc-rs
+# aws_lc_rs and prefer-post-quantum are compiled in, but every caller installs
+# the ring provider, so X25519MLKEM768 is not negotiated.
 rustls = { version = "0.23", features = ["aws_lc_rs", "prefer-post-quantum"] }
-rustls-pemfile = "2.2"
 rcgen = "0.13"
+webpki-roots = "0.26"
+
+# Networking
 socket2 = "0.5"
 bytes = { version = "1.6", features = ["serde"] }
-webpki-roots = "0.26"
 # Substrate layer (core/base) — link/carrier/address management via netlink.
 # Declared now for the scaffold; consumed by the rtnetlink_linux adapter in Phase 1/2.
 # NOTE: verify musl-buildability before Phase 1 (deploy target builds musl static-pie).
@@ -81,7 +85,6 @@ pqcrypto-traits = "0.3"
 x509-parser = "0.16"
 der-parser = "9.0"
 pem = "3.0"
-der = "0.7"
 
 # DNS (trust-dns only — hickory is the renamed project, removed duplicate)
 trust-dns-client = "0.23"
@@ -173,8 +176,6 @@ async-trait = { workspace = true }
 futures = { workspace = true }
 
 # STOQ Transport (embedded) - QUIC over IPv6 foundation
-quinn = { workspace = true }
-rustls = { workspace = true }
 socket2 = { workspace = true }
 bytes = { workspace = true }
 stoq = { path = "stoq" }  # Local STOQ protocol implementation
@@ -190,14 +191,6 @@ dashmap = { workspace = true }
 arc-swap = { workspace = true }
 crossbeam = { workspace = true }
 parking_lot = { workspace = true }
-
-# TrustChain CA (embedded) - Certificate authority and DNS
-x509-parser = { workspace = true }
-der-parser = { workspace = true }
-rcgen = { workspace = true }
-ring = { workspace = true }
-pem = { workspace = true }
-der = { workspace = true }
 
 # Post-quantum cryptography (FALCON-1024 + Kyber)
 pqcrypto-falcon = { workspace = true }
