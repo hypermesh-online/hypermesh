@@ -27,7 +27,8 @@
 //   UDP to or from 9292 is default-deny: only the binding gate (hm_binding.h)
 //   admits it, by equilibrium with a userspace entry or by the userspace
 //   bootstrap budget. Later legacy IP-keyed checks can only drop. UDP is
-//   found through up to 8 IPv6 extension headers; a longer chain is dropped.
+//   found through up to 8 IPv6 extension headers; a longer chain, or a first
+//   fragment cut before its UDP header (RFC 8200 4.5), is dropped.
 //
 // Capabilities:
 //   - IPv6-only QUIC/UDP filtering on HYPERMESH_PORT (9292)
@@ -564,14 +565,19 @@ int hypermesh_xdp_filter(struct xdp_md *ctx)
         return XDP_PASS; /* truncated IPv6 header -> pass to stack */
 
     /* Only classify UDP (QUIC over UDP), found through <= 8 extension headers; other upper
-     * layers pass. A chain cut by the frame passes (the stack discards it), as does a later
-     * fragment (it reassembles only behind a gated first one). A longer chain is dropped. */
+     * layers pass, as does a later fragment (it reassembles only behind a gated first one).
+     * A chain cut by the frame passes, unless a first fragment carries it: RFC 8200 4.5 puts
+     * the whole chain in the first fragment, so that drops, as does a chain longer than 8. */
     __u8 nexthdr = ip6->nexthdr;
     __u32 off = sizeof(*eth) + sizeof(*ip6);
+    int first_fragment = 0;
     for (int i = 0; i < 8 && HM_IPV6_EXT(nexthdr); i++) {
         __u8 *ext = data + off;
-        if ((void *)(ext + 8) > data_end || (nexthdr == IPPROTO_FRAGMENT && (ext[2] || (ext[3] & 0xF8))))
+        if ((void *)(ext + 8) > data_end)
+            return first_fragment ? XDP_DROP : XDP_PASS;
+        if (nexthdr == IPPROTO_FRAGMENT && (ext[2] || (ext[3] & 0xF8)))
             return XDP_PASS;
+        first_fragment |= nexthdr == IPPROTO_FRAGMENT;
         off += nexthdr == IPPROTO_FRAGMENT ? 8 : nexthdr == IPPROTO_AH ? (ext[1] + 2) * 4 : (ext[1] + 1) * 8;
         nexthdr = ext[0];
     }
@@ -582,7 +588,7 @@ int hypermesh_xdp_filter(struct xdp_md *ctx)
 
     struct udphdr *udp = data + off;
     if ((void *)(udp + 1) > data_end)
-        return XDP_PASS; /* truncated UDP header -> pass to stack */
+        return first_fragment ? XDP_DROP : XDP_PASS; /* truncated UDP header */
 
     /* Only classify HyperMesh/STOQ traffic (port 9292). Other UDP passes. */
     if (bpf_ntohs(udp->dest) != HYPERMESH_PORT &&

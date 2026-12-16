@@ -132,6 +132,28 @@ static int count_keys(int fd) {
     return n;
 }
 
+/* Raw fragment pair to [::1]:port whose first fragment ends inside its extension-header chain
+ * (dest-opts | dest-opts, UDP split across two fragments): 1 delivered, 0 not, <0 send error. */
+static int split_chain(int rx, unsigned short port) {
+    unsigned char f1[56] = { 0x60, [5] = 16, [6] = 44, [7] = 64, [23] = 1, [39] = 1, [40] = 60, [43] = 1,
+                             [47] = port & 0xFF, [48] = 60, [50] = 1, [51] = 4 };
+    unsigned char f2[72] = { 0x60, [5] = 32, [6] = 44, [7] = 64, [23] = 1, [39] = 1, [40] = 60, [43] = 8,
+                             [47] = port & 0xFF, [48] = 17, [50] = 1, [51] = 4, [56] = 0x30, [57] = 0x39,
+                             [58] = port >> 8, [59] = port & 0xFF, [61] = 16, [64] = 's', 'p', 'l', 'i', 't', 'c', 'h', 'n' };
+    __u32 sum = 1 + 1 + 16 + IPPROTO_UDP; /* pseudo-header ::1 -> ::1 */
+    for (int i = 56; i < 72; i += 2) sum += f2[i] << 8 | f2[i + 1];
+    sum = (sum & 0xFFFF) + (sum >> 16), sum = ~(sum + (sum >> 16)) & 0xFFFF, sum = sum ? sum : 0xFFFF;
+    f2[62] = sum >> 8, f2[63] = sum & 0xFF;
+    struct sockaddr_in6 dst = { .sin6_family = AF_INET6, .sin6_addr = IN6ADDR_LOOPBACK_INIT };
+    unsigned char got[128];
+    int raw = socket(AF_INET6, SOCK_RAW, IPPROTO_RAW);
+    int sent = raw >= 0 && sendto(raw, f1, sizeof(f1), 0, (struct sockaddr *)&dst, sizeof(dst)) == (ssize_t)sizeof(f1)
+               && sendto(raw, f2, sizeof(f2), 0, (struct sockaddr *)&dst, sizeof(dst)) == (ssize_t)sizeof(f2);
+    close(raw);
+    ssize_t n = sent ? recv(rx, got, sizeof(got), 0) : -2;
+    return n == 8 && !memcmp(got, f2 + 64, 8) ? 1 : (n == -1 && errno == EAGAIN ? 0 : -EIO);
+}
+
 /* One real packet to [::1]:9292: require its delivery outcome and exactly one tick of its counter. */
 static void row(int rx, const struct pkt *p, int tag, int shape) { /* 1: dest-opts header, 2: fragmented */
     unsigned char b[3000] = { 0 };
@@ -169,6 +191,13 @@ static void packet_items(int rx, int rx9293, int rx4) {
     row(rx, &PKTS[4], NVEC + 16, 1); /* DROPS no claim and claim again with a destination-options */
     row(rx, &PKTS[5], NVEC + 17, 1); /* header, then no claim as 3000 bytes fragmented at MTU 1280 */
     row(rx, &PKTS[4], NVEC + 18, 2);
+    __u64 c0[HM_CTR_COUNT], c1[HM_CTR_COUNT];
+    snap(c0);
+    int split = split_chain(rx, 9292), split9293 = split_chain(rx9293, 9293); /* dropped whatever the port */
+    snap(c1);
+    printf("GUEST: packet item=unauthorized_drops split_chain_9292=%d split_chain_9293=%d gate_counters_unchanged=%d\n",
+           split, split9293, !memcmp(c0, c1, sizeof(c0)));
+    bad[DROPS] += split || split9293 || memcmp(c0, c1, sizeof(c0)), rows[DROPS] += 2;
     int same = !set && !state(0, SID_A, 1, &after[0]) && !state(0, SID_A, 2, &after[1]) &&
                !memcmp(y, after, sizeof(y)) && count_keys(bind_fd) == 2;
     int pos = count_keys(pos_fd), policy = count_keys(policy_fd);
@@ -176,7 +205,6 @@ static void packet_items(int rx, int rx9293, int rx4) {
         ITEM(NAMES[i], !bad[i] && same && !pos && !policy, "rows=%d delivered=%d failed=%d binding_unchanged=%d "
              "pos_header_entries=%d policy_entries=%d", rows[i], delivered[i], bad[i], same, pos, policy);
     unsigned char b[3000] = { 0 };
-    __u64 c0[HM_CTR_COUNT], c1[HM_CTR_COUNT];
     size_t len = claim(b, SID_A, 1, 3, 5, 1, 42, 0); /* a claim the gate would drop on 9292 */
     snap(c0);
     int p9293 = deliver(rx9293, &in6addr_loopback, 9293, b, len), v4 = deliver(rx4, &V4_LOOPBACK, 9292, b, len);
