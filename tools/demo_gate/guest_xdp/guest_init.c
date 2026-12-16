@@ -233,8 +233,8 @@ static void packet_items(int rx, int rx9293, int rx4) {
     row(rx, &(struct pkt){ DISPATCH, NO_CLAIM, 1, 1, ADMIT }, NVEC + 20, 0);
     row(rx, &(struct pkt){ DISPATCH, A1(3, 4, 1, 42), -1, 0, EQ }, NVEC + 21, 0); /* control: equilibrium redirects */
     struct xdp_statistics xst = { 0 };
-    bad[DISPATCH] += getsockopt(xsk, SOL_XDP, XDP_STATISTICS, &xst, &(socklen_t){ sizeof(xst) }) || xst.rx_dropped != 1 ||
-                     bpf_map_delete_elem(xsk_fd, &zero) || bpf_map_delete_elem(filter_fd, filter) || close(xsk);
+    bad[DISPATCH] += getsockopt(xsk, SOL_XDP, XDP_STATISTICS, &xst, &(socklen_t){ sizeof(xst) }) || xst.rx_dropped != 1;
+    bad[DISPATCH] += !!bpf_map_delete_elem(xsk_fd, &zero), bad[DISPATCH] += !!bpf_map_delete_elem(filter_fd, filter) + !!close(xsk);
     printf("GUEST: packet item=bootstrap_no_dispatch xsk=%d xsk_rx_dropped=%llu\n", xsk, xst.rx_dropped);
     int same = !set && !state(0, SID_A, 1, &after[0]) && !state(0, SID_A, 2, &after[1]) &&
                !memcmp(y, after, sizeof(y)) && count_keys(bind_fd) == 2;
