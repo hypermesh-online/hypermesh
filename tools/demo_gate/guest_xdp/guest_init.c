@@ -14,6 +14,7 @@
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include "hm_binding.h"
 
 struct conn_key { unsigned char src[16], dst[16]; __u32 sport, dport; };
 struct conn_info { __u64 packets, bytes, last_seen; };
@@ -118,7 +119,12 @@ static int run_trial(void) {
     if (result) goto cleanup;
     prog = bpf_object__find_program_by_name(obj, "hypermesh_xdp_filter");
     map = bpf_object__find_map_by_name(obj, "connection_map");
-    if (!prog || !map) { result = -ENOENT; goto cleanup; }
+    struct bpf_map *boot = bpf_object__find_map_by_name(obj, HM_MAP_BOOTSTRAP);
+    if (!prog || !map || !boot) { result = -ENOENT; goto cleanup; }
+    /* The 9292 probe carries no binding claim: admit it through a bootstrap budget of one. */
+    struct hm_bootstrap budget = { .budget = 1 };
+    result = bpf_map_update_elem(bpf_map__fd(boot), &(__u32){ 0 }, &budget, BPF_ANY);
+    if (result) goto cleanup;
     result = bpf_obj_get_info_by_fd(bpf_program__fd(prog), &info, &len);
     if (result) goto cleanup;
     printf("GUEST: program_id=%u type=%u map_fd=%d\n", info.id, info.type, bpf_map__fd(map));

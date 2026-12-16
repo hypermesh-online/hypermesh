@@ -35,7 +35,7 @@ fi
 printf '%s\n' 'compile=clang -O2 -g -target bpf -c tracked hypermesh_xdp.c -D__TARGET_ARCH_x86' >> "$out/manifest.txt"
 clang -O2 -g -target bpf -c "$source_c" -o "$out/hypermesh_xdp.o" \
     "${includes[@]}" -D__TARGET_ARCH_x86 > "$out/clang.stdout" 2> "$out/clang.stderr"
-gcc -O2 -Wall -Wextra "$script_dir/guest_init.c" -lbpf -o "$out/init" \
+gcc -O2 -Wall -Wextra -I"${source_c%/*}" "$script_dir/guest_init.c" -lbpf -o "$out/init" \
     > "$out/gcc.stdout" 2> "$out/gcc.stderr"
 
 ldd "$out/init" > "$out/ldd.txt"
@@ -50,7 +50,7 @@ while IFS= read -r lib; do
 done < <(awk '$2=="=>" && $3 ~ "^/" {print $3} $1 ~ "^/" {print $1}' "$out/ldd.txt")
 (cd "$rootfs" && find . -print0 | cpio --null -o -H newc 2> "$out/cpio.stderr") \
     | gzip -1 > "$out/initramfs.cpio.gz"
-sha256sum "$source_c" "$script_dir/guest_init.c" "$out/hypermesh_xdp.o" \
+sha256sum "$source_c" "${source_c%/*}/hm_binding.h" "$script_dir/guest_init.c" "$out/hypermesh_xdp.o" \
     "$out/init" "$out/initramfs.cpio.gz" "$kernel" > "$out/hashes.txt"
 
 printf 'qemu_start=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$out/manifest.txt"

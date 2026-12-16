@@ -22,16 +22,15 @@
 //   pos_header_map / policy_map via set_peer_pos_validated.
 //
 // SAFETY INVARIANT (permanent incident fix — an earlier build DROPPED IPv4):
-//   The program acts ONLY on HyperMesh traffic. Non-IPv6, non-UDP,
-//   non-port-9292, or non-0x484D (no HyperMesh header present) ALWAYS returns
-//   XDP_PASS — NEVER XDP_DROP. IPv4 (SSH/ICMP/clearnet), non-HyperMesh IPv6,
-//   and malformed frames are handed to the kernel stack untouched. Only a
-//   HyperMesh 0x484D packet whose PoS FAILS kernel pre-validation (or an
-//   allowlist/filter-map DROP) returns XDP_DROP.
+//   Non-IPv6, non-UDP, non-port-9292, and frames truncated before the UDP
+//   header ALWAYS return XDP_PASS untouched (IPv4/SSH/ICMP/clearnet). IPv6
+//   UDP to or from 9292 is default-deny: only the binding gate (hm_binding.h)
+//   admits it, by equilibrium with a userspace entry or by the userspace
+//   bootstrap budget. Later legacy IP-keyed checks can only drop.
 //
 // Capabilities:
 //   - IPv6-only QUIC/UDP filtering on HYPERMESH_PORT (9292)
-//   - PoS-authenticated-peer allowlist enforcement (policy_map + pos_header_map)
+//   - Binding equilibrium gate + bounded bootstrap; legacy allowlist drop-only
 //   - HyperMesh extension-header parse + 4-way decision (PASS/REDIRECT/TX/DROP)
 //   - Kernel-side PoS structural pre-validation (pos_config_map)
 //   - Matrix-topology XDP_TX forwarding skeleton (routing_map)
@@ -47,6 +46,7 @@
 #include <linux/udp.h>
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_endian.h>
+#include "hm_binding.h"
 
 #define HYPERMESH_PORT 9292
 
@@ -90,7 +90,7 @@ struct filter_key {
 /* Policy enforcement - populated from userspace per source address.
  *
  * `requires_pos` is derived directly from the source's privacy tier:
- *   Anonymous  -> requires_pos = 0 (open, admitted without PoS)
+ *   Anonymous  -> requires_pos = 0 (no extra PoS drop; still gated)
  *   Private    -> requires_pos = 1 (must be PoS-authenticated)
  *   Public     -> requires_pos = 1 (must be PoS-authenticated)
  * (see ValidationPolicy::for_privacy_tier in policy_maps.rs). */
@@ -183,7 +183,7 @@ struct {
  *
  * Populated by userspace (`register_authenticated_peer` / `set_privacy_tier`)
  * so `requires_pos=1` is set for exactly the peers whose privacy tier demands
- * PoS. The kernel gate consults this UNCONDITIONALLY for HyperMesh traffic.
+ * PoS. Consulted only after the binding gate, and only to drop.
  */
 struct {
     __uint(type, BPF_MAP_TYPE_HASH);
@@ -358,7 +358,7 @@ static __always_inline int validate_pos_for_source(__u8 src_ip[16])
  * @pos_hdr:  Parsed PoS extension header, or NULL if packet does not
  *            carry one (in which case only cache+TTL is checked)
  *
- * Returns 1 if the packet should be allowed, 0 if it should be dropped.
+ * Returns 0 if the packet must be dropped; 1 never admits on its own.
  */
 static __always_inline int validate_pos_enhanced(
     __u8 src_ip[16],
@@ -482,6 +482,47 @@ static __noinline void hm_conntrack_update(const __u8 *src_ip16,
     }
 }
 
+/* Spend one unit of the userspace bootstrap budget; creates no state. */
+static __always_inline __u32 hm_bootstrap_take(void)
+{
+    __u32 zero = 0;
+    struct hm_bootstrap *b = bpf_map_lookup_elem(&hm_bootstrap, &zero);
+    if (!b || b->spent >= b->budget || __sync_fetch_and_add(&b->spent, 1) >= b->budget)
+        return HM_CTR_BOOTSTRAP_DENY;
+    return HM_CTR_BOOTSTRAP_ADMIT;
+}
+
+/* HM_CTR_* decision for one protected packet; reads hm_binding_map, writes no state. */
+static __always_inline __u32 hm_binding_gate(void *payload, void *data_end)
+{
+    struct hmesh_header hdr = {};
+    struct hm_binding_claim claim = {};
+    struct hm_binding_key key = {};
+    void *ext = payload + sizeof(hdr);
+    if (ext > data_end)
+        return hm_bootstrap_take();
+    __builtin_memcpy(&hdr, payload, sizeof(hdr));
+    if (bpf_ntohs(hdr.magic) != HMESH_HDR_MAGIC || hdr.type != HMESH_HDR_BINDING)
+        return hm_bootstrap_take();
+    if (hdr.length != sizeof(claim) || ext + sizeof(claim) > data_end)
+        return HM_CTR_MALFORMED;
+    __builtin_memcpy(&claim, ext, sizeof(claim));
+    if (claim.direction != 1 && claim.direction != 2)
+        return HM_CTR_MALFORMED;
+    __builtin_memcpy(key.session_id, claim.session_id, sizeof(key.session_id));
+    __builtin_memcpy(key.commitment, claim.commitment, sizeof(key.commitment));
+    key.direction = claim.direction;
+    struct hm_binding_value *y = bpf_map_lookup_elem(&hm_binding_map, &key);
+    if (!y)
+        return hm_bootstrap_take();
+    if (bpf_be64_to_cpu(claim.epoch) != y->epoch)
+        return HM_CTR_CONTEXT;
+    if (hm_equilibrium_mismatch((__s32)bpf_ntohl(claim.re), (__s32)bpf_ntohl(claim.im),
+                                claim.sigma, y->re, y->im))
+        return HM_CTR_DEVIATION;
+    return HM_CTR_EQUILIBRIUM;
+}
+
 /* ============================================================
  * Main XDP program
  * ============================================================ */
@@ -499,11 +540,6 @@ int hypermesh_xdp_filter(struct xdp_md *ctx)
     struct ethhdr *eth = data;
     struct xdp_stats *stats;
     __u32 key = 0;
-
-    /* Get per-CPU stats */
-    stats = bpf_map_lookup_elem(&stats_map, &key);
-    if (!stats)
-        return XDP_PASS;
 
     /* ---- SAFETY: every non-HyperMesh / malformed path returns XDP_PASS ----
      * A bounds-check failure or protocol mismatch means the frame is NOT
@@ -537,6 +573,20 @@ int hypermesh_xdp_filter(struct xdp_md *ctx)
         bpf_ntohs(udp->source) != HYPERMESH_PORT)
         return XDP_PASS;
 
+    /* Binding gate first: protected traffic is default-deny. */
+    void *payload = data + sizeof(*eth) + sizeof(*ip6) + sizeof(*udp);
+    __u32 gate = hm_binding_gate(payload, data_end);
+    __u64 *gate_count = bpf_map_lookup_elem(&hm_gate_stats, &gate);
+    if (gate_count)
+        *gate_count += 1;
+    stats = bpf_map_lookup_elem(&stats_map, &key);
+    if (!stats)
+        return XDP_DROP; /* never fail open on protected traffic */
+    if (gate != HM_CTR_EQUILIBRIUM && gate != HM_CTR_BOOTSTRAP_ADMIT) {
+        stats->packets_dropped++;
+        return XDP_DROP;
+    }
+
     /* --------------------------------------------------------
      * PoS-authenticated-peer allowlist (fast pre-filter)
      *
@@ -548,7 +598,7 @@ int hypermesh_xdp_filter(struct xdp_md *ctx)
      *     PoS (FALCON-1024) for this source?
      *
      * Honors the privacy tier: an Anonymous/open source (no policy entry
-     * or requires_pos==0) is admitted; a Private/Public source that has not
+     * or requires_pos==0) adds no drop; a Private/Public source that has not
      * been PoS-authenticated is DROPPED. This is an allowlist DROP on
      * HyperMesh-port traffic — permitted by the safety invariant.
      * -------------------------------------------------------- */
@@ -576,11 +626,9 @@ int hypermesh_xdp_filter(struct xdp_md *ctx)
      * The UDP payload begins with the HyperMesh magic (0x484D) as a
      * PLAINTEXT prefix ahead of the QUIC-encrypted body. If the magic is
      * NOT present, this is a HyperMesh-port packet WITHOUT a HyperMesh
-     * header (e.g. a bare QUIC probe) -> do NOT drop; fall through to PASS.
+     * header, which the gate admitted only by bootstrap -> no drop here.
      * Only a 0x484D packet that FAILS PoS pre-validation is dropped.
      * -------------------------------------------------------- */
-    void *payload = data + sizeof(*eth) + sizeof(*ip6) + sizeof(*udp);
-
     int policy_checked = 0;
     int policy_passed  = 1; /* assume pass unless a check fails */
 
@@ -647,8 +695,7 @@ int hypermesh_xdp_filter(struct xdp_md *ctx)
                     /* Non-MATRIX header type: skip. */
                 }
             }
-            /* No policy entry for this source -> HyperMesh traffic is
-             * admitted (open policy), header parse is informational. */
+            /* No policy entry for this source -> no additional drop. */
         }
         /* magic != 0x484D -> no HyperMesh header; policy_checked stays 0,
          * packet falls through to PASS (never dropped here). */
