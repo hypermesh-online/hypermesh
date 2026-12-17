@@ -217,6 +217,39 @@ fn item_e(g: &mut Guest, (kb, xb): (Key, Point)) -> Result<()> {
     Ok(())
 }
 
+/// Expiry boundary: per round the valid claim goes out back to back across a 300 ms deadline,
+/// no lifecycle call in between, each send time taken before its send. Security: nothing sent
+/// at or after the deadline arrives. Liveness: something arrives, and nothing is dropped that
+/// was sent over 2 ms before the deadline.
+fn item_j(g: &mut Guest) -> Result<()> {
+    let ns = |t: Instant, until: Instant| match t.checked_duration_since(until) {
+        Some(after) => after.as_nanos() as i64,
+        None => -((until - t).as_nanos() as i64),
+    };
+    for round in 0..6u8 {
+        let (k, c0) = (key(0xE2, round, I2R), g.counters()?);
+        let until = later(300);
+        g.gate()?.admit(k, y(12, 8, -15), until)?;
+        let mut sent: Vec<(i64, bool)> = Vec::new();
+        while sent.last().is_none_or(|s| s.0 < 5_000_000) {
+            let at = Instant::now();
+            sent.push((ns(at, until), g.send(Some((k, y(12, 8, 15))))?));
+        }
+        let c1 = g.counters()?;
+        let delivered: Vec<i64> = sent.iter().filter(|s| s.1).map(|s| s.0).collect();
+        let first_drop = sent.iter().filter(|s| !s.1).map(|s| s.0).min();
+        let (latest, eq, ctx) = (delivered.iter().max(), c1[EQ] - c0[EQ], c1[CTX] - c0[CTX]);
+        let secure = delivered.iter().all(|&t| t < 0);
+        let live = latest.is_some() && first_drop.is_some_and(|t| t >= -2_000_000);
+        let n = delivered.len() as u64;
+        let counted = (eq, ctx) == (n, sent.len() as u64 - n);
+        println!("ADMIT_BOUNDARY:round={round}:sent={}:delivered={}:latest_delivered_ns={latest:?}:first_dropped_ns={first_drop:?}:eq={eq}:ctx={ctx}:secure={secure}:live={live}", sent.len(), delivered.len());
+        ensure!(secure && live && counted, "j: round {round}");
+    }
+    println!("ADMIT_ITEM:j:PASS");
+    Ok(())
+}
+
 fn item_f(g: &mut Guest, (kb, xb): (Key, Point)) -> Result<()> {
     g.expect("f_single_before", Some((kb, xb)), true, EQ)?;
     g.gate()?.revoke(&kb)?;
@@ -294,6 +327,7 @@ fn main() -> Result<()> {
     item_i(&mut g)?;
     let kept = item_d(&mut g)?;
     item_e(&mut g, kept)?;
+    item_j(&mut g)?;
     item_f(&mut g, kept)?;
     item_g(&mut g)?;
     item_h(&mut g)?;

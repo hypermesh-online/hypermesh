@@ -230,10 +230,10 @@ pub enum XdpAction {
 }
 
 // -----------------------------------------------------------------------
-// Binding gate ABI v1: mirrors programs/hm_binding.h, which is authoritative
+// Binding gate ABI v2: mirrors programs/hm_binding.h, which is authoritative
 // -----------------------------------------------------------------------
 
-pub const HM_BINDING_ABI_VERSION: u32 = 1;
+pub const HM_BINDING_ABI_VERSION: u32 = 2;
 pub const HMESH_HDR_BINDING: u8 = 0x05;
 pub const HM_MAP_BINDING: &str = "hm_binding_map";
 pub const HM_MAP_BOOTSTRAP: &str = "hm_bootstrap";
@@ -249,12 +249,12 @@ pub const HM_CTR_COUNT: usize = 6;
 /// Wire claim after its 4-byte header, map key, map value, bootstrap entry.
 pub const HM_CLAIM_LEN: usize = 88;
 pub const HM_KEY_LEN: usize = 72;
-pub const HM_VALUE_LEN: usize = 16;
+pub const HM_VALUE_LEN: usize = 24;
 pub const HM_BOOTSTRAP_LEN: usize = 16;
 /// Gate maps as the kernel must report them: (type, key, value, max_entries, flags), with
 /// HASH 1, ARRAY 2, PERCPU_ARRAY 6 and BPF_F_RDONLY_PROG 0x80.
 pub const HM_GATE_MAPS: [(&str, (u32, u32, u32, u32, u32)); 3] = [
-    (HM_MAP_BINDING, (1, 72, 16, 4096, 0x80)),
+    (HM_MAP_BINDING, (1, 72, 24, 4096, 0x80)),
     (HM_MAP_BOOTSTRAP, (2, 4, 16, 1, 0)),
     (HM_MAP_STATS, (6, 4, 8, 6, 0)),
 ];

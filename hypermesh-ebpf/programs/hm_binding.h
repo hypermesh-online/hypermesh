@@ -11,7 +11,7 @@
 #include <linux/bpf.h>
 #include <linux/types.h>
 
-#define HM_BINDING_ABI_VERSION 1
+#define HM_BINDING_ABI_VERSION 2
 #define HMESH_HDR_BINDING 0x05 /* hmesh_header.type, first extension after UDP */
 #define HM_MAP_BINDING   "hm_binding_map" /* HASH[4096] key/value below, RDONLY_PROG */
 #define HM_MAP_BOOTSTRAP "hm_bootstrap"   /* ARRAY[1] of struct hm_bootstrap */
@@ -21,7 +21,7 @@
 #define HM_CTR_EQUILIBRIUM     0 /* pass */
 #define HM_CTR_BOOTSTRAP_ADMIT 1 /* pass to the local stack only, one budget unit spent */
 #define HM_CTR_DEVIATION       2 /* drop: e(x) != e(y), deviation != 0, or bad sigma */
-#define HM_CTR_CONTEXT         3 /* drop: no binding for the claimed context, or epoch differs */
+#define HM_CTR_CONTEXT         3 /* drop: no binding for the claimed context, deadline passed, or epoch differs */
 #define HM_CTR_BOOTSTRAP_DENY  4 /* drop: no claim, budget 0 or spent */
 #define HM_CTR_MALFORMED       5 /* drop: claim length or direction invalid */
 #define HM_CTR_COUNT           6
@@ -46,6 +46,7 @@ struct hm_binding_key {
 struct hm_binding_value {
     __u64 epoch;
     __s32 re, im;           /* expected state y */
+    __u64 deadline;         /* CLOCK_MONOTONIC ns (bpf_ktime_get_ns); authorizes only while now < deadline */
 };
 struct hm_bootstrap {       /* hm_bootstrap[0]; userspace sets budget, zeroes spent */
     __u64 budget;           /* 0 = deny */
@@ -57,9 +58,10 @@ _Static_assert(sizeof(struct hm_binding_claim) == 88 && HM_OFF(hm_binding_claim,
                HM_OFF(hm_binding_claim, re) == 72 && HM_OFF(hm_binding_claim, im) == 76 &&
                HM_OFF(hm_binding_claim, direction) == 80 && HM_OFF(hm_binding_claim, sigma) == 81 &&
                sizeof(struct hm_binding_key) == 72 && HM_OFF(hm_binding_key, commitment) == 32 &&
-               HM_OFF(hm_binding_key, direction) == 64 && sizeof(struct hm_binding_value) == 16 &&
+               HM_OFF(hm_binding_key, direction) == 64 && sizeof(struct hm_binding_value) == 24 &&
                HM_OFF(hm_binding_value, re) == 8 && HM_OFF(hm_binding_value, im) == 12 &&
-               sizeof(struct hm_bootstrap) == 16 && HM_OFF(hm_bootstrap, spent) == 8, "frozen ABI v1");
+               HM_OFF(hm_binding_value, deadline) == 16 &&
+               sizeof(struct hm_bootstrap) == 16 && HM_OFF(hm_bootstrap, spent) == 8, "frozen ABI v2");
 
 #define HM_INLINE static inline __attribute__((always_inline))
 HM_INLINE __s32 hm_sigma(__s32 im) { return (im > 0) - (im < 0); }

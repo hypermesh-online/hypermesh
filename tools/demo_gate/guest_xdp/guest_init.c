@@ -14,6 +14,7 @@
 #include <sys/reboot.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 #include "hm_binding.h"
 
@@ -48,10 +49,10 @@ static const struct vec VECS[] = {
 
 /* y(A,1) = (3,-4), y(A,2) = (6,-8); budget -1 leaves the bootstrap budget as is (unset until BOOTSTRAP).
  * (4,3) collides with, not conjugates, (3,4). DROPS: magnitude, sign, stale epoch, no claim; a control. */
-enum { REFERENCE, BOUNDARY, COLLISION, DROPS, BOOTSTRAP, SESSION, DIRECTION, LOOKUP, FORWARD, DISPATCH, ITEMS };
+enum { REFERENCE, BOUNDARY, COLLISION, DROPS, BOOTSTRAP, SESSION, DIRECTION, LOOKUP, FORWARD, DISPATCH, EXPIRED, ITEMS };
 static const char *const NAMES[ITEMS] = { "reference_vectors", "arithmetic_boundaries", "equilibrium_collision",
     "unauthorized_drops", "bounded_bootstrap", "session_separation", "direction_separation", "failed_lookup",
-    "bootstrap_no_forward", "bootstrap_no_dispatch" };
+    "bootstrap_no_forward", "bootstrap_no_dispatch", "expired_binding" };
 static int bad[ITEMS], rows[ITEMS], delivered[ITEMS];
 struct pkt { int item; const unsigned char *sid; int dir, re, im, sig, ep, budget, delivered, ctr; };
 #define A1(re, im, sig, ep) SID_A, 1, re, im, sig, ep
@@ -146,6 +147,12 @@ static void snap(__u64 *out) {
     failures += out[RDR] == ~0ULL || bpf_map_lookup_elem(boot_fd, &(__u32){0}, x), out[SPENT] = x[1];
 }
 
+/* CLOCK_MONOTONIC, the clock bpf_ktime_get_ns() reads, `ahead` seconds from now; 0 if unreadable. */
+static __u64 mono_ns(__u64 ahead) {
+    struct timespec t;
+    return clock_gettime(CLOCK_MONOTONIC, &t) ? 0 : (t.tv_sec + ahead) * 1000000000ULL + t.tv_nsec;
+}
+
 static int count_keys(int fd) {
     unsigned char a[64], b[64];
     int n = 0;
@@ -197,10 +204,11 @@ static void row(int rx, const struct pkt *p, int tag, int shape) { /* 1: dest-op
 
 static void packet_items(int rx, int rx9293, int rx4) {
     struct hm_binding_value y[2] = { { .epoch = 42, .re = 3, .im = -4 }, { .epoch = 42, .re = 6, .im = -8 } }, after[2];
+    y[0].deadline = y[1].deadline = mono_ns(3600); /* every binding written here authorizes for an hour */
     for (int i = 0; i < NVEC; i++) {
         const struct vec *v = &VECS[i];
         struct pkt p = { i < NVEC - 12 ? REFERENCE : BOUNDARY, A1(v->xre, v->xim, v->xsig, 42), -1, v->ok, v->ok ? EQ : DEV };
-        struct hm_binding_value expect = { .epoch = 42, .re = v->yre, .im = v->yim };
+        struct hm_binding_value expect = { .epoch = 42, .re = v->yre, .im = v->yim, .deadline = y[0].deadline };
         bad[p.item] += state(1, SID_A, 1, &expect) || hm_equilibrium_mismatch(v->xre, v->xim, v->xsig, v->yre, v->yim) == v->ok;
         row(rx, &p, i, 0);
     }
@@ -212,6 +220,10 @@ static void packet_items(int rx, int rx9293, int rx4) {
         if (PKTS[i].budget >= 0) set |= bpf_map_update_elem(boot_fd, &zero, &budget, BPF_ANY);
         row(rx, &PKTS[i], 2 * NVEC + i, 0); /* clear of the tags below */
     }
+    struct hm_binding_value expired = { .epoch = 42, .re = 3, .im = -4, .deadline = mono_ns(0) }; /* passed on arrival */
+    set |= state(1, SID_A, 1, &expired);
+    row(rx, &(struct pkt){ EXPIRED, A1(3, 4, 1, 42), -1, 0, HM_CTR_CONTEXT }, NVEC + 22, 0); /* equilibrium, expired */
+    set |= state(1, SID_A, 1, &y[0]);
     row(rx, &PKTS[4], NVEC + 16, 1); /* DROPS no claim and claim again with a destination-options */
     row(rx, &PKTS[5], NVEC + 17, 1); /* header, then no claim as 3000 bytes fragmented at MTU 1280 */
     row(rx, &PKTS[4], NVEC + 18, 2);

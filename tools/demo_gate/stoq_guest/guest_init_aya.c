@@ -20,6 +20,7 @@
 #include <sys/socket.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 #include "../../../hypermesh-ebpf/programs/hm_binding.h"
 
@@ -193,7 +194,9 @@ static int binding_map_fd(__u32 prog) {
 /* Session 0xF1 witness: 'F' writes an entry the child never wrote, then the kernel must hold the
  * child's three plus that one; 'S' (after revoke_session) the kernel must hold none. */
 static int session_witness(__u32 prog, char stage) {
-    const struct hm_binding_value y = { .epoch = 11, .re = 3, .im = -4 };
+    struct timespec t = { 0 }; /* CLOCK_MONOTONIC, as bpf_ktime_get_ns(): the entry authorizes for an hour */
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    const struct hm_binding_value y = { .epoch = 11, .re = 3, .im = -4, .deadline = (t.tv_sec + 3600) * 1000000000ULL };
     struct hm_binding_key key = { .direction = 1 }, cur, next;
     int fd = binding_map_fd(prog), held = 0, rc = 0;
     if (fd < 0) return fd;

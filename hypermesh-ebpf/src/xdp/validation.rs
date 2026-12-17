@@ -339,12 +339,13 @@ impl BindingKey {
 }
 
 impl BindingState {
-    /// `struct hm_binding_value`, host order.
-    pub fn to_map_bytes(&self) -> [u8; HM_VALUE_LEN] {
+    /// `struct hm_binding_value`, host order: authorizes while CLOCK_MONOTONIC < `deadline_ns`.
+    pub fn to_map_bytes(&self, deadline_ns: u64) -> [u8; HM_VALUE_LEN] {
         let mut buf = [0u8; HM_VALUE_LEN];
         buf[..8].copy_from_slice(&self.epoch.to_ne_bytes());
         buf[8..12].copy_from_slice(&self.re.to_ne_bytes());
-        buf[12..].copy_from_slice(&self.im.to_ne_bytes());
+        buf[12..16].copy_from_slice(&self.im.to_ne_bytes());
+        buf[16..].copy_from_slice(&deadline_ns.to_ne_bytes());
         buf
     }
 
@@ -413,6 +414,7 @@ mod map_serializer_tests {
         ] {
             assert!(header.contains(&fact), "{fact}");
         }
+        assert_eq!(HM_GATE_MAPS[0].1 .2 as usize, HM_VALUE_LEN);
     }
 
     /// Exact bytes of key, value and claim, each field at the offset hm_binding.h asserts.
@@ -440,8 +442,10 @@ mod map_serializer_tests {
         let mut want_y = [0u8; HM_VALUE_LEN];
         want_y[..8].copy_from_slice(&epoch.to_ne_bytes());
         want_y[at("hm_binding_value", "re", 8)..12].copy_from_slice(&re.to_ne_bytes());
-        want_y[at("hm_binding_value", "im", 12)..].copy_from_slice(&im.to_ne_bytes());
-        assert_eq!(y.to_map_bytes(), want_y);
+        want_y[at("hm_binding_value", "im", 12)..16].copy_from_slice(&im.to_ne_bytes());
+        let deadline = 0x1112_1314_1516_1718u64;
+        want_y[at("hm_binding_value", "deadline", 16)..].copy_from_slice(&deadline.to_ne_bytes());
+        assert_eq!(y.to_map_bytes(deadline), want_y);
         let c = |field: &str, off: usize| 4 + at("hm_binding_claim", field, off);
         let mut want = [0u8; 4 + HM_CLAIM_LEN]; // reserved[6] stays zero
         want[..4].copy_from_slice(&[0x48, 0x4D, 0x05, 88]);

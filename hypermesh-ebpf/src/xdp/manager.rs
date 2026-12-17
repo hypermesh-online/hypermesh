@@ -26,9 +26,9 @@ use super::types::*;
 /// XDP program's `now - last_validated > ttl` TTL comparison meaningful
 /// across the userspace/kernel boundary (a process-relative `Instant`
 /// would NOT share the kernel base and would corrupt the TTL math).
-/// Falls back to 0 on error.
+/// Binding deadlines use it too. A failed read is an error, never a zero.
 #[cfg(feature = "kernel-attach")]
-fn monotonic_now_ns() -> u64 {
+fn monotonic_now_ns() -> Result<u64> {
     let mut ts = libc::timespec {
         tv_sec: 0,
         tv_nsec: 0,
@@ -37,11 +37,11 @@ fn monotonic_now_ns() -> u64 {
     // writes into it and returns 0 on success.
     let rc = unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
     if rc != 0 {
-        return 0;
+        return Err(std::io::Error::last_os_error().into());
     }
-    (ts.tv_sec as u64)
+    Ok((ts.tv_sec as u64)
         .saturating_mul(1_000_000_000)
-        .saturating_add(ts.tv_nsec as u64)
+        .saturating_add(ts.tv_nsec as u64))
 }
 
 // -----------------------------------------------------------------------
@@ -608,7 +608,7 @@ impl XdpManager {
                             // clock at write time; userspace cannot read
                             // bpf_ktime_get_ns() directly, so we approximate
                             // with CLOCK_MONOTONIC which shares the same base.
-                            let now_ns = monotonic_now_ns();
+                            let now_ns = monotonic_now_ns()?;
                             let value = pos_validation_to_bytes(algorithm, validated, now_ns);
                             m.insert(src_ip, value, 0)
                                 .map_err(|e| anyhow!("Failed to write pos_header_map: {}", e))?;
@@ -727,7 +727,7 @@ impl XdpManager {
 }
 
 // -----------------------------------------------------------------------
-// Binding admission lifecycle (ABI v1, programs/hm_binding.h)
+// Binding admission lifecycle (ABI v2, programs/hm_binding.h)
 // -----------------------------------------------------------------------
 
 #[cfg(feature = "kernel-attach")]
@@ -813,11 +813,21 @@ mod kernel {
             Ok(())
         }
         fn put(&mut self, maps: &mut Maps, (key, y, until): Binding, flags: u64) -> Result<()> {
-            ensure!(until > Instant::now(), "binding expired on entry");
-            maps.0.insert(key.to_map_bytes(), y.to_map_bytes(), flags)?;
+            let value = y.to_map_bytes(kernel_deadline(until)?);
+            maps.0.insert(key.to_map_bytes(), value, flags)?;
             self.deadlines.insert(key, until);
             Ok(())
         }
+    }
+
+    /// `until` on the kernel's clock. CLOCK_MONOTONIC is read before `Instant::now()`, so the gap
+    /// between the two reads can only make the kernel deadline earlier than `until`, never later.
+    fn kernel_deadline(until: Instant) -> Result<u64> {
+        let kernel_now = monotonic_now_ns()?;
+        let left = until.saturating_duration_since(Instant::now());
+        ensure!(!left.is_zero(), "binding expired on entry");
+        let deadline = kernel_now.checked_add(u64::try_from(left.as_nanos())?);
+        deadline.context("binding deadline past the kernel clock")
     }
 
     /// Kernel-delete one entry; Ok only once the kernel no longer holds it.
@@ -953,7 +963,7 @@ mod kernel {
     }
 
     /// Ask the kernel which program the interface runs now (RTM_GETLINK) and require it to be
-    /// the program this manager holds, with the identity recorded at attach and the ABI v1 maps.
+    /// the program this manager holds, with the identity recorded at attach and the ABI v2 maps.
     /// Every property is what the kernel reports for a descriptor held here
     /// (BPF_OBJ_GET_INFO_BY_FD); nothing is opened by id or read from loader bookkeeping.
     fn verify_kernel<'b>(att: &XdpKernelAttachment, bpf: &'b mut aya::Bpf) -> Result<Maps<'b>> {
