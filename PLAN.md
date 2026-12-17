@@ -2,6 +2,90 @@
 
 **Status: planning baseline plus bounded execution; only Richard signs off.** This document is not a blanket implementation lease. Current native records supersede dated availability/execution assertions below; dated ledgers remain historical evidence, not current instructions.
 
+## Branch `pdl/stoq-first-contact` — Steps 01–04 recorded (2026-12-17, `15f1dabc`)
+
+This section records what this branch demonstrates, level by level, and supersedes the
+"start here" notes below where they conflict. Evidence levels stay apart: **component**
+(named tests or a workspace compile), **guest** (a recorded disposable-guest-kernel run
+under `/usr/lib/hypermesh/verification/`), **integrated** (shipped binaries across process
+boundaries) and **deployed** (a recorded run on a deployed host). **No integrated or
+deployed evidence is recorded on this branch.** Earlier runs, including the 2026-11-20 guest
+echo and the 2026-11-19 local installation, are not reproduced here and are not counted.
+Every crate stays at phase alpha; nothing here is a beta designation.
+
+- **Step 01 — dependency separation** (`4dfb9227`, `744a4f4e`, `494666a8`); evidence:
+  component. redis is gone from every manifest. caesar is absent from the default
+  blockmatrix, catalog and root dependency graphs (catalog takes the shared types from
+  caesar-sdk; blockmatrix keeps caesar behind the opt-in feature `caesar`, which
+  `release.yml` still builds with). Unused TLS declarations are gone from the root package,
+  blockmatrix, stoq and trustchain, and `rustls-pemfile` is declared only by gateway. caesar
+  is default-off, not removed, and TLS is not gateway-only: stoq, trustchain, blockmatrix,
+  catalog and the ngauge `server` feature still use quinn, rustls and rcgen. The `caesar`
+  test `cross_chain_bridge::tests::test_internal_bridge_lock_release_cycle` fails, as it did
+  before the step.
+- **Step 02 — shared contracts in `lib`** (`dd333af6`, `8d63914d`, `bd2657f7`); evidence:
+  component. `LogicalAssetId`, `AssetRef`, `NetworkGenesis`, `NetworkMembership`,
+  `OperationCommitment`, `ExecutionReceipt`, `ExchangeRecord`, `Direction`,
+  `ExactAuthorization`, and a direction plus an optional `BilateralBinding` on
+  `ProofVerifyContext`. These are contracts only: nothing in transport calls them.
+  `Direction` is the one with a consumer outside lib (the `hypermesh-ebpf` binding key), and
+  that consumer is itself unintegrated; `ExactAuthorization` has no consumer. A binding
+  whose local node equals the peer is not rejected, and device-only assets have no defined
+  origin. The S2.2 contextual-authorization slices (`947d9882`, `7f504cb3`, `6c52870d`) are
+  merged on this branch; nothing outside tests constructs the authority or the replay table.
+- **Step 03 — kernel gate on IPv6/UDP 9292** (`7cfe6679` to `193075cc`); evidence: guest,
+  `/usr/lib/hypermesh/verification/guest_xdp-03X78EB8`. A packet to 9292 carrying a claim
+  passes only when the claim is in conjugate equilibrium with the bound state (equal
+  magnitude, opposite sign) for that session, commitment and direction at the same epoch; a
+  claim with no binding is dropped; claimless packets spend a bootstrap budget that defaults
+  to zero and reach only the local stack; IPv6 extension headers are walked and cut chains
+  dropped. This validates a binding; it is not authentication. IPv4 is not gated and nothing
+  attaches to a host.
+- **Step 04 — Rust admission lifecycle and verified attachment** (`19043f3c` to `15f1dabc`);
+  evidence: guest, `admission_aya_qual-Q7ymLh7h` (production Aya loader, uid 65534 with
+  exactly the unit's capabilities); the negative control without `CAP_PERFMON` refuses to
+  load (`admission_aya_qual-VXZMxcbq`). `BindingGate` verifies, admits with a kernel-checked
+  deadline, replaces, revokes, withdraws bootstrap and accounts; attachment is verified
+  through the kernel and loss is sticky and fails closed. **Unintegrated:** nothing in stoq
+  or blockmatrix calls `xdp_binding_gate()` or `BindingGate`; it has not run under real
+  systemd; verifier headroom is thin on one kernel (7.3.7); a detached program leaves 9292
+  open until the transport uses the lifecycle.
+
+### FAILED qualifications — open gates, never working
+
+1. `tools/demo_gate/stoq_guest/run.sh` (libbpf-loaded program with a STOQ loopback echo):
+   **FAILED**, `deadline has elapsed`, no stage reached (`stoq_guest-hmgWi5ZX`). STOQ sends
+   no binding claim and the bootstrap budget is zero, so the gate drops the handshake. The
+   2026-11-20 single-guest echo is therefore not reproduced on this branch.
+2. `tools/demo_gate/stoq_guest/run_aya_qual.sh` mode `stoq` (Aya-loaded program with STOQ):
+   **FAILED** at the handshake; load, attach and the fail-closed negatives pass
+   (`stoq_aya_qual-e2KoFpPT`).
+
+### Recorded test run and a deployment consequence (2026-12-17)
+
+- **Workspace tests at `15f1dabc`** (`/usr/lib/hypermesh/verification/status_tests-15f1dabc/`):
+  32 tests fail — stoq 17, trustchain 9, catalog 2, gateway 2, caesar 1, blockmatrix 1. Four of
+  them pass when run alone (stoq integration tests share port 9292; one blockmatrix test
+  depends on order). Not compared with a run before Steps 01–04. Status records count a
+  feature as working only where the tests they name passed in this run.
+- **Deployment consequence, read from the code and not run:** a node deployed from this branch
+  with the kernel object installed would drop inbound STOQ handshakes.
+  `scripts/deploy/deploy-to-gcp.sh` installs `hypermesh_xdp.o` where the node looks for it,
+  `systemd/blockmatrix.service` grants the capabilities to load it, the node enables kernel
+  acceleration on a non-loopback bind, and the gate drops claimless packets at a zero budget.
+  Nothing admits a binding. This is the same cause as the two FAILED qualifications.
+
+### Next: Step 05 (not started)
+
+STOQ must send a binding claim, or the bootstrap budget must be set deliberately, before the
+transport can run behind the gate. Facts read at `15f1dabc`: the listener opens before
+kernel attach (`stoq/src/transport/manager/constructors.rs`); `IPV6_V6ONLY` is set after
+bind and a failure only warns (`construction.rs`); kernel acceleration falls back to the
+standard transport unless `require_kernel_acceleration` is set, and no production caller
+sets it (`kernel_acceleration.rs`); shutdown releases no enforcement (`connections.rs`).
+Until the transport uses the admission lifecycle, nothing integrated or deployed can be
+claimed.
+
 <a id="current-user-demonstrable-gate-and-trial-order"></a>
 
 ## New session — start here (2026-11-20 UTC)
@@ -52,6 +136,10 @@ authorization, two installations, public alpha or beta. Sources and reproduction
 limits are in the [evidence index](docs/REMEDIATION_EVIDENCE_INDEX.md) and
 [no-start local installation guide](docs/guides/INSTALL.md#private-offline-install).
 
+**Branch note (2026-12-17):** the echo above is not reproduced on `pdl/stoq-first-contact`.
+The same fixture now fails because the Step 03 kernel gate drops STOQ's claimless handshake
+(see the FAILED qualifications at the top).
+
 ### Current CI is red, not the predecessor diagnosis
 
 At `012e30bd`, [CI Pipeline](https://github.com/hypermesh-online/hypermesh/actions/runs/44654638697)
@@ -63,6 +151,11 @@ failed compilation on stale `blockmatrix/tests/extension_loading_test.rs` APIs
 (22 errors); its separate PR-comment HTTP 403 is a workflow permission failure,
 not a code diagnosis. Historical missing BPF objects and compiler SIGILL remain
 separate observations, not established causes of these current failures.
+
+**Branch note (2026-12-17):** the `ebpf_integration` port collisions (`47698752`) and the 23
+`hypermesh-ebpf` Clippy errors (`888d0503`) are fixed on this branch, but no CI run on it is
+recorded, so CI is not shown green. `blockmatrix/tests/extension_loading_test.rs` is
+unchanged and is still compiled by the all-features Quality Gates job.
 
 ### Next gates — not optional shortcuts
 
@@ -83,6 +176,8 @@ separate observations, not established causes of these current failures.
   over STOQ, and attribute that transfer to attached kernel XDP against a control.
   Include wrong/revoked/replayed authorization and mirror-loss cases. Local and
   guest prerequisites do not satisfy this gate; private proof need not be public.
+  On this branch STOQ cannot yet pass its own kernel gate: both STOQ guest
+  qualifications FAILED (see the Steps 01–04 section at the top).
 - **Public alpha:** project/instance binding and deployed artifact health for
   `trust.hypermesh.online` remain blocked. Resume with read-only discovery under
   the native deployment gate; do not provision, enable APIs, change IAM or deploy
@@ -148,12 +243,14 @@ writable SSD output root set through `HYPERMESH_GUEST_OUT_ROOT`;
 is performed, and unavailable KVM fails rather than falling back to emulation.
 The runner uses a disposable 512-MiB/one-vCPU guest, no guest NIC/disks/host
 mounts, and a 90-second QEMU timeout. Guest root loads the tracked C object via
-libbpf, attaches generic XDP on guest loopback, sends ordinary IPv6 UDP to 9292
-and 9293, checks the connection map, then requires `post_id=0` after detach.
+libbpf, attaches generic XDP on guest loopback and drives the Step 03 binding gate
+(`hm_binding.h`) with real UDP packets to 9292 and 9293 (claims, claimless packets,
+extension headers, fragments), then requires `post_id=0` after detach.
 It never attaches to the host kernel. This is **not STOQ traffic or the
 production Aya loader**, not transfer-linked counters, authorization or
-asset durability. The independent no-NIC KVM trial passed at 00:39:47Z
-(2026-11-20 UTC): target-port map count 1, off-port count 0 and detach 0.
+asset durability. The independent no-NIC KVM trial of the earlier runner passed at
+00:39:47Z (2026-11-20 UTC): target-port map count 1, off-port count 0 and detach 0.
+On this branch the Step 03 runner passes at `15f1dabc` (`guest_xdp-03X78EB8`).
 Independent reproduction is required for each proposed release; the real
 production interaction gate above remains outstanding.
 
