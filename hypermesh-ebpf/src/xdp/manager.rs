@@ -263,17 +263,17 @@ impl XdpManager {
                 XdpAttachMode::Offload => XdpFlags::HW_MODE,
             };
             xdp.attach(i, flags)?;
-            let info = xdp.info()?;
+            let info = kernel::program_info(std::os::fd::AsFd::as_fd(xdp.fd()?))?;
             let att = XdpKernelAttachment {
                 object_path: obj.to_path_buf(),
                 prog_name: name.into(),
-                prog_id: info.id(),
-                prog_type: info.program_type(),
-                prog_tag: format!("{:016x}", info.tag()),
+                prog_id: info.id,
+                prog_type: info.prog_type,
+                prog_tag: info.tag,
                 interface: i.into(),
                 ifindex,
                 attach_mode: mode,
-                map_ids: info.map_ids()?,
+                map_ids: info.map_ids,
             };
             *self.bpf.lock() = Some(bpf);
             *self.kernel_attachment.write() = Some(att.clone());
@@ -281,7 +281,7 @@ impl XdpManager {
             self.sync_policies_to_bpf()
                 .inspect_err(|_| drop(self.detach(i)))?;
             self.gate
-                .start(att.clone())
+                .start(att.clone(), Arc::clone(&self.bpf))
                 .inspect_err(|_| drop(self.detach(i)))?;
             Ok(att)
         }
@@ -730,11 +730,16 @@ impl XdpManager {
 // Binding admission lifecycle (ABI v1, programs/hm_binding.h)
 // -----------------------------------------------------------------------
 
+#[cfg(feature = "kernel-attach")]
+type Loaded = Arc<parking_lot::Mutex<Option<aya::Bpf>>>;
 /// Mirrors only bindings this manager wrote and the kernel still holds.
 #[derive(Default)]
 #[cfg_attr(not(feature = "kernel-attach"), allow(dead_code))]
 struct Bindings {
     att: Option<XdpKernelAttachment>,
+    /// The loaded object: verification and every write go through its descriptors.
+    #[cfg(feature = "kernel-attach")]
+    bpf: Loaded,
     deadlines: HashMap<BindingKey, Instant>,
     lost: Option<String>,
     stop: bool,
@@ -763,21 +768,24 @@ mod kernel {
     use super::super::validation::bootstrap_to_bytes;
     use super::*;
     use anyhow::{bail, ensure};
-    use aya::maps::{Array, HashMap as BpfHashMap, Map, MapData, MapError, PerCpuArray};
+    use aya::maps::PerCpuArray;
+    use aya::maps::{Array, HashMap as BpfHashMap, IterableMap, Map, MapData, MapError};
+    use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
     use EnforcementError::{Lost, NotAttached, Rejected};
     type Enforced<T> = std::result::Result<T, EnforcementError>;
     type Binding = (BindingKey, BindingState, Instant);
-    type Maps = (
-        BpfHashMap<MapData, [u8; HM_KEY_LEN], [u8; HM_VALUE_LEN]>,
-        Array<MapData, [u8; HM_BOOTSTRAP_LEN]>,
-        PerCpuArray<MapData, u64>,
+    type Key = [u8; HM_KEY_LEN];
+    type Maps<'a> = (
+        BpfHashMap<&'a mut MapData, Key, [u8; HM_VALUE_LEN]>,
+        Array<&'a mut MapData, [u8; HM_BOOTSTRAP_LEN]>,
+        PerCpuArray<&'a mut MapData, u64>,
     );
     const NOEXIST: u64 = 1; // BPF_NOEXIST
     const EXIST: u64 = 2; // BPF_EXIST
 
     impl Bindings {
         /// Verify the kernel, then delete bindings past deadline; any failure is sticky loss.
-        fn check(&mut self) -> Enforced<Maps> {
+        fn check<'b>(&mut self, bpf: Option<&'b mut aya::Bpf>) -> Enforced<Maps<'b>> {
             let att = self.att.clone().ok_or(NotAttached)?;
             if let Some(why) = &self.lost {
                 return Err(Lost(why.clone()));
@@ -785,9 +793,16 @@ mod kernel {
             let now = Instant::now();
             let due: Vec<_> = self.deadlines.iter().filter(|e| *e.1 <= now).collect();
             let due: Vec<BindingKey> = due.into_iter().map(|e| *e.0).collect();
-            let checked =
-                verify_kernel(&att).and_then(|mut m| self.delete(&mut m, &due).map(|_| m));
+            let held = bpf.ok_or_else(|| anyhow!("loaded object released"));
+            let checked = held.and_then(|bpf| verify_kernel(&att, bpf));
+            let checked = checked.and_then(|mut m| self.delete(&mut m, &due).map(|_| m));
             checked.map_err(|e| Lost(self.lost.insert(format!("{e:#}")).clone()))
+        }
+        /// `check` through the object this table holds; used by the expiry timer.
+        fn sweep(&mut self) -> Enforced<()> {
+            let loaded = Arc::clone(&self.bpf);
+            let mut bpf = loaded.lock();
+            self.check(bpf.as_mut()).map(drop)
         }
         /// Kernel-delete `keys`; Ok only once the kernel holds none of them.
         fn delete(&mut self, maps: &mut Maps, keys: &[BindingKey]) -> Result<()> {
@@ -827,15 +842,19 @@ mod kernel {
     impl BindingGate {
         fn run<T>(&self, op: impl FnOnce(&mut Bindings, &mut Maps) -> Result<T>) -> Enforced<T> {
             let mut table = self.table.lock();
-            let mut maps = table.check()?;
+            let loaded = Arc::clone(&table.bpf);
+            let mut bpf = loaded.lock();
+            let mut maps = table.check(bpf.as_mut())?;
             let out = op(&mut table, &mut maps);
             self.wake.notify_all();
             out.map_err(|e| Rejected(format!("{e:#}")))
         }
-        /// Adopt a fresh attachment: verified, bootstrap read back {0, 0}, expiry timer running.
-        pub(super) fn start(self: &Arc<Self>, att: XdpKernelAttachment) -> Result<()> {
+        /// Adopt a fresh attachment of `bpf`: verified, bootstrap read back {0, 0}, timer running.
+        pub(super) fn start(self: &Arc<Self>, att: XdpKernelAttachment, bpf: Loaded) -> Result<()> {
             self.stop();
-            self.table.lock().att = Some(att);
+            let mut table = self.table.lock();
+            (table.att, table.bpf) = (Some(att), bpf);
+            drop(table);
             let zero = self.run(|_, maps| account(maps, Some(0)))?;
             let read = (zero.budget, zero.spent);
             ensure!(read == (0, 0), "bootstrap read {read:?}");
@@ -851,7 +870,7 @@ mod kernel {
             while !table.stop {
                 let next = table.deadlines.values().min().copied();
                 match next.filter(|_| table.lost.is_none()) {
-                    Some(at) if at <= Instant::now() => drop(table.check().inspect_err(halted)),
+                    Some(at) if at <= Instant::now() => drop(table.sweep().inspect_err(halted)),
                     Some(at) => drop(self.wake.wait_until(&mut table, at)),
                     None => self.wake.wait(&mut table),
                 }
@@ -910,43 +929,93 @@ mod kernel {
         }
     }
 
-    /// Ask the kernel which program the interface runs now, then require the recorded identity
-    /// and the ABI v1 maps. Reads no aya program, link or map object of this process.
-    fn verify_kernel(att: &XdpKernelAttachment) -> Result<Maps> {
-        let (id, want) = (
-            netlink_xdp_prog_id(att.ifindex, att.attach_mode)?,
-            att.prog_id,
-        );
-        ensure!(id == want, "XDP program {id} attached, not {want}");
-        let mut programs = aya::programs::loaded_programs().filter_map(Result::ok);
-        let prog = programs.find(|p| p.id() == id);
-        let prog = prog.ok_or_else(|| anyhow!("program {id} unloaded"))?;
-        let name = &att.prog_name.as_bytes()[..att.prog_name.len().min(15)]; // BPF_OBJ_NAME_LEN - 1
-        let tag = format!("{:016x}", prog.tag());
-        let seen = (prog.program_type(), prog.name(), tag);
+    /// Ask the kernel which program the interface runs now (RTM_GETLINK) and require it to be
+    /// the program this manager holds, with the identity recorded at attach and the ABI v1 maps.
+    /// Every property is what the kernel reports for a descriptor held here
+    /// (BPF_OBJ_GET_INFO_BY_FD); nothing is opened by id or read from loader bookkeeping.
+    fn verify_kernel<'b>(att: &XdpKernelAttachment, bpf: &'b mut aya::Bpf) -> Result<Maps<'b>> {
+        let running = netlink_xdp_prog_id(att.ifindex, att.attach_mode)?;
+        let held = bpf.program(&att.prog_name);
+        let held = held.ok_or_else(|| anyhow!("{} released", att.prog_name))?;
+        let prog = program_info(held.fd()?.as_fd())?;
+        let ids = (running, prog.id, att.prog_id);
         ensure!(
-            seen == (att.prog_type, name, att.prog_tag.clone()),
-            "program {id} changed"
+            ids.0 == ids.2 && ids.1 == ids.2,
+            "attached, held, recorded: {ids:?}"
         );
-        let slot = |name: &[u8]| HM_GATE_MAPS.iter().position(|m| m.0.as_bytes() == name);
-        let mut found: [Option<MapData>; 3] = Default::default();
-        for map_id in prog.map_ids()? {
-            let data = MapData::from_id(map_id)?;
+        let name = &att.prog_name.as_bytes()[..att.prog_name.len().min(15)]; // BPF_OBJ_NAME_LEN - 1
+        let seen = (prog.prog_type, &prog.name[..], &prog.tag);
+        ensure!(
+            seen == (att.prog_type, name, &att.prog_tag),
+            "program {running} changed: {seen:?}"
+        );
+        gate_maps(bpf, &prog.map_ids)
+    }
+
+    /// The held gate maps, each as the kernel reports it: name, type, key and value size,
+    /// max_entries and flags exactly HM_GATE_MAPS, and among the verified program's maps.
+    fn gate_maps<'b>(bpf: &'b mut aya::Bpf, used: &[u32]) -> Result<Maps<'b>> {
+        let mut found: [Option<&mut Map>; 3] = Default::default();
+        for (name, map) in bpf.maps_mut() {
+            if let Some(i) = HM_GATE_MAPS.iter().position(|m| m.0 == name) {
+                found[i] = Some(map);
+            }
+        }
+        let [Some(h), Some(b), Some(s)] = found else {
+            bail!("loaded object lacks a gate map");
+        };
+        let maps: Maps<'b> = (h.try_into()?, b.try_into()?, s.try_into()?);
+        let held = [maps.0.map(), maps.1.map(), maps.2.map()];
+        for (data, (name, spec)) in held.into_iter().zip(HM_GATE_MAPS) {
             let info = data.info()?;
             let (t, k, v) = (info.map_type(), info.key_size(), info.value_size());
             let props = (t, k, v, info.max_entries(), info.map_flags());
-            if let Some(i) = slot(info.name()) {
-                let (name, spec) = HM_GATE_MAPS[i];
-                ensure!(props == spec, "{name} is {props:?}");
-                found[i] = Some(data);
-            }
+            ensure!(
+                (info.name(), props) == (name.as_bytes(), spec),
+                "{name} is {props:?}"
+            );
+            let id = info.id();
+            ensure!(used.contains(&id), "{name} {id} is not the program's");
         }
-        let [Some(binding), Some(bootstrap), Some(stats)] = found else {
-            bail!("program {id} lacks a gate map");
-        };
-        let binding = Map::HashMap(binding).try_into()?;
-        let bootstrap = Map::Array(bootstrap).try_into()?;
-        Ok((binding, bootstrap, Map::PerCpuArray(stats).try_into()?))
+        Ok(maps)
+    }
+
+    /// What the kernel reports for a program descriptor this process holds.
+    pub(super) struct KernelProgram {
+        pub(super) id: u32,
+        pub(super) prog_type: u32,
+        pub(super) tag: String,
+        pub(super) name: Vec<u8>,
+        pub(super) map_ids: Vec<u32>,
+    }
+
+    /// BPF_OBJ_GET_INFO_BY_FD on `fd`: struct bpf_prog_info through name[16], with map ids.
+    pub(super) fn program_info(fd: BorrowedFd<'_>) -> Result<KernelProgram> {
+        let mut map_ids = [0u32; 64]; // MAX_USED_MAPS
+        let mut info = [0u8; 80]; // type, id, tag[8] .. nr_map_ids @52, map_ids @56, name @64
+        info[52..56].copy_from_slice(&64u32.to_ne_bytes());
+        info[56..64].copy_from_slice(&(map_ids.as_mut_ptr() as u64).to_ne_bytes());
+        let mut attr = [0u8; 16]; // bpf_attr.info: bpf_fd, info_len, info
+        attr[..4].copy_from_slice(&fd.as_raw_fd().to_ne_bytes());
+        attr[4..8].copy_from_slice(&80u32.to_ne_bytes());
+        attr[8..].copy_from_slice(&(info.as_mut_ptr() as u64).to_ne_bytes());
+        const BPF_OBJ_GET_INFO_BY_FD: libc::c_long = 15;
+        // SAFETY: `attr` points at `info` (80 writable bytes), which points at `map_ids` (64
+        // writable u32); both outlive the call and the kernel writes no further than that.
+        let rc = unsafe { libc::syscall(libc::SYS_bpf, BPF_OBJ_GET_INFO_BY_FD, attr.as_ptr(), 16) };
+        let error = std::io::Error::last_os_error;
+        ensure!(rc == 0, "BPF_OBJ_GET_INFO_BY_FD: {}", error());
+        let word = |at: usize| u32::from_ne_bytes(info[at..at + 4].try_into().unwrap_or_default());
+        let used = word(52) as usize;
+        let name = info[64..].split(|b| *b == 0).next().unwrap_or_default();
+        ensure!(used <= map_ids.len(), "program uses {used} maps");
+        Ok(KernelProgram {
+            id: word(4),
+            prog_type: word(0),
+            tag: format!("{:016x}", u64::from_be_bytes(info[8..16].try_into()?)),
+            name: name.to_vec(),
+            map_ids: map_ids[..used].to_vec(),
+        })
     }
 
     /// XDP program id the kernel reports on `ifindex` for `mode` (RTM_GETLINK); 0 when none.

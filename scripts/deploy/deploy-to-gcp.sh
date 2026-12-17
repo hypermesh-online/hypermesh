@@ -69,7 +69,7 @@ $SCP "$RELEASE_DIR/gateway" "$RELEASE_DIR/trustchain-http3-server" "$RELEASE_DIR
     "$REMOTE_USER@$HOST:/tmp/"
 
 # 3b. Upload the compiled XDP kernel object so the node's eBPF gate can attach
-# (blockmatrix.service grants CAP_BPF+CAP_NET_ADMIN by default).
+# (blockmatrix.service grants CAP_BPF+CAP_NET_ADMIN+CAP_PERFMON by default).
 if [ -f "$REPO_ROOT/target/bpf/hypermesh_xdp.o" ]; then
     $SCP "$REPO_ROOT/target/bpf/hypermesh_xdp.o" "$REMOTE_USER@$HOST:/tmp/hypermesh_xdp.o"
     $SSH "$REMOTE_USER@$HOST" bash -s <<'REMOTE'
