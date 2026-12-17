@@ -583,6 +583,12 @@ function main(): void {
   console.log(`[INFO] Parsed ${statuses.length} crate statuses`);
   console.log(`[INFO] Collected stats for ${stats.length} crates`);
 
+  // Fail closed: never write output that is missing a crate or a list
+  if (hasErrors) {
+    console.error("\n[ERROR] Some crate-status.toml files had errors (see above); outputs not written");
+    process.exit(1);
+  }
+
   // Sort by id for deterministic output
   statuses.sort((a, b) => a.id.localeCompare(b.id));
   stats.sort((a, b) => a.id.localeCompare(b.id));
@@ -613,11 +619,6 @@ function main(): void {
   console.log(`Total source files: ${totalFiles}`);
   console.log(`Total lines of code: ${totalLines}`);
   console.log(`Total tests:        ${totalTests}`);
-
-  if (hasErrors) {
-    console.error("\n[ERROR] Some crate-status.toml files had errors (see above)");
-    process.exit(1);
-  }
 
   process.exit(0);
 }
