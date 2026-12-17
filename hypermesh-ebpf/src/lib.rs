@@ -109,6 +109,8 @@ pub enum EbpfError {
     #[error("Capability error: {0}")]
     Capability(String),
     #[error(transparent)]
+    Enforcement(#[from] xdp::EnforcementError),
+    #[error(transparent)]
     Other(#[from] anyhow::Error),
 }
 

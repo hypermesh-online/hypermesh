@@ -326,10 +326,85 @@ pub(crate) fn pos_validation_to_bytes(
     buf
 }
 
+impl BindingKey {
+    /// `struct hm_binding_key`, host order. The direction type admits only codes 1 and 2 and
+    /// `reserved` is always zero, so no key the gate cannot reach is ever written.
+    pub fn to_map_bytes(&self) -> [u8; HM_KEY_LEN] {
+        let mut buf = [0u8; HM_KEY_LEN];
+        buf[..32].copy_from_slice(&self.session_id);
+        buf[32..64].copy_from_slice(&self.commitment);
+        buf[64..68].copy_from_slice(&u32::from(self.direction.code()).to_ne_bytes());
+        buf
+    }
+}
+
+impl BindingState {
+    /// `struct hm_binding_value`, host order.
+    pub fn to_map_bytes(&self) -> [u8; HM_VALUE_LEN] {
+        let mut buf = [0u8; HM_VALUE_LEN];
+        buf[..8].copy_from_slice(&self.epoch.to_ne_bytes());
+        buf[8..12].copy_from_slice(&self.re.to_ne_bytes());
+        buf[12..].copy_from_slice(&self.im.to_ne_bytes());
+        buf
+    }
+
+    /// This point claimed on `key`: magic 0x484D, type, length 88, then
+    /// `struct hm_binding_claim` in network order with sigma = sign(im).
+    pub fn to_claim(&self, key: &BindingKey) -> [u8; 4 + HM_CLAIM_LEN] {
+        let mut buf = [0u8; 4 + HM_CLAIM_LEN];
+        buf[..4].copy_from_slice(&[0x48, 0x4D, HMESH_HDR_BINDING, HM_CLAIM_LEN as u8]);
+        buf[4..68].copy_from_slice(&key.to_map_bytes()[..64]);
+        buf[68..76].copy_from_slice(&self.epoch.to_be_bytes());
+        buf[76..80].copy_from_slice(&self.re.to_be_bytes());
+        buf[80..84].copy_from_slice(&self.im.to_be_bytes());
+        buf[84..86].copy_from_slice(&[key.direction.code(), self.im.signum() as u8]);
+        buf
+    }
+}
+
 #[cfg(test)]
 mod map_serializer_tests {
     use super::*;
     use crate::policy_maps::ValidationPolicy;
+
+    #[test]
+    fn binding_abi_matches_hm_binding_h() {
+        let header = include_str!("../../programs/hm_binding.h");
+        let lines: Vec<String> = header
+            .lines()
+            .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect();
+        let quoted = |name: &str| format!("\"{name}\"");
+        for (name, value) in [
+            ("HM_BINDING_ABI_VERSION", HM_BINDING_ABI_VERSION.to_string()),
+            ("HMESH_HDR_BINDING", format!("{HMESH_HDR_BINDING:#04x}")),
+            ("HM_MAP_BINDING", quoted(HM_MAP_BINDING)),
+            ("HM_MAP_BOOTSTRAP", quoted(HM_MAP_BOOTSTRAP)),
+            ("HM_MAP_STATS", quoted(HM_MAP_STATS)),
+            ("HM_CTR_EQUILIBRIUM", HM_CTR_EQUILIBRIUM.to_string()),
+            ("HM_CTR_BOOTSTRAP_ADMIT", HM_CTR_BOOTSTRAP_ADMIT.to_string()),
+            ("HM_CTR_DEVIATION", HM_CTR_DEVIATION.to_string()),
+            ("HM_CTR_CONTEXT", HM_CTR_CONTEXT.to_string()),
+            ("HM_CTR_BOOTSTRAP_DENY", HM_CTR_BOOTSTRAP_DENY.to_string()),
+            ("HM_CTR_MALFORMED", HM_CTR_MALFORMED.to_string()),
+            ("HM_CTR_COUNT", HM_CTR_COUNT.to_string()),
+        ] {
+            let define = format!("#define {name} {value}");
+            let found = lines
+                .iter()
+                .any(|l| *l == define || l.starts_with(&format!("{define} ")));
+            assert!(found, "{define}");
+        }
+        for fact in [
+            format!("sizeof(struct hm_binding_claim) == {HM_CLAIM_LEN}"),
+            format!("sizeof(struct hm_binding_key) == {HM_KEY_LEN}"),
+            format!("sizeof(struct hm_binding_value) == {HM_VALUE_LEN}"),
+            format!("sizeof(struct hm_bootstrap) == {HM_BOOTSTRAP_LEN}"),
+            "__uint(max_entries, 4096); __uint(map_flags, BPF_F_RDONLY_PROG)".into(),
+        ] {
+            assert!(header.contains(&fact), "{fact}");
+        }
+    }
 
     // These byte-level tests verify the userspace map-population wire
     // format matches the C structs in `hypermesh_xdp.c` EXACTLY. They do
