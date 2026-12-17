@@ -230,7 +230,7 @@ function readKeyValue(cur: TomlCursor, entries: TomlData[string], contract: bool
   entries[key] = cur.text[cur.pos] === "[" ? readArray(cur, contract) : readScalar(cur, contract);
 }
 
-function parseToml(content: string, source = "<toml>"): TomlData {
+export function parseToml(content: string, source = "<toml>"): TomlData {
   const cur: TomlCursor = { text: content, pos: 0, line: 1, source };
   const result: TomlData = {};
   let table = "";
@@ -716,4 +716,7 @@ function main(): void {
   process.exit(0);
 }
 
-main();
+// Run only as the entry point, so tests can import parseToml
+if (import.meta.main) {
+  main();
+}
