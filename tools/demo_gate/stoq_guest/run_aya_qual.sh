@@ -7,6 +7,12 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd -- "$here/../../.." && pwd)
 source_c="$root/hypermesh-ebpf/programs/hypermesh_xdp.c"
 fixture="$root/stoq/examples/guest_ebpf_qualification.rs"
+unit="$root/systemd/blockmatrix.service"
+mode=${HYPERMESH_AYA_QUAL_MODE:-stoq} # stoq: STOQ echo; admission: binding lifecycle
+case $mode in
+    stoq) ;; admission) fixture="$root/hypermesh-ebpf/examples/guest_admission_qualification.rs" ;;
+    *) echo "unknown HYPERMESH_AYA_QUAL_MODE: $mode" >&2; exit 2 ;;
+esac
 binary=${HYPERMESH_STOQ_AYA_BIN:?set HYPERMESH_STOQ_AYA_BIN to the built guest_ebpf_qualification ELF}
 out_root=${HYPERMESH_GUEST_OUT_ROOT:-/usr/lib/hypermesh/verification}
 if test -n "${HYPERMESH_GUEST_KERNEL:-}"; then
@@ -32,7 +38,7 @@ test -d "$out_root" && test -w "$out_root" || {
     echo "unwritable SSD output root: $out_root" >&2; exit 2;
 }
 
-out=$(mktemp -d "$out_root/stoq_aya_qual-XXXXXXXX")
+out=$(mktemp -d "$out_root/${mode}_aya_qual-XXXXXXXX")
 rootfs="$out/rootfs"
 mkdir -p "$rootfs/proc" "$rootfs/sys" "$rootfs/dev" \
     "$rootfs/target/bpf" "$rootfs/neg_missing" "$rootfs/neg_corrupt/target/bpf"
@@ -52,6 +58,20 @@ gcc -O2 -Wall -Wextra -Werror "$here/guest_init_aya.c" -lbpf -o "$out/init" \
 cp "$out/init" "$rootfs/init"
 cp "$out/hypermesh_xdp.o" "$rootfs/target/bpf/hypermesh_xdp.o"
 printf 'not-an-elf-object\n' > "$rootfs/neg_corrupt/target/bpf/hypermesh_xdp.o"
+if test "$mode" = admission; then
+    # The guest child holds exactly the unit's ambient capabilities as an unprivileged user.
+    # HYPERMESH_ADMISSION_CAPS overrides them only for negative controls.
+    caps=${HYPERMESH_ADMISSION_CAPS:-$(sed -n 's/^AmbientCapabilities=//p' "$unit")}
+    mask=0
+    for cap in ${caps//,/ }; do
+        bit=$(awk -v c="$cap" '$1 == "#define" && $2 == c {print $3}' /usr/include/linux/capability.h)
+        [[ $bit =~ ^[0-9]+$ ]] || { echo "unknown capability: $cap" >&2; exit 2; }
+        mask=$((mask | 1 << bit))
+    done
+    test "$mask" -ne 0 || { echo "no capabilities from $unit" >&2; exit 2; }
+    printf '%x\n' "$mask" > "$rootfs/admission"
+    printf 'capabilities=%s\nmask=%x\n' "$caps" "$mask" >> "$out/manifest.txt"
+fi
 cp "$binary" "$rootfs/stoq_aya_qual"
 ldd "$out/init" > "$out/init.ldd"
 ldd "$binary" > "$out/stoq.ldd"
@@ -64,10 +84,11 @@ while IFS= read -r lib; do
     test -f "$lib" || { echo "missing runtime library: $lib" >&2; exit 2; }
     cp -L --parents "$lib" "$rootfs"
 done < "$out/libraries.txt"
-(cd "$rootfs" && find . -print0 | cpio --null -o -H newc 2> "$out/cpio.stderr") \
+chmod -R go+rX "$rootfs" # root-owned in the guest, readable by its unprivileged child
+(cd "$rootfs" && find . -print0 | cpio --null -o -H newc -R 0:0 2> "$out/cpio.stderr") \
     | gzip -1 > "$out/initramfs.cpio.gz"
 sha256sum "$source_c" "$fixture" "$here/guest_init_aya.c" "$here/run_aya_qual.sh" \
-    "$root/Cargo.lock" "$root/stoq/Cargo.toml" "$binary" \
+    "$root/Cargo.lock" "$root/stoq/Cargo.toml" "$unit" "$binary" \
     "$out/hypermesh_xdp.o" "$out/init" "$out/initramfs.cpio.gz" "$kernel" \
     > "$out/hashes.txt"
 
@@ -102,6 +123,14 @@ required=(
     'QUAL_DETACH_ISOLATION:PASS'
     'GUEST: detach_verify post_query=0 post_id=0'
     'STOQ_RESULT:PASS'
+    'GUEST: result=PASS code=0'
+)
+test "$mode" = stoq || required=(
+    'GUEST: pre_query=0 pre_id=0'
+    'GUEST: child_caps uid_ok=1 sets_equal=5/5'
+    'GUEST: witness=S write=0 session_entries=0'
+    'GUEST: admission_stages=AFSOAD child_pass=1'
+    'ADMIT_RESULT:PASS'
     'GUEST: result=PASS code=0'
 )
 for marker in "${required[@]}"; do

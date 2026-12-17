@@ -169,6 +169,20 @@ fn item_c(g: &mut Guest) -> Result<()> {
     Ok(())
 }
 
+fn item_i(g: &mut Guest) -> Result<()> {
+    g.gate()?.replenish(4)?;
+    g.expect("i_granted", None, true, ADMIT)?;
+    let before = g.gate()?.accounting()?;
+    let withdrawn = g.gate()?.withdraw_bootstrap()?;
+    g.expect("i_withdrawn", None, false, DENY)?;
+    let after = g.gate()?.accounting()?;
+    let reads = [before, withdrawn, after].map(|a| (a.budget, a.spent));
+    println!("ADMIT_ITEM:i:before_withdrawn_after={reads:?}");
+    ensure!(reads == [(4, 1), (0, 0), (0, 0)], "i");
+    println!("ADMIT_ITEM:i:PASS");
+    Ok(())
+}
+
 fn item_d(g: &mut Guest) -> Result<(Key, Point)> {
     let (ka, kb, hour) = (key(0xD1, 0xC3, I2R), key(0xD2, 0xC3, I2R), later(3_600_000));
     let (xa, xb) = (y(7, 3, 4), y(7, 5, 12));
@@ -211,16 +225,20 @@ fn item_f(g: &mut Guest, (kb, xb): (Key, Point)) -> Result<()> {
         key(0xF1, 0xC5, I2R),
         key(0xF1, 0xC5, R2I),
         key(0xF1, 0xC6, I2R),
+        key(0xF1, 0xC8, I2R), // written by the root witness at FOREIGN, never by this process
     ];
-    for k in keys {
+    for k in keys[..3].iter().copied() {
         g.gate()?.admit(k, y(11, 3, -4), later(3_600_000))?;
         g.expect("f_session_before", Some((k, y(11, 3, 4))), true, EQ)?;
     }
+    stage("FOREIGN")?;
+    g.expect("f_foreign_before", Some((keys[3], y(11, 3, 4))), true, EQ)?;
     let revoked = g.gate()?.revoke_session(&[0xF1; 32])?;
     for k in keys {
         g.expect("f_session_after", Some((k, y(11, 3, 4))), false, CTX)?;
     }
-    ensure!(revoked == 3, "f: revoked {revoked}");
+    stage("SESSION_CLEARED")?;
+    ensure!(revoked == 4, "f: revoked {revoked}");
     println!("ADMIT_ITEM:f:PASS:session_revoked={revoked}");
     Ok(())
 }
@@ -234,6 +252,9 @@ fn item_g(g: &mut Guest) -> Result<()> {
         gate.admit(k, y(1, 3, -4), later(60_000)).err(),
         gate.replace(&k, (k, y(2, 3, -4), later(60_000))).err(),
         gate.replenish(1).err(),
+        gate.withdraw_bootstrap().err(),
+        gate.revoke(&k).err(),
+        gate.revoke_session(&k.session_id).err(),
         gate.accounting().err(),
         gate.verify().err(),
     ];
@@ -270,6 +291,7 @@ fn main() -> Result<()> {
     item_a(&mut g)?;
     item_b(&mut g)?;
     item_c(&mut g)?;
+    item_i(&mut g)?;
     let kept = item_d(&mut g)?;
     item_e(&mut g, kept)?;
     item_f(&mut g, kept)?;
