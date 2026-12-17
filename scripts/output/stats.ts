@@ -12,19 +12,19 @@ export const crateStats: CrateStats[] = [
   {
     "id": "base",
     "files": 11,
-    "linesOfCode": 1308,
+    "linesOfCode": 1303,
     "testCount": 14
   },
   {
     "id": "block-matrix",
-    "files": 480,
-    "linesOfCode": 168002,
-    "testCount": 2227
+    "files": 518,
+    "linesOfCode": 171579,
+    "testCount": 2275
   },
   {
     "id": "caesar",
     "files": 37,
-    "linesOfCode": 13804,
+    "linesOfCode": 13838,
     "testCount": 276
   },
   {
@@ -35,9 +35,9 @@ export const crateStats: CrateStats[] = [
   },
   {
     "id": "catalog",
-    "files": 92,
-    "linesOfCode": 34057,
-    "testCount": 338
+    "files": 103,
+    "linesOfCode": 35031,
+    "testCount": 373
   },
   {
     "id": "desktop",
@@ -48,31 +48,31 @@ export const crateStats: CrateStats[] = [
   {
     "id": "gateway",
     "files": 28,
-    "linesOfCode": 10714,
+    "linesOfCode": 10766,
     "testCount": 285
   },
   {
     "id": "hypermesh-ebpf",
     "files": 19,
-    "linesOfCode": 8373,
-    "testCount": 135
+    "linesOfCode": 9211,
+    "testCount": 144
   },
   {
     "id": "hypermesh-ffi",
     "files": 21,
-    "linesOfCode": 3285,
+    "linesOfCode": 3238,
     "testCount": 36
   },
   {
     "id": "hypermesh-lib",
-    "files": 18,
-    "linesOfCode": 7416,
-    "testCount": 194
+    "files": 19,
+    "linesOfCode": 8337,
+    "testCount": 204
   },
   {
     "id": "hypermesh-sdk",
     "files": 13,
-    "linesOfCode": 1272,
+    "linesOfCode": 1263,
     "testCount": 27
   },
   {
@@ -84,8 +84,8 @@ export const crateStats: CrateStats[] = [
   {
     "id": "ngauge",
     "files": 41,
-    "linesOfCode": 13642,
-    "testCount": 260
+    "linesOfCode": 13774,
+    "testCount": 266
   },
   {
     "id": "sdk",
@@ -95,27 +95,27 @@ export const crateStats: CrateStats[] = [
   },
   {
     "id": "stoq",
-    "files": 64,
-    "linesOfCode": 21457,
-    "testCount": 375
+    "files": 74,
+    "linesOfCode": 21765,
+    "testCount": 389
   },
   {
     "id": "trustchain",
-    "files": 99,
-    "linesOfCode": 41731,
-    "testCount": 443
+    "files": 101,
+    "linesOfCode": 42796,
+    "testCount": 453
   },
   {
     "id": "ui",
-    "files": 201,
-    "linesOfCode": 27316,
+    "files": 199,
+    "linesOfCode": 27150,
     "testCount": 7
   }
 ];
 
 export const totalStats = {
-  "totalFiles": 1156,
-  "totalLines": 356119,
-  "totalTests": 4637,
+  "totalFiles": 1216,
+  "totalLines": 363793,
+  "totalTests": 4769,
   "crateCount": 17
 };
