@@ -223,6 +223,7 @@ static void packet_items(int rx, int rx9293, int rx4) {
     struct hm_binding_value expired = { .epoch = 42, .re = 3, .im = -4, .deadline = mono_ns(0) }; /* passed on arrival */
     set |= state(1, SID_A, 1, &expired);
     row(rx, &(struct pkt){ EXPIRED, A1(3, 4, 1, 42), -1, 0, HM_CTR_CONTEXT }, NVEC + 22, 0); /* equilibrium, expired */
+    row(rx, &(struct pkt){ EXPIRED, A1(3, 5, 1, 42), -1, 0, DEV }, NVEC + 23, 0); /* deviating, expired */
     set |= state(1, SID_A, 1, &y[0]);
     row(rx, &PKTS[4], NVEC + 16, 1); /* DROPS no claim and claim again with a destination-options */
     row(rx, &PKTS[5], NVEC + 17, 1); /* header, then no claim as 3000 bytes fragmented at MTU 1280 */

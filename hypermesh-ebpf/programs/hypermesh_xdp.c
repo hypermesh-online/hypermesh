@@ -520,12 +520,12 @@ static __always_inline __u32 hm_binding_gate(void *payload, void *data_end)
     struct hm_binding_value *y = bpf_map_lookup_elem(&hm_binding_map, &key);
     if (!y)
         return HM_CTR_CONTEXT; /* a claim without its binding is not first contact */
-    if (bpf_be64_to_cpu(claim.epoch) != y->epoch || bpf_ktime_get_ns() >= y->deadline)
+    if (bpf_be64_to_cpu(claim.epoch) != y->epoch)
         return HM_CTR_CONTEXT;
     if (hm_equilibrium_mismatch((__s32)bpf_ntohl(claim.re), (__s32)bpf_ntohl(claim.im),
                                 claim.sigma, y->re, y->im))
         return HM_CTR_DEVIATION;
-    return HM_CTR_EQUILIBRIUM;
+    return bpf_ktime_get_ns() < y->deadline ? HM_CTR_EQUILIBRIUM : HM_CTR_CONTEXT;
 }
 
 /* ============================================================

@@ -20,8 +20,9 @@
 /* hm_gate_stats indices; every gated packet increments exactly one. */
 #define HM_CTR_EQUILIBRIUM     0 /* pass */
 #define HM_CTR_BOOTSTRAP_ADMIT 1 /* pass to the local stack only, one budget unit spent */
-#define HM_CTR_DEVIATION       2 /* drop: e(x) != e(y), deviation != 0, or bad sigma */
-#define HM_CTR_CONTEXT         3 /* drop: no binding for the claimed context, deadline passed, or epoch differs */
+#define HM_CTR_DEVIATION       2 /* drop: e(x) != e(y), deviation != 0, or bad sigma, expired or not */
+#define HM_CTR_CONTEXT         3 /* drop: no binding for the claimed context, epoch differs, or deadline
+                                  * passed on a claim otherwise in equilibrium */
 #define HM_CTR_BOOTSTRAP_DENY  4 /* drop: no claim, budget 0 or spent */
 #define HM_CTR_MALFORMED       5 /* drop: claim length or direction invalid */
 #define HM_CTR_COUNT           6
