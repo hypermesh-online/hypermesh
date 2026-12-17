@@ -69,3 +69,7 @@ ebpf-loader = []
 [lib]
 name = "hypermesh_ebpf"
 path = "src/lib.rs"
+
+[[example]]
+name = "guest_admission_qualification"
+required-features = ["kernel-attach"]
