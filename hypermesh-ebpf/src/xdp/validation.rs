@@ -362,6 +362,15 @@ impl BindingState {
     }
 }
 
+/// `struct hm_bootstrap` {budget, spent}, host order.
+#[cfg(feature = "kernel-attach")]
+pub(crate) fn bootstrap_to_bytes(budget: u64, spent: u64) -> [u8; HM_BOOTSTRAP_LEN] {
+    let mut buf = [0u8; HM_BOOTSTRAP_LEN];
+    buf[..8].copy_from_slice(&budget.to_ne_bytes());
+    buf[8..].copy_from_slice(&spent.to_ne_bytes());
+    buf
+}
+
 #[cfg(test)]
 mod map_serializer_tests {
     use super::*;

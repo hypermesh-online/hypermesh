@@ -559,6 +559,17 @@ impl HyperMeshEbpf {
     pub fn xdp_connection_map_packets(&self, port: u16) -> Result<u64, EbpfError> {
         Ok(self.xdp_ref()?.read_connection_map_packets(port)?)
     }
+    /// Binding admission lifecycle of the strict attachment: admit, replace, revoke, revoke a
+    /// session, replenish bootstrap, account, verify. Each re-verifies the kernel attachment.
+    pub fn xdp_binding_gate(&self) -> Result<&xdp::BindingGate, EbpfError> {
+        use xdp::EnforcementError::{NotAttached, Unsupported};
+        let off = if cfg!(feature = "kernel-attach") {
+            NotAttached
+        } else {
+            Unsupported
+        };
+        Ok(self.xdp_manager.as_ref().ok_or(off)?.binding_gate())
+    }
 
     /// Create an AF_XDP socket for zero-copy I/O on an interface
     pub fn create_af_xdp_socket(

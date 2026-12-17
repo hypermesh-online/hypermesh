@@ -10,6 +10,7 @@ use anyhow::{anyhow, Result};
 use parking_lot::RwLock;
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Instant;
 
 use crate::capabilities::NicCapabilities;
 use crate::policy_maps::PolicyManager;
@@ -79,6 +80,7 @@ pub struct XdpManager {
     #[cfg(feature = "kernel-attach")]
     bpf: Arc<parking_lot::Mutex<Option<aya::Bpf>>>,
     pub(crate) kernel_attachment: Arc<RwLock<Option<XdpKernelAttachment>>>,
+    gate: Arc<BindingGate>,
 }
 
 impl XdpManager {
@@ -110,6 +112,7 @@ impl XdpManager {
             #[cfg(feature = "kernel-attach")]
             bpf: Arc::new(parking_lot::Mutex::new(None)),
             kernel_attachment: Arc::new(RwLock::new(None)),
+            gate: Arc::default(),
         })
     }
 
@@ -277,6 +280,9 @@ impl XdpManager {
             self.attached.write().insert(i.into(), Default::default());
             self.sync_policies_to_bpf()
                 .inspect_err(|_| drop(self.detach(i)))?;
+            self.gate
+                .start(att.clone())
+                .inspect_err(|_| drop(self.detach(i)))?;
             Ok(att)
         }
         #[cfg(not(feature = "kernel-attach"))]
@@ -299,6 +305,9 @@ impl XdpManager {
     pub fn kernel_attachment(&self) -> Option<XdpKernelAttachment> {
         self.kernel_attachment.read().clone()
     }
+    pub fn binding_gate(&self) -> &BindingGate {
+        &self.gate
+    }
     pub fn has_attachments(&self) -> bool {
         !self.attached.read().is_empty() || self.kernel_attachment.read().is_some()
     }
@@ -310,6 +319,7 @@ impl XdpManager {
         }
         let mut a = self.kernel_attachment.write();
         if a.take_if(|k| k.interface == interface).is_some() {
+            self.gate.stop();
             #[cfg(feature = "kernel-attach")]
             self.bpf.lock().take();
         }
@@ -318,6 +328,7 @@ impl XdpManager {
 
     /// Detach all XDP programs
     pub fn detach_all(&mut self) -> Result<()> {
+        self.gate.stop();
         self.attached.write().clear();
         self.kernel_attachment.write().take();
 
@@ -712,6 +723,275 @@ impl XdpManager {
         }
 
         Ok(())
+    }
+}
+
+// -----------------------------------------------------------------------
+// Binding admission lifecycle (ABI v1, programs/hm_binding.h)
+// -----------------------------------------------------------------------
+
+/// Mirrors only bindings this manager wrote and the kernel still holds.
+#[derive(Default)]
+#[cfg_attr(not(feature = "kernel-attach"), allow(dead_code))]
+struct Bindings {
+    att: Option<XdpKernelAttachment>,
+    deadlines: HashMap<BindingKey, Instant>,
+    lost: Option<String>,
+    stop: bool,
+}
+/// Admission, replacement, expiry, revocation and bootstrap accounting on one verified
+/// attachment; every operation first re-verifies that attachment in the kernel.
+#[derive(Default)]
+pub struct BindingGate {
+    table: parking_lot::Mutex<Bindings>,
+    wake: parking_lot::Condvar,
+    timer: parking_lot::Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+impl BindingGate {
+    /// Stop the expiry timer and forget the attachment; operations fail closed until `start`.
+    fn stop(&self) {
+        self.table.lock().stop = true;
+        self.wake.notify_all();
+        if let Some(Err(e)) = self.timer.lock().take().map(|t| t.join()) {
+            tracing::error!("binding expiry timer panicked: {e:?}");
+        }
+        *self.table.lock() = Bindings::default();
+    }
+}
+#[cfg(feature = "kernel-attach")]
+mod kernel {
+    use super::super::validation::bootstrap_to_bytes;
+    use super::*;
+    use anyhow::{bail, ensure};
+    use aya::maps::{Array, HashMap as BpfHashMap, Map, MapData, MapError, PerCpuArray};
+    use EnforcementError::{Lost, NotAttached, Rejected};
+    type Enforced<T> = std::result::Result<T, EnforcementError>;
+    type Binding = (BindingKey, BindingState, Instant);
+    type Maps = (
+        BpfHashMap<MapData, [u8; HM_KEY_LEN], [u8; HM_VALUE_LEN]>,
+        Array<MapData, [u8; HM_BOOTSTRAP_LEN]>,
+        PerCpuArray<MapData, u64>,
+    );
+    const NOEXIST: u64 = 1; // BPF_NOEXIST
+    const EXIST: u64 = 2; // BPF_EXIST
+
+    impl Bindings {
+        /// Verify the kernel, then delete bindings past deadline; any failure is sticky loss.
+        fn check(&mut self) -> Enforced<Maps> {
+            let att = self.att.clone().ok_or(NotAttached)?;
+            if let Some(why) = &self.lost {
+                return Err(Lost(why.clone()));
+            }
+            let now = Instant::now();
+            let due: Vec<_> = self.deadlines.iter().filter(|e| *e.1 <= now).collect();
+            let due: Vec<BindingKey> = due.into_iter().map(|e| *e.0).collect();
+            let checked =
+                verify_kernel(&att).and_then(|mut m| self.delete(&mut m, &due).map(|_| m));
+            checked.map_err(|e| Lost(self.lost.insert(format!("{e:#}")).clone()))
+        }
+        /// Kernel-delete `keys`; Ok only once the kernel holds none of them.
+        fn delete(&mut self, maps: &mut Maps, keys: &[BindingKey]) -> Result<()> {
+            for key in keys {
+                let removed = maps.0.remove(&key.to_map_bytes());
+                let gone = matches!(
+                    maps.0.get(&key.to_map_bytes(), 0),
+                    Err(MapError::KeyNotFound)
+                );
+                ensure!(gone, "kernel kept {key:?}: {removed:?}");
+                self.deadlines.remove(key);
+            }
+            Ok(())
+        }
+        fn put(&mut self, maps: &mut Maps, (key, y, until): Binding, flags: u64) -> Result<()> {
+            ensure!(until > Instant::now(), "binding expired on entry");
+            maps.0.insert(key.to_map_bytes(), y.to_map_bytes(), flags)?;
+            self.deadlines.insert(key, until);
+            Ok(())
+        }
+    }
+
+    /// Optionally write {budget: grant, spent: 0}, then read that entry and the counters.
+    fn account(maps: &mut Maps, grant: Option<u64>) -> Result<GateAccounting> {
+        if let Some(budget) = grant {
+            maps.1.set(0, bootstrap_to_bytes(budget, 0), 0)?;
+        }
+        let (entry, mut acc) = (maps.1.get(&0, 0)?, GateAccounting::default());
+        acc.budget = u64::from_ne_bytes(entry[..8].try_into()?);
+        acc.spent = u64::from_ne_bytes(entry[8..].try_into()?);
+        for (index, counter) in (0u32..).zip(&mut acc.counters) {
+            *counter = maps.2.get(&index, 0)?.iter().sum();
+        }
+        Ok(acc)
+    }
+
+    impl BindingGate {
+        fn run<T>(&self, op: impl FnOnce(&mut Bindings, &mut Maps) -> Result<T>) -> Enforced<T> {
+            let mut table = self.table.lock();
+            let mut maps = table.check()?;
+            let out = op(&mut table, &mut maps);
+            self.wake.notify_all();
+            out.map_err(|e| Rejected(format!("{e:#}")))
+        }
+        /// Adopt a fresh attachment: verified, bootstrap read back {0, 0}, expiry timer running.
+        pub(super) fn start(self: &Arc<Self>, att: XdpKernelAttachment) -> Result<()> {
+            self.stop();
+            self.table.lock().att = Some(att);
+            let zero = self.run(|_, maps| account(maps, Some(0)))?;
+            let read = (zero.budget, zero.spent);
+            ensure!(read == (0, 0), "bootstrap read {read:?}");
+            let gate = Arc::clone(self);
+            let timer = std::thread::Builder::new().name("hm-binding-expiry".into());
+            *self.timer.lock() = Some(timer.spawn(move || gate.expire())?);
+            Ok(())
+        }
+        /// The owned timer: deletes each kernel entry at its CLOCK_MONOTONIC deadline.
+        fn expire(&self) {
+            let halted = |e: &EnforcementError| tracing::error!("binding expiry halted: {e}");
+            let mut table = self.table.lock();
+            while !table.stop {
+                let next = table.deadlines.values().min().copied();
+                match next.filter(|_| table.lost.is_none()) {
+                    Some(at) if at <= Instant::now() => drop(table.check().inspect_err(halted)),
+                    Some(at) => drop(self.wake.wait_until(&mut table, at)),
+                    None => self.wake.wait(&mut table),
+                }
+            }
+        }
+        /// Re-verify against the kernel now; returns the attachment it proved.
+        pub fn verify(&self) -> Enforced<XdpKernelAttachment> {
+            self.run(|table, _| table.att.clone().ok_or_else(|| anyhow!("detached")))
+        }
+        /// Admit a new binding until `until`; the kernel refuses a key it already holds.
+        pub fn admit(&self, key: BindingKey, y: BindingState, until: Instant) -> Enforced<()> {
+            self.run(|table, maps| table.put(maps, (key, y, until), NOEXIST))
+        }
+        /// Replace `old`: the same key is one kernel write (old or new, never absent); another
+        /// key, such as a changed commitment, revokes `old` before it is admitted.
+        pub fn replace(&self, old: &BindingKey, new: Binding) -> Enforced<()> {
+            self.run(|table, maps| {
+                if *old == new.0 {
+                    return table.put(maps, new, EXIST);
+                }
+                table.delete(maps, &[*old])?;
+                table.put(maps, new, NOEXIST)
+            })
+        }
+        /// Revoke one binding; Ok only once the kernel holds no such entry.
+        pub fn revoke(&self, key: &BindingKey) -> Enforced<()> {
+            self.run(|table, maps| table.delete(maps, &[*key]))
+        }
+        /// Revoke every commitment and direction of a session; Ok only once the kernel holds
+        /// none of them. Returns how many were revoked.
+        pub fn revoke_session(&self, session: &[u8; 32]) -> Enforced<usize> {
+            self.run(|table, maps| {
+                let mine = |k: &&BindingKey| k.session_id == *session;
+                let keys: Vec<_> = table.deadlines.keys().filter(mine).copied().collect();
+                table.delete(maps, &keys)?;
+                for held in maps.0.keys() {
+                    ensure!(held?[..32] != session[..], "kernel still binds the session");
+                }
+                Ok(keys.len())
+            })
+        }
+        /// Explicitly grant 1..=MAX_BOOTSTRAP_GRANT admissions: budget = units, spent = 0.
+        pub fn replenish(&self, units: u64) -> Enforced<GateAccounting> {
+            self.run(|_, maps| {
+                let range = 1..=MAX_BOOTSTRAP_GRANT;
+                ensure!(range.contains(&units), "grant {units} outside {range:?}");
+                let acc = account(maps, Some(units))?;
+                ensure!(acc.budget == units, "bootstrap read {acc:?}");
+                Ok(acc)
+            })
+        }
+        /// Bootstrap entry and counters. Count admissions by HM_CTR_BOOTSTRAP_ADMIT: concurrent
+        /// attempts can push `spent` past `budget`; admissions cannot pass it.
+        pub fn accounting(&self) -> Enforced<GateAccounting> {
+            self.run(|_, maps| account(maps, None))
+        }
+    }
+
+    /// Ask the kernel which program the interface runs now, then require the recorded identity
+    /// and the ABI v1 maps. Reads no aya program, link or map object of this process.
+    fn verify_kernel(att: &XdpKernelAttachment) -> Result<Maps> {
+        let (id, want) = (
+            netlink_xdp_prog_id(att.ifindex, att.attach_mode)?,
+            att.prog_id,
+        );
+        ensure!(id == want, "XDP program {id} attached, not {want}");
+        let mut programs = aya::programs::loaded_programs().filter_map(Result::ok);
+        let prog = programs.find(|p| p.id() == id);
+        let prog = prog.ok_or_else(|| anyhow!("program {id} unloaded"))?;
+        let name = &att.prog_name.as_bytes()[..att.prog_name.len().min(15)]; // BPF_OBJ_NAME_LEN - 1
+        let tag = format!("{:016x}", prog.tag());
+        let seen = (prog.program_type(), prog.name(), tag);
+        ensure!(
+            seen == (att.prog_type, name, att.prog_tag.clone()),
+            "program {id} changed"
+        );
+        let slot = |name: &[u8]| HM_GATE_MAPS.iter().position(|m| m.0.as_bytes() == name);
+        let mut found: [Option<MapData>; 3] = Default::default();
+        for map_id in prog.map_ids()? {
+            let data = MapData::from_id(map_id)?;
+            let info = data.info()?;
+            let (t, k, v) = (info.map_type(), info.key_size(), info.value_size());
+            let props = (t, k, v, info.max_entries(), info.map_flags());
+            if let Some(i) = slot(info.name()) {
+                let (name, spec) = HM_GATE_MAPS[i];
+                ensure!(props == spec, "{name} is {props:?}");
+                found[i] = Some(data);
+            }
+        }
+        let [Some(binding), Some(bootstrap), Some(stats)] = found else {
+            bail!("program {id} lacks a gate map");
+        };
+        let binding = Map::HashMap(binding).try_into()?;
+        let bootstrap = Map::Array(bootstrap).try_into()?;
+        Ok((binding, bootstrap, Map::PerCpuArray(stats).try_into()?))
+    }
+
+    /// XDP program id the kernel reports on `ifindex` for `mode` (RTM_GETLINK); 0 when none.
+    fn netlink_xdp_prog_id(ifindex: u32, mode: XdpAttachMode) -> Result<u32> {
+        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+        let last_os = std::io::Error::last_os_error;
+        let kind = libc::SOCK_RAW | libc::SOCK_CLOEXEC;
+        // SAFETY: socket(2) with constant arguments; a valid result is owned right below.
+        let raw = unsafe { libc::socket(libc::AF_NETLINK, kind, libc::NETLINK_ROUTE) };
+        ensure!(raw >= 0, "netlink socket: {}", last_os());
+        // SAFETY: `raw` is a fresh descriptor that nothing else owns.
+        let sock = unsafe { OwnedFd::from_raw_fd(raw) };
+        let mut msg = vec![0u8; 1 << 16]; // nlmsghdr, then ifinfomsg with ifi_index at byte 20
+        msg[..4].copy_from_slice(&32u32.to_ne_bytes());
+        msg[4..6].copy_from_slice(&libc::RTM_GETLINK.to_ne_bytes());
+        msg[6..8].copy_from_slice(&(libc::NLM_F_REQUEST as u16).to_ne_bytes());
+        msg[20..24].copy_from_slice(&ifindex.to_ne_bytes());
+        // SAFETY: `msg` is valid for 32 bytes to send and for its full length to receive into.
+        let sent = unsafe { libc::send(sock.as_raw_fd(), msg.as_ptr().cast(), 32, 0) };
+        let got = unsafe { libc::recv(sock.as_raw_fd(), msg.as_mut_ptr().cast(), msg.len(), 0) };
+        ensure!(sent == 32 && got >= 32, "netlink: {}", last_os());
+        let u32_at = |at: usize| u32::from_ne_bytes(msg[at..at + 4].try_into().unwrap_or_default());
+        let reply = (u16::from_ne_bytes([msg[4], msg[5]]), u32_at(20));
+        ensure!(
+            reply == (libc::RTM_NEWLINK, ifindex),
+            "netlink reply {reply:?}"
+        );
+        let end = (u32_at(0) as usize).min(got as usize);
+        let xdp = netlink_attr(&msg, 32, end, libc::IFLA_XDP);
+        let kind = [5, 6, 7][mode as usize]; // IFLA_XDP_{DRV,SKB,HW}_PROG_ID
+        let prog = xdp.and_then(|(at, end)| netlink_attr(&msg, at, end, kind));
+        Ok(prog.map_or(0, |(at, _)| u32_at(at)))
+    }
+
+    /// Payload span of netlink attribute `kind` among the attributes in `msg[at..end]`.
+    fn netlink_attr(msg: &[u8], mut at: usize, end: usize, kind: u16) -> Option<(usize, usize)> {
+        let u16_at = |at: usize| u16::from_ne_bytes([msg[at], msg[at + 1]]);
+        while at + 8 <= end && u16_at(at) >= 4 {
+            let len = usize::from(u16_at(at));
+            if u16_at(at + 2) & 0x3fff == kind {
+                return Some((at + 4, (at + len).min(end)));
+            }
+            at += (len + 3) & !3;
+        }
+        None
     }
 }
 
