@@ -415,6 +415,46 @@ mod map_serializer_tests {
         }
     }
 
+    /// Exact bytes of key, value and claim, each field at the offset hm_binding.h asserts.
+    #[test]
+    fn binding_bytes_sit_at_hm_binding_h_offsets() {
+        let header = include_str!("../../programs/hm_binding.h");
+        let at = |s: &str, field: &str, off: usize| {
+            let fact = format!("HM_OFF({s}, {field}) == {off}");
+            assert!(header.contains(&fact), "{fact}");
+            off
+        };
+        let key = BindingKey {
+            session_id: [0x11; 32],
+            commitment: [0x22; 32],
+            direction: hypermesh_lib::authz::Direction::ResponderToInitiator,
+        };
+        let (epoch, re, im) = (0x0102_0304_0506_0708u64, -3i32, -0x0A0B_0C0Di32);
+        let y = BindingState { epoch, re, im };
+        let mut want_key = [0u8; HM_KEY_LEN]; // reserved stays zero
+        want_key[..32].fill(0x11);
+        want_key[at("hm_binding_key", "commitment", 32)..64].fill(0x22);
+        let d = at("hm_binding_key", "direction", 64);
+        want_key[d..d + 4].copy_from_slice(&2u32.to_ne_bytes());
+        assert_eq!(key.to_map_bytes(), want_key);
+        let mut want_y = [0u8; HM_VALUE_LEN];
+        want_y[..8].copy_from_slice(&epoch.to_ne_bytes());
+        want_y[at("hm_binding_value", "re", 8)..12].copy_from_slice(&re.to_ne_bytes());
+        want_y[at("hm_binding_value", "im", 12)..].copy_from_slice(&im.to_ne_bytes());
+        assert_eq!(y.to_map_bytes(), want_y);
+        let c = |field: &str, off: usize| 4 + at("hm_binding_claim", field, off);
+        let mut want = [0u8; 4 + HM_CLAIM_LEN]; // reserved[6] stays zero
+        want[..4].copy_from_slice(&[0x48, 0x4D, 0x05, 88]);
+        want[4..36].fill(0x11);
+        want[36..68].fill(0x22);
+        want[c("epoch", 64)..][..8].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+        want[c("re", 72)..][..4].copy_from_slice(&[0xFF, 0xFF, 0xFF, 0xFD]);
+        want[c("im", 76)..][..4].copy_from_slice(&[0xF5, 0xF4, 0xF3, 0xF3]);
+        want[c("direction", 80)] = 2;
+        want[c("sigma", 81)] = 0xFF; // sign(im) = -1
+        assert_eq!(y.to_claim(&key), want);
+    }
+
     // These byte-level tests verify the userspace map-population wire
     // format matches the C structs in `hypermesh_xdp.c` EXACTLY. They do
     // not require a running kernel — the kernel DROP == allowlist-reject

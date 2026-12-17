@@ -767,7 +767,7 @@ impl BindingGate {
 mod kernel {
     use super::super::validation::bootstrap_to_bytes;
     use super::*;
-    use anyhow::{bail, ensure};
+    use anyhow::{bail, ensure, Context};
     use aya::maps::PerCpuArray;
     use aya::maps::{Array, HashMap as BpfHashMap, IterableMap, Map, MapData, MapError};
     use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
@@ -807,12 +807,7 @@ mod kernel {
         /// Kernel-delete `keys`; Ok only once the kernel holds none of them.
         fn delete(&mut self, maps: &mut Maps, keys: &[BindingKey]) -> Result<()> {
             for key in keys {
-                let removed = maps.0.remove(&key.to_map_bytes());
-                let gone = matches!(
-                    maps.0.get(&key.to_map_bytes(), 0),
-                    Err(MapError::KeyNotFound)
-                );
-                ensure!(gone, "kernel kept {key:?}: {removed:?}");
+                remove_entry(maps, &key.to_map_bytes()).with_context(|| format!("{key:?}"))?;
                 self.deadlines.remove(key);
             }
             Ok(())
@@ -823,6 +818,30 @@ mod kernel {
             self.deadlines.insert(key, until);
             Ok(())
         }
+    }
+
+    /// Kernel-delete one entry; Ok only once the kernel no longer holds it.
+    fn remove_entry(maps: &mut Maps, key: &Key) -> Result<()> {
+        let removed = maps.0.remove(key);
+        let gone = matches!(maps.0.get(key, 0), Err(MapError::KeyNotFound));
+        ensure!(gone, "kernel kept the entry: {removed:?}");
+        Ok(())
+    }
+
+    /// Every kernel entry of `session`, whoever wrote it.
+    fn session_entries(maps: &Maps, session: &[u8; 32]) -> Result<Vec<Key>> {
+        let mut held = Vec::new();
+        for key in maps.0.keys() {
+            held.extend(Some(key?).filter(|k| k[..32] == session[..]));
+        }
+        Ok(held)
+    }
+
+    /// Write {budget, spent: 0} and require the kernel to read back `budget`.
+    fn grant(maps: &mut Maps, budget: u64) -> Result<GateAccounting> {
+        let acc = account(maps, Some(budget))?;
+        ensure!(acc.budget == budget, "bootstrap read {acc:?}");
+        Ok(acc)
     }
 
     /// Optionally write {budget: grant, spent: 0}, then read that entry and the counters.
@@ -899,17 +918,18 @@ mod kernel {
         pub fn revoke(&self, key: &BindingKey) -> Enforced<()> {
             self.run(|table, maps| table.delete(maps, &[*key]))
         }
-        /// Revoke every commitment and direction of a session; Ok only once the kernel holds
-        /// none of them. Returns how many were revoked.
+        /// Revoke every kernel entry of a session, every commitment and direction, whoever wrote
+        /// it; Ok only once the kernel holds none. Returns how many entries the kernel held.
         pub fn revoke_session(&self, session: &[u8; 32]) -> Enforced<usize> {
             self.run(|table, maps| {
-                let mine = |k: &&BindingKey| k.session_id == *session;
-                let keys: Vec<_> = table.deadlines.keys().filter(mine).copied().collect();
-                table.delete(maps, &keys)?;
-                for held in maps.0.keys() {
-                    ensure!(held?[..32] != session[..], "kernel still binds the session");
+                let held = session_entries(maps, session)?;
+                for key in &held {
+                    remove_entry(maps, key).context("session entry")?;
                 }
-                Ok(keys.len())
+                table.deadlines.retain(|k, _| k.session_id != *session);
+                let left = session_entries(maps, session)?.len();
+                ensure!(left == 0, "kernel still binds the session {left} times");
+                Ok(held.len())
             })
         }
         /// Explicitly grant 1..=MAX_BOOTSTRAP_GRANT admissions: budget = units, spent = 0.
@@ -917,10 +937,13 @@ mod kernel {
             self.run(|_, maps| {
                 let range = 1..=MAX_BOOTSTRAP_GRANT;
                 ensure!(range.contains(&units), "grant {units} outside {range:?}");
-                let acc = account(maps, Some(units))?;
-                ensure!(acc.budget == units, "bootstrap read {acc:?}");
-                Ok(acc)
+                grant(maps, units)
             })
+        }
+        /// Withdraw any unspent grant: budget and spent back to 0, so claimless traffic is
+        /// denied until the next explicit replenish.
+        pub fn withdraw_bootstrap(&self) -> Enforced<GateAccounting> {
+            self.run(|_, maps| grant(maps, 0))
         }
         /// Bootstrap entry and counters. Count admissions by HM_CTR_BOOTSTRAP_ADMIT: concurrent
         /// attempts can push `spent` past `budget`; admissions cannot pass it.
