@@ -200,8 +200,8 @@ export const crateStatuses: CrateStatus[] = [
         "Release feed subscription — foundation-signed release.feed/v1 catalog asset, FALCON-1024 verification, latest-by-channel cache (alpha-default inert until foundation pubkey configured)",
         "system.check_update + system.apply_update IPC — daemon surfaces available version with release notes URL, opt-in apply (P7: real atomic binary swap — stage to temp, fsync, chmod +x, std::fs::rename over target, schedule_restart only on success)",
         "IPC protocol_version field — major mismatch returns helpful error (-32100 PROTOCOL_VERSION_MISMATCH); minor forward-compat; old clients without field still accepted",
-        "Block format V2 magic reservation (BLOCK_MAGIC_V2 = HMB\\\\x02) + format_migrations registry — future format changes have a migration path; migrate_v1_to_v2 currently identity since V2 schema == V1",
-        "hypermesh update CLI command + status banner — `hypermesh status` surfaces \\\"Update available\\\" line; `hypermesh update [--channel] [--version]` invokes system.apply_update through IPC",
+        "Block format V2 magic reservation (BLOCK_MAGIC_V2 = HMB\\x02) + format_migrations registry — future format changes have a migration path; migrate_v1_to_v2 currently identity since V2 schema == V1",
+        "hypermesh update CLI command + status banner — `hypermesh status` surfaces \"Update available\" line; `hypermesh update [--channel] [--version]` invokes system.apply_update through IPC",
         "Light node mode (--mode light) — HeaderSyncManager + WitnessedProofVerifier, header-only sync, no shard/pipeline state (alpha ships flag + types + tests; full startup minimization staged as K.1.5)",
         "Capability tokens — FALCON-signed CapabilityToken with ViewOnly/Wallet/AssetWrite/Admin scopes, bound to device pubkey, daemon verification, RevocationRegistry, validate() composite check",
         "auth.create_session/list_sessions/revoke_session IPC — admin-issued tokens, alpha-default inert when capability_token_issuer is None",
@@ -572,7 +572,7 @@ export const crateStatuses: CrateStatus[] = [
         "Kernel-attach BPF map writes for PoS validation cache — update_pos_header_map does a real aya HashMap<[u8;16],[u8;24]> insert under `kernel-attach` (validated + algorithm + last_validated via CLOCK_MONOTONIC), no-op otherwise; makes the XDP `now - last_validated > ttl` comparison meaningful",
         "NGauge → eBPF feedback impl (live) — blockmatrix EbpfFeedbackAdapter calls set_routing_rule()/set_privacy_tier() on HyperMeshEbpf; PoS handshake success drives set_peer_pos_validated (ALG_FALCON_1024) via blockmatrix mirror_peer_auth_to_kernel, writing pos_header_map.validated=1 + policy_map.requires_pos=1",
         "libbpf-sys dead dep removed — it was declared but never referenced (loader is aya, pure Rust); it only broke the musl static-pie deploy build (vendored-C UAPI conflict). Removal unblocks `cargo build --target x86_64-unknown-linux-musl`; the aya XDP kernel gate is unaffected",
-        "Cross-platform compile — Linux-only deps (aya/aya-log/libc) target-gated via [target.'cfg(target_os = \\\"linux\\\")'.dependencies] in Cargo.toml; non-Linux gets userspace-only no-op stubs that satisfy HyperMeshEbpf API surface (set_routing_rule, set_privacy_tier, metrics() return Ok with no-op). All aya usage in source is #[cfg(feature = \\\"kernel-attach\\\")] gated. Verified: cargo tree shows aya absent from macOS/Windows dep trees, present only on Linux."
+        "Cross-platform compile — Linux-only deps (aya/aya-log/libc) target-gated via [target.'cfg(target_os = \"linux\")'.dependencies] in Cargo.toml; non-Linux gets userspace-only no-op stubs that satisfy HyperMeshEbpf API surface (set_routing_rule, set_privacy_tier, metrics() return Ok with no-op). All aya usage in source is #[cfg(feature = \"kernel-attach\")] gated. Verified: cargo tree shows aya absent from macOS/Windows dep trees, present only on Linux."
       ],
       "inDevelopment": [
         "Live peer-auth→kernel allowlist wiring — the kernel PoS-peer gate is real when XDP is attached, but on the shipped binary two eBPF orchestrators are disconnected: blockmatrix's mirror_peer_auth_to_kernel writes set_peer_pos_validated into an instance that never attaches XDP, while stoq's attached instance never receives validations (W2-93); so pos_header_map/policy_map never learn an authenticated peer at runtime",
@@ -907,12 +907,26 @@ export const crateStatuses: CrateStatus[] = [
         "Unsigned-proof fallback REMOVED — TrustChainProofProvider::validate_proof default-rejects any proof that is not a FALCON-signed WireSignedProof (the legacy raw-StateProof downgrade path is deleted, no structural-only accept)",
         "Signer↔identity binding — WireSignedProof::signer_matches / signer_pubkey_bytes let the bilateral handshake enforce that the proof signer is the same FALCON key that authenticated the peer identity (BLAKE3(pubkey)==node_id), closing the self-signed-proof Sybil vector",
         "localhost-testing removed from default features — release builds cannot enter StateProof::new_for_testing into real blocks; the feature is dev/test-only via resolver-2 dev-dependency scoping",
-        "trustchain_ca gated behind required-features=[\\\"localhost-testing\\\"] — the self-signed auto-issue dev CA is excluded from release builds",
+        "trustchain_ca gated behind required-features=[\"localhost-testing\"] — the self-signed auto-issue dev CA is excluded from release builds",
         "Dual-CA production split — trustchain-http3-server ([::1]:8444, gateway/clearnet CA) + trustchain-stoq-server ([::1]:8445, node-to-node CA), two production-clean binaries (zero new_for_testing), each loading a production State-bar [api] config; the production CA no longer runs the test-proof binary",
         "Device fingerprint folded into all four genesis proofs — DeviceFingerprint (machine-id/DMI/disk-serial/MAC via OsAbstraction) contributes to PoSpace/PoStake/PoWork/PoTime; three node-ids collapsed to one (BLAKE3(falcon_pubkey))",
         "Real PoTime clock witness — perform_ntp_sync returns a genuine wall-vs-monotonic drift reading with an epoch-window sanity check, not a hardcoded constant"
       ],
-      "inDevelopment": [],
+      "inDevelopment": [
+        "PoS-gated CA certificate issuance — the TrustChain CA↔HyperMesh PoS validation loop is structurally disconnected (route mismatch): network-validated issuance always fails 'Handler not found', and the hypermesh_client cert handler is an always-valid echo stub with fabricated BFT metadata (W2-40), so the working claim overstated a loop that does not run",
+        "ngauge-gated TrustLevel demotion — the demotion logic exists but the ngauge trust_signals→FederationManager adapter is UNMOUNTED (W2-32), so federation peers are admitted with no behavioral gating",
+        "Post-quantum TLS signatures — FALCON not usable for X.509 cert signing (TLS 1.3 only supports RSA/ECDSA/EdDSA in rustls). QUIC key exchange IS post-quantum via X25519MLKEM768 (aws-lc-rs)",
+        "Kyber-1024 KEM integration — type exists but not used in certificate operations",
+        "Certificate lifecycle tied to scope — scope-aware duration fields defined but not enforced in CA flow",
+        "Scope-aware certificates — IdentityScopeExtension type defined but not embedded in issued certs",
+        "Peer discovery (mDNS) — PeerAnnouncement struct exists, not tested multi-node",
+        "STOQ-based API server — binds [::1]:8444, handler-to-cert-store wiring not fully verified",
+        "HTTP/3 handlers — exist but real cert operation flow not tested end-to-end",
+        "Byzantine detection — ByzantineDetector monitors local node only",
+        "Let's Encrypt / ACME cert bootstrap for trust.hypermesh.online gateway TLS",
+        "Inner four-proof depth — StakeProof/SpaceProof/WorkProof/TimeProof structural validity is identity/field presence + time bounds (S1 deleted every magnitude gate), NOT signature-verifying per proof; cryptographic authenticity is only the FALCON-1024 WireSignedProof envelope over the serialized StateProof. Per-proof attestation depth (real location/work-hash attestation) not yet enforced on hot paths",
+        "Device-continuity enforcement is opt-in — verify_device_continuity rejects a copied identity on a different machine only under --require-hardware-auth (defaults off)"
+      ],
       "planned": [
         "Unify the four-proof validation bar (W2-45) — four-plus parallel four-proof validators with conflicting freshness thresholds and three distinct types named StateAuthenticator; the same proof is valid on one path and invalid on another. Resolve through the single D4 NetworkRuleSet seam",
         "Delete dead PoS vestiges (W2-46/W2-47) — SignedStateProof (unused duplicate envelope with a lossy to_bytes().unwrap_or_default() conversion), the unused ProofOfState trait, integration shims, and asset_integration",
@@ -926,7 +940,7 @@ export const crateStatuses: CrateStatus[] = [
         "Identity distribution — key rotation entries propagated to peers via block sync, rotation alerts for theft detection (§6.2.4)"
       ]
     },
-    "completion": 82
+    "completion": 67
   },
   {
     "id": "ui",

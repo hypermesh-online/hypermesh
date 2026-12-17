@@ -34,127 +34,220 @@ interface CrateStats {
 }
 
 // ---------------------------------------------------------------------------
-// Simple TOML Parser (handles flat sections, strings, and string arrays)
+// TOML subset parser: [table], key = string | array of strings, basic/literal
+// strings with escapes, # comments. Anything else throws "<file>:<line>: ..."
+// (bare scalars pass only outside [crate]/[features.*]); no list is dropped.
 // ---------------------------------------------------------------------------
 
 interface TomlData {
   [section: string]: { [key: string]: string | string[] };
 }
 
-function parseToml(content: string): TomlData {
-  const result: TomlData = {};
-  let currentSection = "";
-
-  const lines = content.split("\n");
-
-  for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i];
-    const trimmed = raw.trim();
-
-    // Skip empty lines and comments
-    if (trimmed === "" || trimmed.startsWith("#")) {
-      continue;
-    }
-
-    // Section header: [section] or [section.subsection]
-    const sectionMatch = trimmed.match(/^\[([^\]]+)\]$/);
-    if (sectionMatch) {
-      currentSection = sectionMatch[1];
-      if (!result[currentSection]) {
-        result[currentSection] = {};
-      }
-      continue;
-    }
-
-    // Key = value assignment
-    const kvMatch = trimmed.match(/^(\w+)\s*=\s*(.+)$/);
-    if (!kvMatch) {
-      continue;
-    }
-
-    const key = kvMatch[1];
-    let valueStr = kvMatch[2].trim();
-
-    // Ensure section exists
-    if (!result[currentSection]) {
-      result[currentSection] = {};
-    }
-
-    // String value: "something"
-    const stringMatch = valueStr.match(/^"([^"]*)"$/);
-    if (stringMatch) {
-      result[currentSection][key] = stringMatch[1];
-      continue;
-    }
-
-    // Single-line array: ["a", "b", "c"]
-    if (valueStr.startsWith("[") && valueStr.endsWith("]")) {
-      result[currentSection][key] = parseTomlArray(valueStr);
-      continue;
-    }
-
-    // Multi-line array: starts with [ but doesn't end with ]
-    if (valueStr.startsWith("[") && !valueStr.endsWith("]")) {
-      let arrayContent = valueStr;
-      while (i + 1 < lines.length) {
-        i++;
-        const nextLine = lines[i].trim();
-        arrayContent += " " + nextLine;
-        if (nextLine.endsWith("]")) {
-          break;
-        }
-      }
-      result[currentSection][key] = parseTomlArray(arrayContent);
-      continue;
-    }
-
-    // Bare value (unquoted string or number)
-    result[currentSection][key] = valueStr;
-  }
-
-  return result;
+interface TomlCursor {
+  text: string;
+  pos: number;
+  line: number;
+  source: string;
 }
 
-function parseTomlArray(arrayStr: string): string[] {
-  // Remove outer brackets
-  const inner = arrayStr.slice(1, -1).trim();
-  if (inner === "") {
-    return [];
-  }
+const TOML_ESCAPES: Record<string, string> = { b: "\b", t: "\t", n: "\n", f: "\f", r: "\r", '"': '"', "\\": "\\" };
+const TOML_BARE_KEY = /[A-Za-z0-9_-]+/y;
+const TOML_BARE_SCALAR = /[A-Za-z0-9_+.:-]+/y;
+const TOML_TABLE_NAME = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/;
 
+function tomlFail(cur: TomlCursor, reason: string, line = cur.line): never {
+  throw new Error(`${cur.source}:${line}: ${reason}`);
+}
+
+function isTomlControl(ch: string): boolean {
+  return (ch < " " && ch !== "\t") || ch === "\x7f";
+}
+
+// Skips spaces, tabs and the CR of CRLF; with acrossLines also newlines and # comments.
+function skipTrivia(cur: TomlCursor, acrossLines: boolean): void {
+  for (;;) {
+    const ch = cur.text[cur.pos];
+    if (ch === " " || ch === "\t" || (ch === "\r" && cur.text[cur.pos + 1] === "\n")) {
+      cur.pos++;
+    } else if (acrossLines && ch === "\n") {
+      cur.pos++;
+      cur.line++;
+    } else if (acrossLines && ch === "#") {
+      skipComment(cur);
+    } else {
+      return;
+    }
+  }
+}
+
+function skipComment(cur: TomlCursor): void {
+  const end = cur.text.indexOf("\n", cur.pos);
+  cur.pos = end < 0 ? cur.text.length : end;
+}
+
+function expectLineEnd(cur: TomlCursor): void {
+  skipTrivia(cur, false);
+  if (cur.text[cur.pos] === "#") {
+    skipComment(cur);
+  }
+  if (cur.pos < cur.text.length && cur.text[cur.pos] !== "\n") {
+    tomlFail(cur, `unexpected ${JSON.stringify(cur.text[cur.pos])} after value`);
+  }
+}
+
+function readEscape(cur: TomlCursor): string {
+  const kind = cur.text[cur.pos++] ?? "";
+  if (Object.hasOwn(TOML_ESCAPES, kind)) {
+    return TOML_ESCAPES[kind];
+  }
+  const width = kind === "u" ? 4 : kind === "U" ? 8 : 0;
+  const hex = cur.text.slice(cur.pos, cur.pos + width);
+  const code = parseInt(hex, 16);
+  if (width === 0 || hex.length !== width || !/^[0-9A-Fa-f]+$/.test(hex)) {
+    tomlFail(cur, `invalid escape after backslash: ${JSON.stringify(kind)}`);
+  }
+  if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
+    tomlFail(cur, `escape \\${kind}${hex} is not a Unicode scalar value`);
+  }
+  cur.pos += width;
+  return String.fromCodePoint(code);
+}
+
+function readBasicString(cur: TomlCursor): string {
+  let value = "";
+  cur.pos++;
+  for (;;) {
+    const ch = cur.text[cur.pos++];
+    if (ch === '"') {
+      return value;
+    }
+    if (ch === undefined || ch === "\n") {
+      tomlFail(cur, "unterminated string");
+    }
+    if (isTomlControl(ch)) {
+      tomlFail(cur, "control character in string");
+    }
+    value += ch === "\\" ? readEscape(cur) : ch;
+  }
+}
+
+function readLiteralString(cur: TomlCursor): string {
+  const start = cur.pos + 1;
+  const end = cur.text.indexOf("'", start);
+  const newline = cur.text.indexOf("\n", start);
+  if (end < 0 || (newline >= 0 && newline < end)) {
+    tomlFail(cur, "unterminated string");
+  }
+  const value = cur.text.slice(start, end);
+  if ([...value].some(isTomlControl)) {
+    tomlFail(cur, "control character in string");
+  }
+  cur.pos = end + 1;
+  return value;
+}
+
+function readQuoted(cur: TomlCursor): string {
+  const quote = cur.text[cur.pos];
+  if (cur.text.startsWith(quote.repeat(3), cur.pos)) {
+    tomlFail(cur, "multi-line strings are not supported");
+  }
+  return quote === '"' ? readBasicString(cur) : readLiteralString(cur);
+}
+
+function readBare(cur: TomlCursor, pattern: RegExp, reason: string): string {
+  pattern.lastIndex = cur.pos;
+  const match = pattern.exec(cur.text);
+  if (!match) {
+    tomlFail(cur, reason);
+  }
+  cur.pos += match[0].length;
+  return match[0];
+}
+
+function readScalar(cur: TomlCursor, contract: boolean): string {
+  const ch = cur.text[cur.pos];
+  if (ch === '"' || ch === "'") {
+    return readQuoted(cur);
+  }
+  if (contract) {
+    tomlFail(cur, "expected a quoted string");
+  }
+  return readBare(cur, TOML_BARE_SCALAR, "unsupported value");
+}
+
+function skipArrayTrivia(cur: TomlCursor, openLine: number): void {
+  skipTrivia(cur, true);
+  if (cur.pos >= cur.text.length) {
+    tomlFail(cur, "unterminated array", openLine);
+  }
+}
+
+function readArray(cur: TomlCursor, contract: boolean): string[] {
+  const openLine = cur.line;
   const items: string[] = [];
-  let current = "";
-  let inQuotes = false;
-
-  for (let i = 0; i < inner.length; i++) {
-    const ch = inner[i];
-
-    if (ch === '"' && (i === 0 || inner[i - 1] !== "\\")) {
-      inQuotes = !inQuotes;
-      continue;
+  cur.pos++;
+  for (;;) {
+    skipArrayTrivia(cur, openLine);
+    if (cur.text[cur.pos] === "]") {
+      cur.pos++;
+      return items;
     }
+    items.push(readScalar(cur, contract));
+    skipArrayTrivia(cur, openLine);
+    if (cur.text[cur.pos] === ",") {
+      cur.pos++;
+    } else if (cur.text[cur.pos] !== "]") {
+      tomlFail(cur, "expected ',' or ']' after array item");
+    }
+  }
+}
 
-    if (ch === "," && !inQuotes) {
-      const val = current.trim();
-      if (val !== "") {
-        items.push(val);
+function readTableHeader(cur: TomlCursor): string {
+  const end = cur.text.indexOf("]", cur.pos);
+  const newline = cur.text.indexOf("\n", cur.pos);
+  const name = cur.text.slice(cur.pos + 1, end).trim().replace(/\s*\.\s*/g, ".");
+  if (end < 0 || (newline >= 0 && newline < end) || !TOML_TABLE_NAME.test(name)) {
+    tomlFail(cur, "unsupported table header");
+  }
+  cur.pos = end + 1;
+  return name;
+}
+
+function readKeyValue(cur: TomlCursor, entries: TomlData[string], contract: boolean): void {
+  const ch = cur.text[cur.pos];
+  const key = ch === '"' || ch === "'"
+    ? readQuoted(cur)
+    : readBare(cur, TOML_BARE_KEY, "expected a key, table header or comment");
+  skipTrivia(cur, false);
+  if (cur.text[cur.pos] !== "=") {
+    tomlFail(cur, `expected '=' after key '${key}'`);
+  }
+  if (Object.hasOwn(entries, key)) {
+    tomlFail(cur, `duplicate key '${key}'`);
+  }
+  cur.pos++;
+  skipTrivia(cur, false);
+  entries[key] = cur.text[cur.pos] === "[" ? readArray(cur, contract) : readScalar(cur, contract);
+}
+
+function parseToml(content: string, source = "<toml>"): TomlData {
+  const cur: TomlCursor = { text: content, pos: 0, line: 1, source };
+  const result: TomlData = {};
+  let table = "";
+  for (skipTrivia(cur, true); cur.pos < cur.text.length; skipTrivia(cur, true)) {
+    if (cur.text[cur.pos] === "[") {
+      table = readTableHeader(cur);
+      if (Object.hasOwn(result, table)) {
+        tomlFail(cur, `duplicate table [${table}]`);
       }
-      current = "";
-      continue;
+      result[table] = {};
+    } else {
+      const contract = table === "crate" || table === "features" || table.startsWith("features.");
+      readKeyValue(cur, (result[table] ??= {}), contract);
     }
-
-    if (inQuotes) {
-      current += ch;
-    }
+    expectLineEnd(cur);
   }
-
-  // Last item
-  const lastVal = current.trim();
-  if (lastVal !== "") {
-    items.push(lastVal);
-  }
-
-  return items;
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -525,7 +618,7 @@ function main(): void {
     tomlCount++;
     try {
       const content = readFileSync(rootTomlPath, "utf-8");
-      const data = parseToml(content);
+      const data = parseToml(content, rootTomlPath);
       const status = tomlToCrateStatus(data, rootTomlPath);
       if (status) {
         statuses.push(status);
@@ -554,7 +647,7 @@ function main(): void {
       tomlCount++;
       try {
         const content = readFileSync(tomlPath, "utf-8");
-        const data = parseToml(content);
+        const data = parseToml(content, tomlPath);
         const status = tomlToCrateStatus(data, tomlPath);
 
         if (status) {
