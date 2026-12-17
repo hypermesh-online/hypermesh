@@ -12,7 +12,7 @@ use hypermesh_lib::authz::Direction::{
     self, InitiatorToResponder as I2R, ResponderToInitiator as R2I,
 };
 use std::io::{ErrorKind, Read, Write};
-use std::{net::UdpSocket, thread::sleep, time::Duration, time::Instant};
+use std::{collections::HashSet, net::UdpSocket, thread::sleep, time::Duration, time::Instant};
 
 const OBJ: &str = "target/bpf/hypermesh_xdp.o";
 type Claim = Option<(Key, Point)>;
@@ -217,10 +217,10 @@ fn item_e(g: &mut Guest, (kb, xb): (Key, Point)) -> Result<()> {
     Ok(())
 }
 
-/// Expiry boundary: per round the valid claim goes out back to back across a 300 ms deadline,
-/// no lifecycle call in between, each send time taken before its send. Security: nothing sent
-/// at or after the deadline arrives. Liveness: something arrives, and nothing is dropped that
-/// was sent over 2 ms before the deadline.
+/// Expiry boundary: per round the valid claim, numbered, goes out back to back across a 300 ms
+/// deadline for 5 ms past it, no lifecycle call in between, each send time taken before its send
+/// and no send waiting on an earlier drop. Security: nothing sent at or after the deadline
+/// arrives. Liveness: something arrives, and nothing sent over 2 ms before the deadline drops.
 fn item_j(g: &mut Guest) -> Result<()> {
     let ns = |t: Instant, until: Instant| match t.checked_duration_since(until) {
         Some(after) => after.as_nanos() as i64,
@@ -228,26 +228,43 @@ fn item_j(g: &mut Guest) -> Result<()> {
     };
     for round in 0..6u8 {
         let (k, c0) = (key(0xE2, round, I2R), g.counters()?);
+        let claim = y(12, 8, 15).to_claim(&k);
+        let (mut sent, mut hit) = (Vec::new(), HashSet::new());
         let until = later(300);
         g.gate()?.admit(k, y(12, 8, -15), until)?;
-        let mut sent: Vec<(i64, bool)> = Vec::new();
-        while sent.last().is_none_or(|s| s.0 < 5_000_000) {
-            let at = Instant::now();
-            sent.push((ns(at, until), g.send(Some((k, y(12, 8, 15))))?));
+        g.2.set_nonblocking(true)?;
+        while sent.last().is_none_or(|&t| t < 5_000_000) {
+            let numbered = [&claim[..], &(sent.len() as u32).to_be_bytes()].concat();
+            sent.push(ns(Instant::now(), until));
+            g.1.send_to(&numbered, "[::1]:9292")?;
+            drain(&g.2, &claim, &mut hit);
         }
+        g.2.set_nonblocking(false)?; // stragglers, until the 200 ms read timeout
+        drain(&g.2, &claim, &mut hit);
         let c1 = g.counters()?;
-        let delivered: Vec<i64> = sent.iter().filter(|s| s.1).map(|s| s.0).collect();
-        let first_drop = sent.iter().filter(|s| !s.1).map(|s| s.0).min();
+        let delivered: Vec<i64> = hit.iter().map(|&i| sent[i]).collect();
+        let dropped = (0..sent.len()).filter(|i| !hit.contains(i));
+        let first_drop = dropped.map(|i| sent[i]).min();
         let (latest, eq, ctx) = (delivered.iter().max(), c1[EQ] - c0[EQ], c1[CTX] - c0[CTX]);
+        let post = sent.iter().filter(|&&t| t >= 0).count();
         let secure = delivered.iter().all(|&t| t < 0);
         let live = latest.is_some() && first_drop.is_some_and(|t| t >= -2_000_000);
         let n = delivered.len() as u64;
         let counted = (eq, ctx) == (n, sent.len() as u64 - n);
-        println!("ADMIT_BOUNDARY:round={round}:sent={}:delivered={}:latest_delivered_ns={latest:?}:first_dropped_ns={first_drop:?}:eq={eq}:ctx={ctx}:secure={secure}:live={live}", sent.len(), delivered.len());
+        println!("ADMIT_BOUNDARY:round={round}:sent={}:sent_at_or_after={post}:delivered={n}:latest_delivered_ns={latest:?}:first_dropped_ns={first_drop:?}:eq={eq}:ctx={ctx}:secure={secure}:live={live}", sent.len());
         ensure!(secure && live && counted, "j: round {round}");
     }
     println!("ADMIT_ITEM:j:PASS");
     Ok(())
+}
+
+/// Record the number of every intact copy of `claim` waiting on `rx`.
+fn drain(rx: &UdpSocket, claim: &[u8], hit: &mut HashSet<usize>) {
+    let mut buf = [0u8; 256];
+    while let Ok(n) = rx.recv(&mut buf) {
+        let number = buf[..n].strip_prefix(claim).and_then(|s| s.try_into().ok());
+        hit.extend(number.map(|s| u32::from_be_bytes(s) as usize));
+    }
 }
 
 fn item_f(g: &mut Guest, (kb, xb): (Key, Point)) -> Result<()> {
