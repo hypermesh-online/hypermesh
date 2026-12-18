@@ -6,48 +6,51 @@ phase = "alpha"
 
 [features.working]
 items = [
-    # Package management (real data structures, local operations)
-    "Asset package types and metadata",
-    "Asset registry with typedef registration and search",
-    "Template generation framework",
-    "Semantic versioning",
-    "Scripting engine (syntax validation only — no execution)",
-    "Asset SDK (clean public API facade)",
-    "Typedef registry marketplace (browsing, multi-factor search scoring)",
-    "Binary publisher authentication (interface only — PoS validation is fake)",
-    "BLAKE3 content hashing",
-    "DHT distribution — local data structures (XOR-distance routing, k-bucket management, value store)",
-    "Dependency resolution (topological sort, transitive resolution, circular detection)",
-    "Dashboard manifest types (DashboardManifest parse/validate, shared with blockmatrix)",
-    "Asset validation pipeline (size limits, BLAKE3 hash verification, metadata completeness)",
-    "catalog.hypermesh.online STOQ API endpoint (6 handlers over QUIC)",
-    "Catalog server binary stability (standalone STOQ API — LRU cache OOM bug fixed)",
-    "DHT store/query over STOQ transport",
-    "STOQ API handlers wired to CatalogRegistry",
-    "Real FALCON-1024 signature verification",
-    "Canonical PoS types consumed from lib (S1) — catalog's duplicate PoS type set was deleted; it now uses hypermesh_lib's proof types",
-    "X.509 certificate parsing for publisher info",
-    "TrustChain certificate validation (real expiry/revocation)",
-    "Policy rule evaluation (CertificateIssuer)",
-    "foundation.dns_grant/v1 typedef hosted",
-    "release.feed/v1 typedef hosted (Phase J.1 — foundation-signed release announcements: version, channel, per-target binary hashes, release notes URL, FALCON-1024 signature)",
-    # Phase M.4 — registry dependency graph + provider seam
-    "Registry dependency resolution — CatalogRegistry::resolve_dependencies runs a cycle-safe BFS producing DependencyGraph { direct, transitive, missing } with honest missing-tracking (unregistered hashes surfaced, no fabricated graph)",
-    "Embedded typedef-reference scanner — schema_scanner::scan_schema_for_typedef_refs regex-scans a typedef schema body for 64-hex BLAKE3 refs that resolve to registered typedefs, unioning implicit deps with declared ones",
-    "CatalogProvider trait + blockmatrix adapter — CatalogRegistryAdapter/wire_catalog_registry expose the registry to blockmatrix via a dyn-safe provider (resolves the catalog→blockmatrix dependency cycle); catalog.dependencies IPC handler is backed by the real BFS when a registry is present, honest alpha-inert when absent",
+    "[component] Catalog STOQ API handlers behind catalog-server, called directly with no registry attached: catalog/health reports healthy with uptime, catalog/stats reports the in-process counters, catalog/browse reports the package counter as its total, catalog/package and catalog/publisher return NotFound; no server start or STOQ round trip is recorded",
 ]
 
 [features.in_development]
 items = [
-    "Caesar contribution reward integration — CatalogRewardAdapter exists but no real Caesar EVP connection",
+    "Caesar contribution reward integration — CatalogRewardAdapter implements the caesar-sdk EgressAdapter (the catalog no longer depends on the caesar crate) and is unit-tested, but no Caesar settlement connection exists and no shipped binary constructs it",
     "Peer-to-peer sharing — announce/discover code exists but local-only until DHT remote I/O is wired",
     "HyperMesh execution delegation — allocate/query/terminate lifecycle code exists but no real remote execution",
     "Shared asset library — browse and install packages across nodes on the public network",
+    # Moved here 2026-12-17: reconciled against branch code at 15f1dabc
+    "Asset package types and metadata — AssetPackage, AssetSpec and PackageSpecMetadata with YAML loading and a BLAKE3 package hash (src/assets) are built and unit-tested; no shipped caller constructs a package",
+    "Asset registry with typedef registration and search — CatalogRegistry::register_type and search_types are built and tested; catalog-server starts with no registry, so no shipped caller registers or searches a typedef, and the deprecated AssetRegistry shim publish returns a random id without storing while install always errors",
+    "Template generation framework — CatalogTemplateGenerator (handlebars) with one built-in template, lua-script; no shipped caller",
+    "Semantic versioning — SemanticVersion, VersionConstraint and VersionManager (src/versioning.rs) parse, compare and match in unit tests; no shipped caller",
+    "Asset SDK (clean public API facade) — the Catalog/CatalogBuilder facade in src/lib.rs; publish_asset ends in the AssetRegistry stub that returns a random id without storing, install_asset always errors, and the facade is constructed only by the unloaded CatalogExtension and by tests",
+    "Typedef registry marketplace (browsing, multi-factor search scoring) — search_types scores name match, tags, author, recency and version count (tests in tests/sprint24_test.rs); reachable only through catalog/browse and catalog/search when a registry is attached, which catalog-server never does",
+    "Binary publisher authentication (interface only) — PublisherAuthenticator::verify returns authenticated for every fingerprint that is not in an in-memory revocation map; it checks no certificate and no proof, and its module file is still reputation.rs (W2-5); no shipped caller",
+    "BLAKE3 content hashing — ContentAddress, MerkleTree and ContentChunker (distribution/content_addressing.rs) hash with BLAKE3 and are tested; no shipped caller",
+    "DHT distribution — local data structures (XOR-distance routing, k-bucket management, value store) are built and unit-tested; no shipped caller constructs a DhtNetwork",
+    "Dependency resolution (flat list, version conflicts) — versioning::DependencyResolver resolves a flat dependency list and reports version conflicts; get_transitive_dependencies returns an empty list, so transitive resolution, cycle detection and depth ordering never run on real data; no shipped caller",
+    "Dashboard manifest types (DashboardManifest parse/validate) — src/assets/dashboard.rs is a separate copy of blockmatrix::dashboard::DashboardManifest, not a shared type, and nothing outside its own unit tests uses it",
+    "Asset validation pipeline (size limits, BLAKE3 hash verification, metadata completeness) — the static scanner in validation/scanners.rs performs these checks and injection-pattern scans; AssetValidator performance and compliance stages return fixed constants, no syntax validator is registered, and there is no shipped caller",
+    "catalog.hypermesh.online STOQ API endpoint (8 handlers) — catalog-server binds loopback [::1]:9295 by default, no deployment under this name is recorded (public alpha unverified since 2026-11-09), no test starts the server or records a STOQ round trip, and the six data handlers have no registry behind them",
+    "DHT store/query over STOQ transport — store_value_on_node and query_value_from_node send AnnouncePackage and SearchPackages requests over STOQ; the receiving handler acknowledges an announcement without storing it and always returns empty search results, so nothing is stored or found remotely, and there is no shipped caller",
+    "STOQ API handlers wired to CatalogRegistry — the handlers query a registry only when CatalogAppState holds one, and catalog-server builds CatalogAppState::new() with registry None, so browse and search return empty lists, package and publisher return NotFound, and type.publish and type.lookup return 'Registry not configured'",
+    "Real FALCON-1024 signature verification — verify_falcon_signature opens the signed message with the public key taken from the X.509 certificate; it never compares the opened message with the package hash, and when the certificate does not parse or carries no FALCON key it accepts any signature of sufficient length; no shipped caller",
+    "Canonical PoS types consumed from lib (S1) — catalog defines no proof structs of its own and takes StateProof and the four proofs through blockmatrix re-exports (lib.rs:47) of hypermesh_lib types; every catalog path that takes a proof (typedef registration, type.publish) is unreachable on the shipped binary",
+    "X.509 certificate parsing for publisher info — extract_publisher_info reads CN, O, issuer and the validity window with x509-parser; on a parse failure it returns a placeholder publisher marked valid, and there is no shipped caller",
+    "TrustChain certificate validation (expiry only) — validate_certificate checks the X.509 validity window when the bytes parse; bytes that do not parse are still accepted with a warning, chain_valid is hard-coded true, the CA root is a locally generated self-signed certificate, and there is no shipped caller",
+    "Policy rule evaluation (CertificateIssuer) — PolicyEngine::evaluate_rule evaluates the PublisherNotAuthenticated, PublisherPattern and CertificateIssuer conditions and skips the other five kinds; no shipped caller",
+    "foundation.dns_grant/v1 typedef — the schema file catalog/typedefs/foundation_dns_grant.json exists, but no code loads, registers or serves it; blockmatrix only returns the typedef name as a string",
+    "release.feed/v1 typedef (Phase J.1 — foundation-signed release announcements) — the schema file catalog/typedefs/release_feed.json exists, but no code loads, registers or serves it",
+    "Registry dependency resolution — CatalogRegistry::resolve_dependencies runs a cycle-safe BFS producing DependencyGraph { direct, transitive, missing } with honest missing-tracking (unit-tested); its consumers outside tests are CatalogRegistryAdapter, which no binary wires (W2-87), and library::resolver, which no shipped caller reaches",
+    "Embedded typedef-reference scanner — schema_scanner::scan_schema_for_typedef_refs regex-scans a typedef schema body for 64-hex BLAKE3 refs that resolve to registered typedefs, unioning implicit deps with declared ones; it is called only from resolve_dependencies, which no shipped caller reaches",
+    "CatalogProvider trait + blockmatrix adapter — CatalogRegistryAdapter/wire_catalog_registry expose the registry to blockmatrix via a dyn-safe provider (resolves the catalog-to-blockmatrix dependency cycle); no binary calls wire_catalog_registry and the daemon sets catalog_registry to None, so catalog.dependencies and catalog.search return the 'registry not wired' response (W2-87)",
+    # Added 2026-12-17: recorded from branch code at 15f1dabc
+    "Version-graph read (DMS Phase 2, c5d54c08) — CatalogRegistry::list_versions, head_version and version_graph read an asset lineage from an attached NodeBlockchain as VersionRef { asset_hash, seq, lineage_id } (registry/version_view.rs, unit-tested); a chain is attached only in tests, so no shipped caller can read a version",
+    "On-chain version write (DMS Phase 3, a5bf105f) — with a chain attached, register_type mints a genesis for a new name and appends a version for an existing one, and branch_version mints an independent genesis that records its parent (registry/version_write.rs, unit-tested); without a chain a repeat registration is rejected, and no shipped caller attaches a chain",
+    "DMS handoff of Catalog-written versions (Phase 4/4.5) — blockmatrix ChainHeadObserver runs in the daemon and seeds each asset head shard set into the swarm that NGauge plans over, but it reads only the node blockchain: no shipped binary lets Catalog write those heads, and the Catalog-to-mirror path is exercised only by one in-process test with a mock shard transport (logical fixture evidence, not a network run)",
+    "Kind-specific system payload descriptors — registry::system_payload::definition(kind) returns a JSON Schema and a typed validate() for 12 of the 15 SystemAssetKind values; Container, Economic and Blockchain return NotYetDefined; structural only, and nothing registers or serves a definition outside the crate tests",
+    "Dependency separation (Step 01) — catalog imports EgressAdapter, SettlementReceipt, SettlementFinality and UpiError from caesar-sdk and no longer depends on the caesar crate (blockmatrix keeps caesar behind the opt-in feature caesar); the settlement adapter is unit-tested but no shipped binary constructs it",
 ]
 
 [features.planned]
 items = [
-    # Newly-established gaps from full-system audit 2026-07-30
     "Rename security/reputation.rs → publisher_authenticator (W2-5) — the module file survives the ReputationSystem→PublisherAuthenticator rename and re-introduces the banned 'reputation' concept at every import site (catalog::security::reputation::PublisherAuthenticator)",
     "Wire the catalog↔blockmatrix registry seam in a real binary (W2-87) — both halves (wire_catalog_registry + CatalogRegistryAdapter) are built but no deployable binary connects them, so catalog.dependencies/catalog.search return the alpha 'registry not wired' response on every shipped node",
 ]

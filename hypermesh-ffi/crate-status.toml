@@ -6,50 +6,48 @@ phase = "alpha"
 
 [features.working]
 items = [
-    "Opaque client handle (hypermesh_connect/disconnect with tokio runtime)",
-    "Raw JSON-RPC call (hypermesh_call — any IPC method accessible from C)",
-    "Thread-local error state (hypermesh_last_error, set on failure)",
-    "Memory management (hypermesh_free_string for caller-owned strings)",
-    "Node API (hypermesh_status)",
-    "DNS API (hypermesh_dns_resolve, dns_list, dns_register)",
-    "Network API (hypermesh_peers)",
-    "Blockchain API (hypermesh_blockchain_height, blockchain_block)",
-    "Topology API (hypermesh_topology_info)",
-    "Asset API (hypermesh_asset_list, asset_store, asset_fetch)",
-    "Domain API (hypermesh_domain_list, domain_register)",
-    "Dashboard API (hypermesh_dashboard_list, dashboard_deploy)",
-    "Config API (hypermesh_config_show, config_get)",
-    "C header file (include/hypermesh.h with extern C guards)",
-    "NULL-safe — all functions handle NULL client gracefully",
-    # Direct (daemon-less) C ABI over the same validated Rust paths
-    "Direct Identity ABI (hypermesh_identity_generate/load/free/node_id/public_key/kyber_public_key/sign)",
-    "Direct signature verify (hypermesh_verify_signature — stateless FALCON-1024)",
-    "Direct PoS proof verify (hypermesh_signed_proof_verify — WireSignedProof envelope, preserves PoS gate)",
-    "Direct AssetAddress ABI (new/to_ipv6/from_ipv6/fingerprint/coords/shard_index/is_hypermesh)",
-    "Direct content-hash mirror invariant (hypermesh_compute_content_hash/hypermesh_verify_content_hash — BLAKE3, R4)",
-    "cbindgen-generated header (build.rs + cbindgen.toml regenerate include/hypermesh.h)",
-    "catch_unwind at every direct-ABI boundary; opaque handles with matching free fns",
-    "C smoke test (tests/smoke.c + run_smoke.sh) links staticlib and exercises the direct ABI",
-    # Phase P9.2 — in-process publish/verify PoS seam (byte-level FALCON, no secret across the boundary)
-    "hypermesh_publish (identity, bytes, len) — emits BLAKE3[32] content address AND a serialized WireSignedProof whose FALCON-1024 signature is over BLAKE3(proof_bytes||nonce), byte-identical to TrustChainProofProvider::generate_proof (NOT a signature over the raw asset bytes); reuses NodeSigner::sign + compute_blake3_hash, no reimplemented crypto",
-    "hypermesh_verify_proof (wire_proof, len) — verify-only, mirrors TrustChainProofProvider::validate_proof; holds no key and cannot mint a valid proof",
-    "hypermesh_falcon_signature_max_len() = 1280 (PQClean FALCON-1024 authoritative sig length) for caller buffer sizing",
-    "SECURITY-CRITICAL FALCON seam — the FALCON secret key lives only inside the opaque hypermesh_identity_t handle and NEVER crosses the C ABI boundary; publishing requires the handle, verification is keyless",
-    # Per-service FFI functions (route through IPC daemon)
-    "Caesar API (hypermesh_caesar_wallet, balance, transactions, rewards, route_packet, governor_params)",
-    "TrustChain API (hypermesh_trustchain_certificates, issue, validate, revoke, dns_zones)",
-    "NGauge API (hypermesh_ngauge_capacity, traffic, marketplace, node_metrics, leases)",
-    "Catalog API (hypermesh_catalog_browse, search, package_info, registry_stats)",
-    # Language FFI loaders (wrapping the C FFI for each language)
-    "TypeScript FFI loader (ffi-napi + ref-napi, optional dependency)",
-    "Python FFI loader (ctypes wrapper with library discovery)",
-    "C# FFI loader (P/Invoke with cross-platform NativeLibrary resolver)",
-    "Go FFI loader (cgo wrapper with build tag)",
-    "C++ FFI loader (direct linking via FfiClient class + CMake target)",
+    "[component] Direct Identity ABI (hypermesh_identity_generate/free/node_id/public_key/sign) over the C boundary; hypermesh_identity_load and hypermesh_identity_kyber_public_key are exported but no test exercises them — also called from a C program linked against the built library (tests/smoke.c)",
+    "[component] Direct signature verify (hypermesh_verify_signature — stateless FALCON-1024; a tampered message is rejected) — also called from a C program linked against the built library (tests/smoke.c)",
+    "[component] Direct AssetAddress ABI (new/to_ipv6/from_ipv6/fingerprint/coords/shard_index/is_hypermesh) — also called from a C program linked against the built library (tests/smoke.c)",
+    "[component] Direct content-hash mirror invariant (hypermesh_compute_content_hash/hypermesh_verify_content_hash — BLAKE3, R4; altered bytes fail verification) — also called from a C program linked against the built library (tests/smoke.c)",
+    "[component] hypermesh_publish (identity, bytes, len) — emits the BLAKE3[32] content address and a serialized WireSignedProof whose FALCON-1024 signature is over BLAKE3(proof_bytes||nonce), not over the raw asset bytes; the wire shape follows TrustChainProofProvider::generate_proof — also called from a C program linked against the built library (tests/smoke.c)",
+    "[component] hypermesh_verify_proof (wire_proof, len) — verify-only, delegates to hypermesh_signed_proof_verify (the validate_proof check); holds no key; a genuine proof verifies and a tampered one is rejected — also called from a C program linked against the built library (tests/smoke.c)",
+    "[component] hypermesh_falcon_signature_max_len() = 1280 (PQClean FALCON-1024 signature length) for caller buffer sizing — also called from a C program linked against the built library (tests/smoke.c)",
 ]
 
 [features.in_development]
-items = []
+items = [
+    # Moved here 2026-12-17: reconciled against branch code at 15f1dabc
+    "Opaque client handle (hypermesh_connect/disconnect with tokio runtime) — implemented over the SDK client; the tests cover only connect with no daemon (NULL plus last error) and NULL handling, none connects to a daemon socket or frees a live handle",
+    "Raw JSON-RPC call (hypermesh_call — any IPC method accessible from C) — wraps the SDK raw_call; only the NULL-handle case is tested, no test sends a call through it",
+    "Thread-local error state (hypermesh_last_error, set on failure) — passes its own unit tests through the exported symbol; no language loader, app or C program loads the library in a run on this branch",
+    "Memory management (hypermesh_free_string for caller-owned strings; accepts NULL) — passes its own unit tests through the exported symbol; no language loader, app or C program loads the library in a run on this branch",
+    "Node API (hypermesh_status) — exported, but it calls the SDK node().status(), which sends IPC method node.status; the daemon registers status and no node.status, so the call returns method not found",
+    "DNS API (hypermesh_dns_resolve, dns_list, dns_register) — exported, but all three fail against the shipped daemon: dns.resolve returns an object where the SDK expects a string, dns.list returns {records, count} where the SDK expects an array, and dns.register is not a registered IPC method",
+    "Network API (hypermesh_peers) — exported, but network.peers returns {count, peers} and the SDK typed peers() expects a bare array of entries carrying last_seen_secs, so the call fails to deserialize",
+    "Blockchain API (hypermesh_blockchain_height, blockchain_block) — exported, but blockchain.height returns {height} where the SDK expects a bare integer, and blockchain.block returns index/hash/previous_hash/asset_count where the SDK BlockInfo requires timestamp and transaction_count; both fail to deserialize",
+    "Topology API (hypermesh_topology_info) — exported, but topology.info returns {node_id, coordinate} and the SDK TopologyInfo requires top-level x, y, z and neighbor_count, so the call fails to deserialize",
+    "Asset API (hypermesh_asset_list, asset_store, asset_fetch) — exported, but asset.store and asset.fetch are not registered IPC methods (the daemon registers store and shard.fetch) and asset.list returns {count, assets} where the SDK expects an array of AssetInfo",
+    "Domain API (hypermesh_domain_list, domain_register) — both send registered methods with the parameters their handlers read and return the daemon JSON unchanged; no test calls a daemon through them, only NULL-handle behaviour is tested",
+    "Dashboard API (hypermesh_dashboard_list, dashboard_deploy) — dashboard_list reaches the registered dashboard.list; dashboard_deploy sends only {path}, and the daemon dashboard.deploy requires name, manifest_toml and files, so it is rejected as invalid params",
+    "Config API (hypermesh_config_show, config_get) — both send registered methods with the parameters their handlers read and return the daemon JSON unchanged; no test calls a daemon through them, only NULL-handle behaviour is tested",
+    "C header file (include/hypermesh.h with extern C guards) — carries the guards and the exported function names; no test checks it against the exports or compiles it",
+    "NULL-safe — every typed daemon-IPC wrapper and hypermesh_call return NULL for a NULL client; hypermesh_disconnect and hypermesh_free_string accept NULL — passes its own unit tests through the exported symbol; no language loader, app or C program loads the library in a run on this branch",
+    "Direct PoS proof verify (hypermesh_signed_proof_verify — WireSignedProof envelope; an authentic proof verifies, a tampered or malformed one is rejected) — passes its own unit tests through the exported symbol; no language loader, app or C program loads the library in a run on this branch",
+    "cbindgen-generated header (build.rs + cbindgen.toml regenerate include/hypermesh.h) — best-effort at build time, a failure only warns, and no test checks the generated header",
+    "catch_unwind (ffi_util::catch_ffi) wraps 18 of the 21 direct-ABI functions: hypermesh_identity_free and hypermesh_falcon_signature_max_len are unguarded, and hypermesh_verify_proof delegates to the guarded hypermesh_signed_proof_verify; the daemon-IPC functions have no catch_unwind; handles have matching free functions — passes its own unit tests through the exported symbol; no language loader, app or C program loads the library in a run on this branch",
+    "C smoke test (tests/smoke.c + run_smoke.sh) links the staticlib and exercises the direct ABI — a script outside the cargo test run; no recorded run on this branch",
+    "FALCON key seam — the secret key stays inside the opaque hypermesh_identity_t handle: no exported function accepts or returns secret key bytes, signing and publishing need the handle, and verification is keyless — passes its own unit tests through the exported symbol; no language loader, app or C program loads the library in a run on this branch",
+    "Caesar API (hypermesh_caesar_wallet, balance, transactions, rewards, route_packet, governor_params) — balance, transactions and rewards reach registered IPC methods; caesar.wallet, caesar.route_packet and caesar.governor_params are not registered by the daemon (it registers caesar.overview and caesar.staking instead)",
+    "TrustChain API (hypermesh_trustchain_certificates, issue, validate, revoke, dns_zones) — none of the five IPC methods it calls is registered: the daemon registers trustchain.status, certs, identity, federation and request_cert",
+    "NGauge API (hypermesh_ngauge_capacity, traffic, marketplace, node_metrics, leases) — capacity and traffic reach registered IPC methods; ngauge.marketplace, ngauge.node_metrics and ngauge.leases are not registered by the daemon",
+    "Catalog API (hypermesh_catalog_browse, search, package_info, registry_stats) — search reaches the registered catalog.search, which answers registry not wired because the daemon attaches no registry; catalog.browse, catalog.package_info and catalog.registry_stats are not registered",
+    "TypeScript FFI loader (ffi-napi + ref-napi, optional dependency) — sdk/typescript/src/ffi_bindings.ts and ffi.ts bind the exported functions; no test or recorded run loads the library through it",
+    "Python FFI loader (ctypes wrapper with library discovery) — sdk/python/hypermesh/ffi.py binds the exported functions; no test or recorded run loads the library through it",
+    "C# FFI loader (P/Invoke with cross-platform NativeLibrary resolver) — sdk/csharp/Ffi binds the exported functions; no test or recorded run loads the library through it",
+    "Go FFI loader (cgo wrapper with build tag) — sdk/go/ffi.go binds the exported functions behind the cgo build tag; no test or recorded run loads the library through it",
+    "C++ FFI loader (direct linking via FfiClient class + CMake target) — sdk/cpp/src/ffi_client.cpp and the hypermesh_ffi_client CMake target; no test or recorded run builds or links it",
+]
 
 [features.planned]
 items = []
