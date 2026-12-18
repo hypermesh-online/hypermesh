@@ -6,18 +6,19 @@ phase = "alpha"
 
 [features.working]
 items = [
-    "Sovereign address derivation — NodeId → matrix cell + fd48:4d00::/32 (derive_cell + derive_address, one canonical BLAKE3 construction; blockmatrix MatrixCoordinate::derive_cell delegates here)",
-    "Address verifiability — address is a pure function of NodeId, any peer recomputes it (no DHCP, no lease); unit-tested byte-identical to the legacy blockmatrix cell construction",
-    "sysfs interface enumeration + carrier-state reading (read-only, default-on degraded tier, R16)",
-    "DefaultSubstrate::active_interface() — carrier→up→non-loopback→loopback selection (R16 graceful degradation)",
-    "SubstrateAdapter registry — capability-tier selection (netlink → sysfs → fallback), best available backend chosen at runtime",
-    "Node binary integration — node constructs base::DefaultSubstrate and injects active_interface() into STOQ TransportConfig; base has no upward dep, STOQ does not depend on base",
+    "[component] Matrix-cell derivation — base::derive_cell maps a node id to the node's own matrix cell (one canonical BLAKE3 construction; blockmatrix MatrixCoordinate::derive_cell delegates here and the node binary derives its own cell with it at bin/node/main.rs:107)",
+    "[component] sysfs interface enumeration and carrier-state reading (read-only, default-on degraded tier, R16)",
+    "[component] DefaultSubstrate::active_interface() — returns a sysfs-enumerated interface (carrier first, then up, then any non-loopback, loopback last); the selection order itself has no test",
 ]
 
 [features.in_development]
 items = [
-    "rtnetlink backend (Substrate.b) — real netlink enumerate/carrier/assign_address, verified musl-clean, but feature-gated `rtnetlink-backend` (OFF by default)",
-    "Lease-free address assignment — implemented in the rtnetlink backend only (feature-off); sysfs tier returns Unsupported",
+    "rtnetlink backend (Substrate.b) — real netlink enumerate, carrier and assign_address code behind the feature rtnetlink-backend (off by default, not compiled in the default run); the earlier musl build is not reproduced on this branch",
+    "Lease-free address assignment — implemented in the rtnetlink backend only (feature off); the sysfs tier returns Unsupported",
+    # Moved here 2026-12-17: reconciled against branch code at 15f1dabc
+    "Address derivation and verifiability — derive_cell and derive_address are pure functions of the node id (no DHCP, no lease; derive_cell is tested byte-identical to the legacy blockmatrix construction), but no code recomputes a peer's cell or address to verify it: only the node's own cell is derived, and derive_address and Substrate::local_address have no caller outside base",
+    "SubstrateAdapter registry — selects the first adapter that advertises a capability; a default build registers only the sysfs adapter and capability-less stubs, the netlink tier compiles only with feature rtnetlink-backend, and no test selects among adapters",
+    "Node binary integration — the node constructs base::DefaultSubstrate and sets the STOQ TransportConfig interface from active_interface() when the bind address is not loopback, and falls back to STOQ auto-detection on failure; only the bind-selection predicate is tested, create_transport is not; base has no upward dependency and STOQ does not depend on base",
 ]
 
 [features.planned]

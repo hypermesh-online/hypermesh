@@ -22,16 +22,16 @@ export const crateStatuses: CrateStatus[] = [
     "phase": "alpha",
     "features": {
       "working": [
-        "Sovereign address derivation — NodeId → matrix cell + fd48:4d00::/32 (derive_cell + derive_address, one canonical BLAKE3 construction; blockmatrix MatrixCoordinate::derive_cell delegates here)",
-        "Address verifiability — address is a pure function of NodeId, any peer recomputes it (no DHCP, no lease); unit-tested byte-identical to the legacy blockmatrix cell construction",
-        "sysfs interface enumeration + carrier-state reading (read-only, default-on degraded tier, R16)",
-        "DefaultSubstrate::active_interface() — carrier→up→non-loopback→loopback selection (R16 graceful degradation)",
-        "SubstrateAdapter registry — capability-tier selection (netlink → sysfs → fallback), best available backend chosen at runtime",
-        "Node binary integration — node constructs base::DefaultSubstrate and injects active_interface() into STOQ TransportConfig; base has no upward dep, STOQ does not depend on base"
+        "[component] Matrix-cell derivation — base::derive_cell maps a node id to the node's own matrix cell (one canonical BLAKE3 construction; blockmatrix MatrixCoordinate::derive_cell delegates here and the node binary derives its own cell with it at bin/node/main.rs:107)",
+        "[component] sysfs interface enumeration and carrier-state reading (read-only, default-on degraded tier, R16)",
+        "[component] DefaultSubstrate::active_interface() — returns a sysfs-enumerated interface (carrier first, then up, then any non-loopback, loopback last); the selection order itself has no test"
       ],
       "inDevelopment": [
-        "rtnetlink backend (Substrate.b) — real netlink enumerate/carrier/assign_address, verified musl-clean, but feature-gated `rtnetlink-backend` (OFF by default)",
-        "Lease-free address assignment — implemented in the rtnetlink backend only (feature-off); sysfs tier returns Unsupported"
+        "rtnetlink backend (Substrate.b) — real netlink enumerate, carrier and assign_address code behind the feature rtnetlink-backend (off by default, not compiled in the default run); the earlier musl build is not reproduced on this branch",
+        "Lease-free address assignment — implemented in the rtnetlink backend only (feature off); the sysfs tier returns Unsupported",
+        "Address derivation and verifiability — derive_cell and derive_address are pure functions of the node id (no DHCP, no lease; derive_cell is tested byte-identical to the legacy blockmatrix construction), but no code recomputes a peer's cell or address to verify it: only the node's own cell is derived, and derive_address and Substrate::local_address have no caller outside base",
+        "SubstrateAdapter registry — selects the first adapter that advertises a capability; a default build registers only the sysfs adapter and capability-less stubs, the netlink tier compiles only with feature rtnetlink-backend, and no test selects among adapters",
+        "Node binary integration — the node constructs base::DefaultSubstrate and sets the STOQ TransportConfig interface from active_interface() when the bind address is not loopback, and falls back to STOQ auto-detection on failure; only the bind-selection predicate is tested, create_transport is not; base has no upward dependency and STOQ does not depend on base"
       ],
       "planned": [
         "Substrate.b — link-flap self-healing + QUIC connection-migration signal (watch_links currently returns an empty stream)",
@@ -40,7 +40,7 @@ export const crateStatuses: CrateStatus[] = [
         "windows backend — future cross-platform (stub, returns Unsupported)"
       ]
     },
-    "completion": 50
+    "completion": 25
   },
   {
     "id": "block-matrix",
@@ -328,20 +328,20 @@ export const crateStatuses: CrateStatus[] = [
     "description": "Universal Payment Interface SDK — adapter traits for external payment rail integration",
     "phase": "alpha",
     "features": {
-      "working": [
-        "IngressAdapter trait (7 methods: adapter_id, supported_denominations, lock_external_value, verify_lock, release_lock, liquidity_pressure, to_gold_grams)",
-        "EgressAdapter trait (5 methods: adapter_id, supported_denominations, available_capacity, settle, capacity_ratio)",
-        "UPI shared types (IngressLockProof, SettlementReceipt, SettlementFinality, LiquidityPressure, UpiError)",
-        "MeshCreditAdapter reference implementation (internal BlockMatrix ledger, 1:1 CAES denomination)",
-        "MockIngressAdapter + MockEgressAdapter (public test utilities for adapter developers)"
+      "working": [],
+      "inDevelopment": [
+        "IngressAdapter trait (7 methods: adapter_id, supported_denominations, lock_external_value, verify_lock, release_lock, liquidity_pressure, to_gold_grams) — implemented only by MeshCreditAdapter and MockIngressAdapter inside the SDK; no other crate implements or calls it, so no ingress path locks external value",
+        "EgressAdapter trait (5 methods: adapter_id, supported_denominations, available_capacity, settle, capacity_ratio) — implemented in the SDK and by catalog CatalogRewardAdapter, and taken by caesar settle_packet; none of those is called from a shipped binary, so no settlement runs through it",
+        "UPI shared types (IngressLockProof, SettlementReceipt, SettlementFinality, LiquidityPressure, UpiError) — used by the SDK adapters and by catalog settlement.rs, which no binary calls",
+        "MeshCreditAdapter reference implementation (1:1 CAES denomination) — an in-memory balance map that is not connected to a BlockMatrix ledger; unit-tested, but no other crate constructs it",
+        "MockIngressAdapter and MockEgressAdapter (public test utilities for adapter developers) — test doubles used by the SDK's own tests and by caesar settlement tests; no shipped path uses them"
       ],
-      "inDevelopment": [],
       "planned": [
         "Adapter development guide and examples",
         "External payment rail adapter implementations (requires real banking/crypto integrations)"
       ]
     },
-    "completion": 71
+    "completion": 0
   },
   {
     "id": "catalog",
@@ -397,39 +397,38 @@ export const crateStatuses: CrateStatus[] = [
     "description": "Tauri 2 native desktop shell — system tray, daemon subprocess manager, first-run wizard, embedded WebView for the React UI",
     "phase": "alpha",
     "features": {
-      "working": [
-        "Tauri 2 project scaffolding (separate from workspace, own Cargo.toml)",
-        "tauri.conf.json: bundle config, identifier, dev/prod URLs, all platform targets",
-        "System tray: HyperMesh header, status label, Open Dashboard, Start/Stop daemon, Update available, Quit",
-        "Tray icon state colours (green/yellow/red) via state-icon swap",
-        "Daemon subprocess manager (spawn/stop/status, IPC ping over Unix socket)",
-        "Tauri commands surface: daemon_start/stop/status, daemon_check_update, wizard_should_show/state/set_*/complete",
-        "First-run wizard scaffolding (6 React pages: welcome → privacy → identity → trustnet → grant → done)",
-        "Tauri bridge with graceful no-op fallback (UI builds standalone for Gateway use case)",
-        "UpdateBanner ↔ tray bridge (update-available event from daemon's system.check_update IPC)",
-        "Hide-to-tray on window close (true exit only via tray Quit)",
-        "Daemon stop on shell exit (best-effort SIGTERM → SIGKILL fallback)",
-        ".gitignore for target/, gen/, binaries/, bundle artifacts",
-        "Placeholder PNG/ICO/ICNS icons for compile-time embedding",
-        "release.yml `desktop` matrix job (Linux/macOS x86+aarch64/Windows, continue-on-error)",
-        "Daemon binary uploaded as workflow artifact for sidecar staging",
-        "docs/RELEASING.md desktop section with sysdeps + local-build instructions"
-      ],
+      "working": [],
       "inDevelopment": [
-        "Tauri sidecar daemon binary integration — release.yml stages it but tauri.conf.json externalBin config not yet wired (C.3.5)",
-        "Real platform icons — placeholders shipped, to replace via `cargo tauri icon source-1024.png` (C.3.5)",
-        "Identity fingerprint display in wizard Page 3 — currently shows path; needs dedicated `core.identity` IPC (C.3.5)",
-        "Foundation grant submission via dns.foundation_grant IPC — wizard records intent only (post-J)"
+        "Tauri sidecar daemon binary integration — release.yml stages it but tauri.conf.json externalBin is not wired and daemon.rs spawns hypermesh from PATH or HYPERMESH_BIN (C.3.5); not run on this branch",
+        "Real platform icons — placeholders shipped, to replace via cargo tauri icon source-1024.png (C.3.5)",
+        "Identity fingerprint display in wizard Page 3 — currently shows the identity file path; the daemon already serves identity.pubkey (FALCON and Kyber public keys) but no Tauri command or UI client method calls it (C.3.5)",
+        "Foundation grant submission via dns.foundation_grant IPC — wizard records intent only (post-J)",
+        "Tauri 2 project scaffolding (separate from workspace, own Cargo.toml) — present; not built or run on this branch",
+        "tauri.conf.json: bundle config, identifier, dev/prod URLs, all platform targets — present; not built on this branch; it declares no bundle.resources and no externalBin, and its dev and build commands call pnpm while the only lockfile is package-lock.json",
+        "System tray: status label, Open Dashboard, Start/Stop daemon, Update available, Quit — menu built; not run on this branch; Start spawns with an empty privacy mode, the status label pings a socket path that skips XDG_RUNTIME_DIR, and the Update entry cannot appear while the daemon reports up_to_date",
+        "Tray icon state colours (green/yellow/red) via state-icon swap — code present but the three PNGs are resolved from the Resource directory and tauri.conf.json declares no bundle.resources, so the swap is skipped; not run on this branch",
+        "Daemon subprocess manager (spawn/stop/status, IPC ping over Unix socket) — implemented; not run on this branch; the tray Start passes an empty privacy mode the CLI rejects, resolve_socket_path never checks XDG_RUNTIME_DIR where the daemon binds, and --network is not a flag of connect",
+        "Tauri commands surface: daemon_start/stop/status, daemon_check_update, wizard_should_show/state/set_*/complete — all 10 registered in main.rs; not run on this branch; the React bridge cannot invoke them and no UI code calls the daemon_* commands or wizard_set_trustnet_test",
+        "First-run wizard scaffolding (6 React pages: welcome → privacy → identity → trustnet → grant → done) — not run on this branch; wizard.rs gates on ~/.hypermesh/identity.falcon, which no code writes, so the wizard always shows; the identity page makes no key; the trustnet choice never reaches Rust",
+        "Tauri bridge with graceful no-op fallback (UI builds standalone for Gateway use case) — @tauri-apps/api is declared nowhere and vite marks it external, so the lazy import has no module to resolve and every call takes the fallback; no call that reaches Rust is demonstrated",
+        "UpdateBanner ↔ tray bridge (update-available event from the daemon system.check_update IPC) — main.rs emits the event; the React listener depends on the same unresolvable @tauri-apps/api import, and the daemon reports up_to_date because release_feed_subscriber is unset; not run on this branch",
+        "Hide-to-tray on window close (true exit only via tray Quit) — implemented at main.rs:163-172 and tray.rs:183-186; not run on this branch",
+        "Daemon stop on shell exit (best-effort SIGTERM → SIGKILL fallback) — implemented at daemon.rs:172-195 and main.rs:173-179; not run on this branch",
+        ".gitignore for target/, gen/, binaries/, bundle artifacts — file present with those entries; a configuration file, nothing to run",
+        "Placeholder PNG/ICO/ICNS icons for compile-time embedding — files present under desktop/icons/; not built on this branch; real platform icons and tray state icons are separate open items",
+        "release.yml desktop matrix job (Linux/macOS x86+aarch64/Windows) — wired but not shown to produce a bundle: continue-on-error, its Setup Node step caches on ui/frontend/pnpm-lock.yaml which does not exist, the tauri build step turns a failure into a warning, and no run is recorded on this branch",
+        "Daemon binary uploaded as workflow artifact for sidecar staging — a continue-on-error step in release.yml; no workflow run recorded on this branch",
+        "docs/RELEASING.md desktop section with sysdeps + local-build instructions — section present at line 332; the instructions were not run on this branch and name pnpm where only package-lock.json exists"
       ],
       "planned": [
         "Windows named-pipe IPC for daemon ping (currently Unix-socket only)",
         "Auto-update flow inside the desktop bundle (current path: re-install via package manager)",
-        "macOS code-signing + notarization in release.yml (manual today; see docs/RELEASING.md C.2 section)",
+        "macOS code-signing + notarization in release.yml (manual today; see the macOS code signing and notarization section of docs/RELEASING.md)",
         "Tauri permissions hardening — capabilities/default.json grants broad webview access",
         "Multi-window support (separate Caesar wallet window, NGauge dashboard window)"
       ]
     },
-    "completion": 64
+    "completion": 0
   },
   {
     "id": "gateway",
@@ -690,26 +689,26 @@ export const crateStatuses: CrateStatus[] = [
     "description": "Typed Rust client SDK for the HyperMesh daemon IPC API",
     "phase": "alpha",
     "features": {
-      "working": [
-        "HyperMeshClient with Unix socket IPC connection and raw_call()",
-        "Node API (status, coordinate, privacy mode, uptime)",
-        "DNS API (resolve, list entries)",
-        "Asset API (list, info, store, fetch)",
-        "Network API (peers, connect)",
-        "Blockchain API (height, block by index, chain validation)",
-        "Topology API (info, neighbors, routing cost, path finding)",
-        "Domain API (register, list, join)",
-        "Dashboard API (deploy, list, info)",
-        "Config API (show, get, set)",
-        "SdkError enum (Connection, Ipc, Rpc, Serialization, Timeout, NotConnected)",
-        "Typed response structs with serde deserialization"
+      "working": [],
+      "inDevelopment": [
+        "HyperMeshClient with Unix socket IPC connection and raw_call() — newline-delimited JSON-RPC 2.0 over the daemon socket path; tested against a mock socket server, not the daemon; its only workspace consumer is hypermesh-ffi — passes its own unit tests; no test crosses the SDK and the daemon",
+        "Node API (status, privacy mode, uptime) — status() sends IPC method node.status, but the daemon registers status and no node.status, so the call returns method not found; NodeStatus has no coordinate field",
+        "DNS API (resolve, list entries) — resolve and list reach registered methods but cannot parse the replies (dns.resolve returns an object where resolve() expects a string, dns.list returns {records, count} where list() expects an array); register() calls dns.register, which the daemon does not register",
+        "Asset API (list, info, store, fetch) — store() and fetch() call asset.store and asset.fetch, which the daemon does not register (it registers store and shard.fetch); list() and info() cannot parse the replies; register() matches the daemon reply shape but no test drives it against the daemon",
+        "Network API (peers, connect) — peers() expects a bare array of PeerInfo carrying last_seen_secs but network.peers returns {count, peers} without that field; connect_peer() expects a PeerInfo but the daemon network.connect is a placeholder that returns {status, note}",
+        "Blockchain API (height, block by index, chain validation) — none of the three replies parses: blockchain.height returns {height} where height() expects a bare integer, blockchain.block lacks the timestamp and transaction_count that BlockInfo requires, and blockchain.validate returns {valid, height} without the blocks_checked that ValidationResult requires",
+        "Topology API (info, neighbors, routing cost) — the SDK has no path-finding method; info() and neighbors() cannot parse the daemon replies, and routing_cost() sends nested from/to objects where topology.routing_cost reads from_x to to_z and replies without the hops and latency_ms that RoutingCost requires",
+        "Domain API (register, list, join) — calls registered methods with the parameters their handlers read and returns the daemon JSON unchanged; no test drives the SDK call against the daemon (the SDK test only checks Send)",
+        "Dashboard API (deploy, list, info) — calls registered methods with the parameters their handlers read and returns the daemon JSON unchanged; no test drives the SDK call against the daemon (the SDK test only checks Send)",
+        "Config API (show, get, set) — calls registered methods with the parameters their handlers read and returns the daemon JSON unchanged; no test drives the SDK call against the daemon (the SDK test only checks Send)",
+        "SdkError enum (Connection, Ipc, Rpc, Serialization, Timeout, NotConnected) — returned by raw_call and the typed API methods; Rpc, NotConnected and Connection are exercised against a mock socket and a missing socket — passes its own unit tests; the only consumer is hypermesh-ffi, and no test crosses the SDK and the daemon",
+        "Typed response structs with serde deserialization — the structs exist and round-trip their own unit-test fixtures, but the typed methods that return them fail against the shipped daemon (unregistered method names, or replies shaped differently in blockmatrix/src/ipc/handlers); only AssetRegistrationResult matches a daemon reply"
       ],
-      "inDevelopment": [],
       "planned": [
         "Event subscription (streaming daemon events)"
       ]
     },
-    "completion": 92
+    "completion": 0
   },
   {
     "id": "mobile",

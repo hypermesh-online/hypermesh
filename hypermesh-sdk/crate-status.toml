@@ -5,23 +5,24 @@ description = "Typed Rust client SDK for the HyperMesh daemon IPC API"
 phase = "alpha"
 
 [features.working]
-items = [
-    "HyperMeshClient with Unix socket IPC connection and raw_call()",
-    "Node API (status, coordinate, privacy mode, uptime)",
-    "DNS API (resolve, list entries)",
-    "Asset API (list, info, store, fetch)",
-    "Network API (peers, connect)",
-    "Blockchain API (height, block by index, chain validation)",
-    "Topology API (info, neighbors, routing cost, path finding)",
-    "Domain API (register, list, join)",
-    "Dashboard API (deploy, list, info)",
-    "Config API (show, get, set)",
-    "SdkError enum (Connection, Ipc, Rpc, Serialization, Timeout, NotConnected)",
-    "Typed response structs with serde deserialization",
-]
+items = []
 
 [features.in_development]
-items = []
+items = [
+    # Moved here 2026-12-17: reconciled against branch code at 15f1dabc
+    "HyperMeshClient with Unix socket IPC connection and raw_call() — newline-delimited JSON-RPC 2.0 over the daemon socket path; tested against a mock socket server, not the daemon; its only workspace consumer is hypermesh-ffi — passes its own unit tests; no test crosses the SDK and the daemon",
+    "Node API (status, privacy mode, uptime) — status() sends IPC method node.status, but the daemon registers status and no node.status, so the call returns method not found; NodeStatus has no coordinate field",
+    "DNS API (resolve, list entries) — resolve and list reach registered methods but cannot parse the replies (dns.resolve returns an object where resolve() expects a string, dns.list returns {records, count} where list() expects an array); register() calls dns.register, which the daemon does not register",
+    "Asset API (list, info, store, fetch) — store() and fetch() call asset.store and asset.fetch, which the daemon does not register (it registers store and shard.fetch); list() and info() cannot parse the replies; register() matches the daemon reply shape but no test drives it against the daemon",
+    "Network API (peers, connect) — peers() expects a bare array of PeerInfo carrying last_seen_secs but network.peers returns {count, peers} without that field; connect_peer() expects a PeerInfo but the daemon network.connect is a placeholder that returns {status, note}",
+    "Blockchain API (height, block by index, chain validation) — none of the three replies parses: blockchain.height returns {height} where height() expects a bare integer, blockchain.block lacks the timestamp and transaction_count that BlockInfo requires, and blockchain.validate returns {valid, height} without the blocks_checked that ValidationResult requires",
+    "Topology API (info, neighbors, routing cost) — the SDK has no path-finding method; info() and neighbors() cannot parse the daemon replies, and routing_cost() sends nested from/to objects where topology.routing_cost reads from_x to to_z and replies without the hops and latency_ms that RoutingCost requires",
+    "Domain API (register, list, join) — calls registered methods with the parameters their handlers read and returns the daemon JSON unchanged; no test drives the SDK call against the daemon (the SDK test only checks Send)",
+    "Dashboard API (deploy, list, info) — calls registered methods with the parameters their handlers read and returns the daemon JSON unchanged; no test drives the SDK call against the daemon (the SDK test only checks Send)",
+    "Config API (show, get, set) — calls registered methods with the parameters their handlers read and returns the daemon JSON unchanged; no test drives the SDK call against the daemon (the SDK test only checks Send)",
+    "SdkError enum (Connection, Ipc, Rpc, Serialization, Timeout, NotConnected) — returned by raw_call and the typed API methods; Rpc, NotConnected and Connection are exercised against a mock socket and a missing socket — passes its own unit tests; the only consumer is hypermesh-ffi, and no test crosses the SDK and the daemon",
+    "Typed response structs with serde deserialization — the structs exist and round-trip their own unit-test fixtures, but the typed methods that return them fail against the shipped daemon (unregistered method names, or replies shaped differently in blockmatrix/src/ipc/handlers); only AssetRegistrationResult matches a daemon reply",
+]
 
 [features.planned]
 items = [

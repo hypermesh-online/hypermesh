@@ -5,17 +5,17 @@ description = "Universal Payment Interface SDK — adapter traits for external p
 phase = "alpha"
 
 [features.working]
-items = [
-    # These are trait definitions and reference implementations — genuinely complete for what they are
-    "IngressAdapter trait (7 methods: adapter_id, supported_denominations, lock_external_value, verify_lock, release_lock, liquidity_pressure, to_gold_grams)",
-    "EgressAdapter trait (5 methods: adapter_id, supported_denominations, available_capacity, settle, capacity_ratio)",
-    "UPI shared types (IngressLockProof, SettlementReceipt, SettlementFinality, LiquidityPressure, UpiError)",
-    "MeshCreditAdapter reference implementation (internal BlockMatrix ledger, 1:1 CAES denomination)",
-    "MockIngressAdapter + MockEgressAdapter (public test utilities for adapter developers)",
-]
+items = []
 
 [features.in_development]
-items = []
+items = [
+    # Moved here 2026-12-17: reconciled against branch code at 15f1dabc
+    "IngressAdapter trait (7 methods: adapter_id, supported_denominations, lock_external_value, verify_lock, release_lock, liquidity_pressure, to_gold_grams) — implemented only by MeshCreditAdapter and MockIngressAdapter inside the SDK; no other crate implements or calls it, so no ingress path locks external value",
+    "EgressAdapter trait (5 methods: adapter_id, supported_denominations, available_capacity, settle, capacity_ratio) — implemented in the SDK and by catalog CatalogRewardAdapter, and taken by caesar settle_packet; none of those is called from a shipped binary, so no settlement runs through it",
+    "UPI shared types (IngressLockProof, SettlementReceipt, SettlementFinality, LiquidityPressure, UpiError) — used by the SDK adapters and by catalog settlement.rs, which no binary calls",
+    "MeshCreditAdapter reference implementation (1:1 CAES denomination) — an in-memory balance map that is not connected to a BlockMatrix ledger; unit-tested, but no other crate constructs it",
+    "MockIngressAdapter and MockEgressAdapter (public test utilities for adapter developers) — test doubles used by the SDK's own tests and by caesar settlement tests; no shipped path uses them",
+]
 
 [features.planned]
 items = [
