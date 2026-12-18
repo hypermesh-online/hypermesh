@@ -4,9 +4,29 @@
 
 ## Current work and next gates — observed 2026-11-19 at `4913bb92`
 
-- F1/listener source is already integrated; retain the historical bounded loopback controls below. The next security gate is genuine authenticated session/context association, channel binding, semantic four-proof evidence and replay denial.
+- F1/listener source is already integrated; retain the historical bounded loopback controls below. After the kernel-gate transport integration below, the next security gate is genuine authenticated session/context association, channel binding, semantic four-proof evidence and replay denial.
 - Network-scoped DNS is committed in `52d037f3`; original-source DNS controls and two integration fixtures passed independently. Historical installer mock packaging (`01017579`) and routing/demand focused controls (`fc8a69ae5cc92b842d84496c0a78f8c08a1d5df0639d027f74acd0666f423d29`) do not establish authenticated private join, real-network E2E, PQ, PoS or hardware validation.
 - The broader all-features workspace check is still blocked, including example API drift in two QUIC examples (see the [core plan](../PLAN.md)). Repair examples separately; a compile pass would not establish channel authentication or readiness. Feature → PR → main remains the owner exception, not permission here to merge or release.
+
+## Kernel gate and admission lifecycle — Steps 03–04, observed 2026-12-17 at `15f1dabc` on `pdl/stoq-first-contact`
+
+- Step 03 (`7cfe6679`..`193075cc`): `hypermesh-ebpf/programs/hypermesh_xdp.c` gates IPv6/UDP 9292. A claim (header type 0x05) passes only in conjugate equilibrium with the bound state for its session, commitment, direction and epoch; a claim with no binding is dropped; a packet with no claim spends a bootstrap budget that defaults to 0 and is passed to the local stack only. This validates a binding; it is not authentication. IPv4 is not gated. Evidence: guest, 14 items, `/usr/lib/hypermesh/verification/guest_xdp-03X78EB8`.
+- Step 04 (`19043f3c`..`15f1dabc`): `BindingGate` in hypermesh-ebpf admits, replaces and revokes bindings over a kernel-verified attachment, and the kernel checks a CLOCK_MONOTONIC deadline at decision time. Evidence: guest, 10 items as uid 65534 with the unit's CAP_BPF, CAP_NET_ADMIN and CAP_PERFMON, `admission_aya_qual-Q7ymLh7h`; without CAP_PERFMON the program refuses to load (`admission_aya_qual-VXZMxcbq`). Verifier cost is 968,343 of 1,000,000 on kernel 7.3.7; not run under real systemd.
+- Unintegrated: nothing in stoq or blockmatrix calls `xdp_binding_gate()` or `BindingGate`, STOQ emits no binding claim and nothing sets the bootstrap budget. A detached program leaves 9292 open until the transport uses the lifecycle.
+
+## Open gates — FAILED on this branch
+
+- FAILED: `tools/demo_gate/stoq_guest/run.sh` (libbpf-loaded gate plus STOQ loopback echo) ended `deadline has elapsed`, `stages=0` (`stoq_guest-hmgWi5ZX`). The 2026-11-20 single-guest echo is not reproduced on this branch.
+- FAILED: `tools/demo_gate/stoq_guest/run_aya_qual.sh` in `stoq` mode (Aya-loaded gate plus STOQ) failed at the handshake with the same error; the negative controls and the verified attach pass (`stoq_aya_qual-e2KoFpPT`).
+- Both stay open, tracked against transport integration, until STOQ admits bindings through `BindingGate` and the same guest runs pass. The Step 03 and Step 04 guest passes do not close them.
+
+## Next step — Step 05, transport ownership of the kernel gate
+
+- Startup ordering: the listener binds before kernel attach (`transport/manager/constructors.rs`), so traffic can arrive before the gate holds a binding.
+- Socket: `IPV6_V6ONLY` is set after bind and a failure only warns (`manager/construction.rs`); on a dual-stack socket IPv4 reaches 9292 outside the gate.
+- Kernel ownership: acceleration falls back to the standard transport unless `require_kernel_acceleration` is set, and no shipped caller sets it (`manager/kernel_acceleration.rs`). By code reading, the node's default attach on a privileged host with `hypermesh_xdp.o` installed arms the zero-budget gate and would drop the handshake; not run.
+- Shutdown: `StoqTransport::shutdown` closes connections and the endpoint and releases no kernel state (`manager/connections.rs`).
+- Acceptance: both FAILED guest runs pass with the transport calling the lifecycle. Guest runs are not integrated or deployed evidence.
 
 ## Scope and current gap
 
@@ -16,6 +36,7 @@ Sources: README.md §Transport/Certificate Management/Security. Authenticated se
 
 - **Deliverable/action:** Freeze genuine authenticated QUIC session-to-context binding and replay controls, then implement only under a separate bounded lease; do not reintegrate F1.
 - **Proposed exclusive file ownership before code:** `stoq/ bilateral, transport and certificate source and STOQ-owned tests, including stoq/wasm/`. Freeze boundaries before parallel work; cross-owner changes require explicit coordination.
+- **Sequencing:** Step 05 above comes first: until the transport admits bindings, the kernel gate drops the handshake this sprint would bind.
 - **Dependency/decision gate:** Coordinate TrustChain semantic four-proof validation and BlockMatrix transport; retain the integrated F1/listener source and historical test evidence without upgrading it to authenticated E2E.
 - **Future acceptance criteria:** Tests to add: valid proof binds to intended QUIC session; failed sub-proof, replay and wrong-session proof reject access; UTF-8 identity boundary does not panic.
 
