@@ -6,66 +6,65 @@ phase = "alpha"
 
 [features.working]
 items = [
-    # HTTP/3 server (real, deployed, serving traffic)
-    "QUIC/HTTP3 server setup (quinn + h3)",
-    "TLS provider (File/TrustChain/SelfSigned certificate sources)",
-    "Connection pool with health checks",
-    "Router with path-based backend selection",
-    "Circuit breaker and retry logic",
-    "CORS middleware and request logging",
-    "HTTP/3 backend proxying (gateway forwards HTTP/3 to TCP backends, NOT STOQ)",
-    "Rate limiting and DDoS protection (token bucket per-IP/identity/global)",
-    "Load balancing (RoundRobin/LeastConnections/WeightedRoundRobin/HealthAware)",
-    "Multi-domain SNI routing (*.hypermesh.online wildcard support)",
-    "Inbound proxy for HyperMesh dashboards",
-    "Health check aggregation — /health checks all 5 backend services",
-    # Backend routing (real, deployed — HTTP/3 to TCP, not STOQ)
-    "TrustChain backend routing (gateway -> [::1]:8444)",
-    "BlockMatrix backend routing (gateway -> [::1]:9292)",
-    "Caesar backend routing (gateway -> [::1]:9294)",
-    "Catalog backend routing (gateway -> [::1]:9295)",
-    "NGauge backend routing (gateway -> [::1]:9296)",
-    "NGauge API routing (/api/v1/ngauge)",
-    # Dashboard serving
-    "Scope-aware dashboard server (DashboardServer with scope determination, content-type detection, caching)",
-    "Dashboard load_from_directory and load_defaults methods for populating scope-aware cache",
-    "trust.hypermesh.online onboarding dashboard (public landing, private topology, admin controls)",
-    "STOQ protocol bridge — stoq_bridge.rs and stoq_listener.rs wired into main.rs, runs alongside HTTP/3 on port 8444 (configurable), graceful degradation if port unavailable",
-    "Production config loader — GatewayConfig::load() cascades GATEWAY_CONFIG env → ~/.hypermesh/gateway.toml → defaults, with per-field env overrides",
-    # Browser namespace (L5)
-    "DNS-over-HTTPS (DoH) endpoint — JSON-based DNS query/response for browser-compatible resolution",
-    "Host→DNS resolution — extract_subdomain() maps Host header to blockchain DNS entries",
-    "Dynamic per-domain TLS certificates — generate_domain_cert() creates ECDSA P-256 self-signed certs on demand",
-    "DomainRouter.resolve_from_dns() — query blockchain DNS for domain→backend routing",
-    # Phase K.2 — remote dashboard proxy + 3 modes
-    "RemoteDashboardProxy — byte-forwarder over an existing STOQ stream (X25519MLKEM768 transport encryption + FALCON-PoS auth provided by STOQ; Kyber-AES is the asset-at-rest layer not used here); capability token rides in the forwarded envelope for target-side auth",
-    "Three remote-dashboard modes — DashboardServeMode::TrustProxy / PrivateDomain / SelfHosted (parses --dashboard-mode CLI flag)",
-    "RemoteProxyManager — per-session registry with register/get/close/reap_inactive lifecycle",
-    "ForwardedRequest/ForwardedResponse — minimal HTTP envelope shape forwarded over the STOQ stream",
-    "StoqStreamForwarder trait — abstracts STOQ stream open/write/read for the proxy; MockStreamForwarder ships for tests, production wiring binds Connection::open_stream from gateway's NetworkManager handle",
-    # Phase P4/F8 — configurable gateway auth mode
-    "StoqAuthMode { HttpProxy (default) | FullStoqPos } — config + CLI + env parse; HttpProxy is a plain reverse proxy (no PoS, backwards-compatible), FullStoqPos requires a bilateral PoS handshake per connection",
-    "FullStoqPos handshake enforcement — StoqListener runs StoqBridge::perform_pos_handshake on accept and DROPS un-authenticated connections; StoqBridge::new_full_stoq_pos requires a NodeSigner + StateProofProvider (inherits the F2 signer↔identity binding)",
-    "NodeSigner + StateProofProvider wired into StoqBridge — gateway depends on trustchain for FALCON-1024 identity + TrustChainProofProvider (path dep, no cycle: trustchain does not depend on gateway)",
-    # Phase F9/P8 — dual-CA integration
-    "Dual-CA integration — gateway connects to the clearnet CA at trust_chain_addr=[::1]:8444 (trustchain-http3.service); systemd unit requires trustchain-http3.service (the single trustchain.service was retired in the F9 split)",
-    "Gateway's own STOQ listener disabled by default — stoq_listen_addr omitted (Option→None) so port 8444 is left to trustchain-http3; gateway serves clearnet over HTTP/3 on 8443, with stoq_max_connections bounding the STOQ bridge",
+    "[component] StoqAuthMode { HttpProxy (default) | FullStoqPos } read from the stoq_auth_mode key of the --config TOML file (the STOQ_AUTH_MODE env var applies only when no --config is given and is untested; there is no CLI flag); HttpProxy accepts STOQ connections without a PoS handshake",
+    "[component] FullStoqPos: when stoq_listen_addr is set, StoqListener runs StoqBridge::perform_pos_handshake on each accepted connection and runs the handler only after a completed bilateral handshake; a connection that never handshakes is dropped; StoqBridge::new refuses FullStoqPos without a signer (new_with_pos builds it); loopback tests only",
+    "[component] StoqBridge::new_with_pos takes a FALCON-1024 NodeSigner (trustchain FalconIdentity) and a TrustChainProofProvider, and a peer with its own identity completes the bilateral handshake against it; main.rs builds both in FullStoqPos mode (the persisted-identity load is untested)",
+    # Added 2026-12-17: recorded from branch code at 15f1dabc
+    "[component] NGauge SSE stream — GET /api/v1/ngauge/stream and /api/v1/blockmatrix/ngauge/stream are answered by the gateway itself: an SSE keepalive then capacity, congestion, routing and economic frames from a 5 s stub producer (synthetic values, not measured); capability-header check is off by default; tested at the handshake level, not over HTTP/3",
 ]
 
 [features.in_development]
 items = [
-    # Production STOQ wiring for RemoteDashboardProxy: bind StoqStreamForwarder to NetworkManager
     "Production StoqStreamForwarder — wire MockStreamForwarder replacement that opens a real STOQ stream via Connection::open_stream and round-trips request bytes; depends on gateway-side NetworkManager handle reaching remote_proxy",
-    "HTTP/3 bootstrap-token validation — token issued via HTTP/3 is still NOT cross-validated at the STOQ layer; FullStoqPos now enforces a real bilateral PoS handshake per connection, but the HTTP/3-issued bootstrap token is not yet bound to that handshake",
-    "Cross-scope routing — ScopeRouter exists but Device/Network scope bridging not functional (Network scope not implemented)",
-    "Federation bridge — trust level structs exist but no real cross-network STOQ relay (no federated peers)",
-    "Cross-scope transfer proxy — Phase G.1 wire protocol + coordinator + G.2 chain-scan recovery + PeerContext wire dispatch landed in blockmatrix (5/5 g1_transfer + 4/4 g2_transfer tests pass); gateway-side cross-network proxying still pending (e2e routing of TAG_TRANSFER_* through GatewayManager scoped to Phase I)",
-    "Outbound proxy with allowlist filtering — code exists, not tested",
-    "Backend service discovery (resolve by address or service registry)",
+    "HTTP/3 bootstrap-token binding — no bootstrap token is cross-validated at the STOQ layer, and the gateway binary issues none over HTTP/3 (BootstrapHandler has no route); FullStoqPos enforces a real bilateral PoS handshake per connection, but no bootstrap token is bound to that handshake",
+    "Cross-scope routing — ScopeRouter returns route decisions (Direct / ViaGateway / ViaFederation / Denied) and has unit and integration tests, but nothing in the gateway binary calls it, so no Device/Network traffic is bridged",
+    "Federation bridge — trust level structs and a peer table exist (unit-tested) but nothing in the gateway binary calls them and there is no real cross-network STOQ relay (no federated peers)",
+    "Cross-scope transfer proxy — wire protocol, coordinator and chain-scan recovery landed in blockmatrix with tests in blockmatrix/tests; gateway-side cross-network proxying still pending: the gateway ScopeBridgeProxy transfer tracker has no caller",
+    "Outbound proxy with allowlist filtering — OutboundProxy checks requests against OutboundRule allowlists and counts them (unit-tested), but forwards nothing and has no caller in the gateway binary",
+    # Moved here 2026-12-17: reconciled against branch code at 15f1dabc
+    "QUIC/HTTP3 server setup (quinn + h3) — listener, per-connection and per-request handlers, graceful shutdown in main.rs; no test starts the server or sends it a request (integration_test.rs counts a failed connection as a skip), so nothing passing is recorded on this branch",
+    "TLS provider (File/TrustChain/SelfSigned certificate sources) — TlsProvider is unit-tested but the gateway binary does not use it: main.rs loads cert_path and key_path itself, and the TrustChain source only falls back to a self-signed certificate",
+    "Connection pool with health checks — ConnectionPool keeps up to 10 QUIC/h3 connections per backend and accepts any backend certificate (AlphaAcceptAllVerifier); nothing ever marks a connection unhealthy, so a cached connection is handed out without contacting the backend and /health reports it up",
+    "Router with path-based backend selection — select_backend maps /api/v1/trustchain, blockmatrix, hypermesh, stoq, caesar, catalog and ngauge to five fixed backends; no test exercises it, and every forwarded request reaches the HTTP/3 proxy defect (see HTTP/3 backend proxying)",
+    "Circuit breaker and retry logic — CircuitBreaker (five failures, 30 s) and forward_with_retry wrap the forward path; neither has a test, and the forward path panics once a backend connection exists",
+    "CORS middleware and request logging — applied by router.rs to the responses it builds; CORS echoes only the first configured origin; no test applies the middleware",
+    "HTTP/3 backend proxying — Http3Proxy forwards over QUIC with ALPN h3 (not TCP, not STOQ), but forward_request inserts the pseudo-headers :method, :path and :scheme into an http HeaderMap, which panics because a static name with a colon is not a valid header name; a forwarded request panics once a backend connection exists (release profile aborts), and no test covers the proxy",
+    "Rate limiting and DDoS protection (token bucket per-IP/identity/global) — RateLimiter is unit-tested but nothing in the gateway binary constructs it, so no request is rate-limited",
+    "Load balancing (RoundRobin/LeastConnections/WeightedRoundRobin/HealthAware) — LoadBalancer is unit-tested but the gateway binary never constructs it: each backend is one fixed address",
+    "Multi-domain SNI routing (*.hypermesh.online wildcard support) — DomainRouter::route_by_sni and route_by_host are unit-tested but have no caller: the binary serves one certificate and routes by path only",
+    "Inbound proxy for HyperMesh dashboards — InboundProxy (default dashboard routes) is unit-tested but has no caller; the binary serves only the built-in onboarding page",
+    "Health check aggregation — /health reports up or down for all 5 backends from their connection pools, so a backend with a cached connection is reported up without being contacted; the top-level status is always 'healthy'; no test",
+    "TrustChain backend routing (gateway -> [::1]:8444) — the route is registered and the pool connects, but forwarding panics (see HTTP/3 backend proxying) and the gateway strips the /api/v1/trustchain prefix that every trustchain-http3-server route is registered under",
+    "BlockMatrix backend routing (gateway -> [::1]:9292) — the route is registered (also for /api/v1/hypermesh and /api/v1/stoq), but forwarding panics (see HTTP/3 backend proxying) and 9292 is the node STOQ peer port: no BlockMatrix HTTP/3 server exists in this workspace",
+    "Caesar backend routing (gateway -> [::1]:9294) — the route is registered, but forwarding panics (see HTTP/3 backend proxying) and the caesar binary on that port is a STOQ API server that reads bincode frames, not HTTP/3",
+    "Catalog backend routing (gateway -> [::1]:9295) — the route is registered, but forwarding panics (see HTTP/3 backend proxying) and catalog-server on that port is a STOQ API server that reads bincode frames, not HTTP/3",
+    "NGauge backend routing (gateway -> [::1]:9296) — the route is registered, but forwarding panics (see HTTP/3 backend proxying) and ngauge-server on that port reads one JSON request per QUIC stream, not HTTP/3",
+    "NGauge API routing (/api/v1/ngauge) — the same route as NGauge backend routing, with the same two defects; only the two stream paths are answered by the gateway itself (see NGauge SSE stream)",
+    "Scope-aware dashboard server (DashboardServer with scope fallback, content-type detection, caching) — the router serves every request as DashboardScope::Public and determine_scope has no caller outside tests, so Private and Owner content is never served; cached pages expire after the 3600 s TTL and are never reloaded",
+    "Dashboard load_from_directory and load_defaults — load_defaults runs once at startup (router.rs:140) and load_from_directory has no caller outside tests; both store the owner page under the key 'admin', which no DashboardScope reads since the scope was renamed Owner, so that page cannot be served",
+    "trust.hypermesh.online onboarding dashboard (public landing, private topology, admin controls) — only the public landing page is served (at /, /index.html and /dashboard*), and only for the first hour after start: the 3600 s cache TTL has no reload, then the router answers 404; its script fetches /api/status, which the router does not serve; the private and admin pages are never served; public deployment unverified",
+    "STOQ protocol bridge — stoq_bridge.rs and stoq_listener.rs are wired into main.rs and accept STOQ connections next to HTTP/3 (built-in default [::]:8444, HTTP/3-only if the bind fails), but the per-connection handler only logs: nothing is forwarded to a backend and StoqBridge::connect_backend has no caller",
+    "Production config loader — GatewayConfig::load() (GATEWAY_CONFIG env, then ~/.hypermesh/gateway.toml, then defaults, with per-field env overrides) is unit-tested but main.rs never calls it: the binary reads --config <path> through from_file (no env overrides) or falls back to from_env (defaults plus env)",
+    "DNS-over-HTTPS (DoH) endpoint — doh.rs resolves a JSON DNS query against a caller-supplied name-to-address map (unit-tested), but no HTTP route calls it and nothing populates the map: the gateway serves no DoH endpoint",
+    "Host-to-DNS resolution — extract_subdomain() returns the first label of the Host header; its only caller is DomainRouter::resolve_from_dns, which itself has no caller",
+    "Dynamic per-domain TLS certificates — generate_domain_cert() creates ECDSA P-256 self-signed certs (unit-tested) but nothing calls it: the binary serves the one certificate loaded at startup",
+    "DomainRouter.resolve_from_dns() — looks up the Host subdomain in a caller-supplied map of records (unit-tested); it queries no DNS registry and has no caller",
+    "RemoteDashboardProxy — forwards a JSON envelope (capability token + HTTP request) through the StoqStreamForwarder trait; only MockStreamForwarder implements it and nothing in the gateway binary constructs the proxy (tests only); the baseline claim of X25519MLKEM768 transport encryption is withdrawn: STOQ installs the ring provider and does not negotiate it",
+    "Three remote-dashboard modes — DashboardServeMode::TrustProxy / PrivateDomain / SelfHosted parse from strings, but the gateway binary has no --dashboard-mode flag and never reads a mode (tests only)",
+    "RemoteProxyManager — per-session registry with register/get/close/reap_inactive lifecycle; never constructed by the gateway binary (tests only)",
+    "ForwardedRequest/ForwardedResponse — minimal HTTP envelope shape for the remote dashboard proxy; built by tests only, since no production forwarder exists",
+    "StoqStreamForwarder trait — abstracts STOQ stream open/write/read for the proxy; MockStreamForwarder is its only implementation and nothing binds it to a real STOQ stream (see Production StoqStreamForwarder)",
+    "Dual-CA integration — gateway/config/gateway.toml points trustchain_addr at [::1]:8444 and systemd/gateway.service requires trustchain-http3.service, but forwarding to that backend is broken (panic; prefix stripped) and no run of the two services together is recorded",
+    "Gateway own STOQ listener disabled in the shipped config — gateway/config/gateway.toml omits stoq_listen_addr (Option -> None), leaving port 8444 to trustchain-http3, and main.rs skips the bridge when it is None; no test loads the shipped file; without --config the built-in default enables it on [::]:8444",
+    "Bootstrap token flow — BootstrapHandler issues single-use, expiring tokens and validates them (unit-tested), but no HTTP/3 route or STOQ path calls it: the gateway binary issues no tokens",
+    # Added 2026-12-17: recorded from branch code at 15f1dabc
+    "STOQ bridge maintenance loop — while the STOQ listener is enabled, main.rs prunes unhealthy tracked connections every 30 s (StoqBridge::cleanup_stale) and logs bridge counters; no test exercises cleanup_stale and the listener is disabled in the shipped config",
+    "Dependency separation (Step 01) — rustls-pemfile is declared only by gateway, which uses it in main.rs and tls.rs to parse PEM certificates and keys; TLS crates (quinn, rustls, rcgen) remain in stoq, trustchain, blockmatrix, catalog and the ngauge server feature, so TLS is not gateway-only; no test loads a PEM through either path",
 ]
 
 [features.planned]
 items = [
-    "PoS authentication subsystem — Phase 2, beyond Phase 0 bootstrap (self-signed + PoS handshake at STOQ layer is sufficient). Former AuthManager/BootstrapHandler/authenticate_stoq_with_proof was never wired into the request pipeline and has been removed. Can be resurrected from git history when multi-tenant HTTP/3 auth is needed.",
-    "Bootstrap token flow — HTTP/3 side issues tokens but validation path beyond self-serve PoS handshake not implemented",
+    "PoS authentication subsystem — Phase 2, beyond Phase 0 bootstrap (self-signed + PoS handshake at STOQ layer is sufficient). Former AuthManager and authenticate_stoq_with_proof were never wired into the request pipeline and have been removed; BootstrapHandler remains in bootstrap.rs, unrouted. Can be resurrected from git history when multi-tenant HTTP/3 auth is needed.",
+    # Moved here 2026-12-17: reconciled against branch code at 15f1dabc
+    "Backend service discovery (resolve by address or service registry) — not started: nothing in gateway/src discovers a backend or queries a service registry; the five backends are fixed socket addresses in GatewayConfig",
 ]
