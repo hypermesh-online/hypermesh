@@ -6,50 +6,56 @@ phase = "alpha"
 
 [features.working]
 items = [
-    # These are type definitions and helper functions — they are genuinely correct and complete
-    "NodeId, AssetId, NetworkId, and ContentHash newtypes",
-    "PrivacyMode struct (2-axis: AccessScope + tracked)",
-    "BlockchainScope enum (Device | Network)",
-    "ProofType enum (PoSpace/PoStake/PoWork/PoTime)",
-    "MatrixPosition coordinate type",
-    "PipelineStage enum",
-    "CryptoAlgorithm enum (Falcon/Kyber/AES)",
-    "HypermeshError unified error type",
-    "Three-pillar asset system (AssetKind + BaseState/AssetStatusTrait + AssetAdapter)",
-    "Canonical state proof types (SpaceProof/StakeProof/WorkProof/TimeProof/StateProof/WireSignedProof + Validatable trait) — S1 made lib the ONE definition site; 7 duplicate PoS type sets removed from trustchain/stoq/blockmatrix/caesar/catalog",
-    "Authorization model (S1) — StakeProof is WHO/authorization with NO amount, WorkProof carries work_hash (no difficulty/nonce/compute), SpaceProof is WHERE/location (capacity is descriptive and never gates), TimeProof is WHEN",
-    "Authorization types (lib/src/authz.rs) — Owner, GrantScope (Read|Use|Transfer), AuthorizationSet, AuthDecision, CapacityProfile",
-    "Determinism seam — *_at() constructors take an explicit timestamp so the genesis path is a pure function of its inputs (S3.0); live paths keep SystemTime::now()",
-    "EVP economic types (PacketId, GoldGrams, MarketTier, PacketState, DemurrageRate)",
-    "AssetAddress IPv6 type (fd48:4d00 prefix, matrix coords, content fingerprint, shard sub-addressing)",
-    "Transmission asset type in SystemAssetKind (R10)",
-    "SystemAssetKind::Identity and KeyRotation variants for MFA identity lifecycle (§6.2)",
-    "ErasureCodingParams with adaptive shard sizing (R14 — for_asset_size scales RS parameters)",
-    "Shard, ShardMetadata, ShardingStats, ShardingError types (A1 — moved here from blockmatrix as part of the sharding→NGauge move; live in lib so consumers avoid an ngauge dependency cycle, serde layout unchanged; Shard::calculate_hash/verify are BLAKE3 integrity helpers)",
-    "HardwareCapabilities with minimum spec enforcement (R1/R13 — meets_minimum_spec validation)",
-    "BLAKE3 validation helpers (validate_blake3_hash, compute_blake3_hash)",
-    "ShardCommitment type (R12 — BLAKE3(sorted placements) compute/verify API)",
-    "GenesisAssetRecord type (R1+R10 — capability structs for genesis inventory)",
-    "Shared serialization via postcard (encode/decode/encode_bounded)",
-    "Unified NodeId type (BLAKE3([u8;32]) from FALCON-1024 pubkey)",
-    "Scope-aware identity types (WorkloadType, IdentityScope, ScopedIdentity)",
-    "Cross-crate validation helpers (validate_node_id, validate_content_hash, etc.)",
-    "Runtime state types (NodeState, NetworkState, SyncStatus, RuntimeSnapshot)",
-    "Common test utilities (test fixtures for all canonical types)",
-    "Public SDK types (SdkCapabilities, AssetDescriptor, NodeDescriptor, QueryResult<T>)",
+    "[component] NodeId, AssetId, NetworkId, and ContentHash newtypes",
+    "[component] PrivacyMode struct (2-axis: AccessScope + tracked)",
+    "[component] BlockchainScope enum (Device | Network)",
+    "[component] ProofType enum (PoSpace/PoStake/PoWork/PoTime) — labels per-proof failures in trustchain proof validation",
+    "[component] MatrixPosition coordinate type",
+    "[component] HypermeshError error enum — the error type of lib's own StateProof and TimeProof byte codecs and ID validators; no other crate names it (each keeps its own error type)",
+    "[component] Canonical state proof types (SpaceProof/StakeProof/WorkProof/TimeProof/StateProof/WireSignedProof) — S1 made lib the one definition site; the Validatable trait is implemented in lib/src/validation.rs but no crate outside lib imports or calls it",
+    "[component] Authorization model (S1) — StakeProof is WHO/authorization with no amount, WorkProof carries work_hash (no difficulty or nonce), SpaceProof is WHERE (capacity is descriptive and never gated against a minimum; the only check is stored size <= capacity), TimeProof is WHEN",
+    "[component] Authorization types (lib/src/authz.rs) — Owner, GrantScope (Read|Use|Transfer), AuthorizationSet, AuthDecision, CapacityProfile; the node builds its genesis authorization set with them",
+    "[component] Determinism seam — *_at() constructors take an explicit timestamp so the genesis proof is a pure function of its inputs (S3.0); live paths keep SystemTime::now()",
+    "[component] EVP economic types (PacketId, GoldGrams, MarketTier, PacketState, DemurrageRate) — used by caesar's packet models and ngauge's marketplace types",
+    "[component] AssetAddress IPv6 type (fd48:4d00 prefix, matrix coords, content fingerprint, 4-bit shard sub-address: indexes 0-15 only, fewer than the 28 to 112 shards for_asset_size assigns to assets of 100 MB and above) — consumed by the hypermesh-ffi direct C ABI; no daemon path builds one (TransferEngine, GenesisAssessor and base::derive_address have no shipped caller)",
+    "[component] ErasureCodingParams with adaptive shard sizing (R14) — for_asset_size scales RS parameters with asset size and the daemon store path asks it through ngauge's ShardingConfig::adaptive_for_size",
+    "[component] Shard, ShardMetadata, ShardingStats, ShardingError types (A1 — moved here from blockmatrix with the sharding to NGauge move so consumers avoid an ngauge dependency cycle; Shard::calculate_hash and verify are BLAKE3 integrity helpers)",
+    "[component] BLAKE3 validation helpers (validate_blake3_hash, compute_blake3_hash) — consumed by the hypermesh-ffi C ABI only",
+    "[component] NodeId (BLAKE3 of the FALCON-1024 public key, [u8;32]) — the node binary derives its fingerprint with it",
+    # Moved here 2026-12-17: reconciled against branch code at 15f1dabc
+    "[component] W1-4 canonical bincode proof_hash — the block-entry proof_hash and its FALCON envelope are computed over StateProof::to_bytes() (lib/src/proof.rs) in blockmatrix block.rs; the wire-proof digest is still JSON (trustchain proof_of_state/mod.rs:233, hypermesh-ffi api/crypto.rs:225)",
 ]
 
 [features.in_development]
 items = [
-    # Lib types are defined but some are not yet exercised by real implementations
-    "State proof depth — lib defines the canonical types and structural validity; generation/crypto lives in trustchain via the StateProofOps extension trait, and per-proof validity is still structural (identity binding present, timestamp bounds), not threshold-verifying",
-    "BlockchainScope::Network — blockmatrix has PUSH block-propagation between genesis-sharing peers, but cross-genesis convergence is NOT achievable on the shipped accept path (adopt_genesis test-only, W1-1); target convergence model is per-asset, not a shared block-spine",
+    "State proof depth — lib defines the canonical types and structural validity; generation and crypto live in trustchain via the StateProofOps extension trait, and per-proof validity is still structural (identity binding present, timestamp bounds), not threshold-verifying",
+    "BlockchainScope::Network — blockmatrix has push block propagation between genesis-sharing peers, but cross-genesis convergence is not achievable on the shipped accept path (adopt_genesis is called only from tests, W1-1); the target convergence model is per-asset, not a shared block spine",
+    # Moved here 2026-12-17: reconciled against branch code at 15f1dabc
+    "PipelineStage enum — defined in lib/src/types.rs and used only by root tests (tests/cross_crate_integration.rs, tests/integration/asset_pipeline.rs); no shipped crate imports it (blockmatrix defines its own unrelated PipelineStage struct)",
+    "CryptoAlgorithm enum (Falcon1024/Kyber1024/Aes256Gcm) and KeyPairId — defined in lib/src/crypto.rs; nothing in the workspace references either",
+    "Three-pillar asset system (AssetKind + BaseState/AssetStatusTrait + AssetAdapter) — only the AssetKind pillar has consumers (catalog, trustchain, blockmatrix); BaseState, AssetStatusTrait and the lib AssetAdapter trait have no implementer or caller outside lib (blockmatrix defines its own AssetAdapter trait)",
+    "Transmission asset type in SystemAssetKind (R10) — defined and converted to and from blockmatrix AssetType, and used by catalog registry payloads, but no shipped path was found that creates or reads a lib Transmission asset (blockmatrix keeps its own BaseSystemType)",
+    "SystemAssetKind::Identity and KeyRotation variants for MFA identity lifecycle (§6.2) — defined and converted to blockmatrix and trustchain types, but no shipped path was found that creates or reads a lib Identity or KeyRotation asset",
+    "HardwareCapabilities with minimum spec constants (R1/R13 — meets_minimum_spec) — used only by stoq TransportMinSpec and blockmatrix GenesisAssessor, neither of which has a caller on a shipped path",
+    "ShardCommitment type (R12 — BLAKE3 of sorted placements, compute and verify) — defined and unit-tested in lib/src/protocol.rs; no crate outside lib references it",
+    "GenesisAssetRecord type (R1+R10 — capability structs for genesis inventory) — consumed only by blockmatrix GenesisAssessor, which nothing calls; the node's genesis uses HardwareAssessment and generate_genesis_proof (bin/node/hardware.rs:64) instead",
+    "Shared serialization via postcard (encode, decode, encode_bounded) — lib/src/encoding.rs is unit-tested, but no crate outside lib calls encode, decode or encode_bounded",
+    "Scope-aware identity types (WorkloadType, IdentityScope, ScopedIdentity) — defined and consumed by conversions, but no live caller: every live certificate request passes identity_scope None, so WorkloadType and IdentityScope are never reached outside tests",
+    "Cross-crate validation helpers (validate_node_id, validate_content_hash, etc.) — lib/src/validation.rs is unit-tested, but no crate imports hypermesh_lib::validation (trustchain and blockmatrix keep local validate_node_id functions)",
+    "Runtime state types (NodeState, NetworkState, SyncStatus, RuntimeSnapshot) — defined in lib/src/runtime.rs; no crate outside lib references them (the NodeState in blockmatrix is a separate local struct)",
+    "Common test utilities (lib/src/test_utils.rs fixtures for ids, positions, privacy modes, content hashes and the four proofs, behind the test-utils feature) — test support with no consumer; catalog and trustchain enable the feature only for StateProof::new_for_testing",
+    "Public SDK types (SdkCapabilities, AssetDescriptor, NodeDescriptor, QueryResult<T>) — defined in lib/src/sdk.rs; no crate references them and hypermesh-sdk does not depend on hypermesh-lib",
+    # Added 2026-12-17: recorded from branch code at 15f1dabc
+    "Logical asset identity — LogicalAssetId (derived from the origin network genesis commitment, the creator and the asset genesis entry, fails closed on any other entry) and AssetRef (logical id, content version, location); defined with a golden-vector test, no consumer outside lib",
+    "Network genesis contracts — NetworkGenesis (founder, founder Device genesis hash, creation epoch) and NetworkMembership (member and its unchanged Device genesis hash) with deterministic commitments, defined with golden-vector tests, no consumer outside lib",
+    "Proof exchange contracts — OperationCommitment, ExecutionReceipt and ExchangeRecord bind an operation, its bilateral context and its receipt, and a receipt for another operation or context is refused; defined with a golden-vector test, no consumer outside lib",
+    "Directional authorization contracts — Direction (initiator to responder, responder to initiator, stable one-byte code) is carried by the hypermesh-ebpf binding key, which no shipped path constructs; ExactAuthorization matches an exact network, asset and scope triple in one direction without widening and has no consumer; both are covered by lib tests",
+    "Bilateral context in ProofVerifyContext — direction and an optional BilateralBinding (initiator and responder identity and locality, network genesis, operation) are committed into work_hash under a v2 tag and into capability tokens; only the unused trustchain TrustedStaticAuthority reads ProofVerifyContext, and a binding whose local node equals the peer is not rejected",
+    "S2.2 contextual state seam — lib/src/contextual_state.rs (ProofVerifyContext, TokenUseContext, scoped grant digest, VerifiedStateToken, VerifierKey seeded from the OS CSPRNG and zeroized, ContextualProofVerifier trait) is merged here (947d9882, 7f504cb3, 6c52870d) with unit tests; no implementer of ContextualProofVerifier and no VerifierKey user outside lib",
 ]
 
 [features.planned]
 items = [
-    # Newly-established gaps from full-system audit 2026-07-30
-    "Remove ProofValidationResult::confidence() float from the canonical proof type (W2-50) — banned 'confidence' graded-trust vocabulary on the single-source-of-truth proof module",
-    "Canonical-byte encoding for StateProof/proof_hash (W1-4) — proof_hash + FALCON envelope are computed over non-canonical serde_json, so any StateProof field change invalidates all previously-signed blocks cross-version",
-    "Rename spine_point/spine_seq wire fields on the signed MirrorAttestation type (W2-0) — 'spine' is non-authoritative; the value is a lineage_id, and the name is frozen into cross-version JSON wire compat",
+    "Remove ProofValidationResult::confidence() float from the canonical proof type (W2-50) — banned confidence graded-trust vocabulary on the single-source-of-truth proof module",
+    "Rename spine_point/spine_seq wire fields on the signed MirrorAttestation type (W2-0) — spine is non-authoritative; the value is a lineage_id, and the name is frozen into cross-version JSON wire compat",
 ]
