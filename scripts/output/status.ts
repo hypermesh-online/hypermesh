@@ -716,38 +716,36 @@ export const crateStatuses: CrateStatus[] = [
     "description": "React Native + Expo mobile shell — iOS + Android remote clients connecting to the user's trusted daemon (home server, trust gateway, or self-hosted) via Phase K.2 capability tokens. Phone is never a node.",
     "phase": "alpha",
     "features": {
-      "working": [
-        "Expo SDK 50 React Native project structure (App.tsx + src/)",
-        "package.json with @hypermesh/sdk via file: protocol + expo + RN + RN nav + RN query + NativeWind",
-        "tsconfig.json strict TS + expo base + paths alias",
-        "babel.config.js + metro.config.js + tailwind.config.js + global.css for NativeWind 4",
-        "app.json: name HyperMesh, bundleIdentifier online.hypermesh.app, expo-secure-store plugin, ITSAppUsesNonExemptEncryption=false",
-        "eas.json: development/preview/production profiles, ios+android submit config templates",
-        "DeviceFingerprint: Expo SecureStore key persistence, WebCrypto P-256 placeholder keygen, algorithm tag for C.4.5 migration",
-        "ChallengeSign: WebCrypto ECDSA-P256 challenge signing, RequestedCapability type matching K.2 caps",
-        "TokenStore: capability token + expiry + sessionId + baseUrl + ConnectionMode in SecureStore, loadValidSession refresh window",
-        "MobileApiClient: bootstrap from persisted session, invoke wrapper catches -32004 and emits reauth events, fetchChallenge fallback to synthetic",
-        "ConnectScreen: 3-mode picker (trust-gateway/private-domain/self-hosted), URL input, fingerprint preview with alpha badge, Connect button drives challenge→sign→session",
-        "DashboardScreen: node.status + network.peers polling every 30s, RefreshControl, sign-out button (revoke + clear)",
-        "AssetsScreen: caesar.balance + asset.list read-only with TanStack Query refetch",
-        "ShareScreen: expo-document-picker file pick + share.send POST + share.inbox poll (route 404 falls back to empty)",
-        "MessageScreen: message.inbox poll + message.send compose form",
-        "DnsScreen: dns.resolve lookup + dns.list own records",
-        "RootNavigator: Connect | bottom-tabs (Home/Assets/Share/Messages/DNS), DarkTheme palette match, capability-denial reauth bounce",
-        "App.tsx: QueryClientProvider + SafeAreaProvider + StatusBar light",
-        ".gitignore: node_modules/, ios/Pods, android/build, .expo, *.ipa/*.apk/*.aab, assets/ placeholder",
-        "README.md: full developer setup, EAS build runbook, capability-token flow diagram, file map, framework-choice rationale"
-      ],
+      "working": [],
       "inDevelopment": [
-        "Daemon route /api/v1/auth/challenge — mobile fetches with synthetic fallback; needs gateway-side handler in K.2.5",
-        "share.send / share.inbox / message.send / message.inbox routes — typed JSON-RPC bodies posted directly until @hypermesh/sdk enumerates them",
-        "Dashboard NodeStatus shape uses inline casts — needs typed shape from @hypermesh/sdk types.ts (currently {status?, version?, block_height?})",
-        "EAS submit metadata (ascAppId, appleTeamId, serviceAccountKeyPath) — eas.json templates ship with placeholders for foundation operator to fill"
+        "Gateway routes /api/v1/auth/challenge and /api/v1/auth/create_session — neither exists (no /api/v1/auth prefix in select_backend); the client falls back to a synthetic challenge; the daemon auth.create_session is inert unless a token issuer is configured and checks no challenge signature (K.2.5)",
+        "share.send / share.inbox / message.send / message.inbox routes — ShareScreen and MessageScreen post plain JSON bodies (not JSON-RPC) straight to /api/v1/share/* and /api/v1/message/*, which the Gateway does not route; @hypermesh/sdk has no share or message module",
+        "EAS submit metadata (ascAppId, appleTeamId, serviceAccountKeyPath) — eas.json templates ship with placeholders for the foundation operator to fill",
+        "Expo SDK 50 React Native project structure (App.tsx + src/) — present; no typecheck, build or device run recorded on this branch",
+        "package.json with @hypermesh/sdk via file: protocol + expo + RN + RN nav + RN query + NativeWind — declared; install and build not run on this branch (the SDK must be built first per README)",
+        "tsconfig.json strict TS + expo base + paths alias — present; the typecheck script was not run on this branch",
+        "babel.config.js + metro.config.js + tailwind.config.js + global.css for NativeWind 4 — present; no Metro bundle run on this branch",
+        "app.json: name HyperMesh, bundleIdentifier online.hypermesh.app, Expo key-store plugin, ITSAppUsesNonExemptEncryption=false — present; it points at icon, splash, adaptive-icon and favicon files under assets/ that do not exist; not run on this branch",
+        "eas.json: development/preview/production profiles, ios+android submit config templates — present; submit values are placeholders; no EAS build run on this branch",
+        "DeviceFingerprint: Expo key-store persistence, WebCrypto P-256 placeholder keygen, algorithm tag for C.4.5 migration — a placeholder nothing verifies; without crypto.subtle it falls back to Math.random key bytes; not run on this branch",
+        "ChallengeSign: WebCrypto ECDSA-P256 challenge signing, RequestedCapability type matching K.2 caps — nothing here issues or verifies a challenge (no Gateway /api/v1/auth route, no check in auth.create_session) and without crypto.subtle it returns an XOR of the challenge, not a signature; not run",
+        "TokenStore: capability token + expiry + sessionId + baseUrl + ConnectionMode in the Expo key store, loadValidSession refresh window — loadValidSession runs at startup and finds nothing; saveSession and clearSession run only after a session exists, which cannot be created against this checkout",
+        "MobileApiClient: bootstrap from persisted session, invoke wrapper catches -32004 and emits reauth events, fetchChallenge fallback to synthetic — connect() posts to /api/v1/auth/create_session, which the Gateway does not route and the daemon rejects by default, so no session can be created here",
+        "ConnectScreen: 3-mode picker (trust-gateway/private-domain/self-hosted), URL input, fingerprint preview with alpha badge, Connect button drives challenge→sign→session — the session step cannot succeed against this checkout, so the screen ends in its Connection failed alert",
+        "DashboardScreen: node.status + network.peers polling every 30s, RefreshControl, sign-out button (revoke + clear) — reachable only after a session exists; its SDK calls go to /api/v1/status and /api/v1/network/peers, outside the Gateway routed prefixes",
+        "AssetsScreen: caesar.balance + asset.list read-only with TanStack Query refetch — reachable only after a session exists; asset.list goes to the unrouted /api/v1/asset/list and caesar.balance to the SDK default https://localhost:8443 because the client never sets caesarUrl",
+        "ShareScreen: expo-document-picker file pick + share.send POST + share.inbox poll — reachable only after a session exists; it posts a local file URI and filename with no asset_id to the unrouted /api/v1/share/send, never uploads the file bytes, and reads shares where the daemon returns invites",
+        "MessageScreen: message.inbox poll + message.send compose form — reachable only after a session exists; it calls the unrouted /api/v1/message/* paths and sends to where the daemon message.send requires recipient",
+        "DnsScreen: dns.resolve lookup + dns.list own records — reachable only after a session exists; its SDK calls go to /api/v1/dns/*, outside the Gateway routed prefixes",
+        "RootNavigator: Connect | bottom-tabs (Home/Assets/Share/Messages/DNS), DarkTheme palette match, capability-denial reauth bounce — only the Connect branch is reachable; the tab branch and the reauth bounce need a session, which cannot be created against this checkout",
+        "App.tsx: QueryClientProvider + SafeAreaProvider + StatusBar light — present; no render or device run on this branch",
+        ".gitignore: node_modules/, ios/Pods, android/build, .expo, *.ipa/*.apk/*.aab, assets/ placeholder — static file, nothing to run",
+        "README.md: developer setup, EAS build runbook, capability-token flow diagram, file map, framework-choice rationale — present; the documented flow and build steps were not run on this branch and the auth route they depend on is not routed"
       ],
       "planned": [
         "FALCON-1024 keygen + signing on device via UniFFI binding (hypermesh-ffi → C → JNI/Swift) — C.4.5",
-        "ios/ + android/ native folders generated via `expo prebuild` — first build materialises them",
-        "Real platform icons (assets/icon.png, splash.png, adaptive-icon.png) — placeholders gitignored",
+        "ios/ + android/ native folders generated via expo prebuild — first build materialises them",
+        "Real platform icons (assets/icon.png, splash.png, adaptive-icon.png) — no icon files exist: mobile/assets/ is gitignored and absent, while app.json points at four files there (icon, splash, adaptive-icon, favicon)",
         "Push notifications via APNs + FCM (replaces inbox polling) — post-C.4",
         "QR-code gateway pairing (camera permission already reserved in app.json) — C.5",
         "Biometric unlock for the capability token (TouchID/FaceID/fingerprint) before SDK calls",
@@ -755,7 +753,7 @@ export const crateStatuses: CrateStatus[] = [
         "GitHub Actions EAS integration — operator-side only; signing keys must not live in CI secrets"
       ]
     },
-    "completion": 63
+    "completion": 0
   },
   {
     "id": "ngauge",
@@ -764,38 +762,42 @@ export const crateStatuses: CrateStatus[] = [
     "phase": "alpha",
     "features": {
       "working": [
-        "Reed-Solomon sharding engine (ngauge::Sharder — encode/decode k-of-n via reed-solomon-erasure, last-shard length trailer, per-shard BLAKE3 integrity hash; byte-identical to the old blockmatrix impl; blockmatrix consumes it at its shard seam via pub use ngauge::sharding::Sharder)",
-        "Adaptive ShardingConfig (adaptive_for_size delegates to lib ErasureCodingParams::for_asset_size — R14 RS param scaling; ngauge is now a MANDATORY blockmatrix dependency, intelligence feature gates only the analytics surface)",
-        "Metrics streaming protocol (MetricsFrame, 4 payload types, encode/decode, privacy-mode-aware)",
-        "Differential privacy filter (Laplace noise injection, epsilon-calibrated)",
-        "Routing intelligence traits (TensorWeightModifier, PathPolicyRecommendation)",
-        "STOQ METRICS frame type integration (0xfe000007 custom frame)",
-        "Swarm analytics data structures (ShardPopularity, demand maps, cascade tracker)",
-        "UDP metrics ingestion listener ([::1]:9297) — receives MetricsFrame datagrams, feeds into MetricsIngestionPipeline",
-        "eBPF policy feedback — EbpfPolicyFeedback trait (apply_routing_rules + apply_privacy_action), RoutingIntelFeed auto-pushes privacy actions on publish_update()",
-        "MetricsPublisher transport callbacks",
-        "MetricsSubscriber byte ingestion",
-        "RegionalAggregator periodic change detection",
-        "MetricsIngestionPipeline — configurable ingest pipeline for MetricsFrame processing (dedup, validation, backpressure)"
+        "[component] ShardingConfig::adaptive_for_size delegates to hypermesh_lib ErasureCodingParams::for_asset_size (R14: RS(4,2) under 1 MB, RS(10,4) at 50 MB, RS(20,8) at 500 MB in the tests); the blockmatrix store pipeline applies it when the configured shape is the default; ngauge is a mandatory blockmatrix dependency, the intelligence feature gates only the analytics surface",
+        "[component] Metrics streaming protocol — MetricsFrame with five payload types (capacity, congestion, routing, economic, verification), JSON encode/decode, privacy mode carried in the frame; decoded by the ngauge-server UDP listener and by the blockmatrix daemon (whose own reporter frames do not deserialize, see in development)",
+        "[component] Laplace-noise filter by privacy mode — DifferentialPrivacyFilter adds noise scaled by sensitivity/epsilon to numeric fields: Anonymous frames are suppressed, Private passes capacity, congestion and verification only, Public passes all payloads; applied inside MetricsIngestionPipeline::ingest (no privacy guarantee is claimed)",
+        "[component] RoutingAdvisor and PathAdvisor traits with TensorWeightModifier and PathPolicyRecommendation types — RoutingIntelligence computes per-candidate weights and a path policy from aggregated congestion, latency and capacity (unit-tested); the daemon calls it with no ingested data, so its weights stay neutral",
+        "[component] UDP metrics ingestion listener (default [::1]:9297, ngauge-server --udp-bind) — each datagram is decoded as a JSON MetricsFrame and fed into MetricsIngestionPipeline; ngauge-server is built with the server feature and is not deployed by deploy-to-gcp.sh",
+        "[component] MetricsIngestionPipeline — ingests MetricsFrame: privacy-mode filter with Laplace noise, routing by payload type into five bounded series, ingestion stats; no dedup, validation or backpressure, and nothing outside tests reads the stored series",
+        "[component] NGauge STOQ API handlers behind ngauge-server (cargo feature server), called directly: health reports status, traffic classifies caller-supplied numbers, throttle, routing advisory and pricing answer fixed constants; capacity and swarm answer fixed zeros (untested); no server start or QUIC round trip is recorded"
       ],
       "inDevelopment": [
         "Collective intelligence aggregation — privacy-aware aggregation code exists but no multi-node data sources (CollectiveIntelligence is orphaned: re-export only, zero consumers, W1-44/W2-36/W2-70)",
-        "Content receipts, Metrics collector, KYC compliance, organic-vs-speculative detection, Governor throttle signal, capacity metrics, multi-epoch trending, min-spec profiling, Caesar in-transit tracking — ~2000L of real, tested logic that is unreachable from any shipped caller (W2-37); previously tagged 'working'",
-        "Marketplace engines — Resource pool + lease contracts, Lease manager, Pricing engine, Content push manager (~1135L) have zero callers; the standalone NGaugeStoqApi / UI-facing handlers (/marketplace/*, /throttle, /routing/advisory) serve FABRICATED data (W2-33)",
+        "Content receipts, Metrics collector, KYC compliance, organic-vs-speculative detection, Governor throttle signal, capacity metrics, multi-epoch trending, min-spec profiling, Caesar in-transit tracking — unit-tested logic in nine modules that no shipped caller feeds with measured data (W2-37): TrafficClassifier runs only on caller-supplied numbers in ngauge/traffic, CapacityMetrics comes from the gateway SSE stub, caesar reads ThrottleSignal behind its off-by-default ngauge feature, the rest have no caller",
+        "Marketplace engines — Resource pool + lease contracts, Lease manager, Pricing engine, Content push manager have zero callers; the standalone NGaugeStoqApi / UI-facing handlers (marketplace pools, leases, pricing, create_lease, throttle, routing advisory, trending, metrics stream) answer with empty lists and fixed constants (W2-33)",
         "Swarm analytics windowed fetch-tracking + popularity detection + its GC (cleanup_cold_shards) — the bounded/windowed mechanism R12 needs is DEAD; the live replication path runs off an ever-growing cumulative counter instead (W2-34)",
-        "Reconciler convergence (P6 set_replica_count) — presented as a closed convergent loop, but blockmatrix's actuator discards fetched replica bytes and registers phantom providership, so replica accounting is corrupt (W1-34); loop is not closed on the shipped binary",
-        "DispersionAdvisor anti-affinity — recommends where new replicas go, but the blockmatrix caller builds a fresh advisor each poll and never calls register_replica, so anti-affinity is a live no-op (W1-37/W1-48/W2-25)",
-        "ReplicationTrigger / routing-intelligence feedback into blockmatrix — consumed, but MetricsReporter frames never deserialize into ngauge::MetricsFrame (NodeId hex vs [u8;32], W2-31) so ingestion is starved and RoutingIntelligence stays permanently neutral (W1-46/W1-49)",
-        "PeerTrustSignals + TrustBand → TrustChain federation gating — built but UNMOUNTED (F.1 gating does not run, W2-32); the 'public reputation signals' wording also violates the no-reputation-float terminology canon"
+        "Reconciler convergence (P6 set_replica_count) — StoqDmsExecutor checks the fetched shard BLAKE3 hash, keeps the bytes in its in-RAM ShardStore, then registers a mirror provider and reports the count (the earlier discard defect is corrected in code); not closed: ReplicationTrigger targets from the cumulative request_count, which never decays, so convergence holds only for a frozen count, and no two-installation transfer is recorded",
+        "DispersionAdvisor anti-affinity — recommends where new replicas go, but DmsDriver builds a fresh advisor for every shard and nothing outside a unit test calls register_replica, so anti-affinity is a live no-op (W1-37/W1-48/W2-25)",
+        "ReplicationTrigger / routing-intelligence feedback into blockmatrix — consumed, but MetricsReporter frames never deserialize into ngauge::MetricsFrame (source_node is a hex string, NodeId is [u8; 32], W2-31) so ingestion is starved and RoutingIntelligence stays permanently neutral (W1-46/W1-49)",
+        "PeerTrustSignals + TrustBand → TrustChain federation gating — built but UNMOUNTED (F.1 gating does not run, W2-32: set_trust_signal_provider is called only from trustchain tests); grading peers into bands from activity and traffic measurements also violates the no-reputation-float terminology canon",
+        "Reed-Solomon sharding engine (ngauge::Sharder — k-of-n encode/decode, per-shard BLAKE3 check) — encode runs on the store path; reconstruct() returns the zero-padded length when the last data shard (which holds the total length) is missing and the length is not a multiple of k; recovery tests keep that shard and shipped retrieve loads every shard, so loss recovery has no shipped caller",
+        "STOQ METRICS frame type integration (0xfe000007 custom frame) — MetricsFrameHandler, MetricsFrameBridge and the STOQ_METRICS frame id live in stoq behind its optional 'ngauge' cargo feature, which no workspace crate enables, and nothing outside their own files calls them",
+        "Swarm analytics data structures (ShardPopularity, demand maps, cascade tracker) — ShardPopularity and the per-shard demand map are live in the daemon (the DMS planner reads them), but request_count is cumulative and consumer_positions gains an entry per recorded request with no eviction (W1-35/W1-47/W2-22/W2-69), and CascadeTracker has no caller",
+        "eBPF policy feedback — EbpfPolicyFeedback trait (apply_routing_rules + apply_privacy_action), RoutingIntelFeed pushes a privacy action on publish_update(); the daemon calls it every 15 s while a peer is connected, but publish_update derives the action from a freshly built, empty RegionalAggregator, so the action is always Relax whatever was ingested, and the feed never calls apply_routing_rules",
+        "MetricsPublisher transport callbacks — set_transport has no caller anywhere in the workspace, tests included, so the callback is never set and no frame leaves through it (MetricsPublisher is used only inside the gateway SSE bridge, with stub frames)",
+        "MetricsSubscriber byte ingestion — receive_from_bytes has no caller, tests included, and no shipped path feeds a MetricsSubscriber (the daemon builds a fresh RoutingIntelligence each cycle and never ingests into it)",
+        "RegionalAggregator periodic change detection — aggregate_periodic has no caller, tests included; the only RegionalAggregator on a live path is the empty one that RoutingIntelFeed::publish_update builds on each call",
+        "DMS decision seam — ngauge::DmsDriver::plan (pure) folds ReplicationTrigger, DispersionAdvisor and replica_selection into a DmsPlan; the blockmatrix 30 s replication poll calls it and runs each MirrorAction through MirrorExecutor, but DmsPlan.reflect is always empty so ReflectExecutor never runs, urgency comes from the cumulative request counter, and the loop has only run in-process",
+        "Canonical indexed provider identities — DmsDriver::plan accepts a provider only if its id is the 64-character lowercase hex of a valid NodeId the location index listed, and MirrorAction.source carries that NodeId without re-hashing (tests/provider_identity.rs); planner side only: the transport lookup id contract is open, and the checks show index membership, not authorization or servability",
+        "NGaugeStoqApi::handle_request and config() in-process dispatch — routes an ApiRequest to the registered handlers without QUIC; no caller in the workspace (ngauge-server uses serve())"
       ],
       "planned": [
         "Cross-node metrics federation via reflector pool",
         "Bounded swarm-analytics working set — consumer_positions and cumulative request_count grow unbounded and inflate with uptime, not demand (W1-35/W1-47/W2-22/W2-69); needs windowed/evicting state per the substrate-memory rule",
         "PlacementLease consumers — promised live in P2-P4 but has zero consumers; the identity↔location seam does not exist at runtime (W2-28/W2-35)",
-        "File-size split — swarm_analytics.rs (1383L), api/stoq_api.rs (945L), routing_intel.rs (857L) exceed the 500-line bar (W2-38)"
+        "File-size split — swarm_analytics.rs (1431L), api/stoq_api.rs (980L), routing_intel.rs (863L) exceed the 500-line bar (W2-38)"
       ]
     },
-    "completion": 52
+    "completion": 24
   },
   {
     "id": "stoq",

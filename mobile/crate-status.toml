@@ -5,42 +5,41 @@ description = "React Native + Expo mobile shell — iOS + Android remote clients
 phase = "alpha"
 
 [features.working]
-items = [
-    "Expo SDK 50 React Native project structure (App.tsx + src/)",
-    "package.json with @hypermesh/sdk via file: protocol + expo + RN + RN nav + RN query + NativeWind",
-    "tsconfig.json strict TS + expo base + paths alias",
-    "babel.config.js + metro.config.js + tailwind.config.js + global.css for NativeWind 4",
-    "app.json: name HyperMesh, bundleIdentifier online.hypermesh.app, expo-secure-store plugin, ITSAppUsesNonExemptEncryption=false",
-    "eas.json: development/preview/production profiles, ios+android submit config templates",
-    "DeviceFingerprint: Expo SecureStore key persistence, WebCrypto P-256 placeholder keygen, algorithm tag for C.4.5 migration",
-    "ChallengeSign: WebCrypto ECDSA-P256 challenge signing, RequestedCapability type matching K.2 caps",
-    "TokenStore: capability token + expiry + sessionId + baseUrl + ConnectionMode in SecureStore, loadValidSession refresh window",
-    "MobileApiClient: bootstrap from persisted session, invoke wrapper catches -32004 and emits reauth events, fetchChallenge fallback to synthetic",
-    "ConnectScreen: 3-mode picker (trust-gateway/private-domain/self-hosted), URL input, fingerprint preview with alpha badge, Connect button drives challenge→sign→session",
-    "DashboardScreen: node.status + network.peers polling every 30s, RefreshControl, sign-out button (revoke + clear)",
-    "AssetsScreen: caesar.balance + asset.list read-only with TanStack Query refetch",
-    "ShareScreen: expo-document-picker file pick + share.send POST + share.inbox poll (route 404 falls back to empty)",
-    "MessageScreen: message.inbox poll + message.send compose form",
-    "DnsScreen: dns.resolve lookup + dns.list own records",
-    "RootNavigator: Connect | bottom-tabs (Home/Assets/Share/Messages/DNS), DarkTheme palette match, capability-denial reauth bounce",
-    "App.tsx: QueryClientProvider + SafeAreaProvider + StatusBar light",
-    ".gitignore: node_modules/, ios/Pods, android/build, .expo, *.ipa/*.apk/*.aab, assets/ placeholder",
-    "README.md: full developer setup, EAS build runbook, capability-token flow diagram, file map, framework-choice rationale",
-]
+items = []
 
 [features.in_development]
 items = [
-    "Daemon route /api/v1/auth/challenge — mobile fetches with synthetic fallback; needs gateway-side handler in K.2.5",
-    "share.send / share.inbox / message.send / message.inbox routes — typed JSON-RPC bodies posted directly until @hypermesh/sdk enumerates them",
-    "Dashboard NodeStatus shape uses inline casts — needs typed shape from @hypermesh/sdk types.ts (currently {status?, version?, block_height?})",
-    "EAS submit metadata (ascAppId, appleTeamId, serviceAccountKeyPath) — eas.json templates ship with placeholders for foundation operator to fill",
+    "Gateway routes /api/v1/auth/challenge and /api/v1/auth/create_session — neither exists (no /api/v1/auth prefix in select_backend); the client falls back to a synthetic challenge; the daemon auth.create_session is inert unless a token issuer is configured and checks no challenge signature (K.2.5)",
+    "share.send / share.inbox / message.send / message.inbox routes — ShareScreen and MessageScreen post plain JSON bodies (not JSON-RPC) straight to /api/v1/share/* and /api/v1/message/*, which the Gateway does not route; @hypermesh/sdk has no share or message module",
+    "EAS submit metadata (ascAppId, appleTeamId, serviceAccountKeyPath) — eas.json templates ship with placeholders for the foundation operator to fill",
+    # Moved here 2026-12-17: reconciled against branch code at 15f1dabc
+    "Expo SDK 50 React Native project structure (App.tsx + src/) — present; no typecheck, build or device run recorded on this branch",
+    "package.json with @hypermesh/sdk via file: protocol + expo + RN + RN nav + RN query + NativeWind — declared; install and build not run on this branch (the SDK must be built first per README)",
+    "tsconfig.json strict TS + expo base + paths alias — present; the typecheck script was not run on this branch",
+    "babel.config.js + metro.config.js + tailwind.config.js + global.css for NativeWind 4 — present; no Metro bundle run on this branch",
+    "app.json: name HyperMesh, bundleIdentifier online.hypermesh.app, Expo key-store plugin, ITSAppUsesNonExemptEncryption=false — present; it points at icon, splash, adaptive-icon and favicon files under assets/ that do not exist; not run on this branch",
+    "eas.json: development/preview/production profiles, ios+android submit config templates — present; submit values are placeholders; no EAS build run on this branch",
+    "DeviceFingerprint: Expo key-store persistence, WebCrypto P-256 placeholder keygen, algorithm tag for C.4.5 migration — a placeholder nothing verifies; without crypto.subtle it falls back to Math.random key bytes; not run on this branch",
+    "ChallengeSign: WebCrypto ECDSA-P256 challenge signing, RequestedCapability type matching K.2 caps — nothing here issues or verifies a challenge (no Gateway /api/v1/auth route, no check in auth.create_session) and without crypto.subtle it returns an XOR of the challenge, not a signature; not run",
+    "TokenStore: capability token + expiry + sessionId + baseUrl + ConnectionMode in the Expo key store, loadValidSession refresh window — loadValidSession runs at startup and finds nothing; saveSession and clearSession run only after a session exists, which cannot be created against this checkout",
+    "MobileApiClient: bootstrap from persisted session, invoke wrapper catches -32004 and emits reauth events, fetchChallenge fallback to synthetic — connect() posts to /api/v1/auth/create_session, which the Gateway does not route and the daemon rejects by default, so no session can be created here",
+    "ConnectScreen: 3-mode picker (trust-gateway/private-domain/self-hosted), URL input, fingerprint preview with alpha badge, Connect button drives challenge→sign→session — the session step cannot succeed against this checkout, so the screen ends in its Connection failed alert",
+    "DashboardScreen: node.status + network.peers polling every 30s, RefreshControl, sign-out button (revoke + clear) — reachable only after a session exists; its SDK calls go to /api/v1/status and /api/v1/network/peers, outside the Gateway routed prefixes",
+    "AssetsScreen: caesar.balance + asset.list read-only with TanStack Query refetch — reachable only after a session exists; asset.list goes to the unrouted /api/v1/asset/list and caesar.balance to the SDK default https://localhost:8443 because the client never sets caesarUrl",
+    "ShareScreen: expo-document-picker file pick + share.send POST + share.inbox poll — reachable only after a session exists; it posts a local file URI and filename with no asset_id to the unrouted /api/v1/share/send, never uploads the file bytes, and reads shares where the daemon returns invites",
+    "MessageScreen: message.inbox poll + message.send compose form — reachable only after a session exists; it calls the unrouted /api/v1/message/* paths and sends to where the daemon message.send requires recipient",
+    "DnsScreen: dns.resolve lookup + dns.list own records — reachable only after a session exists; its SDK calls go to /api/v1/dns/*, outside the Gateway routed prefixes",
+    "RootNavigator: Connect | bottom-tabs (Home/Assets/Share/Messages/DNS), DarkTheme palette match, capability-denial reauth bounce — only the Connect branch is reachable; the tab branch and the reauth bounce need a session, which cannot be created against this checkout",
+    "App.tsx: QueryClientProvider + SafeAreaProvider + StatusBar light — present; no render or device run on this branch",
+    ".gitignore: node_modules/, ios/Pods, android/build, .expo, *.ipa/*.apk/*.aab, assets/ placeholder — static file, nothing to run",
+    "README.md: developer setup, EAS build runbook, capability-token flow diagram, file map, framework-choice rationale — present; the documented flow and build steps were not run on this branch and the auth route they depend on is not routed",
 ]
 
 [features.planned]
 items = [
     "FALCON-1024 keygen + signing on device via UniFFI binding (hypermesh-ffi → C → JNI/Swift) — C.4.5",
-    "ios/ + android/ native folders generated via `expo prebuild` — first build materialises them",
-    "Real platform icons (assets/icon.png, splash.png, adaptive-icon.png) — placeholders gitignored",
+    "ios/ + android/ native folders generated via expo prebuild — first build materialises them",
+    "Real platform icons (assets/icon.png, splash.png, adaptive-icon.png) — no icon files exist: mobile/assets/ is gitignored and absent, while app.json points at four files there (icon, splash, adaptive-icon, favicon)",
     "Push notifications via APNs + FCM (replaces inbox polling) — post-C.4",
     "QR-code gateway pairing (camera permission already reserved in app.json) — C.5",
     "Biometric unlock for the capability token (TouchID/FaceID/fingerprint) before SDK calls",
