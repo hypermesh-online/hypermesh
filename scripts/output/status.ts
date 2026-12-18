@@ -277,37 +277,39 @@ export const crateStatuses: CrateStatus[] = [
     "phase": "alpha",
     "features": {
       "working": [
-        "EVP core types (PacketId, GoldGrams, MarketTier, PacketState with 11 states, DemurrageRate)",
-        "CaesPacket state machine (Minted->InTransit->Delivered->Settling->Settled, plus Hold/Stall/Expire/Refund/Dissolve/Disperse)",
-        "Tier-based demurrage decay (L0 ~5%/hr, L1 ~0.1%/day, L2 ~0.01%/day, L3 ~0.001%/day)",
-        "Governor PID controller (velocity, gold deviation, volume, liquidity, in-transit float)",
-        "Constitutional fee caps (L0=5%, L1=2%, L2=0.5%, L3=0.1%)",
-        "Network pressure classification (6 quadrants)",
-        "Universal Payment Interface — IngressAdapter + EgressAdapter traits with 4 finality types",
-        "Settlement protocol — validate, settle, split_rewards (80/20 egress/transit)",
-        "Acceptance criteria — per-recipient preferences structure",
-        "Gravity dissolution — 90-day timeout, 6-criteria qualification, weighted distribution",
-        "Fee distribution — 80/20 egress/transit split, bytes-weighted transit allocation",
-        "Gold oracle — price tracking, 10% band validation, grams/USD conversion",
-        "Effective price composite (network fees + speculation pressure - liquidity shadow)",
-        "Capacity-based packet routing (bandwidth/buffer/latency/load scoring)",
-        "Holding buffer — orbit buffer for fee-budget-exceeded/congestion packets",
-        "Packet-centric storage (PacketRecord, SettlementRecord, JSON persistence)",
-        "CaesarProtocol coordinator (storage + processor + distributor + oracle + router + governor)",
-        "Conservation law verification + circuit breaker",
-        "MeshCredit UPI adapter (internal ledger, 1:1 CAES denomination)",
-        "OracleFeed trait for pluggable gold price sources (ManualFeed for alpha)",
-        "Node status tracking in storage (settled count, fee earnings)",
-        "STOQ API handlers wired to real CaesarProtocol (5 handlers over QUIC)",
-        "Caesar binary CLI (--bind, --service-name, STOQ API server launcher)",
-        "Cross-chain bridge trait (InternalBridge with conservation checks)",
-        "UI-facing API handlers — /wallet, /balance, /transactions, /rewards, /staking, /exchange/rates, /analytics/overview, /analytics/earnings (8 handlers matching UI TypeScript interfaces)"
+        "[component] EVP core types (PacketId, GoldGrams, MarketTier, PacketState with 11 states, DemurrageRate) defined in hypermesh-lib and re-exported by caesar; shipped handlers read GoldGrams totals, packet states are not advanced on any shipped path",
+        "[component] Effective price composite (network fees + speculation pressure - liquidity shadow) — the caesar/effective_rate STOQ handler computes it from the stored in-transit total and fixed baseline inputs (1% fee rate, zero speculation, 1,000,000 g capacity)",
+        "[component] Caesar is an opt-in node dependency — default blockmatrix, catalog and root builds do not link caesar; blockmatrix links it only through feature caesar (the release workflow builds with it) and without it the caesar.* IPC methods reply feature_unavailable; catalog imports UPI types from caesar-sdk"
       ],
       "inDevelopment": [
         "Multi-node packet routing — routing logic exists but packets don't actually traverse QUIC connections between nodes",
         "Blockchain-backed acceptance criteria — currently in-memory, should be on Network chain",
         "NGauge capacity metrics integration — feature-gated code exists but no real data pipeline",
-        "Banking interop bridge — velocity economics functional, 3 tests failing on external adapter paths"
+        "Banking interop bridge — velocity-zone scoring and fee adjustment are unit-tested (health scoring, gold price adjustment, stabilization zones), but no banking provider is implemented and nothing outside the module calls it; the module header marks its status as PLANNED",
+        "CaesPacket state machine (Minted->InTransit->Delivered->Settling->Settled, plus Hold/Stall/Expire/Refund/Dissolve/Disperse) — unit-tested, but no shipped caller mints or advances a packet",
+        "Tier-based demurrage decay (L0 ~5%/hr, L1 ~0.1%/day, L2 ~0.01%/day, L3 ~0.001%/day) — rates and decay math are unit-tested, but no shipped caller creates a packet for them to act on",
+        "Governor PID controller (velocity, gold deviation, volume, liquidity, in-transit float) — GovernorPid::recalculate runs only inside CaesarProtocol::route_packet, which has no caller outside tests; the governor_params handler returns GovernanceParams::default",
+        "Constitutional fee caps (L0=5%, L1=2%, L2=0.5%, L3=0.1%) — FeeCaps are unit-tested, but GovernorPid::calculate_fee applies them only inside route_packet, settle_packet and retry_settlement, none of which has a caller outside tests",
+        "Network pressure classification (6 quadrants) — PressureQuadrant is assigned by the governor recalculation, which no shipped caller runs; the governor_params handler reports the default quadrant",
+        "Universal Payment Interface — caesar::upi re-exports the caesar-sdk IngressAdapter and EgressAdapter traits and UPI types (3 finality types: Trustless, Attested, Pending); the only users are the unreached settlement path and catalog CatalogRewardAdapter, which nothing constructs",
+        "Settlement protocol — validate_settlement, process_settlement and execute_settlement (80/20 egress/transit fee split through FeeDistributor) are unit-tested, but CaesarProtocol::settle_packet has no caller outside tests",
+        "Acceptance criteria — per-recipient preferences structure; consumed only by the unreached settlement path",
+        "Gravity dissolution — 90-day timeout, 6-criteria qualification, weighted distribution; unit-tested, but dissolve_packet has no caller outside tests",
+        "Fee distribution — 80/20 egress/transit split, bytes-weighted transit allocation; unit-tested, but it runs only on the unreached settlement path",
+        "Gold oracle — shipped handlers only read the configured starting price (default 2350 USD per troy ounce); price updates with the 10% band check, price history and grams/USD conversion have no caller outside unit tests",
+        "Capacity-based packet routing (bandwidth/buffer/latency/load scoring) — PacketRouter::find_route is unit-tested, but the route_packet API handler answers accepted without calling it",
+        "Holding buffer — orbit buffer for fee-budget-exceeded/congestion packets; unit-tested, but hold_packet and release_packet have no caller outside tests",
+        "Packet-centric storage (PacketRecord, SettlementRecord, JSON persistence) — loaded at startup and read by the caesar binary and the daemon's caesar.* IPC, but no shipped path writes a packet or settlement record",
+        "CaesarProtocol coordinator (storage + processor + distributor + oracle + router + governor) — constructed by the caesar binary and the hypermesh daemon, which call only its read accessors; mint_packet, route_packet, settle_packet and the other orchestration methods have no caller outside tests",
+        "Conservation law verification + circuit breaker — verify_settlement and the full audit run only on the unreached settlement path; shipped callers only read the breaker flag, which nothing on a shipped path can trip",
+        "MeshCredit UPI adapter (1:1 CAES denomination) — MeshCreditAdapter is an in-memory balance map re-exported from caesar-sdk; nothing in caesar or any other crate constructs it",
+        "OracleFeed trait for pluggable gold price sources (ManualFeed for alpha) — GoldOracle::update_from_feed has no caller outside unit tests, so no feed is ever read",
+        "Node status tracking in storage (settled count, fee earnings) — the daemon's caesar.rewards IPC reads it, but update_node_status and increment_node_settled have no caller outside storage unit tests, so nothing writes it, and the STOQ node_status handler returns zero for both",
+        "STOQ API handlers (5 handlers over QUIC) — registered and served by the caesar binary; health and effective_rate read live protocol state, but route_packet answers accepted without minting or routing, node_status reports zero settled count and fees, governor_params returns defaults; no test serves them over QUIC",
+        "Caesar binary CLI (--bind, --service-name, STOQ API server launcher) — caesar/src/bin/caesar.rs parses the flags and starts the STOQ API server; no test or recorded run starts the binary or the server",
+        "Cross-chain bridge trait — ChainBridge with InternalBridge (in-memory balances and lock records) and MockChainBridge, in a module lib.rs marks as legacy; FAILED: test_internal_bridge_lock_release_cycle fails on this branch; no caller outside its own tests; the earlier claim of conservation checks is not in the code",
+        "UI-facing API handlers (wallet, balance, transactions, rewards, staking, exchange_rates, analytics, earnings) — placeholders on the STOQ API: wallet and balance echo the in-transit float, rates echo the configured gold price, rewards and earnings are zero, staking serves fixed lock-period APY figures; no persistent wallet",
+        "InternalBridge release-path lock check — FAILED: release_funds rejects a release whose recipient or amount differs from the recorded lock, so test_internal_bridge_lock_release_cycle (lock for alice, release to bob) fails; a release naming an unknown lock is accepted and one lock can be released twice; no caller outside tests"
       ],
       "planned": [
         "Remove mock coin-staking economics from the UI /staking handler (W2-9) — ui_handlers.rs serves fabricated APY + lock-period data that conflates PoStake-as-authorization with coin staking and presents as a real feature; violates the no-stake-magnitude / no-coin-logic canon",
@@ -316,11 +318,11 @@ export const crateStatuses: CrateStatus[] = [
         "Plaid provider (integration point is caesar-sdk UPI adapter traits; live banking providers require compliance + API credentials)",
         "Square provider (integration point is caesar-sdk UPI adapter traits; live banking providers require compliance + API credentials)",
         "OpenBanking provider (integration point is caesar-sdk UPI adapter traits; live banking providers require PSD2/PCI-DSS compliance + API credentials)",
-        "External fiat/crypto payment rail integrations (blocked by: external API keys + compliance)",
+        "External fiat/crypto payment rail integrations (blocked by: external API keys + compliance) — not started as UPI adapters; legacy Uniswap V3 and LayerZero provider code sits behind the non-default ethereum feature, wired to nothing",
         "Real gold oracle data feed (blocked by: external API subscription)"
       ]
     },
-    "completion": 68
+    "completion": 8
   },
   {
     "id": "caesar-sdk",
@@ -545,44 +547,47 @@ export const crateStatuses: CrateStatus[] = [
   {
     "id": "hypermesh-ebpf",
     "name": "HyperMesh eBPF",
-    "description": "Unified eBPF intelligence layer - single source of truth for all packet processing",
+    "description": "Unified eBPF intelligence layer - single source of truth for all eBPF code",
     "phase": "alpha",
     "features": {
       "working": [
-        "HyperMeshEbpf orchestrator API — capability detection, state management, graceful degradation (Full eBPF+AF_XDP -> eBPF only -> userspace)",
-        "AF_XDP zero-copy I/O — 4-ring UMEM buffers, frame allocator, batch send/receive via syscalls",
-        "C kernel XDP programs — counter, kprobe, tracepoint, HyperMesh XDP with plaintext 0x484D ('HM') extension-header parse (papers §5.1-5.7). IPv4-SAFE BY CONSTRUCTION: every non-HyperMesh / non-port-9292 / no-0x484D / bounds-fail path returns XDP_PASS, never DROP (permanent gateway-outage fix)",
-        "eBPF PoS-peer connection allowlist (A4) — kernel policy_map[src_ip].requires_pos (derived from privacy tier: Anonymous=0, Private/Public=1) gated against pos_header_map[src_ip].validated; a Private/Public source not yet PoS-validated is XDP_DROP, all else PASS; allowlist populated live by mirror_peer_auth_to_kernel on bilateral PoS handshake success",
-        "0x484D PoS substrate restored + wired (A4-CORRECT, reverses the A4/F10 'phantom' deletion) — hypermesh_headers.rs WirePosHeader/AssetHashHeader/MatrixRoutingHeader structs, STOQ emits the plaintext 0x484D + WirePosHeader prefix on the send path (offset-pinned byte-identity tests vs the C hmesh_* structs), two-tier validation (kernel pre-validate format/algorithm + userspace FALCON deep-verify feeding pos_header_map/policy_map back via set_peer_pos_validated), verifier-safe per-flow conntrack",
-        "AF_XDP kernel integration — xsk_map redirect, UMEM mmap lifecycle",
-        "BPF map policy enforcement — 32-byte LE serialization and sync_to_kernel",
-        "PacketDecision three-path routing — Pass (local), Redirect (AF_XDP->STOQ), Forward (XDP_TX), Drop",
-        "Validation hooks — STOQ (certificate, packet) registered (A3: dead BlockMatrixExtensionValidator with 0 callers + 6 dead stoq header/validator re-exports were grep-verified dead and pruned)",
-        "Asset hash verification (BLAKE3) and blockchain registry validation",
-        "Privacy tier eBPF enforcement with per-policy flag control",
-        "Orchestrator state storage — routing rules, asset hashes, PoS validation state",
-        "build.rs auto-compilation of C eBPF programs (ebpf-loader feature gate)",
-        "Unified intelligence + transport metrics collection — HyperMeshMetrics (5 categories) consumed by STOQ MetricsFrameBridge for Congestion/Routing frames",
-        "Multi-queue AF_XDP load balancing (RoundRobin/LeastLoaded/FlowHash strategies)",
-        "Hardware offload detection and opportunistic NIC offload",
-        "PoS structural pre-validation — timestamp freshness, algorithm indicator, IPv6/matrix position checks (S1 removed the PoW difficulty target and nonce: PoWork is a content-hash match, not a mining contest; full crypto deferred to userspace TrustChain by design)",
-        "Matrix routing path validation — source/destination parsing, loop detection, coordinate bounds checking",
-        "KernelPosConfig — configurable timestamp skew, validation TTL, enabled flag; 24-byte serialization matching C struct pos_config (S1 dropped the difficulty word, 32->24, wire layout preserved; regression-guarded by test_kernel_pos_config_carries_no_difficulty_field)",
-        "Kernel-attach BPF map writes for PoS validation cache — update_pos_header_map does a real aya HashMap<[u8;16],[u8;24]> insert under `kernel-attach` (validated + algorithm + last_validated via CLOCK_MONOTONIC), no-op otherwise; makes the XDP `now - last_validated > ttl` comparison meaningful",
-        "NGauge → eBPF feedback impl (live) — blockmatrix EbpfFeedbackAdapter calls set_routing_rule()/set_privacy_tier() on HyperMeshEbpf; PoS handshake success drives set_peer_pos_validated (ALG_FALCON_1024) via blockmatrix mirror_peer_auth_to_kernel, writing pos_header_map.validated=1 + policy_map.requires_pos=1",
-        "libbpf-sys dead dep removed — it was declared but never referenced (loader is aya, pure Rust); it only broke the musl static-pie deploy build (vendored-C UAPI conflict). Removal unblocks `cargo build --target x86_64-unknown-linux-musl`; the aya XDP kernel gate is unaffected",
-        "Cross-platform compile — Linux-only deps (aya/aya-log/libc) target-gated via [target.'cfg(target_os = \"linux\")'.dependencies] in Cargo.toml; non-Linux gets userspace-only no-op stubs that satisfy HyperMeshEbpf API surface (set_routing_rule, set_privacy_tier, metrics() return Ok with no-op). All aya usage in source is #[cfg(feature = \"kernel-attach\")] gated. Verified: cargo tree shows aya absent from macOS/Windows dep trees, present only on Linux."
+        "[component] HyperMeshEbpf orchestrator — detects XDP and AF_XDP availability from the kernel version, CAP_NET_ADMIN read from CapEff in /proc/self/status, and the bpffs mount; built by the node and by STOQ. Legacy attach_xdp still reports success in userspace mode when no BPF object is found; no shipped caller requires the strict attach"
       ],
       "inDevelopment": [
-        "Live peer-auth→kernel allowlist wiring — the kernel PoS-peer gate is real when XDP is attached, but on the shipped binary two eBPF orchestrators are disconnected: blockmatrix's mirror_peer_auth_to_kernel writes set_peer_pos_validated into an instance that never attaches XDP, while stoq's attached instance never receives validations (W2-93); so pos_header_map/policy_map never learn an authenticated peer at runtime",
+        "Live peer-auth→kernel allowlist wiring — on the shipped binary two eBPF orchestrators are disconnected: blockmatrix's mirror_peer_auth_to_kernel writes into an instance that never attaches XDP while stoq's attached instance never receives validations (W2-93), so the maps never learn an authenticated peer",
         "Real multi-node traffic testing for matrix routing and PoS validation pipeline",
-        "Datapath caveat — the 0x484D header is only kernel-visible on the AF_XDP raw path; production sends via Quinn QUIC (encrypted, kernel-invisible), so header-on-wire is deferred (not deployed to gateway until settled)"
+        "Datapath caveat — the 0x484D header is not kernel-visible on any working path: Quinn QUIC carries it encrypted and the AF_XDP raw path emits it without Ethernet, IPv6 or UDP headers, so the XDP parser never matches it; header-on-wire is deferred",
+        "AF_XDP packet I/O — UMEM rings, frame allocator and send/receive are built and STOQ opens a socket at startup; the bind sets sxdp_flags 0 so packets are copied, TX frames carry the caller's bytes with no Ethernet/IPv6/UDP header, and no AF_XDP traffic is recorded; an unbacked socket's send errors without counting (75bf5949)",
+        "C kernel XDP programs — hypermesh_xdp.c passes non-IPv6, non-UDP and other-port traffic (guest-run: IPv4 UDP 9292, IPv6 UDP 9293), but IPv6/UDP 9292 is now default-deny through the binding gate and nothing admits STOQ; counter, kprobe and tracepoint programs compile and nothing attaches them",
+        "eBPF PoS-peer allowlist (A4) — policy_map[src_ip].requires_pos is checked against pos_header_map[src_ip].validated and an unvalidated Private or Public source is dropped, after the binding gate admits it; on the shipped binary nothing writes either map because mirror_peer_auth_to_kernel targets an orchestrator that never attaches (W2-93)",
+        "0x484D PoS substrate (A4-CORRECT) — hypermesh_headers.rs structs with byte-identity tests against the C hmesh_* structs, kernel pre-validation and per-flow conntrack; not wired end to end: STOQ's prefix never reaches XDP as a 9292 payload, the binding gate reads only header type 0x05, and the userspace FALCON result goes to an orchestrator with no XDP attached",
+        "AF_XDP kernel integration — the C program redirects to xsk_map (only for a packet in binding equilibrium) and the UMEM mmap lifecycle is built, but no userspace code inserts a socket into xsk_map, so the redirect never fires; missing: xsk_map registration",
+        "BPF map policy enforcement — XdpManager::sync_policies_to_bpf writes the 16-byte policy_value on attach; PolicyManager::sync_to_kernel only checks a 32-byte layout and writes nothing, and synced keys are zero-extended network-id prefixes while the kernel looks up the 16-byte IPv6 source; not effective as written",
+        "PacketDecision three-path routing — enum with Pass, Redirect (AF_XDP->STOQ), Forward (XDP_TX) and Drop; the userspace validate_packet only returns Pass or Drop and has no caller outside this crate; missing: a caller",
+        "Validation hooks — STOQ registers certificate and packet validators at startup, but nothing invokes ValidationHooks::validate_certificate, validate_packet or validate_extension outside unit tests; missing: a caller",
+        "Asset hash verification (BLAKE3) — AssetHashValidator checks shard indices and the BLAKE3 payload hash, and validate_asset_in_registry checks a caller-supplied in-memory map (not a blockchain registry); no caller outside this crate's tests; missing: a caller",
+        "Privacy tier eBPF enforcement with per-policy flag control — ValidationPolicy::for_privacy_tier sets the flags and blockmatrix's feedback adapter calls set_privacy_tier, but on an orchestrator with no XDP attached, so nothing enforces it",
+        "Orchestrator state storage — routing rules, asset hashes and PoS validation state are userspace HashMaps; no shipped path writes the routing or asset maps and nothing reads them back; missing: a writer and a reader",
+        "build.rs compiles the C eBPF programs when the ebpf-loader feature is on (blockmatrix enables it); no test asserts the object, the guest harnesses compile with clang directly; missing: a test or recorded build of the object",
+        "Unified metrics collection — HyperMeshMetrics (5 categories) and its collector are built, but nothing on a shipped path records into the collector and the STOQ MetricsFrameBridge that would consume it is behind a stoq feature no crate enables; missing: a recorder and the feature",
+        "Multi-queue AF_XDP load balancing (RoundRobin/LeastLoaded/FlowHash strategies) — MultiQueueManager is built and tested; create_multi_queue has no caller outside this crate; missing: a caller",
+        "Hardware offload detection and opportunistic NIC offload — driver-name match (mlx5_core, nfp, bnxt_en) and OffloadPolicy are built; no caller requests Offload mode or sets a policy and the node attaches Generic; missing: a caller",
+        "PoS structural pre-validation — timestamp freshness, algorithm indicator, IPv6 and matrix position checks (S1 removed the PoW difficulty target; full crypto stays in userspace); the userspace validator has no caller outside this crate and the kernel algorithm check needs pos_config_map enabled, which no shipped caller sets",
+        "Matrix routing path validation — source and destination parsing, loop detection and coordinate bounds checks in MatrixRoutingHeader::validate_path; reached only through the userspace validate_packet, which has no caller outside this crate; missing: a caller",
+        "KernelPosConfig — timestamp skew, validation TTL and enabled flag with 24-byte serialization matching the C struct pos_config (S1 dropped the difficulty word); no shipped caller calls set_kernel_pos_config, so pos_config_map stays zeroed and the kernel takes the cache-only branch; the skew field is stored but unused by the kernel",
+        "Kernel-attach BPF map writes for the PoS validation cache — update_pos_header_map does an aya HashMap insert under kernel-attach (validated, algorithm, CLOCK_MONOTONIC time); on the shipped binary it is always the no-op because its only caller chain, set_peer_pos_validated, runs on an orchestrator with no XDP attached (W2-93)",
+        "NGauge → eBPF feedback — blockmatrix's EbpfFeedbackAdapter calls set_privacy_tier and set_routing_rule, and a PoS handshake success calls set_peer_pos_validated through mirror_peer_auth_to_kernel; none of it reaches the kernel because that orchestrator never attaches XDP (W2-93)",
+        "libbpf-sys dead dependency removed (the loader is aya); the musl static build it broke has no recorded run on this branch; missing: a recorded musl build",
+        "Cross-platform compile — aya, aya-log and libc are declared only in the Linux dependency table and every aya or libc use is behind kernel-attach, but blockmatrix enables kernel-attach on every target and no non-Linux build is recorded; missing: a non-Linux build",
+        "Kernel binding gate on IPv6/UDP 9292 (Step 03) — a claim (header type 0x05) passes only in conjugate equilibrium with the bound state for its session, commitment, direction and epoch; a claim with no binding is dropped; a claimless packet spends a bootstrap budget that defaults to 0 and reaches the local stack only. Guest-run, 14 items; validates a binding, not authentication; IPv4 not gated; verifier cost 968,343 of 1,000,000 on one kernel; nothing writes a binding or budget, so STOQ traffic is dropped in the guest runs",
+        "Rust binding admission lifecycle (Step 04) — BindingGate verifies the attachment in the kernel (loss is sticky and fails closed), admits, replaces and revokes bindings with a CLOCK_MONOTONIC deadline the kernel checks, and bounds bootstrap grants to 64. Guest-run, 10 items as uid 65534 with CAP_BPF, CAP_NET_ADMIN, CAP_PERFMON (load refused without CAP_PERFMON); not run under systemd; a detached program leaves 9292 open; no caller in stoq or blockmatrix",
+        "Strict XDP attach — attach_with_object_required and attach_xdp_strict refuse a missing or corrupt object, an unknown interface or a second attach, detach per interface and read kernel stats back (53260cad, b7d10800); the guest negative controls and verified attach pass in a run that later failed at the STOQ handshake; the node's default path is the non-strict attach_xdp"
       ],
       "planned": [
-        "Production multi-node eBPF policy distribution"
+        "Multi-node eBPF policy distribution (not started)"
       ]
     },
-    "completion": 85
+    "completion": 3
   },
   {
     "id": "hypermesh-ffi",

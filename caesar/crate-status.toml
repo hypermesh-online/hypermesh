@@ -6,52 +6,54 @@ phase = "alpha"
 
 [features.working]
 items = [
-    # EVP core (real state machine, real math, real conservation invariant)
-    "EVP core types (PacketId, GoldGrams, MarketTier, PacketState with 11 states, DemurrageRate)",
-    "CaesPacket state machine (Minted->InTransit->Delivered->Settling->Settled, plus Hold/Stall/Expire/Refund/Dissolve/Disperse)",
-    "Tier-based demurrage decay (L0 ~5%/hr, L1 ~0.1%/day, L2 ~0.01%/day, L3 ~0.001%/day)",
-    "Governor PID controller (velocity, gold deviation, volume, liquidity, in-transit float)",
-    "Constitutional fee caps (L0=5%, L1=2%, L2=0.5%, L3=0.1%)",
-    "Network pressure classification (6 quadrants)",
-    "Universal Payment Interface — IngressAdapter + EgressAdapter traits with 4 finality types",
-    "Settlement protocol — validate, settle, split_rewards (80/20 egress/transit)",
-    "Acceptance criteria — per-recipient preferences structure",
-    "Gravity dissolution — 90-day timeout, 6-criteria qualification, weighted distribution",
-    "Fee distribution — 80/20 egress/transit split, bytes-weighted transit allocation",
-    "Gold oracle — price tracking, 10% band validation, grams/USD conversion",
-    "Effective price composite (network fees + speculation pressure - liquidity shadow)",
-    "Capacity-based packet routing (bandwidth/buffer/latency/load scoring)",
-    "Holding buffer — orbit buffer for fee-budget-exceeded/congestion packets",
-    "Packet-centric storage (PacketRecord, SettlementRecord, JSON persistence)",
-    "CaesarProtocol coordinator (storage + processor + distributor + oracle + router + governor)",
-    "Conservation law verification + circuit breaker",
-    "MeshCredit UPI adapter (internal ledger, 1:1 CAES denomination)",
-    "OracleFeed trait for pluggable gold price sources (ManualFeed for alpha)",
-    "Node status tracking in storage (settled count, fee earnings)",
-    "STOQ API handlers wired to real CaesarProtocol (5 handlers over QUIC)",
-    "Caesar binary CLI (--bind, --service-name, STOQ API server launcher)",
-    "Cross-chain bridge trait (InternalBridge with conservation checks)",
-    "UI-facing API handlers — /wallet, /balance, /transactions, /rewards, /staking, /exchange/rates, /analytics/overview, /analytics/earnings (8 handlers matching UI TypeScript interfaces)",
+    "[component] EVP core types (PacketId, GoldGrams, MarketTier, PacketState with 11 states, DemurrageRate) defined in hypermesh-lib and re-exported by caesar; shipped handlers read GoldGrams totals, packet states are not advanced on any shipped path",
+    "[component] Effective price composite (network fees + speculation pressure - liquidity shadow) — the caesar/effective_rate STOQ handler computes it from the stored in-transit total and fixed baseline inputs (1% fee rate, zero speculation, 1,000,000 g capacity)",
+    # Added 2026-12-17: recorded from branch code at 15f1dabc
+    "[component] Caesar is an opt-in node dependency — default blockmatrix, catalog and root builds do not link caesar; blockmatrix links it only through feature caesar (the release workflow builds with it) and without it the caesar.* IPC methods reply feature_unavailable; catalog imports UPI types from caesar-sdk",
 ]
 
 [features.in_development]
 items = [
-    # Caesar works in-memory on a single node, but has no real external integration
     "Multi-node packet routing — routing logic exists but packets don't actually traverse QUIC connections between nodes",
     "Blockchain-backed acceptance criteria — currently in-memory, should be on Network chain",
     "NGauge capacity metrics integration — feature-gated code exists but no real data pipeline",
-    "Banking interop bridge — velocity economics functional, 3 tests failing on external adapter paths",
+    "Banking interop bridge — velocity-zone scoring and fee adjustment are unit-tested (health scoring, gold price adjustment, stabilization zones), but no banking provider is implemented and nothing outside the module calls it; the module header marks its status as PLANNED",
+    # Moved here 2026-12-17: reconciled against branch code at 15f1dabc
+    "CaesPacket state machine (Minted->InTransit->Delivered->Settling->Settled, plus Hold/Stall/Expire/Refund/Dissolve/Disperse) — unit-tested, but no shipped caller mints or advances a packet",
+    "Tier-based demurrage decay (L0 ~5%/hr, L1 ~0.1%/day, L2 ~0.01%/day, L3 ~0.001%/day) — rates and decay math are unit-tested, but no shipped caller creates a packet for them to act on",
+    "Governor PID controller (velocity, gold deviation, volume, liquidity, in-transit float) — GovernorPid::recalculate runs only inside CaesarProtocol::route_packet, which has no caller outside tests; the governor_params handler returns GovernanceParams::default",
+    "Constitutional fee caps (L0=5%, L1=2%, L2=0.5%, L3=0.1%) — FeeCaps are unit-tested, but GovernorPid::calculate_fee applies them only inside route_packet, settle_packet and retry_settlement, none of which has a caller outside tests",
+    "Network pressure classification (6 quadrants) — PressureQuadrant is assigned by the governor recalculation, which no shipped caller runs; the governor_params handler reports the default quadrant",
+    "Universal Payment Interface — caesar::upi re-exports the caesar-sdk IngressAdapter and EgressAdapter traits and UPI types (3 finality types: Trustless, Attested, Pending); the only users are the unreached settlement path and catalog CatalogRewardAdapter, which nothing constructs",
+    "Settlement protocol — validate_settlement, process_settlement and execute_settlement (80/20 egress/transit fee split through FeeDistributor) are unit-tested, but CaesarProtocol::settle_packet has no caller outside tests",
+    "Acceptance criteria — per-recipient preferences structure; consumed only by the unreached settlement path",
+    "Gravity dissolution — 90-day timeout, 6-criteria qualification, weighted distribution; unit-tested, but dissolve_packet has no caller outside tests",
+    "Fee distribution — 80/20 egress/transit split, bytes-weighted transit allocation; unit-tested, but it runs only on the unreached settlement path",
+    "Gold oracle — shipped handlers only read the configured starting price (default 2350 USD per troy ounce); price updates with the 10% band check, price history and grams/USD conversion have no caller outside unit tests",
+    "Capacity-based packet routing (bandwidth/buffer/latency/load scoring) — PacketRouter::find_route is unit-tested, but the route_packet API handler answers accepted without calling it",
+    "Holding buffer — orbit buffer for fee-budget-exceeded/congestion packets; unit-tested, but hold_packet and release_packet have no caller outside tests",
+    "Packet-centric storage (PacketRecord, SettlementRecord, JSON persistence) — loaded at startup and read by the caesar binary and the daemon's caesar.* IPC, but no shipped path writes a packet or settlement record",
+    "CaesarProtocol coordinator (storage + processor + distributor + oracle + router + governor) — constructed by the caesar binary and the hypermesh daemon, which call only its read accessors; mint_packet, route_packet, settle_packet and the other orchestration methods have no caller outside tests",
+    "Conservation law verification + circuit breaker — verify_settlement and the full audit run only on the unreached settlement path; shipped callers only read the breaker flag, which nothing on a shipped path can trip",
+    "MeshCredit UPI adapter (1:1 CAES denomination) — MeshCreditAdapter is an in-memory balance map re-exported from caesar-sdk; nothing in caesar or any other crate constructs it",
+    "OracleFeed trait for pluggable gold price sources (ManualFeed for alpha) — GoldOracle::update_from_feed has no caller outside unit tests, so no feed is ever read",
+    "Node status tracking in storage (settled count, fee earnings) — the daemon's caesar.rewards IPC reads it, but update_node_status and increment_node_settled have no caller outside storage unit tests, so nothing writes it, and the STOQ node_status handler returns zero for both",
+    "STOQ API handlers (5 handlers over QUIC) — registered and served by the caesar binary; health and effective_rate read live protocol state, but route_packet answers accepted without minting or routing, node_status reports zero settled count and fees, governor_params returns defaults; no test serves them over QUIC",
+    "Caesar binary CLI (--bind, --service-name, STOQ API server launcher) — caesar/src/bin/caesar.rs parses the flags and starts the STOQ API server; no test or recorded run starts the binary or the server",
+    "Cross-chain bridge trait — ChainBridge with InternalBridge (in-memory balances and lock records) and MockChainBridge, in a module lib.rs marks as legacy; FAILED: test_internal_bridge_lock_release_cycle fails on this branch; no caller outside its own tests; the earlier claim of conservation checks is not in the code",
+    "UI-facing API handlers (wallet, balance, transactions, rewards, staking, exchange_rates, analytics, earnings) — placeholders on the STOQ API: wallet and balance echo the in-transit float, rates echo the configured gold price, rewards and earnings are zero, staking serves fixed lock-period APY figures; no persistent wallet",
+    # Added 2026-12-17: recorded from branch code at 15f1dabc
+    "InternalBridge release-path lock check — FAILED: release_funds rejects a release whose recipient or amount differs from the recorded lock, so test_internal_bridge_lock_release_cycle (lock for alice, release to bob) fails; a release naming an unknown lock is accepted and one lock can be released twice; no caller outside tests",
 ]
 
 [features.planned]
 items = [
-    # Newly-established gap from full-system audit 2026-07-30
     "Remove mock coin-staking economics from the UI /staking handler (W2-9) — ui_handlers.rs serves fabricated APY + lock-period data that conflates PoStake-as-authorization with coin staking and presents as a real feature; violates the no-stake-magnitude / no-coin-logic canon",
     "Live multi-chain UPI bridge BTC/ETH/SOL (blocked by: chain SDK deps)",
     "Stripe provider (integration point is caesar-sdk UPI adapter traits; live banking providers require compliance + API credentials)",
     "Plaid provider (integration point is caesar-sdk UPI adapter traits; live banking providers require compliance + API credentials)",
     "Square provider (integration point is caesar-sdk UPI adapter traits; live banking providers require compliance + API credentials)",
     "OpenBanking provider (integration point is caesar-sdk UPI adapter traits; live banking providers require PSD2/PCI-DSS compliance + API credentials)",
-    "External fiat/crypto payment rail integrations (blocked by: external API keys + compliance)",
+    "External fiat/crypto payment rail integrations (blocked by: external API keys + compliance) — not started as UPI adapters; legacy Uniswap V3 and LayerZero provider code sits behind the non-default ethereum feature, wired to nothing",
     "Real gold oracle data feed (blocked by: external API subscription)",
 ]
