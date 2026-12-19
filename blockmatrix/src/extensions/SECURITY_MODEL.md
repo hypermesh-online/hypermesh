@@ -1,5 +1,12 @@
 # HyperMesh Extension Security Model
 
+> **Status (2026-12-11): design target, not current behavior.**
+> Most types this document names do not exist in the code (for example `ExtensionValidator`,
+> `StateProofRequirement`, `InsufficientStake`), and its stake thresholds (`min_stake`) contradict
+> the rule that Proof of State is authorization, never a magnitude (`VISION.md` §6).
+> What exists: `ExtensionManager` and `ExtensionLoader` in `blockmatrix/src/extensions/`.
+> Source of truth: `blockmatrix/crate-status.toml`.
+
 ## Overview
 
 The HyperMesh Extension Security Model implements defense-in-depth with multiple layers of protection to ensure that extensions cannot compromise system integrity, user privacy, or state proof validation.

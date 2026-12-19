@@ -1,6 +1,6 @@
 # Caesar SDK - Universal Payment Interface
 
-**Status: Alpha | 5 files | ~1K lines | 2 tests | 83% feature-complete**
+**Status: Alpha | 5 files | ~1K lines | 20 tests | 0 of 7 tracked features working**
 
 Caesar SDK defines the Universal Payment Interface (UPI) adapter traits for integrating external payment rails with the Caesar EVP system. It has zero dependencies on Caesar internals -- only `hypermesh-lib` canonical types. Payment providers implement `IngressAdapter` to accept value into Caesar and `EgressAdapter` to withdraw value out.
 
@@ -9,8 +9,8 @@ Caesar SDK defines the Universal Payment Interface (UPI) adapter traits for inte
 ```
 External Rail                    Caesar EVP
   |                                |
-  +-> IngressAdapter.lock() ----> CaesPacket minted
-  |     (lock value on rail)       |
+  +-> lock_external_value() ----> CaesPacket minted
+  |     (via IngressAdapter)       |
   |                                +-> route -> transit -> deliver
   |                                |
   +<-- EgressAdapter.settle() <-- Settlement pipeline
@@ -51,13 +51,13 @@ Withdraws value from Caesar to an external rail.
 
 - `IngressLockProof` -- proof that value is locked on the external rail
 - `SettlementReceipt` -- confirmation of completed settlement with finality level
-- `SettlementFinality` -- Instant, Delayed, Probabilistic, or Manual
+- `SettlementFinality` -- Trustless, Attested, or Pending
 - `LiquidityPressure` -- current liquidity conditions on the external rail
 - `UpiError` -- error type for adapter operations
 
 ## Reference Implementation
 
-`MeshCreditAdapter` implements both traits for the internal BlockMatrix mesh credit ledger (1:1 CAES denomination). Use it as a reference when building custom adapters.
+`MeshCreditAdapter` implements both traits over an in-memory balance map (1:1 CAES denomination; it is not connected to a BlockMatrix ledger). Use it as a reference when building custom adapters.
 
 ## Test Utilities
 
@@ -83,15 +83,15 @@ use hypermesh_lib::economic::GoldGrams;
 let adapter = MeshCreditAdapter::new(node_id);
 
 // Lock value for ingress
-let proof = adapter.lock_external_value(amount, denomination).await?;
+let proof = adapter.lock_external_value(amount, "CAES", gold_price_usd).await?;
 
 // Settle for egress
-let receipt = adapter.settle(packet_id, gold_grams, destination).await?;
+let receipt = adapter.settle(gold_grams, destination, "CAES", gold_price_usd).await?;
 ```
 
 ## Dependencies
 
-- `hypermesh-lib` -- canonical EVP types (GoldGrams, PacketId)
+- `hypermesh-lib` -- canonical types (GoldGrams, NodeId)
 - `async-trait` -- async trait definitions
 - `rust_decimal` -- precise decimal arithmetic
 

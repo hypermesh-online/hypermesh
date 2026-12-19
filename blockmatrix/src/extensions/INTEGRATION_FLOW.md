@@ -1,5 +1,12 @@
 # HyperMesh Extension Integration Flow
 
+> **Status (2026-12-11): design target, not current behavior.**
+> Most methods and types in the code samples below do not exist in the code, and the document
+> describes a `manifest.json` while the loader reads `extension.toml`
+> (`blockmatrix/src/extensions/loader.rs:395`). What exists: `ExtensionManager` and
+> `ExtensionLoader` in `blockmatrix/src/extensions/`, and `CatalogExtension` in
+> `catalog/src/extension/catalog_extension/`. Source of truth: `blockmatrix/crate-status.toml`.
+
 ## Overview
 
 This document details the complete integration flow for extensions, specifically demonstrating how Catalog transforms from a standalone service to a HyperMesh extension providing decentralized asset library functionality.

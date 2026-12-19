@@ -2,7 +2,9 @@
 
 ## Executive Summary
 
-The HyperMesh Extension Interface provides a comprehensive plugin architecture that transforms standalone services like Catalog into dynamically loadable extensions. This architecture maintains HyperMesh's security, Proof of State, and performance requirements while enabling modular functionality expansion.
+The HyperMesh Extension Interface provides a comprehensive plugin architecture that transforms standalone services like Catalog into loadable extensions. This architecture maintains HyperMesh's security, Proof of State, and performance requirements while enabling modular functionality expansion.
+
+Implementation status in this checkout: extensions load in-process as boxed trait objects (`ExtensionManager::load_extension`). Loading from a shared library or a WebAssembly module is not implemented (`ExtensionLoader::load_shared_library` and `load_wasm_module` return errors), and signature and certificate verification are stubs.
 
 ## Architecture Overview
 
@@ -14,7 +16,7 @@ The HyperMesh Extension Interface provides a comprehensive plugin architecture t
    - `AssetExtensionHandler`: Trait for asset-specific operations
 
 2. **Extension Manager**
-   - Dynamic loading and unloading of extensions
+   - Loading and unloading of extensions (in-process; shared-library and WebAssembly loading are stubs)
    - Dependency resolution and version management
    - Resource quota enforcement
    - Security sandboxing and capability management
@@ -33,7 +35,7 @@ Extension Directory Scan → Manifest Validation → Signature Verification
 ```
 - Scan configured extension directories
 - Parse extension manifests
-- Verify TrustChain signatures
+- Verify TrustChain signatures (not implemented: `SecurityVerifier::verify_extension` only checks that the signature file exists)
 - Check compatibility requirements
 
 ### 2. Loading Phase
@@ -68,7 +70,7 @@ Request → Validation → State Proof Check → Execution → Response
 ```
 State Export → Cleanup → Unload → Registry Update
 ```
-- Export extension state
+- Export extension state (`export_state` exists on the trait; `unload_extension` does not call it)
 - Clean up resources
 - Unload from memory
 - Update extension registry
@@ -97,13 +99,14 @@ Each extension has enforced limits:
 ### State Proof Requirements
 All critical operations require state proof validation:
 - **Proof of Space**: Storage commitment verification
-- **Proof of Stake**: Economic stake validation
+- **Proof of Stake**: Authorization (to whom the asset belongs); `StateRequirements` carries no minimum stake
 - **Proof of Work**: Computational effort proof
 - **Proof of Time**: Temporal ordering verification
 
 ## Catalog Integration Example
 
 ### Extension Manifest
+The loader reads these fields from the `[metadata]` table of an `extension.toml` file; they are shown here as JSON. `AssetType` has no VirtualMachine or Library variant: the catalog crate declares `Blockchain`, `Dns` and `Container` for its handlers.
 ```json
 {
   "id": "catalog",
@@ -117,9 +120,9 @@ All critical operations require state proof validation:
     "TransportAccess"
   ],
   "provided_assets": [
-    "VirtualMachine",
-    "Container",
-    "Library"
+    "Blockchain",
+    "Dns",
+    "Container"
   ],
   "dependencies": [
     {
@@ -157,18 +160,18 @@ All critical operations require state proof validation:
        let mut handlers = HashMap::new();
 
        handlers.insert(
-           AssetType::VirtualMachine,
-           Box::new(VMAssetHandler::new())
+           AssetType::Blockchain,
+           Box::new(VirtualMachineHandler::new()) as Box<dyn AssetExtensionHandler>
        );
 
        handlers.insert(
            AssetType::Container,
-           Box::new(ContainerAssetHandler::new())
+           Box::new(TemplateHandler::new()) as Box<dyn AssetExtensionHandler>
        );
 
        handlers.insert(
-           AssetType::Library,
-           Box::new(LibraryAssetHandler::new())
+           AssetType::Dns,
+           Box::new(LibraryHandler::new()) as Box<dyn AssetExtensionHandler>
        );
 
        Ok(handlers)
@@ -219,13 +222,14 @@ Package Upload → STOQ Chunking → P2P Distribution → state proof validation
 ## Remote Proxy/NAT Integration
 
 ### NAT-like Addressing
-Extensions can leverage the proxy system for remote asset access:
+The extension API's hook into the proxy system for remote asset access is the `use_proxy` field of `InstallOptions`:
 ```rust
-pub struct ProxyAssetAccess {
-    local_address: AssetId,
-    global_address: ProxyAddress,
-    trust_level: TrustLevel,
-    state_proof: StateProof,
+pub struct InstallOptions {
+    pub install_dir: Option<PathBuf>,
+    pub include_optional: bool,
+    pub verify_signatures: bool,
+    pub use_proxy: Option<ProxyAddress>,
+    pub state_proof: StateProof,
 }
 ```
 
@@ -242,7 +246,7 @@ pub struct ProxyAssetAccess {
 3. **Caching**: Asset metadata and package caching
 4. **Parallel Execution**: Concurrent operation handling
 
-### Benchmarks
+### Performance Targets (not measured; no extension benchmark exists in `benches/`)
 - Extension load time: <100ms
 - Asset operation latency: <10ms
 - state proof validation: <50ms
@@ -276,7 +280,7 @@ pub struct ProxyAssetAccess {
 
 ### Loading an Extension
 ```rust
-let catalog_extension = CatalogExtension::new();
+let catalog_extension = CatalogExtension::new(CatalogExtensionConfig::default());
 let extension_manager = ExtensionManager::new(asset_manager, config);
 
 extension_manager.load_extension(Box::new(catalog_extension)).await?;
@@ -284,18 +288,18 @@ extension_manager.load_extension(Box::new(catalog_extension)).await?;
 
 ### Using Extension Functionality
 ```rust
-// Get extension reference
-let catalog = extension_manager
-    .get_extension("catalog")
-    .await
-    .expect("Catalog extension not loaded");
+// AssetLibraryExtension methods are called on the concrete extension type:
+// ExtensionManager stores extensions as Box<dyn HyperMeshExtension> and has no get_extension()
+let catalog = CatalogExtension::new(CatalogExtensionConfig::default());
 
 // List available packages
 let packages = catalog
     .list_packages(PackageFilter {
-        asset_type: Some(AssetType::VirtualMachine),
+        asset_type: Some(AssetType::Container),
+        author: None,
+        license: None,
+        min_rating: None,
         verified_only: true,
-        ..Default::default()
     })
     .await?;
 
@@ -304,9 +308,11 @@ let install_result = catalog
     .install_package(
         "julia-scientific-computing",
         InstallOptions {
+            install_dir: None,
+            include_optional: false,
             verify_signatures: true,
+            use_proxy: None,
             state_proof: proof,
-            ..Default::default()
         }
     )
     .await?;
@@ -356,7 +362,7 @@ The HyperMesh Extension Interface Architecture provides a robust, secure, and pe
 - **Modularity**: Clean separation of concerns
 - **Security**: Capability-based sandboxing
 - **Performance**: Optimized resource usage
-- **Scalability**: Dynamic loading and unloading
+- **Scalability**: Loading and unloading at runtime (in-process today)
 - **Interoperability**: Standardized integration points
 
 This architecture ensures that HyperMesh can evolve and expand while maintaining its core principles of decentralization, security, and performance.

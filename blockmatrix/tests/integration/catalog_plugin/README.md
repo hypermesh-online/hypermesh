@@ -1,8 +1,8 @@
 # Catalog Plugin Integration Tests
 
-## Status: AWAITING CATALOG IMPLEMENTATION
+## Status: IGNORED, BEHIND THE `future-tests` FEATURE
 
-**All tests in this module are marked `#[ignore]` and will not compile until the Catalog extension is implemented.**
+**All tests in this module are marked `#[ignore]` and are compiled only with `--features future-tests` (`tests/integration.rs`). They target an extension API that differs from the current one (see below). The Catalog extension itself now exists as `CatalogExtension` in the `catalog` crate, which depends on blockmatrix, so these tests cannot use it.**
 
 ## Purpose
 
@@ -36,20 +36,20 @@ The Catalog extension system designed in these tests requires:
 - Extension lifecycle management
 - VM execution integration
 
-**None of these components currently exist in BlockMatrix.**
+**These exist only in part in BlockMatrix: `ExtensionManager` loads in-process extensions, grants their capabilities and registers their asset handlers, and `extensions::security` holds a `SecurityManager`; shared-library and WebAssembly loading, signature verification and VM execution integration are not implemented.**
 
 ## File Organization
 
 ```
 catalog_plugin/
-├── mod.rs            - Common utilities and test helpers (81 lines)
-├── lifecycle.rs      - Plugin lifecycle tests (410 lines)
-├── integration.rs    - Extension integration tests (291 lines)
-├── operations.rs     - Operation tests (283 lines)
-└── reliability.rs    - Error handling and reliability (476 lines)
+├── mod.rs            - Common utilities and test helpers (85 lines)
+├── lifecycle.rs      - Plugin lifecycle tests (441 lines)
+├── integration.rs    - Extension integration tests (310 lines)
+├── operations.rs     - Operation tests (290 lines)
+└── reliability.rs    - Error handling and reliability (491 lines)
 ```
 
-**Total: 1,541 lines** (split from original 1,484-line monolithic file)
+**Total: 1,617 lines** (split from original 1,484-line monolithic file)
 
 All files comply with <500 line limit.
 
@@ -57,16 +57,16 @@ All files comply with <500 line limit.
 
 ```bash
 # Run all catalog plugin tests (when ready)
-cargo test --test integration catalog_plugin
+cargo test -p blockmatrix --features future-tests --test integration catalog_plugin
 
 # Run specific test category
-cargo test --test integration catalog_plugin::lifecycle
-cargo test --test integration catalog_plugin::integration
-cargo test --test integration catalog_plugin::operations
-cargo test --test integration catalog_plugin::reliability
+cargo test -p blockmatrix --features future-tests --test integration catalog_plugin::lifecycle
+cargo test -p blockmatrix --features future-tests --test integration catalog_plugin::integration
+cargo test -p blockmatrix --features future-tests --test integration catalog_plugin::operations
+cargo test -p blockmatrix --features future-tests --test integration catalog_plugin::reliability
 
 # Run with ignored tests (when implementation is ready)
-cargo test --test integration catalog_plugin -- --ignored
+cargo test -p blockmatrix --features future-tests --test integration catalog_plugin -- --ignored
 ```
 
 ## Implementation Checklist
@@ -91,11 +91,11 @@ When implementing the Catalog extension, ensure:
 - **Discovery & Loading**: 2 tests
 - **Configuration & Security**: 2 tests
 - **Lifecycle Management**: 3 tests
-- **Asset Integration**: 3 tests
+- **Asset Integration**: 5 tests
 - **Operations & Sync**: 5 tests
 - **Reliability & Errors**: 7 tests
 
-**Total: 22 comprehensive integration tests**
+**Total: 24 comprehensive integration tests**
 
 ## Notes
 
