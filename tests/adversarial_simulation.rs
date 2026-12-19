@@ -2,7 +2,7 @@
 // Licensed under the Business Source License 1.1.
 // See the LICENSE file in the repository root for full license text.
 
-//! Multi-Node Adversarial Consensus Simulation Test Suite
+//! Multi-Node Adversarial State Verification Simulation Test Suite
 //!
 //! Evaluates the core HyperMesh thesis:
 //! - Bilateral verification without global consensus, quorum, or leader election.

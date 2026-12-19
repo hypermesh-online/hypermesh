@@ -9,8 +9,8 @@
 //! which is sufficient for the alpha phase and easy to integrate from
 //! JavaScript clients.
 //!
-//! Queries are resolved against a `HashMap<String, SocketAddr>` that the
-//! gateway populates from the node's blockchain DNS registry on startup.
+//! Queries are resolved against a caller-supplied `HashMap`; nothing in the
+//! gateway populates it yet.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
