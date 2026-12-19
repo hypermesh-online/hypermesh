@@ -30,7 +30,7 @@ use trustchain::proof_of_state::StateProofOps;
 /// - **Blockchain-backed** (`with_blockchain`): Registers messages on-chain
 ///   AND persists to YAML.
 pub struct MessageStore {
-    /// Reference to the node's blockchain for asset registration.
+    /// Reference to the node's BlockMatrix storage container for asset registration.
     blockchain: Option<Arc<RwLock<NodeBlockchain>>>,
     /// In-memory cache of messages keyed by message_id.
     messages: Arc<RwLock<HashMap<String, DirectMessage>>>,

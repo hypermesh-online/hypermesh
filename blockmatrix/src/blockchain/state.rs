@@ -67,7 +67,7 @@ impl Default for BlockQuery {
     }
 }
 
-/// Manages the persistent state of a node's blockchain
+/// Manages the persistent storage log and index state of a node's BlockMatrix
 pub struct ChainStateManager {
     /// Node coordinate
     node_coordinate: MatrixCoordinate,

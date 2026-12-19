@@ -330,7 +330,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_end_to_end_three_node_scenario() {
-        // Create 3 independent nodes with their own blockchains
+        // Create 3 independent nodes with their own BlockMatrix storage indices
         let coord1 = MatrixCoordinate::new(0, 0, 0).expect("test: valid coordinate");
         let coord2 = MatrixCoordinate::new(1, 0, 0).expect("test: valid coordinate");
         let coord3 = MatrixCoordinate::new(0, 1, 0).expect("test: valid coordinate");

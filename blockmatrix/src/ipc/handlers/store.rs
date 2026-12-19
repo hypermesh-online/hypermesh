@@ -156,7 +156,7 @@ async fn handle_store(
     }))
 }
 
-/// Register the sharded asset on this node's blockchain.
+/// Register the sharded asset in this node's BlockMatrix storage container.
 ///
 /// Writes a single block whose entry carries a `StoragePointer::Sharded` with
 /// the asset's shard hashes and their matrix placements, with the node's

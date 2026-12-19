@@ -30,7 +30,7 @@ fn parse_scope(s: &str) -> Result<BlockchainScope, RpcError> {
 
 /// Register gateway-related IPC methods.
 pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
-    // GatewayManager is now wired to the node's blockchain so that
+    // GatewayManager is now wired to the node's BlockMatrix container so that
     // transfer lock/confirm/release entries are written as blocks.
 
     // gateway.transfer -- initiate a cross-scope asset transfer

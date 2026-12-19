@@ -22,7 +22,7 @@ use blockmatrix::transfer::{
 use hypermesh_lib::{AssetAddress, ContentHash};
 use trustchain::proof_of_state::StateProof;
 
-/// A simulated node with its own blockchain and asset registry.
+/// A simulated node with its local BlockMatrix index and asset registry.
 struct SimNode {
     #[allow(dead_code)]
     id: usize,

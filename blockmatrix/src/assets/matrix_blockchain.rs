@@ -4,9 +4,10 @@
 
 //! HyperMesh Matrix Chain Architecture
 //!
-//! Individual blockchain chains per entity with cross-chain validation.
-//! Each entity (DMV, Dealer, Insurance, Bank, Manufacturer, etc.) operates
-//! their own blockchain while enabling privacy-preserving cross-chain validation.
+//! Sovereign blockchains per asset and entity with cross-chain validation.
+//! In HyperMesh, assets have blockchains (the car-title model), carried across
+//! participating entities (DMV, Dealer, Insurance, Bank, Manufacturer, etc.)
+//! while nodes maintain BlockMatrix indices that they cache, validate, and sign.
 
 pub use super::blockchain::{AssetRecordType, HyperMeshAssetRecord};
 use crate::assets::core::asset_id::AssetRegistration;

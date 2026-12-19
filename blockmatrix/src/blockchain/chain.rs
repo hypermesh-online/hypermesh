@@ -23,7 +23,7 @@ use crate::matrix::coordinate::MatrixCoordinate;
 use crate::proof_of_state::validation_service::ValidationService;
 use crate::proof_of_state::StateRequirements;
 
-/// Statistics about a node's blockchain.
+/// Statistics about a node's local BlockMatrix storage log and index.
 #[derive(Debug, Clone, Default)]
 pub struct ChainStats {
     /// Total number of blocks
@@ -34,10 +34,14 @@ pub struct ChainStats {
     pub total_data_size: usize,
 }
 
-/// A node's independent blockchain.
+/// A node's local BlockMatrix storage container and asset index (`node ≡ asset ≡ index`).
 ///
-/// Each BlockMatrix node maintains its own sovereign blockchain.
-/// This is NOT a shared chain -- each node has complete autonomy.
+/// In HyperMesh, assets have blockchains ([`super::lineage::AssetLineage`]), while nodes
+/// maintain BlockMatrix indices that they cache, validate, and sign.
+///
+/// The node's linear block storage spine serves as an append-only durability log
+/// (`BlockSink`) and batch storage container. Per-asset authority resides strictly
+/// in the asset's self-contained provenance chain, addressed by `lineage_id`.
 pub struct NodeBlockchain {
     /// The node's position in the matrix
     pub(crate) node_coordinate: MatrixCoordinate,

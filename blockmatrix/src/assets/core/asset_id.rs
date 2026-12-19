@@ -157,7 +157,7 @@ pub enum AssetType {
     Network,
     /// Container instances and services
     Container,
-    /// Economic system assets (Caesar tokens, wallets, stakes)
+    /// Economic system assets (design target: Caesar EVP bridge carrier wave assets, value packets, and gateway liquidity pools)
     Economic,
     /// Blockchain state and chain data
     Blockchain,
@@ -436,7 +436,7 @@ impl AssetRegistration {
         }
     }
 
-    /// Create a genesis asset for a node's blockchain
+    /// Create the genesis marker asset (`BaseSystem(Blockchain)`) for a node's BlockMatrix index
     pub fn genesis(node_coordinate: MatrixCoordinate) -> Self {
         Self::genesis_at(node_coordinate, SystemTime::now())
     }

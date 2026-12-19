@@ -260,7 +260,7 @@ impl MatrixFoundation {
         nodes.len()
     }
 
-    /// Add a block to a node's blockchain
+    /// Add a block to a node's BlockMatrix storage log
     pub async fn add_block(
         &self,
         node_id: &str,

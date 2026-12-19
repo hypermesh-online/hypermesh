@@ -706,17 +706,17 @@ impl NodeBlockchain {
         }
     }
 
-    /// Register an asset record on this node's blockchain.
+    /// Register an asset record in this node's BlockMatrix storage container.
     ///
-    /// Creates a new block containing the [`AssetRegistration`], validates
-    /// it against the chain, and appends it.
+    /// Creates a new block entry containing the [`AssetRegistration`], validates
+    /// its lineage and state proof, and appends it to the durability log.
     pub async fn register_asset_record(
         &self,
         registration: AssetRegistration,
         state_proof: &StateProof,
     ) -> Result<Block, String> {
         info!(
-            "Registering asset on blockchain at ({},{},{})",
+            "Registering asset in BlockMatrix at ({},{},{})",
             self.node_coordinate.x, self.node_coordinate.y, self.node_coordinate.z,
         );
 
@@ -733,7 +733,7 @@ impl NodeBlockchain {
         self.add_block(vec![entry]).await
     }
 
-    /// Register a DNS asset on this node's blockchain.
+    /// Register a DNS asset in this node's BlockMatrix storage container.
     ///
     /// Unlike [`register_asset_record`] which uses `StoragePointer::Genesis`,
     /// this stores the serialized DNS record JSON in `StoragePointer::Local`

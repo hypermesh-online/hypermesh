@@ -369,7 +369,7 @@ pub struct TransferReleaseEntry {
 ///
 /// Each chain's receipt references the OTHER chain's block hash, which is
 /// the cross-chain link. After both receipts are present, the transfer is
-/// fully reconcilable from either node's blockchain alone.
+/// fully reconcilable from either node's BlockMatrix index alone.
 ///
 /// Phase G.1 introduces the type and writes it on both sides; full
 /// cross-chain validation (`CrossChainValidator::validate_cross_chain`)

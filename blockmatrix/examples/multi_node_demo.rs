@@ -78,9 +78,8 @@ async fn main() -> Result<()> {
     info!("");
     info!("Multi-node network demonstration complete!");
     info!("");
-    info!("Key achievements:");
     info!("✓ Nodes bootstrap with unique genesis blocks");
-    info!("✓ Each node has its own blockchain");
+    info!("✓ Assets have blockchains; nodes maintain BlockMatrix indices (node ≡ asset ≡ index)");
     info!("✓ Nodes positioned in matrix topology");
     info!("✓ STOQ transport enables communication");
     info!("✓ Network discovery based on privacy mode");

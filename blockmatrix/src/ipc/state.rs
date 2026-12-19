@@ -18,7 +18,7 @@ use std::time::Instant;
 
 /// Shared state accessible to IPC handlers when the daemon is running.
 pub struct DaemonState {
-    /// The node's blockchain instance.
+    /// The node's local BlockMatrix storage and index instance.
     pub blockchain: Arc<NodeBlockchain>,
     /// Persistence layer for block storage.
     pub persistence: Arc<PersistenceManager>,

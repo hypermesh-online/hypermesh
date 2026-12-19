@@ -348,7 +348,7 @@ pub enum DashboardAction {
 
 #[derive(Subcommand, Debug)]
 pub enum DomainAction {
-    /// Register a new top-level domain on this node's blockchain
+    /// Register a new top-level domain in this node's BlockMatrix index
     Register {
         /// Domain name (e.g., "hypermesh")
         name: String,

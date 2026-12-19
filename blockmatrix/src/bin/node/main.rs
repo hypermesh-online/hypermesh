@@ -7,7 +7,7 @@
 //! CORRECT ARCHITECTURE: TrustChain + BlockMatrix unified bootstrap
 //!
 //! Every node starts with:
-//! 1. Unique genesis block (own blockchain)
+//! 1. Unique genesis block (a `BaseSystem(Blockchain)` marker asset; hardware and Device Identity assets follow in block 1)
 //! 2. Self-signed localhost certificate
 //! 3. DNS initialized with localhost -> ::1
 //! 4. Privacy mode: Private (localhost only) by default

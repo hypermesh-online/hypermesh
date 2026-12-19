@@ -38,7 +38,7 @@ use trustchain::proof_of_state::StateProofOps;
 /// - **Blockchain-backed** (`with_blockchain`): Registers invites on-chain
 ///   AND persists to YAML.
 pub struct InboxStore {
-    /// Reference to the node's blockchain for asset registration.
+    /// Reference to the node's BlockMatrix storage container for asset registration.
     blockchain: Option<Arc<RwLock<NodeBlockchain>>>,
     /// In-memory cache of pending invites.
     invites: Arc<RwLock<HashMap<String, ShareInvite>>>,

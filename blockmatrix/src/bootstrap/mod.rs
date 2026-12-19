@@ -6,7 +6,7 @@
 //!
 //! CRITICAL ARCHITECTURE: TrustChain and BlockMatrix are ONE SYSTEM, not separate components.
 //! Every node starts with:
-//! 1. Unique genesis block (own blockchain)
+//! 1. Unique genesis block (registers a `BaseSystem(Blockchain)` marker asset in the BlockMatrix index)
 //! 2. Self-signed localhost certificate
 //! 3. DNS initialized with localhost → self
 //! 4. Privacy mode determines network participation

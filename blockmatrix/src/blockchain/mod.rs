@@ -2,21 +2,28 @@
 // Licensed under the Business Source License 1.1.
 // See the LICENSE file in the repository root for full license text.
 
-//! Revolutionary Every-Node-Blockchain Architecture
+//! BlockMatrix Storage & Indexing Engine (`node ≡ asset ≡ index`)
 //!
-//! This module implements BlockMatrix's revolutionary concept where EVERY node
-//! maintains its own independent blockchain. There is NO merkle tree consolidation
-//! across nodes, NO shared chain, and complete node sovereignty.
+//! In Hypermesh, **assets have blockchains, not nodes**. Nodes maintain **BlockMatrix indices**
+//! that they cache, validate, and sign.
 //!
-//! Key Concepts:
-//! - Each node has ONE blockchain instance (not shared)
+//! Every sovereign asset (device identity, data container, compute job, DNS registration, or
+//! Layer 5 CAESAR value packet) carries its own unbroken provenance hash chain
+//! ([`AssetLineage`] / [`PresentedAssetChain`]).
+//!
+//! Key Architectural Invariants:
+//! - **Assets Have Blockchains**: Each asset carries its own cryptographic lineage ("car-title model").
+//! - **Nodes Have Indices**: A node is a physical/logical computing presence at matrix coordinate `(x, y, z)`
+//!   with a FALCON-1024 identity. It caches, validates via Proof of State (Space, Time, Stake identity binding, Work),
+//!   and signs asset entries into its local [`AssetChainIndex`] and [`ReceivedAssetStore`].
+//! - **Genesis**: A node's genesis block registers a `BaseSystem(Blockchain)` marker asset; the node binary
+//!   registers its hardware and Device Identity assets in block 1. Its local linear block storage log acts as a
+//!   durability container.
 //! - Genesis block includes the node's MatrixCoordinate
-//! - Chain validation is per-node (no cross-node merkle validation)
 //! - Block propagation uses matrix topology for neighbor discovery
-//! - Complete autonomy - nodes don't need external validation to add blocks
-//!
-//! This fundamentally differs from traditional blockchain architectures where
-//! all nodes share a single chain and use Proof of States like PoW or PoS.
+//! - **Zero Global Consensus**: State simply is what it is. Design target: cross-node asset movement presents the
+//!   asset's lineage directly to the recipient, who validates the cryptographic trail internally and indexes it
+//!   without spine grafting or network-wide consensus voting.
 
 pub mod accept;
 pub mod asset_index;
