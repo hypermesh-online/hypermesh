@@ -353,33 +353,16 @@ impl ApiHandler for StakingHandler {
     async fn handle(&self, request: ApiRequest) -> Result<ApiResponse, ApiError> {
         debug!("Handling caesar/staking: {}", request.id);
 
+        // CAESAR has zero coin-staking, lock periods, or passive yield.
+        // Value packets decay via demurrage; nodes earn routing fees strictly via active work.
         let response = StakingInfo {
             total_staked: 0.0,
             active_stakes: Vec::new(),
             available_to_stake: 0.0,
             total_rewards: 0.0,
             apy: 0.0,
-            min_stake_amount: 0.001,
-            lock_periods: vec![
-                LockPeriod {
-                    days: 30,
-                    apy: 3.0,
-                    min_amount: 0.001,
-                    max_amount: 1000.0,
-                },
-                LockPeriod {
-                    days: 90,
-                    apy: 5.0,
-                    min_amount: 0.001,
-                    max_amount: 1000.0,
-                },
-                LockPeriod {
-                    days: 365,
-                    apy: 8.0,
-                    min_amount: 0.001,
-                    max_amount: 1000.0,
-                },
-            ],
+            min_stake_amount: 0.0,
+            lock_periods: Vec::new(),
         };
 
         serialize_response(&request.id, &response)
@@ -669,8 +652,9 @@ mod tests {
         assert!(resp.success);
 
         let body: StakingInfo = serde_json::from_slice(&resp.payload).expect("test: deserialize");
-        assert_eq!(body.lock_periods.len(), 3);
-        assert_eq!(body.lock_periods[0].days, 30);
+        assert_eq!(body.total_staked, 0.0);
+        assert_eq!(body.apy, 0.0);
+        assert!(body.lock_periods.is_empty());
     }
 
     #[tokio::test]
