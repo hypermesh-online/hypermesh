@@ -2,6 +2,16 @@
 
 # Private Network Integration (Federation)
 
+> **Status (2026-12-11): design target, not current behavior.**
+> Not in the code: `hypermesh certs`, `hypermesh federation`, `hypermesh catalog publish`, `tag`, `install` and `verify`, the `--federation` flag and `status --blockchain` (`blockmatrix/src/bin/node/cli.rs:157-306`); `GatewayConfig` has no `[gateway] mode` or `[[federation.peers]]` (`gateway/src/config.rs:92-158`); `trustchain.service` is now `trustchain-http3` and `trustchain-stoq`.
+>
+> Exists today (asset transfer between two installations is not demonstrated, `PLAN.md:133-135`):
+> - Federation trust-level types, with no cross-network relay: `gateway/src/federation.rs`
+> - `hypermesh share send`, `inbox`, `accept` and `reject` for one asset and one peer: `blockmatrix/src/ipc/handlers/share.rs`
+> - `hypermesh gateway transfer`, `status` and `list` between Device and Network scope: `blockmatrix/src/ipc/handlers/gateway.rs`
+>
+> Source of truth: the crate-status.toml files.
+
 This guide covers bridging two private HyperMesh networks so they can share specific data without exposing their full networks to each other.
 
 ## Overview
@@ -15,7 +25,7 @@ Real-world examples:
 - Two departments in an organization exchange approved documents
 - A research lab shares published datasets with a partner institution
 
-Federation does not merge networks. Each network keeps its own blockchain, its own certificate authority, and its own privacy boundary. The bridge is a narrow, policy-controlled channel between two gateway nodes.
+Federation does not merge networks. Each network maintains its own sovereign BlockMatrix indices, its own certificate authority, and its own privacy boundary. The bridge is a narrow, policy-controlled channel between two gateway nodes.
 
 ## How Federation Works
 

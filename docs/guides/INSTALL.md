@@ -16,7 +16,8 @@ packaging fixture. Startup and platform support remain unverified here.
 - **Kernel**: 5.15 or later (required for eBPF/XDP support)
 - **Network ports**:
   - `8443` — HTTP/3 gateway (public-facing)
-  - `8444` — TrustChain STOQ (internal)
+  - `8444` — TrustChain HTTP/3 CA (internal; the gateway connects here)
+  - `8445` — TrustChain STOQ CA (internal)
   - `9292` — BlockMatrix STOQ
   - `9294` — Caesar STOQ
   - `9295` — Catalog STOQ
@@ -177,7 +178,7 @@ release binaries:
 | Binary | Purpose |
 |--------|---------|
 | `gateway` | HTTP/3 gateway — bridges clearnet to internal STOQ services |
-| `trustchain_ca` | Certificate authority — issues FALCON-1024 certificates |
+| `trustchain-stoq-server`, `trustchain-http3-server` | Certificate authority — issues FALCON-1024 certificates (STOQ and HTTP/3 front ends; `trustchain_ca` is a local-only dev tool, excluded from release builds) |
 | `hypermesh` | BlockMatrix node — runs the blockchain, manages assets |
 | `catalog-server` | Asset registry — package distribution over STOQ |
 | `ngauge-server` | Analytics — engagement metrics and routing intelligence |
@@ -193,21 +194,20 @@ Configuration files live in `/etc/hypermesh/`:
 
 | File | Purpose |
 |------|---------|
-| `gateway.toml` | Gateway ports, TLS certificate source, rate limits |
-| `trustchain.toml` | CA settings, certificate rotation, OCSP/CRL endpoints |
-| `hypermesh.toml` | BlockMatrix node identity, matrix position, privacy mode |
-| `catalog.toml` | Catalog bind address, cache size, storage backend |
-| `ngauge.toml` | Metrics collection, privacy filters, streaming config |
+| `gateway.toml` | Gateway listen and backend addresses, TLS certificate and key paths, pool, retry and CORS settings |
+| `trustchain.toml` | CA settings, certificate rotation, OCSP/CRL endpoints; the units in `systemd/` point `TRUSTCHAIN_CONFIG` at `trustchain-http3.toml` and `trustchain-stoq.toml` instead |
 
-At minimum, review `gateway.toml` to confirm port bindings and `trustchain.toml` to set your certificate storage path.
+No binary reads a `hypermesh.toml`, `catalog.toml` or `ngauge.toml` from this directory: the node takes `~/.hypermesh/config.toml` or `--config <path>`, and `catalog-server` and `ngauge-server` take command-line flags only.
+
+At minimum, review `gateway.toml` to confirm port bindings and the TrustChain file to set your certificate storage path.
 
 ## Starting Services
 
 Start services in dependency order. TrustChain must come first (other services need certificates), and the gateway must come last (it routes to the other services):
 
 ```bash
-sudo systemctl enable --now trustchain
-sudo systemctl enable --now hypermesh
+sudo systemctl enable --now trustchain-stoq trustchain-http3
+sudo systemctl enable --now blockmatrix
 sudo systemctl enable --now catalog
 sudo systemctl enable --now ngauge
 sudo systemctl enable --now gateway
@@ -216,8 +216,10 @@ sudo systemctl enable --now gateway
 Or as a single command:
 
 ```bash
-sudo systemctl enable --now trustchain hypermesh catalog ngauge gateway
+sudo systemctl enable --now trustchain-stoq trustchain-http3 blockmatrix catalog ngauge gateway
 ```
+
+These are the unit names in `systemd/`: the node unit is `blockmatrix.service`, and the single `trustchain.service` was retired for the two CA units.
 
 Systemd respects the ordering constraints defined in the unit files, but enabling them in this order ensures correct startup sequencing on first boot.
 
@@ -226,24 +228,24 @@ Systemd respects the ordering constraints defined in the unit files, but enablin
 ### Check service status
 
 ```bash
-sudo systemctl status trustchain hypermesh catalog ngauge gateway
+sudo systemctl status trustchain-stoq trustchain-http3 blockmatrix catalog ngauge gateway
 ```
 
-All five services should show `active (running)`.
+All six units should show `active (running)`.
 
 ### Check the gateway health endpoint
 
 ```bash
-curl -k https://localhost:8443/health
+curl -k --http3-only https://localhost:8443/health
 ```
 
-The `-k` flag is required during alpha because the gateway uses self-signed TLS certificates. A healthy response confirms the gateway is running and can reach internal services.
+The gateway listens on QUIC only, so curl needs HTTP/3 support and `--http3-only`; a plain HTTPS request over TCP gets no answer. The `-k` flag is required during alpha because the gateway uses self-signed TLS certificates. A response confirms the gateway is running; its `backends` object reports each internal service as `up` or `down` (the top-level `status` is always `healthy`).
 
 ### Check individual service logs
 
 ```bash
-journalctl -u hypermesh --no-pager -n 20
-journalctl -u trustchain --no-pager -n 20
+journalctl -u blockmatrix --no-pager -n 20
+journalctl -u trustchain-stoq --no-pager -n 20
 ```
 
 ## Port Reference
@@ -251,13 +253,14 @@ journalctl -u trustchain --no-pager -n 20
 | Port | Protocol | Service | Exposure |
 |------|----------|---------|----------|
 | 8443 | HTTP/3 (QUIC) | Gateway | Public — clearnet entry point |
-| 8444 | STOQ | TrustChain | Internal — certificate operations |
+| 8444 | HTTP/3 (QUIC) | TrustChain CA | Internal — the gateway's certificate backend |
+| 8445 | STOQ | TrustChain CA | Internal — node-to-node certificate operations |
 | 9292 | STOQ | BlockMatrix | Internal — blockchain and asset operations |
 | 9294 | STOQ | Caesar | Internal — EVP packet routing |
 | 9295 | STOQ | Catalog | Internal — package registry |
 | 9296 | STOQ | NGauge | Internal — analytics and metrics |
 
-All internal ports use STOQ (QUIC-based transport with eBPF acceleration). Only port 8443 should be exposed to the public internet. Internal ports communicate over IPv6.
+The internal ports other than 8444 use STOQ (QUIC-based transport; eBPF acceleration is optional and not usable yet, see stoq/crate-status.toml). Only port 8443 should be exposed to the public internet. Internal ports communicate over IPv6.
 
 ## Firewall Configuration
 
