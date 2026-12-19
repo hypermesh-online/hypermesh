@@ -1,6 +1,6 @@
 # Substrate (`base`) — Implementation Contract
 
-> Canonical architecture: **`papers/SUBSTRATE.md`** (the authority). This document is
+> Canonical architecture: **`../papers/SUBSTRATE.md`** (the authority). This document is
 > the engineer-facing contract: trait shapes, the adapter registry, the address
 > mapping, and the exact STOQ integration targets. Where the two differ, the
 > whitepaper wins.
@@ -8,12 +8,14 @@
 ## What this crate is
 
 The **Substrate** is the network layer beneath the kernel. It produces the address,
-interface, and reachability that STOQ today assumes already exist. Requirements:
-**R15** (sovereign self-assigned addressing) and **R16** (link-sovereign interface
-management), `papers/HYPERMESH.md` §3.
+interface, and reachability that STOQ today assumes already exist. Requirement:
+**R16** (link-sovereign interface management), `../papers/HYPERMESH.md` §3. R15 (sovereign
+self-assigned addressing) was withdrawn (`../CLAUDE.md`, R15); the address derivation below is
+implemented behavior, not a requirement.
 
-**Current state: scaffold.** Traits and types are stable and compile; backend bodies
-are `todo!()` (real backend) or return `SubstrateError::Unsupported` (stubs).
+**Current state: partly implemented.** Address derivation, the sysfs backend and
+interface selection are implemented; the netlink backend is implemented but feature-gated
+off; `radio_mesh` and `windows` return `SubstrateError::Unsupported`.
 
 ## Layering (hard rule)
 
@@ -53,42 +55,45 @@ backend that satisfies a predicate (`src/adapters/mod.rs`).
 
 ```
   bits   0..32   fd48:4d00          fixed ULA prefix (HYPERMESH_PREFIX, R1)
-  bits  32..64   <subnet>           SUBNET_DEVICE_SCOPE = 0 when unjoined
-  bits  64..128  node_id[24..32]    low 8 bytes of the 32-byte NodeId digest
+  bits  32..80   cell x, y, z       three big-endian i16 from derive_cell(node_id)
+  bits  80..124  fingerprint        first 44 bits of BLAKE3("hypermesh-node-address-v1" || node_id)
+  bits 124..128  shard index        0 (whole node)
 ```
 
-`derive_address(node_id, subnet) -> Ipv6Addr` and
-`verify_address(addr, node_id, subnet) -> bool`. Pure functions of the FALCON public
-key (via `NodeId::from_public_key`), so independently verifiable. **Bodies are
-`todo!()` until Phase 1** — the mapping is the stable contract.
+`derive_cell(node_id: &str) -> (i16, i16, i16)` and
+`derive_address(node_id: &str) -> Ipv6Addr`, built with `hypermesh_lib::AssetAddress::new`.
+Pure functions of the node id (`NodeId = BLAKE3(falcon_pubkey)`, passed as hex), so any
+peer can recompute them; there is no separate `verify_address` function and no subnet
+field. Both are implemented and unit-tested.
 
 ## Adapters (`src/adapters/`)
 
 | Module | Capabilities | Status |
 |---|---|---|
-| `rtnetlink_linux` (feature `rtnetlink-backend`) | all (netlink) | bodies `todo!()`, Phase 1/2 |
-| `sysfs_fallback` | enumerate + carrier (read-only) | bodies `todo!()`, Phase 2 |
+| `rtnetlink_linux` (feature `rtnetlink-backend`) | enumerate, carrier, assign_address, watch | implemented; `detect_reachability` returns `Unsupported`; off by default |
+| `sysfs_fallback` | enumerate + carrier (read-only) | implemented; `assign_address` and `detect_reachability` return `Unsupported` |
 | `radio_mesh` | none (Substrate.c R&D) | stub, `Unsupported` |
 | `windows` | none (future) | stub, `Unsupported` |
 
 `SubstrateAdapterRegistry::with_defaults()` registers them most-capable-first;
 `select(predicate)` / `enumerator()` / `address_assigner()` pick a backend.
 
-## STOQ integration targets (Phase 1 — NOT changed in scaffold)
+## STOQ integration targets (interface selection wired; address and reachability not)
 
 | STOQ location | After |
 |---|---|
-| `stoq/src/transport/config.rs:109` `bind_address` | `Substrate::local_address(node_id)` |
-| `stoq/src/transport/config.rs:169` `public_ipv6` | `Substrate::reachability()` |
-| `stoq/src/transport/config.rs:159` `ebpf_interface` | `Substrate::active_interface()` |
-| `stoq/src/transport/manager/constructors.rs:36-47` `detect_outbound_interface()` | replaced by `Substrate::active_interface()` |
+| `stoq/src/transport/config.rs:109` `bind_address` | `Substrate::local_address(node_id)` (not wired) |
+| `stoq/src/transport/config.rs:187` `public_ipv6` | `Substrate::reachability()` (not wired) |
+| `stoq/src/transport/config.rs:175` `interface` | `Substrate::active_interface()` (wired; used unless `ebpf_interface`, `config.rs:165`, is set) |
+| `stoq/src/transport/manager/kernel_acceleration.rs:27` `detect_outbound_interface()` | kept as the fallback when no interface is injected |
 
-Wiring happens at the node binary (`blockmatrix/src/bin/node/`), which constructs the
-Substrate and passes resolved values into `TransportConfig`.
+Wiring happens at the node binary (`blockmatrix/src/bin/node/commands/node_transport.rs`),
+which constructs the Substrate and passes the selected interface name into
+`TransportConfig.interface` when the STOQ listener is not bound to loopback.
 
 ## Features
 
-- `default = []` — scaffold builds with no netlink deps on any platform.
+- `default = []` — the default build has no netlink deps on any platform.
 - `rtnetlink-backend` — compiles `rtnetlink_linux`, pulls `rtnetlink` +
   `netlink-packet-route`. **Before enabling in Phase 1: verify musl-buildability**
   (deploy target builds musl static-pie — `core/CLAUDE.md`).
@@ -96,7 +101,7 @@ Substrate and passes resolved values into `TransportConfig`.
 ## Build / verify
 
 ```
-cargo build -p base                          # scaffold, default features
+cargo build -p base                          # default features
 cargo build -p base --features rtnetlink-backend
 cargo tree -p base | grep -E 'stoq|trustchain|blockmatrix'   # must be empty
 ```

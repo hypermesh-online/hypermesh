@@ -1,33 +1,33 @@
 # BlockMatrix Development Context
 
-## Status: Alpha (~40-50% complete)
+## Status: Alpha
 
-See README.md for current feature list and test counts.
+Feature status lives in `crate-status.toml` (generated into `scripts/output/status.ts`); see README.md for the feature overview and test counts.
 
 ## Core Innovation: Block-MATRIX Topology
 
-Each node is a cell in a 3D geospatial matrix (x,y,z). Tensor operations drive routing, resource allocation, and shard placement.
+Each node is a cell in a 3D geospatial matrix (x,y,z). Shard placement uses measured QUIC round-trip time and matrix octants across connected peers (`network/placement.rs`; the PoS eligibility check currently admits every peer, `distribution/pos_validator.rs:266`); tensor math answers topology queries (`topology.path`, `topology.routing_cost`).
 
 ### What's Implemented
 - Matrix coordinate system (4 distance metrics, neighbor finding)
-- Tensor operations (Vector3D, Matrix3x3, A* pathfinding)
-- Every-node blockchain (independent chain from boot, no network required)
+- Tensor operations (Vector3D, routing vectors, interpolated hop paths)
+- Sovereign asset chains & BlockMatrix index (`node ≡ asset ≡ index`: assets have blockchains, nodes maintain indices)
 - Geospatial integration (GPS-to-matrix, clustering, load balancing)
-- Matrix persistence (WAL, snapshots, recovery)
-- Asset adapters (CPU, GPU, Memory, Storage, Network, Container)
-- Asset pipeline: Compress (Brotli) -> Encrypt (Kyber-1024 KEM) -> Shard (Reed-Solomon 10+4) -> Distribute (tensor)
+- Matrix persistence (WAL, recovery; snapshots are not on a live path)
+- Asset adapters (CPU, GPU, Memory, Storage, Network, Container) -- only tests construct them (`HyperMeshSystem::new`, `src/lib.rs:53`); boot registers hardware through `assess_hardware_assets`
+- Asset pipeline: Compress (Brotli) -> Encrypt (Kyber-1024 KEM, Private assets only) -> Shard (Reed-Solomon scaled by size, 4+2 under 1 MB to 80+32) -> Distribute (octant placement across connected peers; the eligibility check admits every peer)
 - Instruction-based retrieval (send shard maps, not data)
-- IPv6 asset addressing (AssetAddress, TransferEngine)
-- NAT-like remote proxy system
-- Privacy-aware resource allocation
+- IPv6 asset addressing (AssetAddress, TransferEngine) -- `TransferEngine` has no caller outside its tests
+- NAT-like remote proxy system -- `RemoteProxyManager` is never constructed
+- Privacy-aware resource allocation -- `PrivacyManager` is never constructed (`src/assets/mod.rs:31`)
 - Network sync (SyncManager, ReflectorPool)
 - Cross-scope routing (Device <-> Network via gateway)
-- Shard rebalancing on node join/leave
-- CLI (CommandExecutor with topology/node/asset commands)
+- Shard rebalancing on node join/leave -- `RebalanceManager` is constructed only by its tests
+- CLI: the `hypermesh` binary (`src/bin/node/`); the library `cli::CommandExecutor` (topology/node/asset commands) has no caller outside its module
 - Cross-platform OS abstraction (Linux/Windows/macOS/BSD)
 - IPC daemon (JSON-RPC 2.0 over Unix sockets, handler dispatch, DaemonState)
 - TOML config system (load/save/merge, CLI overrides, dotpath get/set)
-- Domain-as-network (register domain → Network blockchain, hierarchical DNS, invitation tokens)
+- Domain-as-network (hierarchical DNS, invitation tokens) -- `domain.register` creates and joins no network chain (`src/ipc/handlers/domain.rs:58`) and `domain.join` ignores its invitation (`:164`)
 - Dashboard manifest (dashboard.toml parse/validate, scope-aware access, scaffold)
 
 ## Architectural Truths
@@ -50,15 +50,13 @@ Each node is a cell in a 3D geospatial matrix (x,y,z). Tensor operations drive r
 | `transfer/` | IPv6 asset addressing, TransferEngine |
 | `proof_of_state/` | PoS orchestration (re-exports from TrustChain) |
 | `distribution/` | PoS validator integration, redistribution |
-| `retrieval/` | Instruction-based shard reconstruction |
 | `persistence/` | WAL, snapshots, matrix state recovery |
 | `network/` | Blockchain integration, membership |
 | `dns/` | DNS registration, domain-as-network, hierarchy, invitations |
 | `gateway/` | Cross-scope bridge (Device <-> Network) |
-| `privacy/` | Privacy mode switching, tier enforcement |
 | `cli/` | Command executor, output formatting |
 | `os_integration/` | Cross-platform abstraction |
 | `container/` | Basic process isolation, cluster management |
 | `ipc/` | JSON-RPC 2.0 daemon, Unix socket IPC, config system (NO HTTP — removed) |
-| `api/` | STOQ API bridge (ipc_bridge.rs) — exposes IPC handlers over STOQ |
+| `api/` | STOQ API bridge (ipc_bridge.rs) — `register_ipc_bridge` has no caller, so IPC handlers are not exposed over STOQ |
 | `dashboard/` | Dashboard manifest, default HTML, scaffold generator |
