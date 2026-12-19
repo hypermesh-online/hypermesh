@@ -2,47 +2,45 @@
 
 Dashboard for monitoring and managing the HyperMesh ecosystem. Built with React, TypeScript, and Vite.
 
-**Status**: In Development (44% complete) | 272 files | ~43,300 lines | 11 tests
+**Status**: In Development (0 of 65 tracked features working) | 199 files | ~27,200 lines | 7 test files
 
 ## Tech Stack
 
-- **Framework**: React 18 + TypeScript
+- **Framework**: React 19 + TypeScript
 - **Build**: Vite
 - **Routing**: React Router
 - **Styling**: Tailwind CSS v4
 - **Components**: Radix UI primitives, Lucide React icons
 - **Data**: TanStack React Query
-- **Charts**: Custom SVG-based visualizations (Line, Bar, Pie, Area, Gauge, Sparkline, Topology, Network)
+- **Charts**: Custom SVG-based visualizations (Line, Bar, Pie, Area, Gauge, Sparkline); no page renders them yet
 - **Testing**: Vitest (unit) + Playwright (E2E)
-- **Documentation**: Storybook (5 stories)
+- **Documentation**: Storybook (25 story files; the `@storybook/react-vite` framework named in `.storybook/main.ts` is not in `package.json` yet)
 
 ## Features
 
-### Working
+### In Development
+- Accessibility: keyboard navigation, ARIA labels, screen-reader-only text (`LiveRegion` is defined but no page mounts it; no passing accessibility run on this branch)
+- React Router page routing with sidebar navigation (mounted in `App.tsx`; no routing test recorded on this branch)
 - Dashboard home with ecosystem overview
 - Module pages: STOQ, TrustChain, Catalog, Caesar, NGauge, HyperMesh
 - TrustChain management (certificates, security, Proof of State, node config)
-- Asset management views (creation wizard, advanced management)
-- Proxy and NAT address management
+- Asset management views (creation form, advanced management)
 - API status monitoring and performance dashboards
-- Global search across ecosystem modules
-- Accessibility: keyboard navigation, ARIA labels, focus management, high contrast, reduced motion
-- React Router page routing with sidebar navigation
-
-### In Development
+- Header search box (catalog search only)
+- Caesar wallet, transaction and rewards views
+- NGauge analytics pages
+- Native desktop shell (Tauri: Linux/macOS/Windows), see `../desktop/`
+- First-run setup wizard pages (privacy mode, identity, trustnet-test, foundation grant)
 - E2E test suite (Playwright)
 - Component unit tests (Vitest)
-- STOQ native demo (WebAssembly integration)
-- Integration test harness page
+
+The pages above render and call typed hooks, but nothing in this repository answers their `/api/v1/*` requests yet: the Gateway forwards them as HTTP/3 to services that answer none of those paths. Ten components still show hard-coded, generated or fallback figures (TrustChain Overview, Metrics and Network; HyperMesh Resources and Advanced; STOQ overview; NGauge Marketplace).
 
 ### Planned
 - Live STOQ WebSocket data connections
 - Real-time metrics streaming
 - Multi-node cluster topology visualization
-- Caesar wallet and transaction management UI
-- NGauge analytics and reward distribution dashboard
-- Native desktop dashboard (Tauri: Linux/macOS/Windows)
-- First-run onboarding flow (sovereign node setup, network join)
+- Proxy and NAT address management
 
 ## Development
 
@@ -75,7 +73,7 @@ ui/frontend/
     |- components/
     |   |- ui/           # Reusable primitives (Radix-based)
     |   |- modules/      # Feature pages (TrustChain, STOQ, Caesar, etc.)
-    |   '- charts/       # Data visualization components
+    |   '- ui/charts/    # Data visualization components
     |- src/
     |   '- test/         # Unit test files
     |- tests/

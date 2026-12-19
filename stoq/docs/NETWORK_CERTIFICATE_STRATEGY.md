@@ -7,7 +7,7 @@ STOQ now supports network-specific certificate strategies, allowing a single nod
 ## Network Types and Their Trust Models
 
 ### 1. Anonymous Network
-- **No certificates required**: Purely ephemeral sessions
+- **No CA-issued certificate**: an ephemeral self-signed certificate is generated for the QUIC handshake
 - **No identity tracking**: Complete anonymity
 - **No trust validation**: All connections accepted
 - **Use case**: Privacy-first communications, Tor-like anonymity
@@ -24,8 +24,8 @@ let transport = StoqTransport::new_for_network(
 
 ### 2. P2P Network
 - **Self-signed certificates**: Generated locally
-- **Direct peer exchange**: No CA involvement
-- **Manual trust decisions**: User controls peer acceptance
+- **No external CA**: the node acts as its own CA through `local://trustchain`
+- **No peer trust store**: TLS accepts any peer certificate for this strategy; admission is decided above TLS (bilateral handshake)
 - **Use case**: Direct peer-to-peer connections, SSH-like trust model
 
 ```rust
@@ -35,26 +35,22 @@ let transport = StoqTransport::new_for_network(
     NetworkType::P2P,
 ).await?;
 
-// Access P2P strategy for peer management
+// P2PCertificateStrategy is an alias of AuthenticatedCertificateStrategy
 if let NetworkType::P2P = network_type {
     let strategy = P2PCertificateStrategy::new(
+        "local://trustchain".to_string(),
         node_id,
         common_name,
         ipv6_addresses,
-    )?;
-
-    // Add trusted peer
-    strategy.add_trusted_peer("peer1".to_string(), peer_cert).await;
-
-    // List trusted peers
-    let peers = strategy.list_trusted_peers().await;
+        "Private".to_string(),
+    );
 }
 ```
 
 ### 3. Federated Network
 - **Federation gateway managed**: Certificates from specific gateway
 - **Scoped trust**: Trust limited to federation boundary
-- **Federation membership**: Only federation members can connect
+- **Federation membership**: not enforced at TLS in this crate (the client accepts any certificate for this strategy and the server requests none)
 - **Use case**: Enterprise networks, private federations
 
 ```rust
@@ -69,7 +65,7 @@ let transport = StoqTransport::new_for_network(
 
 ### 4. Public Network
 - **Global CA managed**: Certificates from trust.hypermesh.online
-- **Blockchain registration**: Certificates registered on-chain
+- **CT and revocation lookup**: implemented in `TrustChainClient::validate_certificate`; no connection path calls it yet
 - **Full transparency**: Maximum visibility and rewards
 - **Use case**: Public HyperMesh network, CAESAR rewards
 
@@ -162,19 +158,19 @@ let cert_manager = CertificateManager::with_strategy(strategy).await?;
 - All validation bypassed
 
 ### P2P Network
-- Trust decisions stored locally
+- No peer trust store; TLS accepts any peer certificate
 - No automatic trust transitivity
 - User responsible for peer verification
 
 ### Federated Network
-- Trust scoped to federation
-- Gateway controls membership
-- No cross-federation communication
+- Certificates come from the federation gateway CA
+- Membership is not enforced at TLS in this crate
+- Cross-federation separation is not enforced by the certificate strategy
 
 ### Public Network
-- Full blockchain validation
-- Certificate Transparency logs
-- Maximum security and audit trail
+- CT proof and revocation lookup against the CA in `TrustChainClient::validate_certificate`
+- FALCON-1024 signature check on certificate metadata
+- No blockchain validation in this crate; `validate_certificate_chain` has no caller on a connection path
 
 ## Migration Guide
 
@@ -228,7 +224,9 @@ cargo test --test network_strategy_test
 - **Anonymous**: Fastest (no validation overhead)
 - **P2P**: Fast (local validation only)
 - **Federated**: Moderate (gateway validation)
-- **Public**: Slower (blockchain validation)
+- **Public**: Slower (CA round trip for CT and revocation)
+
+No measurements are recorded; the ordering follows the work each strategy does.
 
 ## Future Enhancements
 
