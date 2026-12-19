@@ -2,7 +2,7 @@
 
 HTTP/3 + STOQ gateway for `*.hypermesh.online`, serving as the clearnet entry point and inter-network bridge for the HyperMesh ecosystem.
 
-**Status**: 100% Complete (alpha) | 24 files | ~7,000 lines | 155 tests
+**Status**: alpha, 4 of 49 tracked features working (8%) | 28 files | ~10,800 lines | 285 tests
 
 ## Four Roles
 
@@ -25,38 +25,39 @@ HTTP/3 + STOQ gateway for `*.hypermesh.online`, serving as the clearnet entry po
     +-----v-----------------------v-----+
     |            Gateway                 |
     |                                    |
-    |  Router -> Auth -> Rate Limiter    |
-    |  -> Load Balancer -> Backend       |
+    |  Router -> Circuit Breaker         |
+    |  -> Http3Proxy (retry) -> Backend  |
     |                                    |
     |  ScopeRouter (Device <-> Network)  |
     |  FederationBridge (cross-network)  |
     +------------------------------------+
 ```
 
-Dual-listener: HTTP/3 on port 8443 + STOQ on port 8444 via `tokio::select`.
+HTTP/3 listens on port 8443. An optional STOQ accept loop (port 8444 by default, left off in `config/gateway.toml`) runs in its own task and currently only logs each connection. `ScopeRouter` and `FederationBridge` are library modules that the binary does not call yet.
 
-## 20 Modules
+## 25 Modules
 
-`auth`, `bootstrap`, `config`, `domain_router`, `error`, `federation`, `gateway_mode`, `health`, `inbound`, `load_balancer`, `middleware`, `outbound`, `pool`, `proxy`, `rate_limiter`, `router`, `scope_bridge_proxy`, `scope_router`, `stoq_bridge`, `stoq_listener`, `tls`
+`bootstrap`, `config`, `dashboard_server`, `doh`, `domain_router`, `error`, `federation`, `gateway_mode`, `health`, `inbound`, `load_balancer`, `middleware`, `onboarding`, `outbound`, `pool`, `proxy`, `rate_limiter`, `remote_proxy`, `router`, `scope_bridge_proxy`, `scope_router`, `sse_ngauge`, `stoq_bridge`, `stoq_listener`, `tls`
 
 ## Key Features
 
+The gateway binary currently uses the resilience stack and path routing below and loads its certificate from files. `TlsProvider`, SNI routing (`DomainRouter`), rate limiting, load balancing, cross-scope routing and federation are library modules with tests that `main.rs` does not call; `crate-status.toml` lists the state of each, including an open defect in request forwarding.
+
 ### TLS
-- `TlsProvider` supports three certificate sources: File (PEM/DER), TrustChain (FALCON-1024), SelfSigned (rcgen)
+- `TlsProvider` supports three certificate sources: File (PEM/DER), TrustChain (currently falls back to a self-signed certificate), SelfSigned (rcgen)
 - Multi-domain SNI routing for `*.hypermesh.online` wildcard
 
 ### Authentication
-- PoS authentication and session management
-- Bootstrap token flow (HTTP/3 to STOQ transition)
-- `AuthResult`: Authenticated | BootstrapRequired | Rejected | Anonymous
+- Optional bilateral PoS handshake on the STOQ listener (`StoqAuthMode::FullStoqPos`); the default `HttpProxy` mode accepts connections without one
+- `BootstrapHandler` issues and validates single-use bootstrap tokens (library only: no route calls it)
 
 ### Cross-Scope Routing
 - `ScopeRouter` routes between Device and Network blockchain scopes
-- `ScopeBridge` manages Lock -> Transfer -> Unlock lifecycle for cross-scope asset transfers
+- `ScopeBridgeProxy` tracks cross-scope transfers through Pending -> InProgress -> Completed | Failed
 - `RouteDecision`: Direct | ViaGateway | ViaFederation | Denied
 
 ### Rate Limiting and DDoS Protection
-- Token bucket algorithm: per-IP (100 rps), per-identity (200 burst), global (10K rps)
+- Token bucket algorithm: per-IP (100 rps, 200 burst), per-identity (200 rps, 400 burst), global (10K rps)
 - Payload limit: 10 MB
 - Connection limit: 50 per IP
 
@@ -68,7 +69,7 @@ Dual-listener: HTTP/3 on port 8443 + STOQ on port 8444 via `tokio::select`.
 - Max peers limit, policy gates per trust level
 
 ### Resilience
-- Connection pool with health checks (10 persistent connections per backend)
+- Connection pool (up to 10 pooled connections per backend; a cached connection is reused without a liveness check, so `/health` can report a stopped backend as up)
 - Circuit breaker (opens after 5 failures, 30s cooldown)
 - Automatic retry with exponential backoff (3 attempts)
 - CORS middleware and request ID propagation
@@ -77,10 +78,15 @@ Dual-listener: HTTP/3 on port 8443 + STOQ on port 8444 via `tokio::select`.
 
 | Domain/Path | Backend |
 |-------------|---------|
-| `trust.hypermesh.online` | TrustChain |
-| `caesar.hypermesh.online` | Caesar |
-| `catalog.hypermesh.online` | Catalog |
+| `/api/v1/trustchain` | TrustChain |
+| `/api/v1/blockmatrix`, `/api/v1/hypermesh`, `/api/v1/stoq` | BlockMatrix |
+| `/api/v1/caesar` | Caesar |
+| `/api/v1/catalog` | Catalog |
+| `/api/v1/ngauge` | NGauge |
+| `/`, `/index.html`, `/dashboard*` | Gateway internal (onboarding page) |
 | `/health` | Gateway internal |
+
+The binary routes by path prefix only; `DomainRouter` (routing by SNI or Host) is not wired in.
 
 ## Quick Start
 
@@ -90,16 +96,16 @@ cargo test -p gateway
 ```
 
 ## Recent Changes
-- **STOQ bridge wired into main.rs**: Dual HTTP/3 + STOQ listener active in production binary
-- **Real PoS authentication**: WireSignedProof FALCON-1024 signature verification
-- **TOML config loader**: Configuration file support with environment variable overrides
+- **STOQ bridge wired into main.rs**: optional STOQ accept loop next to HTTP/3 (connections are accepted and logged; nothing is forwarded yet)
+- **Real PoS authentication**: bilateral PoS handshake on the STOQ listener in `full-stoq-pos` mode, using the node's FALCON-1024 identity
+- **TOML config loader**: `--config <file>` reads a TOML file; without it, environment variables override the built-in defaults
 
 ## Configuration
 
-- `GatewayMode`: Bootstrap | InboundProxy | OutboundProxy | InterNetwork
-- `CertificateSource`: File | TrustChain | SelfSigned
-- Outbound proxy with allowlist filtering
-- Privacy-mode-aware forwarding (Anonymous/Private/Public)
+- `GatewayMode`: Bootstrap | InboundProxy | OutboundProxy | InterNetwork (library type; not a `GatewayConfig` field)
+- `CertificateSource`: File | TrustChain | SelfSigned (used by `TlsProvider`; `GatewayConfig` takes `cert_path` and `key_path`)
+- Outbound proxy allowlist rules (`OutboundRule`; library only: `OutboundProxy` checks requests but forwards nothing)
+- Privacy-mode-aware route decisions (`ScopeRouter` denies cross-scope routing in Anonymous mode)
 
 ## License
 

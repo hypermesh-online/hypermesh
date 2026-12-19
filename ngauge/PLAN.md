@@ -11,7 +11,7 @@
 
 ## Scope and current gap
 
-Sources: README.md §Architecture/Modules; crate-status.toml:33–35. Fetched bytes need current servability and phantom-provider protection; universal disk persistence is not approved. Original provider rehash mismatch has a bounded RED reproduction; corrected invariant failure and actual-original trial evidence are described above, not real-network outage proof.
+Sources: README.md §Architecture/Modules; crate-status.toml:25–27. Fetched bytes need current servability and phantom-provider protection; universal disk persistence is not approved. Original provider rehash mismatch has a bounded RED reproduction; corrected invariant failure and actual-original trial evidence are described above, not real-network outage proof.
 
 ## Next proposed sprint
 

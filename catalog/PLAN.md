@@ -11,7 +11,7 @@
 
 ## Scope and current gap
 
-Sources: README.md §Architecture/Integration; crate-status.toml:50–52. Deployable Catalog–BlockMatrix registry seam is not established by documentation.
+Sources: README.md §Architecture/Integration; crate-status.toml:55. Deployable Catalog–BlockMatrix registry seam is not established by documentation.
 
 ## Next proposed sprint
 

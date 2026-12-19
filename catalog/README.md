@@ -2,19 +2,19 @@
 
 Asset package registry and template library for the HyperMesh ecosystem. Catalog is a package manager -- it manages asset definitions, versioning, distribution, and discovery. It is not a marketplace, not a VM, and does not execute code locally.
 
-**Status**: 100% Complete (alpha) | 78 files | ~27,900 lines | 52 tests
+**Status**: Alpha, 1 of 37 tracked features working | 103 files | ~35,000 lines | 373 tests
 
-**Network Address**: `catalog.hypermesh.online` (via TrustChain DNS)
+**Network Address**: `catalog.hypermesh.online` is not deployed: TrustChain's zone table maps it to the documentation address `2001:db8:9::1`, and `catalog-server` binds `[::1]:9295` by default
 
 ## What Catalog Does
 
-- **Package Management**: Publish, install, search, version, and resolve dependencies for asset packages
-- **Template Generation**: Create new asset packages from built-in templates
-- **Distribution**: Content-addressed storage (DHT) with STOQ transport and P2P sharing
-- **Security**: TrustChain FALCON-1024 certificate lifecycle, binary publisher authentication (pass/fail, no reputation scoring)
-- **Validation**: Proof of State validation for packages, syntax validation (Julia/Lua/WASM -- validation only, not execution)
+- **Package Management**: Register, search, version, and resolve dependencies for typedefs (`CatalogRegistry`); package publish and install through the `Catalog` facade are stubs (publish stores nothing, install always errors)
+- **Template Generation**: Create new asset packages from the one built-in template (`lua-script`)
+- **Distribution**: BLAKE3 content addressing and a local DHT (routing table, value store); DHT requests go out over STOQ, but the receiving side stores nothing and returns empty results, so P2P sharing is local-only
+- **Security**: FALCON-1024 package signing, certificate expiry checks only (unparseable certificates pass, no revocation or chain check, locally generated self-signed CA root), binary publisher authentication (pass/fail, no reputation scoring) that passes any fingerprint not revoked in memory
+- **Validation**: Structural Proof of State check on typedef registration, and a static asset scanner (size limits, BLAKE3 hash, metadata completeness, WASM magic bytes); no syntax validator is implemented
 - **Rewards**: Caesar contribution rewards via `CatalogRewardAdapter` and `ContributionTracker` (30% publications, 30% references, 25% validation, 15% maintenance)
-- **Discovery**: Typedef registry with browsing, multi-factor search scoring, and featured listings
+- **Discovery**: Typedef registry with browsing and multi-factor search scoring
 - **Hashing**: BLAKE3 content hashing throughout
 
 ## What Catalog Does Not Do
@@ -33,15 +33,15 @@ catalog.hypermesh.online
     |- Templates        (built-in asset templates, generation framework)
     |- Security         (TrustChain certs, binary publisher auth, PoS validation)
     |- Asset SDK        (clean public API facade for package operations)
-    |- Asset Handlers   (Blockchain, Dns, Dataset, Template handlers)
+    |- Asset Handlers   (Dataset, Library, Template, VirtualMachine handlers)
     |- Sharing          (peer-to-peer package sharing, discovery, synchronization)
     |- Rewards          (Caesar integration, contribution tracking)
-    '- STOQ API         (CatalogStoqApi: browse/search/package/publisher/stats/health)
+    '- STOQ API         (CatalogStoqApi: browse/search/package/publisher/stats/health/type.publish/type.lookup)
 ```
 
 ### Execution Delegation
 
-Catalog packages assets with metadata and resource requirements. Actual execution happens on remote HyperMesh nodes, with resources allocated through BlockMatrix Asset Adapters (CPU/GPU/Memory/Storage).
+Catalog packages assets with metadata and resource requirements. Execution is meant to happen on remote HyperMesh nodes, with resources allocated through BlockMatrix Asset Adapters (CPU/GPU/Memory/Storage); today `execute_asset` only records a local execution context marked Running, and nothing is sent to a remote node.
 
 ## Quick Start
 
@@ -55,18 +55,20 @@ cargo test -p catalog
 
 ## STOQ API
 
-`CatalogStoqApi` binds on `[::1]:9295` with 6 handlers:
+`CatalogStoqApi` binds on `[::1]:9295` by default (`catalog-server --bind`) with 8 handlers. `catalog-server` starts without a registry, so the data handlers return empty lists, NotFound or `Registry not configured`:
 - `browse` -- browse available packages
 - `search` -- multi-factor search with scoring
 - `package` -- get package details
 - `publisher` -- publisher information
 - `stats` -- registry statistics
 - `health` -- service health check
+- `type.publish` -- register a typedef
+- `type.lookup` -- look up a typedef by name or hash
 
 ## Integration
 
 - **STOQ**: Transport for all distribution and API traffic
-- **TrustChain**: Certificate-based authentication, FALCON-1024 signing for publishers
+- **TrustChain**: the canonical `KeyRotationEntry` for the KeyRotation payload; publisher certificates and FALCON-1024 signing live in catalog's own `security` module, which does not call TrustChain
 - **BlockMatrix**: Asset system integration, resource mapping for execution delegation
 - **Caesar**: Contribution reward distribution for publishers and validators
 
