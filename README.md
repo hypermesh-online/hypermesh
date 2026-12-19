@@ -2,7 +2,7 @@
 
 A sovereign distributed computing platform with post-quantum cryptography, Block-MATRIX topology, and bilateral Proof of State authentication.
 
-**12 workspace crates** (+ UI) | **1,035 Rust files** | **361,784 lines** | **4,553 tests** | **0 compiler errors**
+**13 workspace crates** (+ UI, desktop and mobile shells) | **994 Rust source files** | **334,827 lines of Rust** | **4,762 test functions** (counted, not a pass result; 32 failed in the recorded run at `15f1dabc`, PLAN.md) | **159 of 810 tracked features working**
 
 ---
 
@@ -11,47 +11,25 @@ A sovereign distributed computing platform with post-quantum cryptography, Block
 ```bash
 # Build (requires Rust + clang + lld)
 git clone https://github.com/hypermesh-online/hypermesh.git
-cd hypermesh/core
+cd hypermesh
 cargo build --release --target x86_64-unknown-linux-musl -p blockmatrix --bin hypermesh
 
-# Run — joins the public test network via trust.hypermesh.online
+# Run — dials the public bootstrap node trust.hypermesh.online
 ./target/x86_64-unknown-linux-musl/release/hypermesh \
   --name yourname \
-  --privacy public \
   --network-id trustnet-test \
   --stoq-port 9292 \
   --bootstrap "[::ffff:35.208.78.211]:9292" \
-  connect public --foreground
+  connect public
 ```
 
-Your node creates its own blockchain, assesses hardware, generates a FALCON-1024 identity, connects via STOQ/QUIC, and completes a bilateral Proof of State handshake — no external dependencies required.
+The privacy mode is the `connect` argument (`public` by default) and overrides `--privacy`. Your node initializes its local BlockMatrix index, assesses hardware, registers its sovereign FALCON-1024 identity asset chain, connects via STOQ/QUIC, and attempts a bilateral Proof of State handshake with the bootstrap peer. If the OS hardware interface is unavailable, the genesis proof is built from fixed fallback values (`blockmatrix/src/bin/node/hardware.rs:66`). The public bootstrap node has not been verified reachable since 2026-11-09; see [Project Status](#project-status).
 
 ## What You Can Do
 
 ```bash
-# Store a file (Compress → Encrypt → Shard → Distribute)
+# Store a file (compress, encrypt in Private mode, shard, place on connected peers)
 hypermesh store myfile.pdf
-
-# Share with a peer by name
-hypermesh share send abc123 --with alice
-
-# Check your inbox for shared files
-hypermesh share inbox
-
-# Accept a shared file
-hypermesh share accept inv-001
-
-# Fetch a shared file
-hypermesh fetch abc123 -o downloaded.pdf
-
-# Send an encrypted message
-hypermesh message send --to alice "Hey, check out the file I shared"
-
-# Read your messages
-hypermesh message inbox
-
-# Register a DNS name
-hypermesh dns register myname ::1
 
 # Resolve a peer
 hypermesh dns resolve alice
@@ -62,6 +40,14 @@ hypermesh ping alice
 # View node status
 hypermesh status
 ```
+
+Not yet working against a running daemon:
+
+- `hypermesh fetch <asset-id> -o <file>`: the daemon registers no `fetch` method, and the standalone reader looks for shard maps in `~/.hypermesh/shard_maps` while the daemon writes them under its data directory, so a file stored through the daemon cannot be fetched back.
+- `hypermesh share send <asset-id> --with <peer>`: the CLI never sends the recipient's Kyber-1024 public key, which the daemon's `share.send` requires, so every send is rejected (`blockmatrix/src/bin/node/dispatch.rs:615`, `blockmatrix/src/ipc/handlers/share.rs:171`). `share inbox` and `share accept` run, but no invite can arrive while sending fails.
+- `hypermesh message send|inbox|history|read`: the daemon's message handlers are stubs: send reports a message as created without encrypting or sending it, inbox and history return empty, and read returns not found (`blockmatrix/src/ipc/handlers/message.rs`).
+- `hypermesh dns register <name> --addr <ipv6>`: the daemon registers no `dns.register` method.
+- `hypermesh caesar|trustchain|ngauge|catalog`: 6 of the 20 actions reach a method the daemon registers (caesar `balance`, `transactions`, `rewards`; ngauge `capacity`, `traffic`; catalog `search`).
 
 ## Build Prerequisites
 
@@ -74,7 +60,7 @@ Requires **clang + lld** (not gcc). Configured in `.cargo/config.toml`.
 | lld | LLVM linker (`-fuse-ld=lld`) |
 | pkg-config | Native dependency discovery |
 
-**Not required**: gcc, openssl/libssl (all crypto is pure Rust), cmake, Docker.
+**Not required**: gcc, openssl/libssl, cmake, Docker. The post-quantum crates (`pqcrypto-falcon`, `pqcrypto-kyber`) and `ring` compile their bundled C with clang.
 
 <details>
 <summary>Install commands by platform</summary>
@@ -100,20 +86,21 @@ For musl static builds (deployment): `rustup target add x86_64-unknown-linux-mus
 | Crate | Description |
 |-------|-------------|
 | [hypermesh-lib](lib/) | Shared canonical types — single source of truth for all crates |
-| [stoq](stoq/) | QUIC/IPv6 transport with eBPF acceleration, post-quantum key exchange |
-| [hypermesh-ebpf](hypermesh-ebpf/) | Kernel-level XDP + AF_XDP zero-copy packet processing |
-| [trustchain](trustchain/) | FALCON-1024 CA, threshold Shamir SSS, federation, OCSP/CRL |
+| [base](base/) | Sovereign addressing and link/carrier management beneath the kernel |
+| [stoq](stoq/) | QUIC/IPv6 transport with the Proof of State handshake; eBPF acceleration optional; STOQ sends no binding claim, so with the Step 03 kernel gate attached its handshake is dropped (both guest qualifications FAILED, PLAN.md) |
+| [hypermesh-ebpf](hypermesh-ebpf/) | Kernel-level XDP packet processing; the IPv6/UDP 9292 binding gate and its Rust admission lifecycle are qualified in a guest kernel only and called by nothing in stoq or blockmatrix; AF_XDP path in development |
+| [trustchain](trustchain/) | Certificate authority (X.509 signed with ECDSA via rcgen), DNS, FALCON-1024 identity and proof signing; threshold signing, federation and OCSP/CRL propagation in development |
 | [blockmatrix](blockmatrix/) | Block-MATRIX node — topology, assets, pipeline, blockchain, IPC daemon |
-| [catalog](catalog/) | Asset type registry with DHT, type publishing, STOQ API |
-| [caesar](caesar/) | Gold-denominated Ephemeral Value Protocol |
+| [catalog](catalog/) | Asset type registry: types, DHT and STOQ API handlers are built; `catalog-server` runs with no registry attached |
+| [caesar](caesar/) | Gold-denominated Ephemeral Value Protocol: types and CLI live; mint, route and settle run only in tests |
 | [caesar-sdk](caesar-sdk/) | UPI adapter traits for Caesar payment rails |
-
-> Banking provider integrations (Stripe/Plaid/Square) are not yet live; the caesar-sdk UPI adapter trait is the integration point.
-| [gateway](gateway/) | HTTP/3 + STOQ gateway, DNS-over-HTTPS, domain routing |
-| [ngauge](ngauge/) | Analytics, capacity metrics, routing intelligence, marketplace |
+| [gateway](gateway/) | HTTP/3 gateway: router, onboarding page and `/health`; DNS-over-HTTPS, domain routing, rate limiting and load balancing are library code the binary does not call |
+| [ngauge](ngauge/) | Reed-Solomon sharding for the store path, DMS placement decisions, metrics ingestion; analytics and marketplace not on a live path |
 | [hypermesh-sdk](hypermesh-sdk/) | Typed Rust SDK for daemon IPC API |
 | [hypermesh-ffi](hypermesh-ffi/) | C FFI bindings for cross-language integration |
-| [ui](ui/) | React 19 dashboard — 55 connected components, zero mock data |
+| [ui](ui/) | React 19 dashboard: components call `/api/v1/*`, which nothing in this checkout answers end to end (see `ui/crate-status.toml`) |
+
+> Banking provider integrations (Stripe/Plaid/Square) are not yet live; the caesar-sdk UPI adapter trait is the integration point.
 
 Language SDKs: [TypeScript](sdk/typescript/) | [Python](sdk/python/) | [Go](sdk/go/) | [C#](sdk/csharp/) | [C++](sdk/cpp/)
 
@@ -121,20 +108,20 @@ Language SDKs: [TypeScript](sdk/typescript/) | [Python](sdk/python/) | [Go](sdk/
 
 **Proof of State** — Every asset requires four proofs: PoSpace (WHERE), PoStake (WHO), PoWork (WHAT), PoTime (WHEN). Bilateral verification — no voting, no quorum, no leader election. Something's either authentic or it isn't.
 
-**Block-MATRIX Topology** — Each node is a cell in a 3D geospatial matrix (x,y,z). Tensor operations drive routing, shard placement, and resource allocation.
+**Block-MATRIX Topology** — Each node is a cell in a 3D geospatial matrix (x,y,z). Shard placement takes the connected peers and places shards by measured QUIC round-trip time with an octant optimizer (`blockmatrix/src/network/placement.rs`); the PoS eligibility check currently admits every peer, `blockmatrix/src/distribution/pos_validator.rs:266`. The routing-vector functions in `matrix/tensor` serve the `topology.path` and `topology.routing_cost` IPC methods.
 
-**Every Node = Own Blockchain** — Starts on boot with a unique genesis block. No network required. Network participation is optional (Device scope = local, Network scope = synced).
+**Assets Have Blockchains, Nodes Have Indices (`node ≡ asset ≡ index`)** — Every asset owns its sovereign provenance hash chain (`AssetLineage`). Nodes do not run shared ledgers; nodes maintain local BlockMatrix indices (`AssetChainIndex` / `ReceivedAssetStore`) that cache, validate (Bilateral Proof of State), and sign asset entries. No global consensus, no spine grafting.
 
 **Privacy Model** — Two independent dimensions:
 - **PrivacyMode** (transport): Anonymous | Private | Public
-- **BlockchainScope** (state): Device | Network
+- **BlockchainScope** (state): Device (local indexing) | Network (peer-presented asset distribution)
 - Any combination is valid. Device + Anonymous = fully isolated. Network + Public = open ledger.
 
-**Asset Pipeline** — Compress → Encrypt → Shard → Distribute:
-- Compression: Zstd (large/binary), Brotli (small text), auto-skip (video/audio)
-- Encryption: Kyber-1024 KEM → BLAKE3-HKDF per-segment → AES-256-GCM
-- Sharding: Reed-Solomon adaptive erasure coding
-- Segment-oriented: supports torrent, streaming, and random-access byte range
+**Asset Pipeline** — Compress → Encrypt → Shard → place, on the daemon's store path (`AssetPipeline`):
+- Compression: Brotli
+- Encryption: Kyber-1024 KEM → AES-256-GCM over the whole compressed blob, for Private assets only. Public and Anonymous assets are stored as cleartext content-addressed shards, protected by BLAKE3 integrity and PoS-gated fetch
+- Sharding: Reed-Solomon, parameters scaled by size (4+2 under 1 MB, up to 80+32 at 10 GB and above)
+- A segment-oriented streaming pipeline (Zstd auto-detection, per-segment HKDF keys, streaming and byte-range reads) is built and tested but not on the store path
 
 **Torrent-Model Propagation** — Blocks propagate to content-interested peers only:
 - Device scope: no propagation
@@ -146,25 +133,26 @@ Language SDKs: [TypeScript](sdk/typescript/) | [Python](sdk/python/) | [Go](sdk/
 | Algorithm | Purpose |
 |-----------|---------|
 | FALCON-1024 | Signing (identity, handshake, share invites, messages) |
-| Kyber-1024 | Encryption (assets, messages, key wrapping) |
-| X25519MLKEM768 | QUIC key exchange (hybrid post-quantum) |
+| Kyber-1024 | Encryption (Private assets, messages, key wrapping) |
+| X25519MLKEM768 | Planned hybrid QUIC key exchange. Not configured: STOQ and the gateway install the rustls `ring` provider, which negotiates classical ECDHE |
 | BLAKE3 | All content hashing |
+| ECDSA P-256 (not post-quantum) | X.509 certificate signatures from the TrustChain CA (rcgen) |
 
 ### P2P File Sharing
 
-Files are encrypted with Kyber-1024, sharded with Reed-Solomon, and distributed across the mesh. Share invitations are FALCON-1024 signed envelopes containing the shard map + a Kyber-wrapped decryption key — only the intended recipient can decrypt.
+Files are sharded with Reed-Solomon and placed on peers; in Private mode they are encrypted with Kyber-1024 first. Share invitations are FALCON-1024 signed envelopes containing the shard map and, for an encrypted asset, a Kyber-wrapped decryption key — only the intended recipient can decrypt. Shards and blocks over 64 KB do not cross STOQ yet: stream `receive` and `read_msg` cap a message at 64 KB (`stoq/src/transport/connection.rs:429,455`), so only small files transfer between nodes today. The share path is not yet usable end to end: the CLI omits the recipient's Kyber key, the receiving node never checks the invite signature, and the inbox is not reloaded after a restart.
 
 ### Private Messaging
 
-Messages are Kyber-1024 encrypted for the recipient, FALCON-1024 signed by the sender, and registered as blockchain assets. Threading via `reply_to`. All through CLI (`hypermesh message`) or the web dashboard.
+The `DirectMessage` type carries a Kyber-1024 encrypted body, a FALCON-1024 signature and threading via `reply_to`, and is covered by tests. It is not yet on a live path: the daemon's `message.*` handlers are stubs, and no shipped code sends the direct-message wire tag, so there is no peer-to-peer message delivery yet.
 
 ### Distributed CA
 
-TrustChain CA with Shamir Secret Sharing (3-of-5 threshold) for FALCON-1024 key splitting. Federation peers hold key shares. CRL/OCSP propagation across federated CAs.
+TrustChain issues X.509 certificates signed with ECDSA through rcgen (`trustchain/src/ca/trustchain_ca.rs:634`). Shamir secret sharing (3-of-5) for splitting a FALCON-1024 key, federation key-share storage, and CRL/OCSP propagation across federated CAs are built and unit-tested, but the shipped daemon sets its federation manager and threshold coordinator to `None`, so certificate requests are always self-signed.
 
 ### Intelligence Loop
 
-ngauge monitors network health and feeds back into routing:
+ngauge is wired to monitor network health and feed back into routing, but the loop is starved: MetricsReporter frames do not deserialize into `ngauge::MetricsFrame` (hex `NodeId` against `[u8; 32]`, audit W2-31), so ingestion receives nothing and routing weights stay neutral. The wiring:
 - MetricsReporter → ngauge ingestion (every 30s)
 - SwarmDemandTracker → SwarmAnalytics (every 10s)
 - RoutingIntelligence → PropagationWeights (every 15s)
@@ -193,46 +181,55 @@ sudo systemctl enable --now blockmatrix
 
 ### trust.hypermesh.online
 
-The public bootstrap node at `35.208.78.211:9292` (GCP, Debian 12). Runs as a reflector with `--network-id trustnet-test`.
+The public bootstrap node at `35.208.78.211:9292` (GCP, Debian 12), recorded as a reflector with `--network-id trustnet-test`. Not verified since 2026-11-09: health probes on port 8443 timed out, and the GCP project and instance behind the address are not established. Requalifying it needs signed artifact identity, independent health and rollback evidence ([PLAN.md](PLAN.md)).
 
 ---
 
 ## Project Status
 
-> Source of truth: each crate's `crate-status.toml`. Auto-synced via `./scripts/sync-status.sh`.
+> Source of truth: each crate's `crate-status.toml`, generated into `scripts/output/status.ts` by `./scripts/sync-status.sh`. As of 2026-12-18 (scripts/output/status.ts at 02c7e53b), 159 of 810 tracked features are working, all at component level: no integrated or deployed evidence is recorded (PLAN.md); the rest are in development or planned. The public status board reads the generated file from the `main` branch.
 
 ### What Works
 
-- **P2P file sharing** with post-quantum encrypted invitations
-- **Private messaging** (Kyber encrypted, FALCON signed, threaded)
-- **Streaming asset pipeline** (segment-oriented, torrent/streaming/random-access)
-- **Torrent-model block propagation** (content-interested peers only)
-- **Intelligence loop** (ngauge → routing weights → replication triggers)
-- **Cross-network asset transfers** (blockchain lock/register/release entries)
-- **Threshold CA** (Shamir SSS for FALCON-1024 key splitting)
-- **Distributed CA** (federation key shares, CRL/OCSP propagation)
-- **Identity distribution** (key rotation via blockchain, split-brain detection)
-- **Browser namespace** (DNS-over-HTTPS, Host→DNS resolution, dynamic certs)
-- **Catalog type publishing** (Message, Invitation, Document types with JSON Schema)
-- **Web dashboard** (55 connected components, zero mock data, all real IPC hooks)
-- **Network sync** (block propagation, gossip, cross-genesis, E2E verified on trust.hypermesh.online)
-- **5 language SDKs** (TypeScript, Python, Go, C#, C++) + C FFI bindings
+Evidence level is component unless stated. Items the status record keeps in development are listed under In Development.
+
+- **Node bootstrap**: genesis with a FALCON-1024 identity asset chain, durable block persistence (fail-closed write-through), authenticated per-asset lineage with local indices
+- **Local asset store**: `hypermesh store` compresses, encrypts Private assets and erasure-codes them; a local reconstruction of 36,000 identical bytes from 4 data and 2 parity shards is recorded ([PLAN.md](PLAN.md)); not reproduced on this branch (PLAN.md). The IPC store handler is in development (blockmatrix/crate-status.toml)
+- **STOQ over QUIC/IPv6** with the bilateral FALCON-1024 Proof of State handshake and peer-session isolation; `hypermesh ping` measures the handshake round trip. Open: the signature is not yet bound to the QUIC session, and replay controls are an open gate. On this branch the Step 03 kernel gate drops this handshake when attached; STOQ sends no binding claim (PLAN.md).
+- **Proof of State types** consolidated in hypermesh-lib and FALCON-signed `WireSignedProof` envelopes
+- **TrustChain certificate issuance** (X.509, ECDSA via rcgen) with persistent revocation storage
+- **Dashboards as chain assets**: IPC `dashboard.deploy` and `dashboard.list`
+
+### In Development
+
+- **Single-guest STOQ/XDP demonstration**: recorded 2026-11-20 ([docs/demos/stoq-xdp](docs/demos/stoq-xdp/README.md)); not reproduced on this branch. tools/demo_gate/stoq_guest/run.sh FAILED (deadline has elapsed, no stage reached) and the Aya qualification FAILED at the handshake, because the Step 03 kernel gate drops STOQ's claimless handshake (PLAN.md)
+- **Gateway**: the HTTP/3 listener, `/health` and the onboarding page are wired into the binary; no recorded test starts the server (gateway/crate-status.toml), and `/health` always reports status healthy
+- **Private offline installer** (`scripts/install/hypermesh-install.sh`), reproduced on Linux x86_64 GNU without starting a node; recorded 2026-11-19, not reproduced on this branch (root crate-status.toml: in development)
+- **PoS magnitude guard** (`scripts/check-no-pos-magnitude.sh`): passes when run by hand; no workflow runs it (root crate-status.toml)
+- **Asset transfer between two installations**: one asset resolved through network-scoped Catalog, authorized with contextual four-proof PoS and reconstructed byte-identical over STOQ between two independently installed IPv6 nodes. This is the next demonstration gate ([PLAN.md](PLAN.md))
+- **Contextual authorization**: the authenticated authority producer from Catalog creator and delegation binding; the S2.2 scoped-grant and replay-table slices (947d9882, 7f504cb3, 6c52870d, 4e9d0d3b, 93a8b53a, d316f73d, b3a1e0cf) are merged on this branch; nothing outside tests constructs the authority or the replay table (PLAN.md Step 02)
+- **Network sync between installations**: recorded working earlier in 2026, not reproduced since
+- **File sharing and messaging**: built and tested in process; the CLI and daemon paths do not work end to end yet (see [What You Can Do](#what-you-can-do))
+- **STOQ**: messages over 64 KB, eBPF/AF_XDP acceleration, the hybrid post-quantum key exchange
+- **Catalog registry service, Caesar settlement, cross-network transfers, TrustChain federation and threshold signing**: built and unit-tested, not called by the shipped binaries
+- **UI and language SDK data path**: the gateway cannot forward `/api/v1/*` requests yet
+- **Public alpha** at trust.hypermesh.online: unverified since 2026-11-09
+- **CI**: red at `012e30bd`; the port-collision and Clippy fixes are merged on this branch (47698752, 888d0503); no CI run on this branch is recorded, so CI is not shown green
 
 ### Remaining Work
 
-- CI/CD pipelines
-- ARM cross-compilation (aarch64-unknown-linux-musl)
-- Docker image + install script
-- Storybook stories + Vitest unit tests for UI
 - Multi-node E2E integration test suite
 - Production security audit
+- Reproducible locked builds (`Cargo.lock` is not tracked; CI uses a moving stable toolchain)
+- Verified online installation: published release artifacts for each target, with a manifest
+- UI unit tests (two Vitest files today; 25 Storybook stories exist)
 
 ---
 
 ## Contributing
 
 - Files < 500 lines, functions < 50 lines, nesting < 3 levels
-- No `.unwrap()` or `panic!()` in production code (enforced by pre-commit hook)
+- No `.unwrap()` or `panic!()` in production code (checked by the local pre-commit hook, which is not tracked; see CONTRIBUTING.md)
 - All shared types go in `hypermesh-lib` — no duplicate type definitions
 - IPv6-only networking throughout
 - BLAKE3 for all hashing (no SHA-256 except X.509 fingerprints)
