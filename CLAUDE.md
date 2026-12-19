@@ -2,9 +2,9 @@
 
 ## Hard Protocol Requirements
 
-**Canonical source**: `papers/HYPERMESH.md` Section 3 (Protocol Requirements), R1-R14.
+**Canonical source**: `HYPERMESH.md` Section 3 (Protocol Requirements), R1-R16, in the separate `papers` repository (checked out beside this one at `../papers/`; `core/papers/` holds only `CAES-NGauge.md`).
 
-**RULE**: Whenever the user says "this is a hard requirement" (or equivalent), check if it's already in `papers/HYPERMESH.md` Section 3. If not, add it as the next R-number. Keep requirements concrete and testable. Update this section's summary when requirements change.
+**RULE**: Whenever the user says "this is a hard requirement" (or equivalent), check if it's already in `../papers/HYPERMESH.md` Section 3. If not, add it as the next R-number. Keep requirements concrete and testable. Update this section's summary when requirements change.
 
 **Current requirements (R1-R16)**:
 - **R1** Sovereign genesis with asset instantiation — hardware assessed (not self-reported) as IPv6-addressed assets with Proof of State
@@ -26,11 +26,11 @@
 
 ---
 
-## 🎯 **Current Status: Alpha — Single-Node Services + Network Sync MVP**
+## 🎯 **Current Status: Alpha — Single-Node Services, Network Paths Unverified**
 
-**Development Status**: ⚡ **ALPHA** - Services run individually, network sync MVP working (block propagation + gossip over QUIC)
-**Repository Status**: ✅ **MONOREPO** - 12 crates in core workspace, 6 services deployed to trust.hypermesh.online
-**Implementation Status**: ⚡ **~60-70% COMPLETE** - PoS is real (FALCON-1024 WireSignedProof), two-node E2E sync works, DNS local + daemon IPC, certs self-signed (bootstrap phase)
+**Development Status**: ⚡ **ALPHA** - Services run individually. Network sync between installations was recorded working earlier in 2026 and has not been reproduced since; no integrated or deployed evidence is recorded on this branch (PLAN.md, 2026-12-17). The 2026-11-20 single-guest STOQ/QUIC echo is not reproduced here: both STOQ guest qualifications FAILED because the Step 03 kernel gate drops STOQ's claimless handshake. The local 36,000-byte reconstruction from 4 data + 2 parity shards is an earlier record, also not reproduced here
+**Repository Status**: ✅ **MONOREPO** - 13 crates in the core workspace plus `ui/`, `desktop/` and `mobile/`; the public alpha at trust.hypermesh.online is unverified since 2026-11-09 (health probes timed out, GCP project and instance binding not established)
+**Implementation Status**: ⚡ Per-crate feature status lives in each `crate-status.toml` and is generated into `scripts/output/status.ts` (see "Crate Status Tracking" below). PoS signing is real (FALCON-1024 WireSignedProof); contextual authorization, two-installation asset transfer and public alpha are open gates. CI is not shown green: the 012e30bd failures are fixed in code on this branch (47698752, 888d0503) but no CI run on it is recorded
 
 ---
 
@@ -38,20 +38,25 @@
 
 ### **GitHub Organization**: [hypermesh-online](https://github.com/hypermesh-online)
 
+Working / total tracked features per `crate-status.toml` (2026-12-18, scripts/output/status.ts at 02c7e53b, component-level evidence only; regenerate with `./scripts/sync-status.sh`):
+
 | Component | Repository | Status | Critical Gap |
 |-----------|------------|--------|--------------|
-| **BlockMatrix** | `/blockmatrix` | ⚡ **~75%** | Network sync MVP working (block propagation + gossip), e2e two-node over QUIC |
-| **Caesar** | `/caesar` | ⚡ **77% (24/31)** | Single-node only, no multi-node packet routing |
-| **Caesar-SDK** | `/caesar-sdk` | ⚡ **71% (5/7)** | Trait definitions complete, no external adapters |
-| **Catalog** | `/catalog` | ✅ **100% (16/16)** | DHT, STOQ transport, TrustChain security, P2P sharing, PoS validation, STOQ API |
-| **NGauge** | `/ngauge` | ⚡ **~80%** | Streaming, routing intel, marketplace complete; eBPF-to-ngauge pipeline wired |
-| **Gateway** | `/gateway` | ✅ **100% (20/20)** | Complete: dual-listener, PoS auth, federation, rate limiting, 194 tests |
-| **Hypermesh-eBPF** | `/hypermesh-ebpf` | ✅ **100%** | Complete: XDP, AF_XDP zero-copy, policy sync, FALCON-1024 verification |
-| **Lib** | `/lib` | ✅ **92% (25/27)** | Types correct, but state proof types exercised with fake data |
-| **STOQ** | `/stoq` | ✅ **100% (29/29)** | Adaptive tiers, multi-path QUIC, reflector pool, PoS line-rate, 176 tests |
-| **TrustChain** | `/trustchain` | ⚡ **~95%** | BinaryAuthenticator, FALCON-1024 signing, threshold crypto, federation, OCSP/CRL |
-| **HyperMesh SDK** | `/hypermesh-sdk` | ⚡ **100% (9/9)** | Alpha — no domain/dashboard/config API yet |
-| **UI** | `/ui` | ⚠️ **32% (9/28)** | Components render, no real backend data connections |
+| **BlockMatrix** | `/blockmatrix` | ⚡ **34% (75/219)** | Two-installation sync not reproduced since early 2026; transfers, messaging and sharing not end to end; 64 KB STOQ message cap |
+| **Caesar** | `/caesar` | ⚡ **8% (3/39)** | Shipped binary only reads protocol state; mint, route and settle run only in tests; transmission-only bridge unfinished |
+| **Caesar-SDK** | `/caesar-sdk` | ⚡ **0% (0/7)** | No adapter implemented outside the SDK except Catalog's EgressAdapter |
+| **Catalog** | `/catalog` | ⚡ **3% (1/37)** | `catalog-server` runs with no registry attached; nothing in the daemon calls Catalog |
+| **NGauge** | `/ngauge` | ⚡ **24% (7/29)** | Metrics feed into BlockMatrix starved (W2-31); analytics and marketplace unreachable; reconstruction pads when the last data shard is missing |
+| **Gateway** | `/gateway` | ⚡ **8% (4/49)** | Backend forwarding panics (`proxy.rs:47`); SNI, rate limiting, load balancing and federation not wired into the binary |
+| **Hypermesh-eBPF** | `/hypermesh-ebpf` | ⚡ **3% (1/31)** | AF_XDP redirect never fires, not zero-copy; two disconnected orchestrators; optional at runtime; the Step 03/04 kernel binding gate and admission lifecycle (guest-qualified only) are called by nothing in stoq or blockmatrix |
+| **Lib** | `/lib` | ⚡ **41% (17/41)** | Several canonical types have no consumer outside lib |
+| **STOQ** | `/stoq` | ⚡ **24% (12/51)** | Ring provider (no X25519MLKEM768); PoS gate, extensions, adaptive tiers and multipath not called on a live path; sends no binding claim, so the 9292 gate drops its handshake (both guest qualifications FAILED) |
+| **TrustChain** | `/trustchain` | ⚡ **24% (17/72)** | X.509 is ECDSA; federation, threshold signing, CT and CRL/OCSP propagation not called by the daemon |
+| **HyperMesh SDK** | `/hypermesh-sdk` | ⚡ **0% (0/13)** | Sends IPC method names the daemon does not register |
+| **HyperMesh FFI** | `/hypermesh-ffi` | ⚡ **19% (7/36)** | 42 daemon-IPC wrappers mostly call unregistered methods |
+| **Base** | `/base` | ⚡ **25% (3/12)** | Address derivation called only by the substrate |
+| **UI** | `/ui` | ⚠️ **0% (0/65)** | No `/api/v1/*` request is answered end to end in this checkout |
+| **Desktop / Mobile** | `/desktop`, `/mobile` | ⚠️ **0% (0/25) / 0% (0/31)** | Shells exist; daemon status and session paths incomplete |
 
 ### Critical Architectural Note: Block-MATRIX Topology
 All components operate within a Block-MATRIX network where each node is a cell in a geospatial matrix (x,y,z coordinates). This enables:
@@ -60,7 +65,7 @@ All components operate within a Block-MATRIX network where each node is a cell i
 - **Matrix-Aware Coordination**: Intelligent shard distribution based on topology
 - **Network Independence**: Local blockchain runs regardless of network connectivity
 
-**CURRENT STATE**: Device scope blockchain + Network sync MVP (block propagation + gossip over QUIC, ~60-70% implemented)
+**CURRENT STATE**: Per-asset chains (`AssetLineage`) with local node indices (`AssetChainIndex`, `ReceivedAssetStore`); block propagation and gossip over QUIC exist in code, but sync between two installations has not been reproduced since early 2026. Shard placement uses measured QUIC round-trip time across connected peers, not tensor operations (`blockmatrix/src/network/placement.rs`; the PoS eligibility check currently admits every peer)
 **TARGET STATE**: Device + Network blockchain scopes (see "Blockchain Architecture" section below)
 
 ### **Repository Sync Commands**
@@ -76,8 +81,8 @@ scripts/deploy/deploy-all.sh              # One-command deployment
 ## 🔧 **Critical Gaps (Next Priority)**
 
 ### **1. Network Scope Blockchain Implementation**
-- ⚡ Network scope sync (reflector/swarm mode) — MVP working (block propagation 5s poll, gossip 15s fanout=3, cross-genesis insertion)
-- ✅ Gateway architecture for Device-to-Network bridging (implemented in `/gateway/`)
+- ⚡ Network scope sync (reflector/swarm mode) — MVP recorded earlier in 2026 (block propagation 5s poll, gossip 15s fanout=3, cross-genesis insertion), not reproduced between two installations since
+- ⚡ Gateway architecture for Device-to-Network bridging (ScopeRouter and the federation bridge exist in `/gateway/` but the binary does not call them)
 - ⚡ Cross-network asset transfers — infrastructure present (ScopeBridge, TAG_TRANSFER, Lock/Registration/Release block entries), Lock→Transfer→Unlock lifecycle not e2e integrated
 - ⚡ Reflector pooling for Network chain synchronization — SyncManager + ReflectorPool + SyncDispatcher implemented
 
@@ -88,13 +93,13 @@ scripts/deploy/deploy-all.sh              # One-command deployment
 - ✅ Byzantine fault tolerance code implemented (needs verification)
 
 ### **3. Production Infrastructure**
-- ❌ CI/CD pipelines not configured
+- ⚡ CI configured (six workflows in `.github/workflows/`). At 012e30bd it was red: three `stoq/tests/ebpf_integration.rs` cases failed with EADDRINUSE, 23 hypermesh-ebpf Clippy errors, `blockmatrix/tests/extension_loading_test.rs` compiles against stale APIs. The port-collision fix (47698752) and the Clippy fix (888d0503) are merged on this branch; `extension_loading_test.rs` is unchanged and is still compiled by the all-features Quality Gates job; no CI run on this branch is recorded, so CI is not shown green
 - ⚡ Storage backends implemented, optimization needed
 - ❌ Load balancing and auto-scaling not deployed
-- ⚡ Monitoring eBPF integration implemented in STOQ
+- ⚡ eBPF metrics collection built in hypermesh-ebpf and STOQ; nothing on a shipped path records into it
 
 ### **4. Performance Optimization**
-- ⚡ STOQ transport optimization (current: 2.95 Gbps, target: adaptive tiers)
+- ⚡ STOQ transport optimization (adaptive tiers are built; no shipped caller starts the adaptation loop; stream messages cap at 64 KB)
 - ⚡ Multi-node Proof of State verification testing
 - ⚡ Real-world stress testing and profiling
 - ⚡ Production deployment hardening
@@ -103,55 +108,57 @@ scripts/deploy/deploy-all.sh              # One-command deployment
 
 ## 📋 **Core Architecture (Technical Reference)**
 
-### **Proof of State Four-Proof System (⚡ 80% Implemented)**
-**Location**: `/trustchain/src/proof_of_state/` (primary implementation, re-exported by BlockMatrix)
-**Secondary**: `/blockmatrix/src/proof_of_state/` (BlockMatrix-specific state proof orchestration)
+### **Proof of State Four-Proof System (⚡ signing live; contextual authorization open)**
+**Canonical types**: `/lib/src/proof.rs` and `/lib/src/authz.rs` (S1: the one PoS type set)
+**Generation and crypto**: `/trustchain/src/proof_of_state/` (`StateProofOps` extension trait)
+**Orchestration**: `/blockmatrix/src/proof_of_state/` (BlockMatrix-specific state proof orchestration)
 **Reference**: Original NKrypt patterns adapted for production
 
 **CRITICAL**: Every asset requires ALL FOUR proofs (not split by type):
 - **PoSpace (PoSp)**: WHERE - storage location and physical/network location
-- **PoStake (PoSt)**: WHO - ownership, access rights, and economic stake
+- **PoStake (PoSt)**: WHO - ownership and access rights (authorization, never a magnitude: no stake amount)
 - **PoWork (PoWk)**: WHAT/HOW - computational resources and processing
 - **PoTime (PoTm)**: WHEN - temporal ordering and timestamp validation
 
 **Combined**: Unified "State Proof" answering WHERE/WHO/WHAT/WHEN for every block/asset
 
-### **HyperMesh Asset System (⚡ 75% Implemented)**
+### **HyperMesh Asset System (⚡ partly live)**
 **Location**: `/blockmatrix/src/assets/` (asset management library)
 **Integration**: BlockMatrix (`/blockmatrix/`) orchestration layer
 
 **Universal Requirements**:
 - Everything in BlockMatrix is an Asset (containers, CPU, GPU, RAM, storage, services)
 - ✅ Universal AssetId system with blockchain registration - IMPLEMENTED
-- ✅ AssetAdapter trait for specialized handling - IMPLEMENTED
-- ✅ Remote proxy addressing (NAT-like for memory) - FULLY IMPLEMENTED
+- ⚡ AssetAdapter trait and the six adapters - built and unit-tested; constructed only by tests (`AdapterRegistry::new` has no daemon caller)
+- ⚡ Remote proxy addressing (NAT-like for memory) - built and unit-tested; nothing outside `assets/` uses `assets::proxy`
 
-**Asset Adapter Pattern** (✅ All Implemented):
+**Asset Adapter Pattern** (⚡ built; not on the daemon path):
 ```rust
 // CPU Asset Adapter - PoWk validation, time-based scheduling
-pub struct CpuAssetAdapter; // IMPLEMENTED
+pub struct CpuAssetAdapter;
 
 // GPU Asset Adapter - FALCON-1024 quantum security, NAT-like GPU memory
-pub struct GpuAssetAdapter; // IMPLEMENTED
+pub struct GpuAssetAdapter;
 
 // Memory Asset Adapter - NAT-like memory addressing with proxy translation
-pub struct MemoryAssetAdapter; // FULLY IMPLEMENTED (PoSp proofs, user controls)
+pub struct MemoryAssetAdapter;
 
 // Storage Asset Adapter - Sharding, encryption, PoSp storage commitment
-pub struct StorageAssetAdapter; // IMPLEMENTED (Kyber encryption, content-aware)
+pub struct StorageAssetAdapter;
 
 // Network & Container Adapters - Resource isolation and orchestration
-pub struct NetworkAssetAdapter; // IMPLEMENTED
-pub struct ContainerAssetAdapter; // IMPLEMENTED
+pub struct NetworkAssetAdapter;
+pub struct ContainerAssetAdapter;
 ```
 
-**Asset allocation uses tensor operations on the Block-MATRIX:**
+**Asset allocation on the Block-MATRIX (design target):**
 - CPU/GPU/Memory allocation calculated using matrix position and neighbor capabilities
 - Tensor-based routing for optimal resource placement
 - Geospatial awareness in allocation decisions
+- Today, shard placement uses measured QUIC round-trip time across connected peers (`blockmatrix/src/network/placement.rs`); the PoS eligibility check currently admits every peer, `blockmatrix/src/distribution/pos_validator.rs:266`; no allocation path uses tensor operations or geospatial data
 
-### **Privacy-Aware Resource Allocation (✅ Implemented)**
-**Location**: `/blockmatrix/src/assets/privacy/`
+### **Privacy-Aware Resource Allocation (⚡ built; not on the daemon path)**
+**Location**: `/blockmatrix/src/assets/privacy/` (`PrivacyManager` is never constructed outside tests; what is live is the hypermesh-lib `PrivacyMode` chosen at connect, which selects the transport and gates pipeline encryption)
 
 **Privacy Allocation Types** (Protocol/Asset/Network levels):
 - **Anonymous**: No identity tracking, privacy-first sharing
@@ -172,20 +179,20 @@ pub struct ContainerAssetAdapter; // IMPLEMENTED
 - State proof requirements (which proofs: PoSp/PoSt/PoWk/PoTm)
 - Remote proxy settings (NAT-like addressing preferences)
 
-### **Remote Proxy/NAT System (✅ Implemented)**
+### **Remote Proxy/NAT System (⚡ built; not on the daemon path)**
 **Location**: `/blockmatrix/src/assets/proxy/` (NAT translation and routing)
 
-**Implementation Status**:
-- ✅ **NAT-like addressing for memory/resources** - FULLY IMPLEMENTED
-- ✅ Global proxy addresses (IPv6-like addressing for BlockMatrix ecosystem)
-- ✅ Trust-based proxy selection using PoSt (Proof of Stake) validation
-- ✅ Federated trust integration with TrustChain certificate hierarchy
-- ✅ Sharded data access through encrypted/sharded pools
-- ✅ User-configurable privacy-aware proxy selection and routing
+**Implementation Status** (all built and unit-tested; nothing outside `blockmatrix/src/assets/` uses `assets::proxy`):
+- ⚡ **NAT-like addressing for memory/resources**
+- ⚡ Global proxy addresses (IPv6-like addressing for BlockMatrix ecosystem)
+- ⚡ Proxy selection gated by PoStake authorization (identity, never a magnitude)
+- ⚡ Federated trust integration with TrustChain certificate hierarchy
+- ⚡ Sharded data access through encrypted/sharded pools
+- ⚡ User-configurable privacy-aware proxy selection and routing
 
 **Key Files**:
-- `/blockmatrix/src/assets/adapters/memory.rs` - NAT-like memory addressing (lines 48-96)
-- `/blockmatrix/src/assets/proxy/nat_translation.rs` - Address translation logic
+- `/blockmatrix/src/assets/adapters/memory/` - NAT-like memory addressing (`mod.rs`, `types.rs`)
+- `/blockmatrix/src/assets/proxy/nat_translation/` - Address translation logic (`translation.rs`, `types.rs`)
 - `/blockmatrix/src/assets/proxy/routing.rs` - Proxy forwarding and selection
 
 ## Blockchain Architecture
@@ -194,16 +201,17 @@ pub struct ContainerAssetAdapter; // IMPLEMENTED
 
 **BlockchainScope is binary**: Device (local) | Network (synced). PrivacyMode (Anonymous/Private/Public) handles all participation semantics independently at the transport layer.
 
-#### Current Implementation Status: ~60-70%
+#### Current Implementation Status (per-crate counts in the component table above)
 **What EXISTS today**:
 - ✅ Single blockchain per node (Device scope)
 - ✅ Multi-network participation (Anonymous/Private/Public networks via STOQ)
 - ✅ Real Proof of State validation — WireSignedProof envelope with FALCON-1024 sign/verify
 - ✅ Asset system with blockchain registration
 - ⚡ Network scope sync MVP — block propagation (5s poll), gossip (15s, fanout=3), cross-genesis insertion, E2E two-node over QUIC
-- ✅ Gateway crate implemented (HTTP/3 + STOQ bridge, scope routing, federation, 20/20 features)
+- ⚡ Gateway crate — HTTP/3 listener, router, onboarding page and `/health` run; scope routing, federation, rate limiting, load balancing and SNI are library code the binary never calls, and backend forwarding panics
 - ⚡ Cross-network asset transfers — infrastructure present (ScopeBridge, TAG_TRANSFER, Lock/Registration/Release block entries), Lock→Transfer→Unlock lifecycle not e2e integrated
-- ✅ IPC daemon (JSON-RPC 2.0, Unix socket), DNS-as-asset, domain naming, dashboard SDK
+- ✅ IPC daemon (JSON-RPC 2.0, Unix socket), DNS-as-asset, dashboard deploy/list/info as chain assets (nothing serves deployed bundles yet; the gateway serves only its built-in onboarding page, `gateway/src/router.rs:137-146`)
+- ⚡ Domain naming — domains are recorded as assets; no Network-scope chain is created or joined
 
 **Key File Status**:
 - `/blockmatrix/src/blockchain/` - Blockchain implementation with network sync MVP
@@ -251,7 +259,7 @@ pub struct ContainerAssetAdapter; // IMPLEMENTED
 - Network chain + Private transport = synced group with identity (family, company)
 - Network chain + Public transport = open synced ledger, full transparency
 
-#### Gateway Architecture (IMPLEMENTED — `/gateway/` crate, 100%)
+#### Gateway Architecture (partly implemented — `/gateway/` crate; detail in `gateway/crate-status.toml`)
 
 **trust.hypermesh.online as Network Gateway** (4 roles):
 1. **Clearnet Bootstrap**: HTTP/3 at trust.hypermesh.online for initial STOQ connection info + bootstrap tokens
@@ -259,16 +267,11 @@ pub struct ContainerAssetAdapter; // IMPLEMENTED
 3. **Outbound Proxy**: Bridge HyperMesh resources to non-HyperMesh clearnet endpoints
 4. **Inter-Network Gateway**: Bridge between federated/private/public HyperMesh networks (STOQ-to-STOQ)
 
-**Implementation**:
-- Dual-listener: HTTP/3 (port 8443) + STOQ (port 8444)
-- TLS via TlsProvider (File/TrustChain/SelfSigned certificate sources)
-- PoS authentication + bootstrap token flow
-- Cross-scope routing (Device↔Network) via ScopeRouter
-- Federation bridge with trust levels (Full/Conditional/Untrusted)
-- Rate limiting (token bucket per-IP/identity/global) + DDoS protection
-- Load balancing (RoundRobin/LeastConnections/WeightedRoundRobin/HealthAware)
-- Multi-domain SNI routing (*.hypermesh.online)
-- Privacy-mode-aware forwarding (Anonymous/Private/Public)
+**Implementation** (the binary wires the first three; the rest are library code that `gateway/src/main.rs` never calls):
+- HTTP/3 listener on port 8443; the gateway's own STOQ listener is disabled in the shipped config, which leaves port 8444 to `trustchain-http3`
+- Path-based router with circuit breaker and retry; it serves the built-in onboarding page and `/health`. Forwarding `/api/v1/*` to a backend panics (`gateway/src/proxy.rs:47` inserts the `:method` pseudo-header into an `http::HeaderMap`), and release builds abort on panic
+- `StoqAuthMode` (HttpProxy default, FullStoqPos) with the FALCON-1024 PoS handshake on accept
+- Not wired: TLS via TlsProvider, bootstrap token flow, cross-scope routing via ScopeRouter, federation bridge (Full/Conditional/Untrusted), rate limiting, load balancing, multi-domain SNI routing, privacy-mode-aware forwarding
 
 **Gateway Nodes**:
 - Bridge between Device and Network chains
@@ -347,17 +350,18 @@ DNS names are blockchain assets earning CAESAR rewards.
 - `http3://trust` → TrustChain management  
 - `http3://assets` → HyperMesh asset management
 
-**Domain-as-Network (IMPLEMENTED)**: Domain registration creates Network-scope blockchains. Hierarchical DNS resolution walks parent chains. Invitation tokens use BLAKE3-HMAC.
+**Domain-as-Network (partly implemented)**: Domain registration records the domain as a blockchain asset with a derived `network_id`, but creates and joins no Network-scope chain (`blockmatrix/src/ipc/handlers/domain.rs:58`), and `domain.join` ignores its invitation. Hierarchical DNS resolution (walks parent chains) and BLAKE3-HMAC invitation tokens are built and unit-tested but not on the daemon path.
 
-### **Catalog: Asset Package Manager with Execution Delegation (✅ 100% Complete)**
+### **Catalog: Asset Package Manager with Execution Delegation (⚡ built; server shell only is live)**
+The shipped `catalog-server` builds its app state with no registry attached, and the daemon sets `catalog_registry` to `None`; detail in `catalog/crate-status.toml`.
 **Catalog Architecture**:
-- ✅ **Pure Asset Package Manager**: Manages asset packages (definitions, versioning, distribution)
-- ✅ **Execution Delegation Framework**: Delegates execution to HyperMesh infrastructure (no local VM)
-- ✅ **Asset SDK**: Plugin development and asset creation tools complete
-- ✅ **Syntax Validation**: Julia/Lua/WASM syntax validation (not execution)
-- ✅ **HyperMesh Integration**: Resource allocation through Asset Adapters
+- ⚡ **Pure Asset Package Manager**: Manages asset packages (definitions, versioning, distribution) — built and unit-tested
+- ⚡ **Execution Delegation Framework**: Delegates execution to HyperMesh infrastructure (no local VM) — design; the Asset Adapters it relies on are constructed only by tests
+- ⚡ **Asset SDK**: Plugin development and asset creation tools — built, no shipped caller
+- ❌ **Syntax Validation**: the scripting module was removed (`0e327efd`); no `TypeValidator` implementation exists
+- ⚡ **HyperMesh Integration**: Resource allocation through Asset Adapters — not on a live path
 - ⚡ **State Proof Validation**: Integration in progress
-- ✅ **Network Address**: catalog.hypermesh.online (via TrustChain DNS)
+- ⚡ **Network Address**: catalog.hypermesh.online — the production zone maps the name to a documentation-prefix address (`trustchain/src/dns/production_zones.rs:45`)
 
 **Execution Model**:
 - Catalog packages assets with metadata and resource requirements
@@ -367,12 +371,12 @@ DNS names are blockchain assets earning CAESAR rewards.
 
 ## STOQ: Intelligent Protocol, Not Just Transport
 
-**STOQ is NOT just QUIC wrapper** - it provides protocol-level intelligence:
-- **PoS Token Validation**: Validates Proof of State at protocol layer (not application)
-- **Asset Hash Validation**: Verifies content integrity at protocol layer
-- **Shard Addressing**: Provides matrix positions for shard placement
-- **Privacy Tier Enforcement**: Different behavior for Anonymous vs Public connections
-- **Protocol-Level Routing**: Smart routing decisions based on matrix topology
+**STOQ is NOT just QUIC wrapper** - it is designed for protocol-level intelligence. Today the bilateral PoS handshake and the per-mode certificate strategy are live; the rest is built but not called on the receive path (`stoq/crate-status.toml`):
+- **PoS Token Validation**: Validates Proof of State at protocol layer (not application) — the connection gate is constructed but never called
+- **Asset Hash Validation**: Verifies content integrity at protocol layer — `process_frame` has no caller
+- **Shard Addressing**: Provides matrix positions for shard placement — not used in routing decisions
+- **Privacy Tier Enforcement**: Different behavior for Anonymous vs Public connections — live as the certificate strategy (ephemeral self-signed for Anonymous); client TLS accepts any certificate except under the Public strategy
+- **Protocol-Level Routing**: Smart routing decisions based on matrix topology — not implemented on a live path
 
 ## Network Scope Implementation Roadmap
 
@@ -383,8 +387,8 @@ DNS names are blockchain assets earning CAESAR rewards.
 - Use case: User's devices sharing resources via Private network
 - Use case: Friends/family group via Private network with specific peers
 
-**Files to Create**:
-- `/blockmatrix/src/blockchain_scope.rs` - Device | Network scope abstraction
+**Files** (both exist; no `blockmatrix/src/blockchain_scope.rs` was created):
+- `/lib/src/types.rs` - `BlockchainScope` (Device | Network), the canonical scope type
 - `/blockmatrix/src/gateway/scope_bridge.rs` - Device-to-Network bridging
 
 ### Phase 2: Cross-Network Operations
@@ -449,12 +453,12 @@ DNS names are blockchain assets earning CAESAR rewards.
 
 **Compression → Encryption → Sharding → Distribution**
 
-1. **Compression First**: Zstd/Brotli per-segment compression (auto-detected by content type)
-2. **Encryption Second**: Per-segment AES-256-GCM with BLAKE3-HKDF key derivation from one Kyber-1024 KEM shared secret
-3. **Sharding Third**: Per-segment Reed-Solomon erasure coding (configurable k+m, default 10+4)
-4. **Distribution Fourth**: Tensor-based placement at calculated matrix positions
+1. **Compression First**: Brotli on the store path (the streaming pipeline adds Zstd with content-type auto-detection)
+2. **Encryption Second**: Private assets only: Kyber-1024 KEM then AES-256-GCM over the whole compressed blob on the store path (per-segment BLAKE3-HKDF keys in the streaming pipeline). Public and Anonymous assets are stored as cleartext content-addressed shards (`blockmatrix/src/assets/pipeline/orchestrator.rs:205-220`)
+3. **Sharding Third**: Reed-Solomon erasure coding, parameters scaled by asset size (4+2 under 1 MB, 10+4 under 100 MB, up to 80+32; `lib/src/protocol.rs:80-96`)
+4. **Distribution Fourth**: Placement on connected peers by measured QUIC round-trip time (`blockmatrix/src/network/placement.rs`; the PoS eligibility check currently admits every peer, `blockmatrix/src/distribution/pos_validator.rs:266`); tensor-based placement is the design target
 
-**Implementation Status**: Streaming-first segment-oriented pipeline is complete. Assets are split into fixed-size segments; each segment is independently compressed, encrypted (BLAKE3-HKDF per-segment key from one Kyber-1024 KEM shared secret), and Reed-Solomon sharded. Supports three consumption patterns: torrent (all segments), streaming (async reader/writer with bounded memory per R13), and random-access byte range (fetch only needed segments). Zstd compression with content-type auto-detection (video/audio skipped, text to Brotli, binary to Zstd). Old whole-blob AssetPipeline remains for backward compatibility.
+**Implementation Status**: The daemon's store path runs the whole-blob `AssetPipeline` (`blockmatrix/src/ipc/handlers/store.rs:105`). The streaming-first segment-oriented pipeline (`assets/pipeline/streaming_pipeline.rs`) is built and tested but has no caller on the daemon or CLI path: it splits assets into fixed-size segments, each independently compressed, encrypted (BLAKE3-HKDF per-segment key from one Kyber-1024 KEM shared secret) and Reed-Solomon sharded, and supports torrent, streaming (bounded memory per R13) and random-access byte-range consumption.
 
 **Bucket Deduplication**: Hash buckets mapped to matrix positions prevent duplicate storage while maintaining redundancy through matrix topology.
 
@@ -473,20 +477,21 @@ DNS names are blockchain assets earning CAESAR rewards.
 
 ### **Immediate Priority (Network Hardening + Cross-Network)**
 1. ⚡ **BlockchainScope Abstraction**: Device | Network scope — binary model defined, full routing in progress
-2. ⚡ **Network Sync MVP**: Block propagation (5s poll), gossip (15s, fanout=3), E2E two-node over QUIC — WORKING
+2. ⚡ **Network Sync MVP**: Block propagation (5s poll), gossip (15s, fanout=3) — recorded working earlier in 2026, E2E two-node not reproduced since
 3. **Cross-Network Asset Transfers**: Dual proof-of-state validation across scopes
 4. **Integration Testing**: End-to-end workflow validation across components
 5. **Performance Optimization**: STOQ transport tuning (2.95 Gbps → adaptive tiers)
 6. ✅ **IPC Architecture**: JSON-RPC 2.0 daemon with Unix socket server/client — COMPLETE
-7. ✅ **Domain Naming**: Domain-as-network registration, hierarchy, BLAKE3-HMAC invitations — COMPLETE
-8. ✅ **Dashboard SDK**: Scope-aware dashboard serving, manifest system, default dashboards — COMPLETE
-9. ✅ **PoS Authentication**: WireSignedProof with FALCON-1024 sign/verify — COMPLETE
+7. ⚡ **Domain Naming**: domains are recorded as assets; network creation, hierarchy resolution and invitation checks are not on the daemon path
+8. ⚡ **Dashboard SDK**: manifest system and dashboards as chain assets work; nothing serves deployed bundles yet
+9. ✅ **PoS Authentication**: WireSignedProof with FALCON-1024 sign/verify — COMPLETE (contextual authorization and replay binding remain open)
 10. **Multi-Host Deployment**: Verify E2E sync across trust.hypermesh.online and local nodes
 
 ### **Key Files for Development**
 
 **Network Scope Blockchain (IN PROGRESS)**:
-- `/blockmatrix/src/blockchain_scope.rs` - Device | Network scope abstraction (binary model)
+- `/lib/src/types.rs` - `BlockchainScope` (Device | Network), the canonical scope type (binary model)
+- `/blockmatrix/src/assets/proxy/scope_routing.rs` - scope-aware routing
 - `/blockmatrix/src/gateway/scope_bridge.rs` - Device-to-Network bridging
 
 **Existing Implementation**:
@@ -497,9 +502,9 @@ DNS names are blockchain assets earning CAESAR rewards.
 - `/blockmatrix/src/assets/adapters/` - Asset adapters (CPU/GPU/Memory/Storage/Network/Container)
 - `/blockmatrix/src/assets/proxy/` - Remote proxy/NAT system
 - `/stoq/src/transport/mod.rs` - QUIC transport with eBPF
-- `/trustchain/` - FALCON-1024 CA (production-ready)
+- `/trustchain/` - Certificate authority (alpha): X.509 signed with ECDSA via rcgen; FALCON-1024 for identity and proofs
 - `/catalog/` - Asset package manager (compiles with warnings)
-- `/gateway/` - HTTP/3 + STOQ gateway (100% complete, 20 modules, 194 tests)
+- `/gateway/` - HTTP/3 + STOQ gateway (alpha; see `gateway/crate-status.toml`)
 - `/blockmatrix/src/ipc/` - IPC daemon, client, protocol, config, handler modules
 - `/blockmatrix/src/dashboard/` - Dashboard manifest, default content, scaffold
 - `/blockmatrix/src/dns/domain.rs` - Domain-as-network registration
@@ -515,6 +520,7 @@ DNS names are blockchain assets earning CAESAR rewards.
 - **Deploy key**: `~/.ssh/hypermesh_deploy` → `persist@35.208.78.211` (trust.hypermesh.online)
 - **Deploy script**: `scripts/deploy/deploy-to-gcp.sh trust.hypermesh.online`
 - **GCP project**: `project-f56ebf7e-1ca0-45ca-b92`, zone `us-central1-a`, instance tag `hypermesh-node`
+- **Unverified (PLAN.md, 2026-12-17)**: the host, project, zone and key above are documented, not verified; no binding has been established since 2026-11-09. A node deployed from this branch with `hypermesh_xdp.o` installed would drop inbound STOQ handshakes: `scripts/deploy/deploy-to-gcp.sh` installs the object, `systemd/blockmatrix.service` grants the capabilities, the node enables kernel acceleration on a non-loopback bind, and the gate drops claimless packets at a zero budget. Read from the code, not run.
 - **GCP firewall**: STOQ uses UDP (QUIC), NOT TCP. Must have firewall rule allowing UDP ingress on port 9292 for tag `hypermesh-node`. Rule name: `hypermesh-stoq-udp`. The instance service account lacks compute admin scope — create rules from GCP Console or authenticated local gcloud.
 - **STOQ is UDP-only**: `nc -z` (TCP) will always fail for STOQ ports. Use `nc -zu` for UDP check, but QUIC won't respond to raw UDP probes anyway. The real test is connecting a node.
 - **Old data wipe on block format change**: When the Block struct changes (e.g., adding BlockAssetEntry), old persisted data won't deserialize. Wipe with `rm -rf /var/lib/hypermesh/blockmatrix/node_*` on the remote before starting.
@@ -527,20 +533,20 @@ DNS names are blockchain assets earning CAESAR rewards.
 - ✅ **Node-as-DNS-Provider First**: Self-sufficient bootstrap, no upstream dependency
 - ✅ **DNS-as-Asset**: Requires full Proof of State, blockchain-registered
 - ✅ **STOQ Protocol Intelligence**: PoS validation, shard addressing at protocol layer
-- ✅ **Streaming-first asset pipeline**: Segment-oriented Compress→Encrypt→Shard→Distribute with per-segment HKDF keys, async streaming I/O (process_stream/reconstruct_to_writer for R13 bounded memory), random-access byte range reconstruction, Zstd content-type auto-detection
+- ⚡ **Streaming-first asset pipeline**: Segment-oriented Compress→Encrypt→Shard→Distribute with per-segment HKDF keys, async streaming I/O (process_stream/reconstruct_to_writer for R13 bounded memory), random-access byte range reconstruction, Zstd content-type auto-detection — built and tested; not on the store path
 - ✅ **Instruction-Based Retrieval**: Send maps not files
 - ✅ **Matrix-Aware Coordination**: Tensor operations for resource allocation
 - ✅ Separate protocols (TrustChain, STOQ, Catalog) from BlockMatrix
 - ✅ Everything is a BlockMatrix Asset with remote NAT-like addressing
 - ✅ IPv6-only networking throughout ecosystem
 - ✅ Four-proof Proof of State (PoSpace, PoStake, PoWork, PoTime) for all operations
-- ✅ Quantum-resistant cryptography (FALCON-1024 signing, Kyber-1024 asset encryption, X25519MLKEM768 QUIC key exchange)
+- ⚡ Quantum-resistant cryptography (FALCON-1024 signing and Kyber-1024 asset encryption are live; the X25519MLKEM768 QUIC key exchange is not configured: STOQ and the gateway install the rustls `ring` provider)
 
 **Blockchain Architecture** (Clarified):
-- ✅ **Current State**: Device scope blockchain + Network sync MVP (block propagation + gossip over QUIC)
+- ✅ **Current State**: Per-asset chains with local node indices; block propagation and gossip over QUIC in code, two-installation sync not reproduced since early 2026
 - ✅ **Target State**: Device (local) + Network (synced) dual-scope model
 - ✅ **Layer Separation**: PrivacyMode (transport) ≠ BlockchainScope (state replication)
-- ⚡ **Network Scope Sync**: MVP working — SyncManager, ReflectorPool, SyncDispatcher, E2E two-node verified
+- ⚡ **Network Scope Sync**: MVP recorded earlier in 2026 — SyncManager, ReflectorPool, SyncDispatcher; E2E two-node not reproduced since
 - ⚡ **BlockchainScope Abstraction**: Device | Network — binary model defined, full scope routing in progress
 
 **Privacy Architecture** (Clarified):
@@ -554,22 +560,22 @@ DNS names are blockchain assets earning CAESAR rewards.
 ### **Removed Components & Features**
 - ❌ **Julia Language Support**: REMOVED - Execution delegation replaces local VM need
 - ❌ **Traditional Databases**: REMOVED - All storage is asset-based through BlockMatrix
-- ❌ **RSA Cryptography**: REMOVED - FALCON-1024 for signing, Kyber-1024 for asset encryption, X25519MLKEM768 for QUIC key exchange
-- ❌ **HTTP/REST APIs**: REMOVED - Everything runs through STOQ protocol
+- ❌ **RSA Cryptography**: REMOVED - FALCON-1024 for signing, Kyber-1024 for asset encryption; QUIC key exchange is classical ECDHE until X25519MLKEM768 is configured
+- ❌ **HTTP/REST APIs**: REMOVED from the node - node-to-node traffic runs through STOQ; the gateway and `trustchain-http3-server` still serve HTTP/3 for browsers and SDK clients
 - ❌ **Lua VM Integration**: REMOVED - Remote execution on HyperMesh nodes only
 
-**Current Phase**: Alpha development, ~60-70% implementation complete (340/440 items, 4220 tests)
+**Current Phase**: Alpha development; 159 of 810 tracked features working (2026-12-18, `scripts/output/status.ts` at `02c7e53b`), 4,762 Rust test functions in the 13 workspace crates (counted, not a pass result; 32 tests failed in the recorded run at `15f1dabc`, PLAN.md)
 **Next Milestone**: Harden network sync, cross-network asset transfers, multi-host deployment
 
 **Critical Understanding**:
-- **Current State**: Device scope blockchain + Network sync MVP (block propagation, gossip, cross-genesis insertion over QUIC)
+- **Current State**: Per-asset chains with local node indices; block propagation, gossip and cross-genesis insertion over QUIC exist in code, two-installation sync not reproduced since early 2026
 - **PrivacyMode vs BlockchainScope**: PrivacyMode (Anonymous/Private/Public) is TRANSPORT layer, BlockchainScope (Device/Network) is STATE REPLICATION layer
 - **Layer Independence**: PrivacyMode and BlockchainScope are independent dimensions
 - **Target Architecture**: Nodes run Device chain always + optionally join Network chains via reflector pooling
 - The Block-MATRIX topology IS the trust mechanism - position in matrix determines trust relationships
 - STOQ provides protocol-level intelligence, not just transport
-- Everything runs through STOQ - no HTTP, no traditional networking
-- Matrix operations (tensor math) drive all routing and resource decisions
+- Node-to-node traffic runs through STOQ; HTTP/3 remains only at the gateway and the TrustChain HTTP/3 server
+- Matrix operations (tensor math) are meant to drive routing and resource decisions; today placement uses measured round-trip time, and its PoS eligibility check admits every peer
 
 ---
 
@@ -579,7 +585,7 @@ DNS names are blockchain assets earning CAESAR rewards.
 Each Rust crate has a `crate-status.toml` file that is the **single source of truth** for feature status. A sync script reads these files and generates TypeScript data files for the website.
 
 ### Files
-- `<crate>/crate-status.toml` - Feature status per crate (8 crates)
+- `crate-status.toml` at the root (repository-wide milestones) and in each of 16 project directories: the 13 workspace crates plus `ui/`, `desktop/` and `mobile/` (17 files)
 - `scripts/sync-status.ts` - Reads toml files, counts code metrics, generates output
 - `scripts/sync-status.sh` - Shell wrapper for the sync script
 - `scripts/output/status.ts` - Auto-generated: feature status per crate
@@ -622,10 +628,10 @@ Note: `completion` percentage is auto-computed from `working / total * 100`.
 5. **Run sync**: `./scripts/sync-status.sh` (also runs automatically on git push)
 
 ### Auto-Sync
-A git pre-push hook automatically runs the sync script and amends the commit with updated output files. The website at `../public/` imports these generated files directly.
+The local `.git/hooks/pre-push` hook runs the sync script and warns when the generated output differs from what is committed; it does not amend the commit or block the push, and no tracked script installs it in a new clone. The website (`../public/src/lib/github.ts`) fetches `scripts/output/status.ts` and `scripts/output/stats.ts` from the `main` branch on GitHub at page load, so the status board changes only when regenerated output reaches `main`.
 
 ### Rules
 - **NEVER edit** `scripts/output/status.ts` or `scripts/output/stats.ts` directly
 - **ALWAYS edit** the `crate-status.toml` in the relevant crate directory
-- Keep feature descriptions concise (one line each)
-- Update `completion` percentage when significant progress is made
+- Keep feature descriptions concise (one line each; the sync script reads comments and string escapes, and writes no output if a status file fails to parse)
+- `completion` is computed by the sync script; there is no field to update by hand
