@@ -2,13 +2,13 @@
 
 ## Overview
 
-STOQ's transport and protocol layers implement a sophisticated QUIC-based transport system with quantum-resistant cryptography, PoS token validation, and intelligent protocol extensions. The QUIC tunnel uses X25519MLKEM768 hybrid post-quantum key exchange (via aws-lc-rs + rustls `prefer-post-quantum`), providing quantum-resistant encryption for all connections regardless of certificate type. This document describes the architectural design decisions and error handling patterns.
+STOQ's transport and protocol layers implement a sophisticated QUIC-based transport system with FALCON-1024 signatures, PoS token validation, and intelligent protocol extensions. The QUIC tunnel's key exchange is classical today: every transport constructor installs the rustls `ring` provider, which has no X25519MLKEM768 group. The workspace enables rustls `aws_lc_rs` + `prefer-post-quantum`, but no code selects that provider. This document describes the architectural design decisions and error handling patterns.
 
 ## Error Handling Architecture
 
 ### Typed Error Hierarchy
 
-STOQ uses a structured error type system instead of generic `anyhow::Error` for better debugging and error recovery:
+STOQ defines a structured error type system (`stoq/src/errors.rs`, `stoq/src/error_utils.rs`) for better debugging and error recovery. The transport and protocol code still returns `anyhow::Result`; nothing outside those two files constructs these types yet:
 
 ```rust
 StoqError
@@ -41,15 +41,15 @@ TransportError::StreamError {
 ```rust
 use stoq::error_utils::transport;
 
-// Explicit context
-transport::connection_failed("[::1]:9292", "timeout after 30s")?;
+// Explicit context (the helpers return a StoqError value)
+return Err(transport::connection_failed("[::1]:9292", "timeout after 30s"));
 
 // Builder pattern for complex errors
-TransportErrorBuilder::new()
+return Err(TransportErrorBuilder::new()
     .remote("[::1]:9292")
     .stream_id(42)
     .operation("read")
-    .stream_error("connection reset")?;
+    .stream_error("connection reset"));
 ```
 
 ### Protocol Errors (PoS Validation, Frames, Sharding)
@@ -59,12 +59,12 @@ TransportErrorBuilder::new()
 ```rust
 ProtocolError::ValidationFailed {
     token_id: Vec<u8>,       // Token identifier for debugging
-    errors: Vec<String>,     // ["Invalid PoSpace", "Stake expired"]
+    errors: Vec<String>,     // ["Invalid Proof of Space", "Token has expired"]
 }
 
 ProtocolError::InvalidProof {
     proof_type: ProofType,   // Space | Stake | Work | Time
-    reason: String,          // "insufficient stake amount"
+    reason: String,          // "identity not bound to issuer key"
 }
 ```
 
@@ -92,7 +92,7 @@ ProtocolError::TokenReplayDetected {
 
 ### QUIC Error Translation
 
-STOQ translates QUIC errors into structured types with error codes:
+`From` impls in `errors.rs` translate QUIC errors into structured types with error codes:
 
 ```rust
 quinn::ConnectionError -> TransportError::QuicError {
@@ -114,21 +114,21 @@ quinn::ConnectError -> TransportError::ConnectionFailed {
 
 Every PoS token requires validation of ALL four proofs:
 
-1. **ProofOfSpace (WHERE)**: Storage location, matrix position, capacity
-2. **ProofOfStake (WHO)**: Owner identity, stake amount, duration
-3. **ProofOfWork (WHAT/HOW)**: Computational proof, difficulty target
+1. **ProofOfSpace (WHERE)**: Storage location and matrix position (capacity is descriptive, never a gate)
+2. **ProofOfStake (WHO)**: Authorization: the identity bound to the issuer key (no stake amount)
+3. **ProofOfWork (WHAT/HOW)**: Hash of the work done (no difficulty target)
 4. **ProofOfTime (WHEN)**: Timestamp, sequence ordering, chain continuity
 
 **Validation Pipeline**:
 
 ```rust
 PosTokenValidator::validate_token(&token)
-    ├── Check token expiry (5 minutes max)
-    ├── Validate PoSpace (commitment, matrix position, capacity)
-    ├── Validate PoStake (owner pubkey, amount, duration)
-    ├── Validate PoWork (difficulty, work hash)
-    ├── Validate PoTime (timestamp within 24h, sequence ordering)
-    └── Verify FALCON signature (if TrustChain available)
+    ├── Return the cached result for a known token id
+    ├── Check token expiry (expires_at)
+    ├── Check the four proofs are structurally valid (no magnitude is compared)
+    ├── Check the PoStake identity is bound to the issuer key
+    ├── Check transport bindings (matrix position set, chain continuity past genesis)
+    └── Verify FALCON-1024 signature (TrustChain client if set, otherwise locally)
 ```
 
 **Caching**: 5-minute TTL validation cache prevents redundant validation:
@@ -178,7 +178,7 @@ match frames::StoqFrame::decode(data) {
 
 ### Shard Reassembly
 
-**Location**: `stoq/src/protocol/mod.rs` (StoqProtocolHandler)
+**Location**: `stoq/src/protocol/handler_ops.rs` (StoqProtocolHandler)
 
 **Reassembly State Machine**:
 
@@ -230,18 +230,20 @@ token_cache: Arc<RwLock<HashMap<[u8; 32], Instant>>>
 // Cache cleanup on validation
 cache.retain(|_, timestamp| now - timestamp < 300s);
 
-// Replay detection
+// Replay detection (logged; the token is reported invalid, no typed error is raised)
 if cache.contains_key(&token.hash) {
-    return Err(protocol::token_replay_detected(token.hash));
+    return Ok(false);
 }
 cache.insert(token.hash, now);
 ```
+
+This check runs only from `StoqProtocolHandler::process_frame`, which no receive path calls yet.
 
 ## Connection State Management
 
 ### Connection Pool Architecture
 
-**Location**: `stoq/src/transport/manager.rs`
+**Location**: `stoq/src/transport/manager/` (`mod.rs`, `connections.rs`)
 
 STOQ maintains multiple connection management structures:
 
@@ -250,10 +252,10 @@ STOQ maintains multiple connection management structures:
 3. **Connection Multiplexer**: `DashMap<String, VecDeque<Arc<Connection>>>`
 4. **Adaptive Connections**: `DashMap<String, Arc<AdaptiveConnection>>`
 
-**Health Checking**:
+**Health Checking** (`cleanup_unhealthy_connections`; no background task schedules it, a caller must):
 
 ```
-Background Task (every health_check_interval seconds)
+On each call
     ├── Iterate connection pools
     ├── For each connection:
     │   ├── Check last_used_time
@@ -266,7 +268,7 @@ Background Task (every health_check_interval seconds)
     └── Update pool statistics
 ```
 
-**LRU Eviction**:
+**LRU Eviction** (in `return_to_pool`, which has no caller yet, so the pool stays empty):
 
 ```rust
 // When pool is full (max_connections reached)
@@ -286,7 +288,7 @@ eviction_count += 1;
 
 ### Error Recovery Strategies
 
-**Connection Failures**: Automatic retry with exponential backoff:
+**Connection Failures**: `connect` does not retry; a caller can wrap it with exponential backoff:
 
 ```rust
 const MAX_RETRIES: u32 = 3;
@@ -345,7 +347,6 @@ match StoqFrame::decode(data) {
     Err(e) => {
         // Malformed frame, report but don't crash
         warn!("Frame decode failed: {}", e);
-        metrics.malformed_frames.increment();
         Ok(()) // Continue processing other frames
     }
 }
@@ -364,30 +365,17 @@ match StoqFrame::decode(data) {
 | **Federated** | Network-level | Group-only | Medium | Organization network |
 | **Public** | Full PoS | Full transparency | Maximum | Public HyperMesh node |
 
-**Protocol Integration**:
+**Protocol Integration** (`StoqPosIntegration::validate_connection` in `stoq/src/protocol/pos_integration.rs`; the four network types map onto three `PrivacyMode` presets, and no connection path calls this yet):
 
 ```rust
-match connection.privacy_tier() {
-    PrivacyTier::Anonymous => {
-        // No PoS validation, no logging
-        process_data_anonymously(data)?;
-    }
-    PrivacyTier::PrivateP2P => {
-        // Minimal validation, peer signatures only
-        validate_peer_signature(data)?;
-        process_data_privately(data)?;
-    }
-    PrivacyTier::Federated => {
-        // Network-level validation
-        validate_network_membership(data)?;
-        process_data_with_federation(data)?;
-    }
-    PrivacyTier::Public => {
-        // Full PoS validation required
-        validate_pos_token(&token)?;
-        process_data_publicly(data)?;
-        record_for_rewards(data)?;
-    }
+let privacy = PrivacyMode::from(network_type);
+if privacy == PrivacyMode::ANONYMOUS {
+    // No PoS validation; the connection is registered
+} else if privacy == PrivacyMode::PRIVATE {
+    // P2P and Federated: registered without a PoS token
+} else {
+    // Public: a PoS token is required and must pass
+    // PosTokenValidator::validate_token
 }
 ```
 
@@ -395,7 +383,7 @@ match connection.privacy_tier() {
 
 ### Validation Performance
 
-**Metrics** (from production profiling):
+**Metrics** (no recorded measurement backs these figures):
 - Average validation time: ~50-200 microseconds
 - Cache hit rate: 85-95% (with 5-minute TTL)
 - Frame decode: ~10-50 microseconds (zero-copy)
@@ -404,14 +392,14 @@ match connection.privacy_tier() {
 ### Connection Pool Performance
 
 **Metrics**:
-- Connection reuse rate: >90% (avoiding handshake overhead)
+- Connection reuse rate: 0 today (`return_to_pool` has no caller, so every dial is a fresh handshake)
 - Pool lookup: O(1) via DashMap
 - LRU eviction: O(n) scan when pool full (infrequent)
-- Health check: O(n) every 10 seconds (configurable)
+- Health check: O(n) per call (`health_check_interval` defaults to 10 seconds, but nothing schedules it)
 
 ### Zero-Copy Optimizations
 
-1. **Frame batching**: Reduce syscalls via FrameBatch (max 16 frames)
+1. **Frame batching**: Reduce syscalls via FrameBatch (default 64 frames)
 2. **Varint encoding**: Direct buffer manipulation, no allocations
 3. **Bytes usage**: Reference-counted buffers, no copying
 4. **Memory pool**: Buffer reuse for frequent allocations
@@ -420,7 +408,7 @@ match connection.privacy_tier() {
 
 ### Error Handling Tests
 
-All error paths are tested:
+Error-path tests follow this shape (illustrative; these two functions are not in the tree):
 
 ```rust
 #[test]
@@ -444,7 +432,7 @@ fn test_protocol_validation_errors() {
 
 ### Integration Tests
 
-End-to-end validation of protocol flows:
+End-to-end validation of protocol flows (illustrative; this function is not in the tree):
 
 ```rust
 #[tokio::test]
@@ -512,7 +500,7 @@ When adding new frame types:
 When working with connections:
 
 1. Always check connection health before use
-2. Use connection pool for reuse (avoid handshake overhead)
+2. Return connections with `return_to_pool` if reuse is wanted (nothing does today)
 3. Handle connection closure gracefully (cleanup state)
 4. Log connection lifecycle events for debugging
 5. Update metrics on connection events
@@ -529,11 +517,11 @@ When working with connections:
 
 - QUIC RFC 9000: https://www.rfc-editor.org/rfc/rfc9000.html
 - FALCON Specification: https://falcon-sign.info/
-- STOQ Protocol Design: `/home/persist/repos/projects/web3/CLAUDE.md`
-- Proof of State Architecture: `/lib/src/proof_of_state/`
+- STOQ Protocol Design: `CLAUDE.md` at the repository root
+- Proof of State Architecture: `lib/src/proof.rs`
 
 ---
 
 **Document Version**: 1.0
-**Last Updated**: 2026-01-14
+**Last Updated**: 2026-12-11
 **Author**: Claude Code Agent 3
