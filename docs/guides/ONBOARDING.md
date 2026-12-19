@@ -2,29 +2,24 @@
 
 # Joining the HyperMesh Network
 
-This guide walks you through joining the public HyperMesh mesh network. By the end, your node will be connected to `trust.hypermesh.online`, exchanging blocks and participating in the mesh.
+This guide walks you through joining the public HyperMesh mesh network. By the end, your node will be running and will have tried to connect to the bootstrap node at `trust.hypermesh.online`. That public alpha has not been verified since 2026-11-09: health probes timed out (`reports/alpha-exposure-2026-11-09.md`; see also the [evidence index](../REMEDIATION_EVIDENCE_INDEX.md)), so a successful join is not currently confirmed.
 
 **Time**: ~5 minutes
-**Requirements**: Linux x86_64, Rust toolchain (or download a release binary)
+**Requirements**: Linux x86_64, Rust toolchain (no verified release binary is currently available)
 
 ---
 
 ## 1. Get the Binary
 
-### Option A: Download release (recommended)
+### Option A: Download release (not currently available)
 
-```bash
-# Download the latest static binary (runs on any x86-64 Linux, no dependencies)
-curl -LO https://github.com/hypermesh-online/core/releases/latest/download/hypermesh-linux-x86_64
-chmod +x hypermesh-linux-x86_64
-sudo mv hypermesh-linux-x86_64 /usr/local/bin/hypermesh
-```
+Verified installation from a published release is not available. Observed on 2026-11-19, the latest published tag `v0.1.0-alpha` carries one legacy archive, `hypermesh-v0.1.0-alpha-x86_64-linux.tar.gz`, and no binary checksum manifest; it has no `hypermesh-linux-x86_64` asset. Build from source (Option B). To install a locally built binary, see the [private offline install](INSTALL.md#private-offline-install).
 
 ### Option B: Build from source
 
 ```bash
-git clone https://github.com/hypermesh-online/core.git
-cd core
+git clone https://github.com/hypermesh-online/hypermesh.git
+cd hypermesh
 sudo apt install clang lld pkg-config    # Ubuntu/Debian
 cargo build --release -p blockmatrix
 # Binary at: target/release/hypermesh
@@ -58,15 +53,17 @@ That's it. Your node will:
 6. Start the IPC daemon (other CLI commands talk to the running daemon)
 7. Begin accepting connections from other peers
 
+Steps 4 and 5 need the public alpha to be reachable, which is unverified since 2026-11-09. If the bootstrap node does not answer, the node logs the failure and keeps running locally.
+
 You should see:
 
 ```
-INFO  No persisted state found, initializing fresh node at (0, 0, 0)
+INFO  No persisted state found, initializing fresh node at (<x>, <y>, <z>)
 INFO  Created genesis block: <hash>
-INFO  Registered hardware assets in block #1
+INFO  Registered hardware + identity assets in block #1 (hash: <hash>)
 INFO  Connected to [2600:1900:4001:cf7::]:9292 with adaptive optimization
 INFO  Successfully connected to node <peer_id> at (0,0,0)
-INFO  Node running in Public mode
+INFO  Node running in PrivacyMode { scope: Unbounded, tracked: true } mode
 INFO  IPC server listening
 INFO  Starting to accept incoming connections
 ```
@@ -134,7 +131,7 @@ Register a name for your node on the blockchain:
 hypermesh dns register my-node --addr fd00::1
 ```
 
-This creates a blockchain asset with full Proof of State. The name propagates to connected peers via block sync.
+This creates a blockchain asset with full Proof of State; the block propagates to peers at the next node start. Run it while the daemon is stopped: the running daemon registers no `dns.register` IPC method, so the command returns an RPC error while the node is connected. To name a node at start-up, pass `--name my-node` before `connect`.
 
 ```bash
 # List your registered names
@@ -151,11 +148,14 @@ hypermesh dns resolve my-node
 Store a file through the asset pipeline (Compress -> Encrypt -> Shard -> Distribute):
 
 ```bash
-# Store a file — creates shards and distributes to peers
+# Store a file — creates shards (a running daemon also distributes them to connected peers)
 hypermesh store /path/to/file.txt
 
-# Output: Asset ID and shard map location
-# Stored asset <asset_id> (14 shards, shard map: ~/.blockmatrix/shard_maps/<id>.json)
+# Without a running daemon the log ends with:
+#   Asset <asset_id> stored (6 shards, encrypted=true)
+# and the shard map is ~/.hypermesh/shard_maps/<asset_id>.json
+# With the daemon running the command prints JSON (asset_id, shard_count, ...)
+# and the shard map is <data-dir>/shard_maps/<asset_id>.json
 ```
 
 Fetch it back:
@@ -164,7 +164,9 @@ Fetch it back:
 hypermesh fetch <asset_id> --output /path/to/recovered.txt
 ```
 
-The pipeline uses Kyber-1024 quantum-resistant encryption and Reed-Solomon 10+4 erasure coding. You only need 10 of 14 shards to reconstruct.
+`fetch` reads the shard map from `~/.hypermesh/shard_maps/`, so it reconstructs assets stored without a running daemon. The daemon registers no `fetch` IPC method, and an asset stored through the daemon (shard map under `<data-dir>/shard_maps/`) is not found by this command.
+
+Private-mode assets are encrypted with Kyber-1024; Public and Anonymous assets are stored as cleartext shards. Reed-Solomon parameters scale with asset size: 4+2 below 1 MB, 10+4 from 1 MB up to 100 MB, and larger sets above that. The erasure code needs any `k` of the `k+m` shards (4 of 6, or 10 of 14); `hypermesh fetch` itself stops if a shard listed in the map can be neither read locally nor fetched from a peer.
 
 ---
 
@@ -197,24 +199,23 @@ Each domain creates its own Network-scope blockchain. Sub-domains derive from pa
 
 HyperMesh supports three privacy modes at the transport layer:
 
-| Mode | Flag | Behavior |
+| Mode | `connect` argument | Behavior |
 |------|------|----------|
-| **Private** | `--privacy private` | Localhost only, no network (default) |
-| **Anonymous** | `--privacy anonymous` | Ephemeral certs, untracked connections |
-| **Public** | `--privacy public` | Full mesh participation, discoverable |
+| **Private** | `connect private` | Localhost only, no network unless `--bootstrap` peers are given |
+| **Anonymous** | `connect anonymous` | Ephemeral certs, untracked connections; accepts incoming connections only (bootstrap peers are not dialed) |
+| **Public** | `connect public` (default) | Full mesh participation, discoverable |
 
-Privacy mode controls transport behavior. Your local blockchain runs regardless of mode.
+Privacy mode controls transport behavior. Your local blockchain runs regardless of mode. The mode is the argument to `connect`; it replaces whatever the global `--privacy` flag says, and it defaults to `public`.
 
 ```bash
 # Start in anonymous mode (encrypted but untracked)
-hypermesh --privacy anonymous --bootstrap "[2600:1900:4001:cf7::]:9292" connect
+hypermesh connect anonymous
 
 # Start in private mode (no network, localhost only)
-hypermesh --privacy private connect
-
-# Change privacy mode at runtime
-hypermesh set-privacy public
+hypermesh connect private
 ```
+
+`hypermesh set-privacy <mode>` does not change a running node: the daemon registers no `set_privacy` IPC method, so the command returns an RPC error, and without a daemon the mode it sets is not persisted. Stop the node and start it again with `hypermesh connect <mode>`.
 
 ---
 
@@ -236,25 +237,25 @@ View and modify configuration:
 hypermesh config show
 
 # Get a specific value
-hypermesh config get node.privacy_mode
+hypermesh config get network.stoq_port
 
 # Set a value
-hypermesh config set node.privacy_mode '"public"'
-hypermesh config set node.stoq_port 9300
+hypermesh config set network.bootstrap_nodes '["[2600:1900:4001:cf7::]:9292"]'
+hypermesh config set network.stoq_port 9300
 ```
 
-CLI flags always override config file values.
+The node reads five keys from the file: `node.coord_x/y/z`, `node.data_dir`, `network.stoq_port`, `network.bootstrap_nodes` and `network.reflector`. A CLI flag set to a non-default value overrides the file. The privacy mode is not read from the file: it is the `connect` argument.
 
 ### Matrix coordinates
 
-Position your node in the 3D matrix topology:
+By default the node's matrix cell is derived from its device identity. Override it to join a specific position in the 3D matrix topology:
 
 ```bash
 hypermesh --coord-x 10 --coord-y 20 --coord-z 5 --privacy public \
   --bootstrap "[2600:1900:4001:cf7::]:9292" connect
 ```
 
-Coordinates affect routing — nodes closer in matrix space are preferred for shard distribution and block relay. Use coordinates that reflect your geographic or logical position.
+Coordinates affect routing — nodes closer in matrix space are preferred for shard distribution and block relay. Leave all three at `0` (the default) to keep the derived cell.
 
 ### Custom STOQ port
 
@@ -284,11 +285,11 @@ Reflector nodes join the Network scope blockchain and participate in block sync 
 
 ### JSON output
 
-All commands support `--json` for machine-parseable output:
+`--json` is accepted by every command. `status`, `update` and the service commands (`caesar`, `trustchain`, `n-gauge`, `catalog`, `gateway`, `share`, `message`) use it for machine-parseable output; replies from a running daemon are printed as JSON either way:
 
 ```bash
 hypermesh --json status
-hypermesh --json dns list
+hypermesh --json caesar balance
 ```
 
 ---
@@ -311,7 +312,7 @@ hypermesh dashboard list
 hypermesh dashboard info my-dashboard
 ```
 
-Dashboards serve different content based on scope: `public/` for anonymous visitors, `private/` for authenticated peers, `admin/` for the node owner.
+A dashboard has two scopes: `public` (landing page) and `private` (the full node UI). `list` and `info` need the running daemon. Deploying registers and stores the dashboard on the node; the node no longer serves it over HTTP (see the [Custom Dashboard Guide](CUSTOM_DASHBOARD.md)).
 
 ---
 
@@ -338,8 +339,8 @@ Only expose the STOQ port if you want other nodes to connect to you. Outbound co
 | `hypermesh connect` | Connect to the mesh (starts daemon) |
 | `hypermesh disconnect` | Disconnect from the mesh (stops daemon) |
 | `hypermesh status` | Show node status (blockchain height, connected peers) |
-| `hypermesh set-privacy <mode>` | Change privacy mode at runtime |
-| `hypermesh store <path>` | Store a file as a distributed, encrypted asset |
+| `hypermesh set-privacy <mode>` | Request a privacy mode change (no lasting effect: the daemon has no `set_privacy` IPC handler and the mode is not persisted) |
+| `hypermesh store <path>` | Store a file as a sharded asset (encrypted in Private mode; distributed by a running daemon) |
 | `hypermesh fetch <id> [-o path]` | Fetch and reconstruct an asset |
 | `hypermesh dns register <name>` | Register a DNS name on the blockchain |
 | `hypermesh dns resolve <name>` | Resolve a blockchain DNS name |
@@ -363,10 +364,10 @@ Only expose the STOQ port if you want other nodes to connect to you. Outbound co
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--privacy <mode>` | `private` | Privacy mode: private, anonymous, public |
+| `--privacy <mode>` | `private` | Privacy mode: private, anonymous, public (replaced by the `connect` argument, which defaults to `public`) |
 | `--bootstrap <addr>` | none | Bootstrap peer address (IPv6, can repeat) |
 | `--stoq-port <port>` | `9292` | STOQ listener port (UDP/QUIC) |
-| `--coord-x/y/z <n>` | `0` | Matrix position coordinates |
+| `--coord-x/y/z <n>` | `0` | Matrix cell override (`0` on all three: derive the cell from the device identity) |
 | `--reflector` | off | Run as a public relay node |
 | `--data-dir <path>` | `~/.blockmatrix` | Persistent state directory |
 | `--config <path>` | `~/.hypermesh/config.toml` | Custom config file path |
@@ -379,13 +380,13 @@ Only expose the STOQ port if you want other nodes to connect to you. Outbound co
 
 ### Bootstrap sequence
 
-1. **Genesis**: Your node creates its own blockchain with a unique genesis block — no network required
-2. **Hardware assessment**: CPU, memory, storage, GPU detected and registered as blockchain assets (block #1)
+1. **Genesis**: Your node registers its sovereign Device Identity asset chain with a unique genesis block in its local BlockMatrix index — no network required
+2. **Hardware assessment**: CPU, memory, storage, GPU detected and registered as sovereign asset chains
 3. **Self-signed certificate**: Generated locally via TrustChain — no external CA needed
 4. **QUIC connection**: Encrypted tunnel to bootstrap peer using self-signed cert
 5. **PoS handshake**: Bilateral Proof of State exchange — your node proves its state, the peer proves theirs
 6. **IPC daemon**: Unix socket server starts, enabling CLI commands to talk to the running node
-7. **Mesh participation**: Blocks sync, shards distribute, DNS propagates
+7. **Mesh participation**: Asset lineages verify and index, shards distribute, DNS propagates
 
 TLS provides encryption. Proof of State provides authentication. No certificate authority, DNS server, or external dependency is required to bootstrap trust.
 
@@ -393,14 +394,16 @@ TLS provides encryption. Proof of State provides authentication. No certificate 
 
 | Data | Location | Survives restart |
 |------|----------|-----------------|
-| Genesis block | `<data-dir>/node_*/blockchain/` | Yes |
-| Blockchain (all blocks) | `<data-dir>/node_*/blockchain/` | Yes |
-| Certificate | `<data-dir>/node_*/certificate.json` | Yes |
-| DNS records | `<data-dir>/node_*/dns_records.json` | Yes |
-| Domain registrations | `<data-dir>/node_*/domains.json` | Yes |
-| Shard maps | `<data-dir>/shard_maps/` | Yes |
-| Shard data | `<data-dir>/shards/` | Yes |
+| Genesis block | `<data-dir>/<node-id>/blockchain/` | Yes |
+| Blockchain (all blocks) | `<data-dir>/<node-id>/blockchain/` | Yes |
+| Certificate | `<data-dir>/<node-id>/certificate.json` | Yes |
+| DNS records | `<data-dir>/<node-id>/dns_records.json` | Yes |
+| Domain registrations | `<data-dir>/<node-id>/domain_registrations.json` | Yes |
+| Shard maps | `<data-dir>/shard_maps/` (daemon) or `~/.hypermesh/shard_maps/` (no daemon) | Yes |
+| Shard data | `<data-dir>/<node-id>/shards/` and `<asset_id>/` beside each shard map | Yes |
 | Config | `~/.hypermesh/config.toml` | Yes |
+
+`<node-id>` is the device identity in hex; the identity keys are in `<data-dir>/identity/`. A `node_<x>_<y>_<z>` directory from an older install is adopted on the next start made with the same coordinate flags.
 
 ### Network architecture
 
@@ -426,7 +429,7 @@ Every node maintains its own sovereign blockchain. Network participation is volu
 
 ## Troubleshooting
 
-### "Only IPv6 addresses supported"
+### "IPv4 connections are not supported - STOQ is IPv6-only"
 
 HyperMesh is IPv6-only. Ensure your system has IPv6 connectivity:
 
@@ -450,13 +453,13 @@ If behind a firewall, ensure outbound UDP to port 9292 is allowed.
 
 ### "Chain integrity violation" on restart
 
-This happens when persisted blockchain data is incompatible with the current binary (e.g., after a breaking update). Clear the data directory:
+This happens when persisted blockchain data is incompatible with the current binary (e.g., after a breaking update). Clear the node state (this also removes the node identity, and asks for confirmation):
 
 ```bash
-rm -rf ~/.blockmatrix/node_*
+hypermesh destroy
 ```
 
-The node will create a fresh genesis block on next start.
+The node will create a fresh identity and genesis block on next start.
 
 ### Node connects but shows 0 peers
 
@@ -473,4 +476,4 @@ hypermesh --debug --privacy public --bootstrap "[2600:1900:4001:cf7::]:9292" con
 - [Setting Up a Private Network](PRIVATE_NETWORK.md) — connect your own devices
 - [Running a Private Catalog](PRIVATE_CATALOG.md) — distribute packages within your mesh
 - [Exposing Public Endpoints](PUBLIC_ENDPOINTS.md) — make services accessible via gateway
-- [Full Installation Guide](INSTALL.md) — deploy all 5 services with systemd
+- [Full Installation Guide](INSTALL.md) — private offline install of a locally built binary, plus multi-service reference notes

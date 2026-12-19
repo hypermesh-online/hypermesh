@@ -2,6 +2,16 @@
 
 # Running a Private Catalog
 
+> **Status (2026-12-11): design target, not current behavior.**
+> Not in the code: `hypermesh catalog publish`, `list`, `install`, `tag`, `storage` and `prune`, and `hypermesh certs` (`blockmatrix/src/bin/node/cli.rs:157-306,471-494`); nothing reads `/etc/hypermesh/catalog.toml` or `package.toml`; `GatewayConfig` has no federation table (`gateway/src/config.rs:92-158`); `trustchain.service` is now `trustchain-http3` and `trustchain-stoq`.
+>
+> Exists today:
+> - `catalog-server --bind [::1]:9295`, loopback only, so peers cannot reach it: `systemd/catalog.service`
+> - `hypermesh catalog search <query>`; `browse`, `info` and `stats` call methods the daemon does not register: `blockmatrix/src/bin/node/dispatch.rs:560-578`
+> - `hypermesh store <path>` and `hypermesh fetch <asset_id>`, which use different shard-map directories, so store-then-fetch fails on a connected node: `blockmatrix/src/ipc/handlers/store.rs:285`
+>
+> Source of truth: the crate-status.toml files.
+
 This guide covers running a Catalog server within a private HyperMesh network to distribute asset packages (software, configurations, templates) exclusively among your nodes.
 
 ## Overview
