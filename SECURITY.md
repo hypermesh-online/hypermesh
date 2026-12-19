@@ -17,12 +17,12 @@ Include the following in your report:
 
 The following components are in scope for security reports:
 
-- **TrustChain**: FALCON-1024 certificate authority, certificate issuance and revocation
+- **TrustChain**: certificate authority (X.509 signed with ECDSA via rcgen), certificate issuance and revocation, FALCON-1024 identity and proof signing
 - **BlockMatrix**: Kyber-1024 asset encryption, state proof validation, asset pipeline
-- **STOQ**: Transport security (X25519MLKEM768 key exchange), PoS token validation, connection authentication
-- **hypermesh-ebpf**: XDP packet processing, AF_XDP zero-copy I/O, policy enforcement
+- **STOQ**: Transport security (QUIC/TLS 1.3 key exchange; the X25519MLKEM768 hybrid is not negotiated while the transport installs the `ring` crypto provider), PoS token validation, connection authentication
+- **hypermesh-ebpf**: XDP packet processing, AF_XDP I/O (not zero-copy), policy enforcement
 - **Caesar**: EVP conservation invariant, settlement logic, gold-gram integrity
-- **Gateway**: TLS termination, rate limiting, federation trust boundaries
+- **Gateway**: TLS termination, request routing and backend forwarding (its rate limiting and federation code is not wired into the binary)
 - **Binary authentication**: Proof of State validation (PoSpace/PoStake/PoWork/PoTime)
 - **BLAKE3 content integrity**: Hash verification across all crates
 
@@ -30,7 +30,7 @@ The following components are in scope for security reports:
 
 | Version | Supported |
 |---------|-----------|
-| `main` branch (0.1.0-alpha) | Yes |
+| `main` branch (alpha; workspace version 1.0.0, latest published tag `v0.1.0-alpha`) | Yes |
 | All other branches | No |
 
 HyperMesh is alpha software under active development. Only the current `main` branch receives security fixes.

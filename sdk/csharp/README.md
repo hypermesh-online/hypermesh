@@ -1,6 +1,6 @@
 # HyperMesh C# SDK
 
-C# client library for the HyperMesh node HTTP REST API. Targets .NET 8.0 with zero external dependencies.
+C# client library for the HyperMesh node HTTP REST API. Targets .NET 8.0 with zero external dependencies. The gateway in this repository (`gateway/src/router.rs`) serves HTTP/3 only and routes `/health`, the dashboard paths and the `/api/v1/{trustchain,blockmatrix,hypermesh,stoq,caesar,catalog,ngauge}` prefixes; it registers no route for the node, blockchain, DNS, network, topology, asset, dashboard, config or domain paths this client requests (`/api/v1/status`, `/api/v1/ping`, `/api/v1/blockchain/...`, `/api/v1/dns/...` and the rest).
 
 ## Installation
 
@@ -78,7 +78,7 @@ Pass your own `HttpClient` for timeouts, proxies, or other configuration:
 
 ```csharp
 var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-using var client = new HyperMeshClient("https://localhost:8443", http);
+using var client = new HyperMeshClient("https://localhost:8443", httpClient: http);
 ```
 
 ## API Reference

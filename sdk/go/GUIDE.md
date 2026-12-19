@@ -6,7 +6,7 @@
 go get github.com/hypermesh-online/sdk-go
 ```
 
-Zero external dependencies -- uses only the Go standard library (`net/http`, `encoding/json`).
+No Go module dependencies -- the HTTP client uses only the Go standard library (`net/http`, `encoding/json`). With cgo enabled, `ffi.go` (`//go:build cgo`) is compiled too and links `-lhypermesh_ffi`; set `CGO_ENABLED=0` to build the HTTP client alone.
 
 Requires Go 1.21+.
 

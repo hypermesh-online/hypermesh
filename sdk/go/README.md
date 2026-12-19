@@ -1,11 +1,11 @@
 # HyperMesh Go SDK
 
-Go client for the HyperMesh node HTTP REST API.
+Go client for the HyperMesh node HTTP REST API. The gateway in this repository (`gateway/src/router.rs`) serves HTTP/3 only and routes `/health`, the dashboard paths and the `/api/v1/{trustchain,blockmatrix,hypermesh,stoq,caesar,catalog,ngauge}` prefixes; it registers no route for the node, blockchain, DNS, network, topology, asset, dashboard, config or domain paths this client requests (`/api/v1/status`, `/api/v1/ping`, `/api/v1/blockchain/...`, `/api/v1/dns/...` and the rest).
 
 ## Requirements
 
 - Go 1.21+
-- Zero external dependencies
+- No Go module dependencies. With cgo enabled, `ffi.go` (`//go:build cgo`) is compiled too and links `-lhypermesh_ffi`; set `CGO_ENABLED=0` to build the HTTP client alone
 
 ## Install
 

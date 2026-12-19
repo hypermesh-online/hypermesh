@@ -2,26 +2,31 @@
 
 This document describes the foundation release process for the `hypermesh` node
 binary. It is the operator's guide for cutting a tagged release, signing the
-release manifest with the foundation FALCON-1024 root key, and pushing the
-signed manifest into the catalog release feed (Phase J).
+release manifest with the foundation FALCON-1024 root key, and re-uploading the
+signed manifest to the GitHub Release. Nothing yet publishes it into the catalog
+release feed (Phase J).
 
 ## Release roadmap context
 
 - **Phase C.1** (this document): cross-platform builds + GitHub Release matrix.
-- **Phase J** (already shipped): `release.feed/v1` typedef, daemon-side
-  `release_feed_subscriber`, FALCON-1024 signature verification on poll.
+- **Phase J** (partly shipped): `release.feed/v1` typedef, the daemon-side
+  `ReleaseFeedSubscriber` type, FALCON-1024 signature verification on ingest.
+  There is no poll loop, and the daemon started by `hypermesh connect`
+  constructs no subscriber (`release_feed_subscriber: None`).
 - **Phase L** (this sprint and onward): the full distribution pipeline that
   ties Phases C and J together.
 
-The Phase J subscriber does the runtime trust work. Phase C.1 produces the
-artifacts the subscriber consumes.
+The Phase J subscriber is where the runtime trust work is designed to happen.
+Phase C.1 produces the artifacts it would consume.
 
 ## One-time setup
 
 1. **Foundation FALCON-1024 root key.** Generated and held offline by the
-   foundation. The public key bytes are configured at every daemon as
-   `DaemonState.release_feed_subscriber.foundation_pubkey`. Do not rotate
-   without coordinating a daemon-side config update.
+   foundation. The public key bytes belong in
+   `DaemonState.release_feed_subscriber` (`ReleaseFeedSubscriber::with_foundation_pubkey`).
+   The shipped daemon leaves that field `None`, and no CLI flag or config key
+   sets it, so no daemon verifies manifests yet. Do not rotate without
+   coordinating a daemon-side update.
 
 2. **GitHub repo permissions.** The `release.yml` workflow needs
    `contents: write` (already granted in the workflow). No other secrets are
@@ -47,12 +52,14 @@ establishes provenance of the binaries.
 ### 2. Watch the matrix build
 
 The `Release` workflow (`.github/workflows/release.yml`) fires on the tag
-push. It runs three job stages:
+push. It runs four jobs; the first three produce the node binary release (the
+fourth, `desktop`, is covered under Desktop shell bundles):
 
 1. **`create-release`** — opens the GitHub Release record with auto-generated
    release notes from the commit log.
 2. **`build`** — matrix build of the `hypermesh` binary across:
-   - `x86_64-unknown-linux-musl` (primary, deploys to trust.hypermesh.online)
+   - `x86_64-unknown-linux-musl` (primary; the intended deploy target for
+     trust.hypermesh.online, whose alpha is unverified since 2026-11-09)
    - `aarch64-unknown-linux-musl` (Raspberry Pi, ARM cloud)
    - `x86_64-apple-darwin` *(experimental, see eBPF Feature Gating below)*
    - `aarch64-apple-darwin` *(experimental)*
@@ -64,6 +71,13 @@ push. It runs three job stages:
 
 If a non-Linux target fails (`continue-on-error: true`), the workflow still
 completes; that target is simply absent from `binary_hashes` in the manifest.
+
+This is what the workflow is written to do, not an observed result. Every build
+step passes `--locked`, and `Cargo.lock` is not tracked (`.gitignore`), so a
+clean checkout has no lock file for it to honour. Observed on 2026-11-19, the
+latest published tag `v0.1.0-alpha` carries one legacy archive,
+`hypermesh-v0.1.0-alpha-x86_64-linux.tar.gz`, with no Rust-triple archive and
+no `release-manifest.json`.
 
 ### 3. Pull the unsigned manifest
 
@@ -123,9 +137,9 @@ manifest, so re-signing does not invalidate any artifact).
 
 ### 6. Verify
 
-A subscribed daemon should pick up the new entry on its next poll cycle
-(Phase J `release_feed_subscriber.poll_interval`, default 1 hour). To verify
-manually:
+No daemon picks the new entry up by itself: there is no poll cycle or
+`poll_interval`, and nothing outside the tests calls
+`ReleaseFeedSubscriber::ingest`. To check the manifest manually:
 
 ```bash
 # Pull the signed manifest
@@ -134,23 +148,26 @@ gh release download v0.2.0 \
     --pattern 'release-manifest.json' \
     --dir /tmp/check
 
-# The daemon will:
+# A subscriber that is handed the entry (ingest) will:
 # 1. Reconstruct the canonical signing payload
 # 2. Verify falcon1024_verify(foundation_pubkey, payload, signature)
-# 3. If valid, append to available_versions for the channel
-# 4. If breaking_changes == true, refuse to auto-upgrade without operator opt-in
+# 3. If valid, cache it in available_versions, keyed by version
+# `system.apply_update` then re-verifies and gates on protocol major version
+# and requires_min_version; breaking_changes is reported, not enforced
 ```
 
-Successful verification requires the manifest's `signed_by` to match the
-daemon's configured `foundation_pubkey`. Any mismatch is a hard reject — the
-daemon does not trust new public keys at runtime.
+Successful verification requires the signature to verify against the daemon's
+configured `foundation_pubkey`; the manifest's `signed_by` field is not itself
+compared. A manifest signed by any other key is a hard reject — the daemon does
+not trust new public keys at runtime.
 
 ## eBPF feature gating
 
 `hypermesh-ebpf` is a hard dependency of `blockmatrix`. As of Phase C.2,
-`aya`, `aya-log`, `libbpf-sys`, and `libc` are gated as
+`aya`, `aya-log`, and `libc` are gated as
 `[target.'cfg(target_os = "linux")'.dependencies]` in
-`hypermesh-ebpf/Cargo.toml`. All `aya`/`libbpf-sys` source-level usage is
+`hypermesh-ebpf/Cargo.toml` (`libbpf-sys` was removed altogether in commit
+`29472030`). All `aya` source-level usage is
 already behind `#[cfg(feature = "kernel-attach")]`, and the
 `kernel-attach` feature itself only enables `libc` on Linux. The result:
 the eBPF crate's userspace API surface (`HyperMeshEbpf::new()`,
@@ -185,20 +202,29 @@ flip to `stable` and `continue-on-error` is removed.
 
 ## Per-platform install
 
+Verified online installation is not currently available. The latest published
+release, `v0.1.0-alpha`, has neither the Rust-triple archive these installers
+request nor a `release-manifest.json` (observed 2026-11-19). The commands below
+apply to a release cut by the workflow above; `v0.2.0` is an example tag, not a
+published release. For a locally built binary, use the
+[private offline install](guides/INSTALL.md#private-offline-install).
+
 ### Linux (any glibc / musl distro)
 
 ```bash
-curl -sSfL https://raw.githubusercontent.com/hypermesh-online/core/main/scripts/install.sh \
+curl -sSfL https://raw.githubusercontent.com/hypermesh-online/hypermesh/main/scripts/install.sh \
     | sudo bash -s -- --version v0.2.0
 ```
 
-Defaults to `/usr/local/bin/hypermesh`, installs systemd units when run as
-root with `systemctl` available.
+Defaults to `/usr/local/bin/hypermesh`. Run as root with `systemctl`
+available, it also installs any systemd units it finds in the archive; the
+archives this workflow builds contain only `hypermesh` and `install.sh`, so
+none are installed.
 
 ### macOS (Apple Silicon)
 
 ```bash
-curl -sSfL https://raw.githubusercontent.com/hypermesh-online/core/main/scripts/install.sh \
+curl -sSfL https://raw.githubusercontent.com/hypermesh-online/hypermesh/main/scripts/install.sh \
     | bash -s -- --version v0.2.0
 ```
 
@@ -216,14 +242,14 @@ Same command as Apple Silicon. Detects `x86_64-apple-darwin`, installs to
 PowerShell installer (Phase C.2):
 
 ```powershell
-iwr -useb https://raw.githubusercontent.com/hypermesh-online/core/main/scripts/install.ps1 | iex
+iwr -useb https://raw.githubusercontent.com/hypermesh-online/hypermesh/main/scripts/install.ps1 | iex
 ```
 
 Or with explicit options:
 
 ```powershell
 # Download install.ps1 first, then run with arguments
-iwr -useb https://raw.githubusercontent.com/hypermesh-online/core/main/scripts/install.ps1 -OutFile install.ps1
+iwr -useb https://raw.githubusercontent.com/hypermesh-online/hypermesh/main/scripts/install.ps1 -OutFile install.ps1
 .\install.ps1 -Version v0.2.0 -Prefix "$env:LOCALAPPDATA\HyperMesh"
 ```
 
@@ -332,8 +358,8 @@ or running inside the user's shell context, both of which complicate the
 ## Desktop shell bundles (Phase C.3)
 
 Phase C.3 added a Tauri 2 desktop shell under `desktop/`. The release
-workflow's `desktop` matrix job builds platform bundles in parallel
-with the bare-binary matrix:
+workflow's `desktop` matrix job builds platform bundles after the
+bare-binary matrix (`needs: [create-release, build]`):
 
 | Runner | Bundles produced |
 |--------|------------------|
@@ -376,7 +402,7 @@ cd ../../desktop && cargo tauri build
 ```
 
 The desktop project is intentionally *not* a workspace member of
-`core/Cargo.toml`. `cargo check --workspace` does not pull in Tauri
+the root `Cargo.toml`. `cargo check --workspace` does not pull in Tauri
 or webview deps. See `desktop/README.md` for the full developer guide.
 
 ## Mobile shell bundles (Phase C.4)
@@ -429,8 +455,10 @@ eas submit --profile production --platform android --latest
 
 The first invocation of `eas build` for each platform runs `expo
 prebuild`, which materialises the `mobile/ios/` and `mobile/android/`
-folders. Both directories are gitignored — they are deterministic
-output of `app.json` + the Expo CLI.
+folders. They are deterministic output of `app.json` + the Expo CLI, but
+`mobile/.gitignore` ignores only their build products (`ios/Pods/`,
+`ios/build/`, `android/build/`, `android/.gradle/` and similar), not the
+folders themselves.
 
 ### What's intentionally not in CI
 
@@ -459,7 +487,7 @@ mobile/
 ├── App.tsx                       # entry, QueryClient + RootNavigator
 ├── app.json                      # Expo config: ids, plugins, permissions
 ├── eas.json                      # build/submit profiles
-├── package.json                  # @hypermesh/sdk via file:..
+├── package.json                  # @hypermesh/sdk via file:../sdk/typescript
 ├── tsconfig.json                 # strict
 ├── babel.config.js / metro.config.js / tailwind.config.js / global.css
 ├── src/api/client.ts             # MobileApiClient — bootstrap, connect, invoke, reauth
@@ -470,7 +498,7 @@ mobile/
 ```
 
 The mobile project is intentionally *not* a workspace member of
-`core/Cargo.toml`. `cargo check --workspace` does not pull in Node.js,
+the root `Cargo.toml`. `cargo check --workspace` does not pull in Node.js,
 React Native, or Expo. The TS SDK at `sdk/typescript/` is the only
 in-repo dependency, consumed via `file:../sdk/typescript` in
 `mobile/package.json`.
@@ -484,35 +512,43 @@ in-repo dependency, consumed via `file:../sdk/typescript` in
   `icon.png` (1024×1024), `splash.png`, `adaptive-icon.png` before
   store submission.
 - **Native folders** (`mobile/ios/`, `mobile/android/`). Generated by
-  `expo prebuild` on first build. Both are gitignored.
+  `expo prebuild` on first build. Only their build products are gitignored.
 
 ## Updating an existing install
 
-Operators should not re-run `install.sh` for routine updates. Once a daemon
-is running with a configured `release_feed_subscriber`, the in-process
-upgrade flow handles version transitions:
+The in-process upgrade flow is not operational yet, so an update is still a
+reinstall. The daemon started by `hypermesh connect` has no
+`release_feed_subscriber`: there `hypermesh update` reports "Already up to
+date", or with `--version` fails with "release feed not configured". What
+exists for a daemon that is given a subscriber:
 
-1. Subscriber polls the catalog release feed
-2. Validates the FALCON-1024 signature against the configured foundation pubkey
-3. If a newer version on the operator's channel is found, it is added to
-   `available_versions`
-4. The operator (or auto-upgrade policy) issues `hypermesh update` (Phase J)
-5. The daemon downloads the new binary, verifies the SHA-256 against
-   `binary_hashes[target_triple]`, atomically swaps, and restarts
+1. Nothing polls the catalog release feed; an entry reaches the subscriber
+   only through `ReleaseFeedSubscriber::ingest`, which no shipped code calls
+2. `ingest` validates the FALCON-1024 signature against the configured
+   foundation pubkey
+3. A valid entry is cached in `available_versions`
+4. The operator issues `hypermesh update [--channel <c>] [--version <v>]`
+   (Phase J)
+5. The daemon re-verifies the signature, checks protocol-version compatibility
+   and `requires_min_version`, and returns the SHA-256 expected for the target
+   triple. It verifies and atomically swaps a binary only when the caller
+   supplies one; the CLI does not, and nothing downloads it, so the result is
+   `applied: false`
 
-`install.sh` is the bootstrap path only. After first install, the daemon
-manages itself.
+`install.sh` is written as the bootstrap path only, but the daemon does not
+yet manage its own updates.
 
 ## Troubleshooting
 
 **The `manifest` job ran but `binary_hashes` is empty.**
-All matrix builds failed. Inspect the `build` job logs per target. Linux
-builds should always succeed; non-Linux failures are expected until Phase C.2.
+All matrix builds failed. Inspect the `build` job logs per target. Check for
+a lock-file error first: the builds pass `--locked` and `Cargo.lock` is not
+tracked. Non-Linux failures are expected until Phase C.2.5.
 
 **Daemon rejects a signed manifest.**
-Either the foundation pubkey at the daemon does not match `signed_by`, or
-the canonical signing payload was constructed wrong during signing. Re-derive
-the payload using the format in
+Either the signature does not verify against the foundation pubkey at the
+daemon, or the canonical signing payload was constructed wrong during
+signing. Re-derive the payload using the format in
 `catalog/typedefs/release_feed.json#verification.signing_payload_format` and
 re-sign. The pubkey in `signed_by` is hex-encoded raw FALCON-1024 public key
 bytes, not a certificate.
@@ -525,8 +561,8 @@ origin v0.2.0 && git tag -s v0.2.0 ... && git push origin v0.2.0`). Do not
 hand-edit `binary_hashes`.
 
 **A platform is missing from the release.**
-Check the build job for that target. As of Phase C.2, `libbpf-sys` is no
-longer in the non-Linux dep tree (target-gated), so a `libbpf-sys` link
+Check the build job for that target. `libbpf-sys` is no longer a
+dependency at all (removed in commit `29472030`), so a `libbpf-sys` link
 error on macOS/Windows would now be a regression. The remaining known gap
 is `blockmatrix`'s unconditional `libc::mmap` usage in
 `assets/proxy/nat_translation/translation.rs` and unimplemented non-Linux
