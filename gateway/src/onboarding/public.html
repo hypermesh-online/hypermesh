@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HyperMesh Network</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a0a;color:#d0d0d0;font-family:'Courier New',monospace;line-height:1.6;padding:2rem}
+a{color:#00ff88;text-decoration:none}
+a:hover{text-decoration:underline}
+h1{color:#00ff88;font-size:2rem;margin-bottom:.5rem}
+h2{color:#00ff88;font-size:1.25rem;margin:2rem 0 1rem}
+.container{max-width:800px;margin:0 auto}
+.subtitle{color:#888;margin-bottom:2rem}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:1rem;margin-bottom:2rem}
+.stat{background:#111;border:1px solid #222;border-radius:4px;padding:1rem}
+.stat-label{color:#888;font-size:.75rem;text-transform:uppercase;letter-spacing:.05em}
+.stat-value{color:#00ff88;font-size:1.5rem;font-weight:bold;margin-top:.25rem}
+.stat-value.loading{color:#555}
+.divider{border:none;border-top:1px solid #222;margin:2rem 0}
+.step{margin-bottom:1.5rem}
+.step-num{color:#00ff88;font-weight:bold;margin-bottom:.25rem}
+pre{background:#111;border:1px solid #222;border-radius:4px;padding:1rem;overflow-x:auto;font-size:.85rem;margin:.5rem 0}
+code{color:#e0e0e0}
+.links{display:flex;gap:2rem;margin-top:2rem}
+.footer{color:#555;font-size:.75rem;margin-top:3rem;text-align:center}
+</style>
+</head>
+<body>
+<div class="container">
+<h1>HyperMesh Network</h1>
+<p class="subtitle">Welcome to the HyperMesh decentralized mesh network.</p>
+
+<h2>Network Status</h2>
+<p style="color:#555;font-size:.75rem;margin-bottom:1rem">Live &mdash; refreshed every 10 s</p>
+<div class="stats">
+  <div class="stat">
+    <div class="stat-label">Total Nodes</div>
+    <div class="stat-value loading" id="node-count">&mdash;</div>
+  </div>
+  <div class="stat">
+    <div class="stat-label">Network Blockchain Height</div>
+    <div class="stat-value loading" id="chain-height">&mdash;</div>
+  </div>
+  <div class="stat">
+    <div class="stat-label">Gateway Uptime</div>
+    <div class="stat-value loading" id="uptime">&mdash;</div>
+  </div>
+</div>
+
+<hr class="divider">
+
+<h2>Get Started</h2>
+
+<div class="step">
+  <div class="step-num">1. Install</div>
+  <pre><code>curl -sSfL https://raw.githubusercontent.com/hypermesh-online/hypermesh/main/scripts/install.sh | sudo bash</code></pre>
+</div>
+
+<div class="step">
+  <div class="step-num">2. Join the mesh</div>
+  <pre><code>hypermesh --gateway trust.hypermesh.online:8443 connect public</code></pre>
+</div>
+
+<div class="step">
+  <div class="step-num">3. Register your domain</div>
+  <pre><code>hypermesh domain register my-domain --privacy public</code></pre>
+</div>
+
+<div class="step">
+  <div class="step-num">4. Deploy your dashboard</div>
+  <pre><code>hypermesh dashboard init my-app &amp;&amp; hypermesh dashboard deploy ./my-app</code></pre>
+</div>
+
+<hr class="divider">
+
+<div class="links">
+  <a href="https://github.com/hypermesh-online/core/blob/main/papers/HYPERMESH.md">Documentation</a>
+  <a href="https://github.com/hypermesh-online">Source</a>
+</div>
+
+<div class="footer">trust.hypermesh.online &mdash; HyperMesh Public Gateway</div>
+</div>
+
+<script>
+(function(){
+  function fmt(s){return s>=3600?(s/3600|0)+"h "+((s%3600)/60|0)+"m":s>=60?(s/60|0)+"m "+(s%60)+"s":s+"s"}
+  function refresh(){
+    fetch("/api/status").then(function(r){return r.json()}).then(function(d){
+      var nc=document.getElementById("node-count");
+      var ch=document.getElementById("chain-height");
+      var up=document.getElementById("uptime");
+      if(d.node_count!==undefined){nc.textContent=d.node_count;nc.classList.remove("loading")}
+      if(d.chain_height!==undefined){ch.textContent=d.chain_height;ch.classList.remove("loading")}
+      if(d.uptime_seconds!==undefined){up.textContent=fmt(d.uptime_seconds);up.classList.remove("loading")}
+    }).catch(function(){})
+  }
+  refresh();
+  setInterval(refresh,10000);
+})();
+</script>
+</body>
+</html>
