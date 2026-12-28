@@ -30,6 +30,7 @@ test-utils = []
 [dev-dependencies]
 pqcrypto-falcon = { workspace = true }
 pqcrypto-traits = { workspace = true }
+tempfile = { workspace = true }
 
 [lib]
 name = "hypermesh_lib"

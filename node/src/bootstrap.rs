@@ -11,13 +11,12 @@ use blockmatrix::blockchain::block::{Block, BlockAssetEntry, StoragePointer};
 use blockmatrix::blockchain::node_chain::NodeBlockchain;
 use blockmatrix::bootstrap::{LocalhostCertificate, NodeBootstrap};
 use blockmatrix::create_os_abstraction;
-use blockmatrix::identity::FalconIdentity;
 use blockmatrix::matrix::coordinate::MatrixCoordinate;
 use blockmatrix::persistence::{BlockQuery, PersistenceConfig, PersistenceManager};
 use blockmatrix::proof_of_state::genesis_proof::{
     evaluate_continuity, recorded_fingerprint_hex, ContinuityDecision,
 };
-use blockmatrix::StateProof;
+use blockmatrix::{AssetRegistration, StateProof};
 use catalog::CatalogRegistry;
 
 use crate::hardware::{
@@ -320,9 +319,25 @@ pub(crate) async fn fresh_boot(
     // coord-derived data-dir alias.
     let proof = build_hardware_state_proof(&falcon_identity.node_id, coord);
     let types = crate::types::open(bootstrap.blockchain(), &proof).await?;
-    register_this_machine(&bootstrap.blockchain(), &types, &falcon_identity, &proof).await?;
+    let recovery = recovery_commitment(identity_dir, &falcon_identity.node_id)?;
+    let identity_asset = build_identity_asset_registration(&falcon_identity, recovery);
+    register_this_machine(&bootstrap.blockchain(), &types, identity_asset, &proof).await?;
 
     Ok((bootstrap, persistence))
+}
+
+/// The commitment to this node's own recovery secret, which is made here on the first start.
+fn recovery_commitment(identity_dir: &std::path::Path, node_id: &str) -> Result<[u8; 32]> {
+    let (secret, new) = trustchain::recovery::recovery_secret(identity_dir)?;
+    if new {
+        info!(
+            "Recovery secret written to {}; keep a copy away from this machine",
+            identity_dir
+                .join(trustchain::recovery::RECOVERY_SECRET_FILE)
+                .display()
+        );
+    }
+    trustchain::recovery::compute_recovery_commitment(&secret, node_id)
 }
 
 /// Register the node's identity and hardware as its first assets (R1, R10), each
@@ -330,10 +345,9 @@ pub(crate) async fn fresh_boot(
 async fn register_this_machine(
     chain: &NodeBlockchain,
     types: &CatalogRegistry,
-    identity: &FalconIdentity,
+    registration: AssetRegistration,
     proof: &StateProof,
 ) -> Result<()> {
-    let registration = build_identity_asset_registration(identity);
     let identity_hash = registration.content_hash;
     let pointer = StoragePointer::Genesis;
     let identity_entry = BlockAssetEntry::new_bound(identity_hash, proof, pointer, registration);

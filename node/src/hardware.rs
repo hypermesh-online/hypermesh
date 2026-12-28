@@ -242,14 +242,12 @@ pub fn build_hardware_state_proof(node_id: &str, coordinate: MatrixCoordinate) -
     }
 }
 
-/// Build an `AssetRegistration` for the node's FALCON-1024 + Kyber-1024 identity.
+/// Build an `AssetRegistration` for the node's FALCON-1024 + Kyber-1024 identity, with the
+/// commitment to its recovery secret.
 pub fn build_identity_asset_registration(
     identity: &blockmatrix::identity::FalconIdentity,
+    recovery_commitment: [u8; 32],
 ) -> AssetRegistration {
-    let recovery_commitment = trustchain::identity::compute_recovery_commitment(
-        "default-recovery-phrase",
-        &identity.node_id,
-    );
     let asset_data = AssetData {
         config: recovery_commitment.to_vec(),
         definition: identity.public_key.clone(),

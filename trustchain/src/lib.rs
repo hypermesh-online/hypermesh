@@ -21,6 +21,7 @@ pub mod http3; // NEW: HTTP/3 server infrastructure
 pub mod identity; // FALCON-1024 node identity (implements NodeSigner trait from lib)
 pub mod monitoring; // NEW: Native monitoring system without external dependencies
 pub mod proof_of_state;
+pub mod recovery;
 pub mod security; // NEW: Security monitoring and Byzantine detection
 pub mod stoq_client;
 pub mod trust;

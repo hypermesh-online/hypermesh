@@ -564,7 +564,7 @@ impl CertificateManager {
             .map(|h| std::path::PathBuf::from(h).join(".stoq").join("certs"))
             .unwrap_or_else(|| std::path::PathBuf::from("/tmp/stoq-certs"));
         let dir = base.join(node_id);
-        std::fs::create_dir_all(&dir).ok()?;
+        hypermesh_lib::private_dir(&dir).ok()?;
         Some(dir)
     }
 

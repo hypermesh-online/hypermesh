@@ -92,6 +92,14 @@ async fn main() -> Result<()> {
     let cli_coord = MatrixCoordinate::new(cli.coord_x, cli.coord_y, cli.coord_z)?;
     let legacy_key = node_id(&cli_coord);
 
+    // Keys, lent keys, messages and private assets all live in here.
+    if let Err(e) = hypermesh_lib::private_dir(&data_dir) {
+        anyhow::bail!(
+            "{} cannot be closed to other users: {e}",
+            data_dir.display()
+        );
+    }
+
     // Step 1 + 2: coordinate-independent identity, then derive the device id.
     let identity_dir = bootstrap_lib::adopt_legacy_identity(&data_dir, &legacy_key)?;
     let device_node_id =

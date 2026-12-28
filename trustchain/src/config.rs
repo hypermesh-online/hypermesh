@@ -11,7 +11,7 @@ use crate::ca::CAConfig;
 use crate::proof_of_state::StateRequirements;
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
-use std::net::Ipv6Addr;
+use std::net::{Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
 /// Main TrustChain configuration
@@ -240,6 +240,19 @@ impl Default for ApiConfig {
 }
 
 impl ApiConfig {
+    /// Where the HTTP/3 server listens: on this machine only. It authenticates nobody, and whoever
+    /// reaches it can issue and revoke certificates; the gateway passes on lookups from outside.
+    pub fn listen_address(&self) -> Result<SocketAddr> {
+        anyhow::ensure!(
+            self.bind_address.is_loopback(),
+            "[api] bind_address is {}, but this server authenticates nobody and can issue and \
+             revoke certificates, so it listens on ::1 only; use the gateway for lookups from outside",
+            self.bind_address
+        );
+        let port = if self.port == 0 { 50053 } else { self.port };
+        Ok(SocketAddr::from((self.bind_address, port)))
+    }
+
     /// Testing API configuration with OS-assigned random port
     pub fn testing() -> Self {
         Self {
@@ -258,7 +271,7 @@ impl ApiConfig {
     pub fn production() -> Self {
         Self {
             server_id: "trustchain-api-production".to_string(),
-            bind_address: Ipv6Addr::UNSPECIFIED,
+            bind_address: Ipv6Addr::LOCALHOST,
             port: 8080,
             enable_tls: true,
             rate_limit_per_minute: 300,

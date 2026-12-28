@@ -96,7 +96,8 @@ nanos = 0
 
 [api]
 server_id = "trustchain-http3-api-production"
-bind_address = "::"
+# This server authenticates nobody and refuses any other address.
+bind_address = "::1"
 port = 8444
 enable_tls = true
 rate_limit_per_minute = 300

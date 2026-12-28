@@ -2982,6 +2982,7 @@ dependencies = [
  "serde",
  "serde_bytes",
  "serde_json",
+ "tempfile",
  "thiserror 1.0.69",
  "uuid 1.19.0",
  "zeroize",

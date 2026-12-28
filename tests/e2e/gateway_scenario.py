@@ -3,6 +3,7 @@
 """A node that knows nothing but the address of a gateway joins the network behind it."""
 import json
 import os
+import pathlib
 import subprocess
 import time
 
@@ -111,6 +112,12 @@ def backends(gate):
     trustchain = subprocess.Popen([str(gate.binary.parent / "trustchain-http3-server")], stderr=subprocess.STDOUT,
                                   env={"PATH": os.environ["PATH"], "HOME": str(gate.work), "RUST_LOG": "info"},
                                   stdout=open(gate.work / "trustchain.log", "wb"))
+
+    env = {"PATH": os.environ["PATH"], "HOME": str(gate.work), "TRUSTCHAIN_CONFIG": str(gate.work / "open.toml")}
+    shipped = pathlib.Path(__file__).parents[2] / "trustchain" / "config" / "trustchain-http3.toml"
+    (gate.work / "open.toml").write_text(shipped.read_text().replace('bind_address = "::1"', 'bind_address = "::"'))
+    told = subprocess.run([str(gate.binary.parent / "trustchain-http3-server")], env=env, capture_output=True, text=True, timeout=10)
+    check("TrustChain's web server refuses an outside address", told.returncode and "authenticates nobody" in told.stderr, told.stderr)
 
     def ask(path, *options):
         run = subprocess.run(["curl", "-sS", "--http3-only", "--cacert", str(way_in.cert), "-m", "10", "-w", "%{http_code}",

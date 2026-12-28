@@ -17,7 +17,6 @@
 //! on TrustChain directly.
 
 use anyhow::{anyhow, Result};
-use hkdf::Hkdf;
 use hypermesh_lib::{NodeEncryptor, NodeSigner};
 use pqcrypto_falcon::falcon1024;
 use pqcrypto_kyber::kyber1024;
@@ -26,7 +25,6 @@ use pqcrypto_traits::kem::{
 };
 use pqcrypto_traits::sign::{DetachedSignature, PublicKey, SecretKey};
 use serde::{Deserialize, Serialize};
-use sha2::Sha512;
 use std::path::Path;
 use tracing::info;
 
@@ -79,6 +77,12 @@ impl FalconIdentity {
     /// If FALCON keys exist but Kyber keys don't (upgrade path), generates
     /// Kyber keys and persists them alongside the existing FALCON keys.
     pub fn load_or_create(data_dir: &Path) -> Result<Self> {
+        hypermesh_lib::private_dir(data_dir).map_err(|e| {
+            anyhow!(
+                "The folder with the node's keys, {}, cannot be closed to other users: {e}",
+                data_dir.display()
+            )
+        })?;
         let pk_path = data_dir.join("falcon_pubkey.der");
         let sk_path = data_dir.join("falcon_secretkey.der");
         let kyber_pk_path = data_dir.join("kyber_pubkey.der");
@@ -153,8 +157,6 @@ impl FalconIdentity {
             })
         } else {
             let identity = Self::generate();
-            std::fs::create_dir_all(data_dir)
-                .map_err(|e| anyhow!("Failed to create identity dir: {e}"))?;
             std::fs::write(&pk_path, &identity.public_key)
                 .map_err(|e| anyhow!("Failed to write FALCON public key: {e}"))?;
             std::fs::write(&sk_path, &identity.secret_key)
@@ -298,22 +300,6 @@ pub enum KeyRotationReason {
     Upgrade,
     /// Recovery from lost key material.
     Recovery,
-}
-
-/// Compute a recovery commitment from a passphrase.
-///
-/// The commitment is stored in the genesis block's Identity asset entry
-/// (`AssetData.config`). During recovery, the operator provides the
-/// passphrase and the system verifies it against this commitment.
-///
-/// Uses HKDF-SHA512 for key derivation then BLAKE3 for the final commitment
-/// hash, binding the commitment to the specific `node_id`.
-pub fn compute_recovery_commitment(passphrase: &str, node_id: &str) -> [u8; 32] {
-    let hk = Hkdf::<Sha512>::new(Some(node_id.as_bytes()), passphrase.as_bytes());
-    let mut okm = [0u8; 32];
-    hk.expand(b"hypermesh-recovery-v1", &mut okm)
-        .expect("HKDF expand cannot fail for 32-byte output");
-    *blake3::hash(&okm).as_bytes()
 }
 
 impl NodeEncryptor for FalconIdentity {
@@ -541,30 +527,6 @@ mod tests {
         let valid = FalconIdentity::verify_rotation_chain(&id0.public_key, &[entry1, entry2])
             .expect("test: verify_rotation_chain");
         assert!(!valid, "Tampered chain should fail verification");
-    }
-
-    #[test]
-    fn test_recovery_commitment_deterministic() {
-        let c1 = compute_recovery_commitment("my-secret-phrase", "node-abc123");
-        let c2 = compute_recovery_commitment("my-secret-phrase", "node-abc123");
-        assert_eq!(c1, c2, "Same inputs should produce same commitment");
-    }
-
-    #[test]
-    fn test_recovery_commitment_different_passphrase() {
-        let c1 = compute_recovery_commitment("phrase-one", "node-abc123");
-        let c2 = compute_recovery_commitment("phrase-two", "node-abc123");
-        assert_ne!(
-            c1, c2,
-            "Different passphrases should produce different commitments"
-        );
-
-        let c3 = compute_recovery_commitment("my-secret-phrase", "node-111");
-        let c4 = compute_recovery_commitment("my-secret-phrase", "node-222");
-        assert_ne!(
-            c3, c4,
-            "Different node_ids should produce different commitments"
-        );
     }
 
     #[test]

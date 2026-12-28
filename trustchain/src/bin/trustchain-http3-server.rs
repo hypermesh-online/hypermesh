@@ -5,7 +5,6 @@
 use anyhow::Result;
 use http::{Request, Response, StatusCode};
 use serde::Serialize;
-use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use tokio::signal;
 use tracing::{error, info, Level};
@@ -114,6 +113,8 @@ async fn main() -> Result<()> {
         None => info!("Using default configuration (no config file found)"),
     }
 
+    let addr = tc_config.api.listen_address()?;
+
     // Initialize real service components
     let ca = Arc::new(TrustChainCA::new(tc_config.ca.clone()).await?);
 
@@ -155,20 +156,9 @@ async fn main() -> Result<()> {
     // Create router with all endpoints wired to real handler functions
     let router = build_router(ctx);
 
-    // Start server using configured bind address and port
-    let bind_addr = tc_config.api.bind_address;
-    let bind_port = if tc_config.api.port == 0 {
-        50053
-    } else {
-        tc_config.api.port
-    };
-    let addr = SocketAddr::new(IpAddr::V6(bind_addr), bind_port);
     let server = Http3StoqServer::new(addr, router);
 
-    info!(
-        "TrustChain HTTP/3 server (STOQ transport) listening on https://[{}]:{}",
-        bind_addr, bind_port
-    );
+    info!("TrustChain HTTP/3 server (STOQ transport) listening on https://{addr}");
 
     // Run server with graceful shutdown
     let server_task = tokio::spawn(async move {
