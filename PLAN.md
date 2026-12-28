@@ -343,6 +343,18 @@ The full test run on a clean build found one failure among 4,214, `test_pipeline
 demanded 100 MB/s, which a busy machine does not give. It no longer asks for a speed; that crate's tests
 passed again.
 
+**What the first 24-hour run showed after 9 hours (item 13, 2026-12-28):** no check had failed, but node
+a's memory had gone from 45 to 74 MB and its log from 1 to 58 MB. Three causes, all fixed. (1) The log:
+one line for every shard that wanted more copies, every 30 seconds; it fell away with the shortening of
+`poll.rs`. (2) Those shards did not need the copies: the demand feed counted all requests again every 10
+seconds, so the count followed the time, not the demand, and each count left an entry that was never
+dropped. The status files had said so (W1-35/W1-47). (3) Most of the memory: an asset's key was written
+as a JSON list of numbers, encrypted, and written as a list of numbers again, 197 KB for every private
+asset. As base64 it is 12 KB; the older form is still read. Two nodes that shared 2,000 and 1,000 assets
+of 20 KB: 95 KB and 68 KB of memory per asset before, 23 and 16 now, most of it the signed entries of
+the chain, which a node keeps in memory. `long_run.py` now also fails if the log grows twice as fast as
+at first; it looked only at memory, open files and threads.
+
 **Open, seen on the way:** `PosTokenValidator` (called by no program) keeps its answer by token id
 only, so a forged token with a known id would pass; to be fixed or removed before it is used.
 

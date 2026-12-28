@@ -94,6 +94,8 @@ class LongRun:
         for what, factor in (("rss_kb", 2), ("files", 1.5), ("threads", 1.5)):
             check(f"a's {what} did not grow {factor}-fold", self.last[what] < factor * self.first["a"][what],
                   f"{self.first['a'][what]} -> {self.last[what]}")
+        pace = [row["log_kb"] / row["hour"] for row in (self.first["a"], self.last)]
+        check("a's log did not grow twice as fast as at first", pace[1] < 2 * pace[0], "%d -> %d KB per hour" % tuple(pace))
 
 
 def main():

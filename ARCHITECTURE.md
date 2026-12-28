@@ -6,7 +6,7 @@ HyperMesh is a sovereign distributed computing platform. Each node runs as a sys
 
 The workspace holds 14 Rust crates, layered bottom-up across 9 layers. A React dashboard (`ui/`), a Tauri desktop shell (`desktop/`) and a React Native mobile shell (`mobile/`) sit outside the workspace.
 
-**14 workspace members** | **1,134 Rust source files** | **295,579 lines** | **4,304 test functions** (counted in the tree, not a pass result) | **250 of 821 tracked features working** (the `crate-status.toml` files, 2026-12-28)
+**14 workspace members** | **1,137 Rust source files** | **295,658 lines** | **4,305 test functions** (counted in the tree, not a pass result) | **250 of 821 tracked features working** (the `crate-status.toml` files, 2026-12-28)
 
 ## Design Philosophy
 
@@ -115,7 +115,7 @@ Manages decentralized identity through a Certificate Authority. X.509 certificat
 
 ## Layer 4 -- BlockMatrix (Matrix)
 
-**Crate**: `blockmatrix/` | **136,829 lines** | **2,018 test functions** | **Status**: alpha, 113 of 226 tracked features working
+**Crate**: `blockmatrix/` | **136,872 lines** | **2,018 test functions** | **Status**: alpha, 113 of 226 tracked features working
 
 The largest crate. Assigns every node a position in a 3D coordinate space (the Block-MATRIX) and manages the entire asset lifecycle.
 
@@ -190,7 +190,7 @@ The packet protocol from before (CaesPacket, Governor, demurrage, settlement, co
 
 ## Layer 6 -- ngauge (Analytics)
 
-**Crate**: `ngauge/` | **13,624 lines** | **266 test functions** | **Status**: alpha, 9 of 30 tracked features working
+**Crate**: `ngauge/` | **13,660 lines** | **267 test functions** | **Status**: alpha, 9 of 30 tracked features working
 
 Resource dispatch is NGauge's mandate (VISION.md §3). It owns Reed-Solomon sharding (`Sharder`, used by the BlockMatrix store path) and the DMS placement decisions BlockMatrix executes. Every node tells its linked peers how busy it is in an NGauge report (`blockmatrix/src/network/load.rs`). The separate `ngauge-server` receives such reports over UDP on `[::1]:9297`, blurred by differential privacy, and answers questions over QUIC on `[::1]:9296`. Detail: `ngauge/crate-status.toml`.
 

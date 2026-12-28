@@ -238,6 +238,11 @@ Earlier:
   `hypermesh status`, 19 to 82 of 300 writes to the node failed, and the commands themselves now and then.
   A node now locks its folder; commands ask the running node, wait up to a minute for one that is
   starting, and name the socket of one that answers elsewhere
+- A node's memory and files grew with every asset more than they had to. An asset's key was written as a
+  list of numbers inside a list of numbers: 197 KB on disk for each private asset, now 12, and about
+  95 KB of memory, now 23. Files written before are still read
+- A node counted every request for a shard again every 10 seconds. A shard asked for once was soon said to
+  need more copies, and the list behind it grew for as long as the node ran
 - The release workflow could not build for ARM: the C compiler `cross` brings is too old for the
   FALCON-1024 code. Both Linux archives are built with zig now
 - The release workflow showed a release before any archive was in it. It stays a draft until both Linux
