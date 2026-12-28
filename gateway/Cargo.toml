@@ -7,6 +7,9 @@ edition = "2021"
 # Shared types (single source of truth)
 hypermesh-lib = { workspace = true }
 
+# The node behind the gateway, for what it tells nodes that want to join
+hypermesh-sdk = { path = "../hypermesh-sdk" }
+
 # STOQ transport (for STOQ bridge)
 stoq = { path = "../stoq" }
 
@@ -19,14 +22,14 @@ trustchain = { path = "../trustchain" }
 ngauge = { path = "../ngauge" }
 
 tokio = { workspace = true }
-h3 = "0.0.8"
-h3-quinn = "0.0.10"
+h3 = { workspace = true }
+h3-quinn = { workspace = true }
 quinn = { workspace = true }
 rustls = { workspace = true }
 rustls-pemfile = "2.2"
 rustls-native-certs = "0.8"
 rcgen = { workspace = true }
-http = "1.1"
+http = { workspace = true }
 bytes = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }

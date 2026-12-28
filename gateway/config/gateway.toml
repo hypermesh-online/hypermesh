@@ -7,6 +7,13 @@
 # Duration fields use { secs = N, nanos = 0 } format.
 
 listen_addr = "[::]:8443"
+
+# Lets nodes join with `hypermesh --gateway trust.hypermesh.online:8443 connect`:
+# the gateway asks the node on this machine who it is, and tells them where to
+# reach it.
+node_socket = "/run/hypermesh/ctl.sock" # set in systemd/blockmatrix.service
+stoq_public_endpoint = "trust.hypermesh.online:9292"
+
 trustchain_addr = "[::1]:8444"
 blockmatrix_addr = "[::1]:9292"
 caesar_addr = "[::1]:9294"

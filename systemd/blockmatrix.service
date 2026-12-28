@@ -15,6 +15,9 @@ User=hypermesh
 Group=hypermesh
 LimitNOFILE=65536
 Environment=RUST_LOG=info
+# Where the gateway asks this node who it is.
+RuntimeDirectory=hypermesh
+Environment=HYPERMESH_SOCK=/run/hypermesh/ctl.sock
 
 # eBPF kernel gate (default security feature): the node loads/attaches its XDP
 # program (hypermesh_xdp.o) so the kernel DROP mirrors the userspace PoS reject.

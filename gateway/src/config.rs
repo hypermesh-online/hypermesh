@@ -93,6 +93,16 @@ pub struct GatewayConfig {
     /// Gateway listening address
     pub listen_addr: SocketAddr,
 
+    /// Socket of the node behind this gateway. Without it, the gateway looks
+    /// where the `hypermesh` command does.
+    #[serde(default)]
+    pub node_socket: Option<PathBuf>,
+
+    /// `host:port` at which other machines reach that node over STOQ. Without
+    /// it, the gateway lets no nodes in.
+    #[serde(default)]
+    pub stoq_public_endpoint: Option<String>,
+
     /// TrustChain backend address
     pub trustchain_addr: SocketAddr,
 
@@ -211,6 +221,8 @@ impl Default for GatewayConfig {
             listen_addr: "[::]:8443"
                 .parse()
                 .expect("hardcoded default listen addr is valid"),
+            node_socket: None,
+            stoq_public_endpoint: None,
             trustchain_addr: "[::1]:8444"
                 .parse()
                 .expect("hardcoded default trustchain addr is valid"),
@@ -341,6 +353,12 @@ impl GatewayConfig {
         if let Ok(addr) = std::env::var("GATEWAY_LISTEN_ADDR") {
             self.listen_addr = addr.parse()?;
         }
+        if let Ok(path) = std::env::var("NODE_SOCKET") {
+            self.node_socket = Some(path.into());
+        }
+        if let Ok(endpoint) = std::env::var("STOQ_PUBLIC_ENDPOINT") {
+            self.stoq_public_endpoint = Some(endpoint);
+        }
         if let Ok(addr) = std::env::var("TRUSTCHAIN_ADDR") {
             self.trustchain_addr = addr.parse()?;
         }
@@ -402,81 +420,7 @@ impl GatewayConfig {
     /// Prefer [`GatewayConfig::load`] which supports TOML files + env overrides.
     pub fn from_env() -> Result<Self> {
         let mut config = Self::default();
-
-        // Override from environment variables if set
-        if let Ok(addr) = std::env::var("GATEWAY_LISTEN_ADDR") {
-            config.listen_addr = addr.parse()?;
-        }
-
-        if let Ok(addr) = std::env::var("TRUSTCHAIN_ADDR") {
-            config.trustchain_addr = addr.parse()?;
-        }
-
-        if let Ok(addr) = std::env::var("BLOCKMATRIX_ADDR") {
-            config.blockmatrix_addr = addr.parse()?;
-        }
-
-        if let Ok(addr) = std::env::var("CAESAR_ADDR") {
-            config.caesar_addr = addr.parse()?;
-        }
-
-        if let Ok(name) = std::env::var("TRUSTCHAIN_SERVER_NAME") {
-            config.trustchain_server_name = name;
-        }
-
-        if let Ok(name) = std::env::var("BLOCKMATRIX_SERVER_NAME") {
-            config.blockmatrix_server_name = name;
-        }
-
-        if let Ok(name) = std::env::var("CAESAR_SERVER_NAME") {
-            config.caesar_server_name = name;
-        }
-
-        if let Ok(addr) = std::env::var("CATALOG_ADDR") {
-            config.catalog_addr = addr.parse()?;
-        }
-
-        if let Ok(name) = std::env::var("CATALOG_SERVER_NAME") {
-            config.catalog_server_name = name;
-        }
-
-        if let Ok(addr) = std::env::var("NGAUGE_ADDR") {
-            config.ngauge_addr = addr.parse()?;
-        }
-
-        if let Ok(name) = std::env::var("NGAUGE_SERVER_NAME") {
-            config.ngauge_server_name = name;
-        }
-
-        if let Ok(path) = std::env::var("CERT_PATH") {
-            config.cert_path = PathBuf::from(path);
-        }
-
-        if let Ok(path) = std::env::var("KEY_PATH") {
-            config.key_path = PathBuf::from(path);
-        }
-
-        if let Ok(level) = std::env::var("LOG_LEVEL") {
-            config.log_level = level;
-        }
-
-        if let Ok(addr) = std::env::var("STOQ_LISTEN_ADDR") {
-            if addr.eq_ignore_ascii_case("none") || addr.eq_ignore_ascii_case("disabled") {
-                config.stoq_listen_addr = None;
-            } else {
-                config.stoq_listen_addr = Some(addr.parse()?);
-            }
-        }
-
-        if let Ok(max) = std::env::var("STOQ_MAX_CONNECTIONS") {
-            config.stoq_max_connections = max.parse()?;
-        }
-
-        if let Ok(mode) = std::env::var("STOQ_AUTH_MODE") {
-            config.stoq_auth_mode = StoqAuthMode::parse(&mode)
-                .with_context(|| format!("invalid STOQ_AUTH_MODE: {mode:?}"))?;
-        }
-
+        config.apply_env_overrides()?;
         Ok(config)
     }
 

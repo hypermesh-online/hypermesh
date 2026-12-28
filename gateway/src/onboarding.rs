@@ -79,7 +79,7 @@ chmod +x hypermesh-linux-x86_64 &amp;&amp; sudo mv hypermesh-linux-x86_64 /usr/l
 
 <div class="step">
   <div class="step-num">2. Join the mesh</div>
-  <pre><code>hypermesh --privacy public --bootstrap "[2600:1900:4001:cf7::]:9292" connect</code></pre>
+  <pre><code>hypermesh --gateway trust.hypermesh.online:8443 connect public</code></pre>
 </div>
 
 <div class="step">

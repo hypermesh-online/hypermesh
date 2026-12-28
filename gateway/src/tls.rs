@@ -246,7 +246,7 @@ mod tests {
     #[test]
     fn build_server_config_succeeds_with_self_signed() {
         // Ensure rustls crypto provider is installed (may already be from another test)
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
         let (certs, key) =
             TlsProvider::generate_self_signed("server.test").expect("test: generate self-signed");
@@ -327,7 +327,7 @@ mod tests {
 
     #[test]
     fn generate_domain_cert_usable_with_rustls() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
         let (cert_der, key_der) =
             generate_domain_cert("rustls-test.hypermesh.online").expect("test: generate cert");

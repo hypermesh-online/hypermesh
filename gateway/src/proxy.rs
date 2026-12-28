@@ -25,35 +25,11 @@ impl Http3Proxy {
     /// Forward a request to the backend server
     pub async fn forward_request(
         &self,
-        mut req: Request<()>,
+        req: Request<()>,
         body: Option<Bytes>,
     ) -> Result<Response<Bytes>> {
         // Get connection from pool
         let mut send_request = self.pool.get_connection().await?;
-
-        // Prepare the request - extract values before mutable borrow
-        let method_str = req.method().as_str().to_string();
-        let path_str = req
-            .uri()
-            .path_and_query()
-            .map(|pq| pq.as_str().to_string())
-            .unwrap_or_else(|| "/".to_string());
-
-        // Now do mutable borrow
-        let headers = req.headers_mut();
-
-        // Ensure we have required pseudo-headers for HTTP/3
-        if !headers.contains_key(":method") {
-            headers.insert(":method", http::HeaderValue::from_str(&method_str)?);
-        }
-
-        if !headers.contains_key(":path") {
-            headers.insert(":path", http::HeaderValue::from_str(&path_str)?);
-        }
-
-        if !headers.contains_key(":scheme") {
-            headers.insert(":scheme", http::HeaderValue::from_static("https"));
-        }
 
         // Forward the request with timeout
         let response = tokio::time::timeout(self.timeout, async {

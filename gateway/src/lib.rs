@@ -2,11 +2,11 @@
 // Licensed under the Business Source License 1.1.
 // See the LICENSE file in the repository root for full license text.
 
-pub mod bootstrap;
 pub mod config;
 pub mod dashboard_server;
 pub mod doh;
 pub mod domain_router;
+pub mod entry;
 pub mod error;
 pub mod federation;
 pub mod gateway_mode;

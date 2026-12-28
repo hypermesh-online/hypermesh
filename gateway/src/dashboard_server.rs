@@ -144,14 +144,14 @@ impl DashboardServer {
         owner_identity: &str,
         public_html: &str,
         private_html: &str,
-        admin_html: &str,
+        owner_html: &str,
     ) {
         let mut scopes: HashMap<String, HashMap<String, CachedFile>> = HashMap::new();
 
         for (scope_dir, html) in [
             ("public", public_html),
             ("private", private_html),
-            ("admin", admin_html),
+            ("owner", owner_html),
         ] {
             if html.is_empty() {
                 continue;
@@ -178,7 +178,7 @@ impl DashboardServer {
 
     /// Load dashboard files from a directory on disk.
     ///
-    /// Expects the directory to contain `public/`, `private/`, and/or `admin/`
+    /// Expects the directory to contain `public/`, `private/`, and/or `owner/`
     /// subdirectories. All files within those subdirectories are read and
     /// cached with content-types detected from their extensions.
     ///
@@ -193,7 +193,7 @@ impl DashboardServer {
         let mut scopes: HashMap<String, HashMap<String, CachedFile>> = HashMap::new();
         let mut total = 0usize;
 
-        for scope_dir in &["public", "private", "admin"] {
+        for scope_dir in &["public", "private", "owner"] {
             let scope_path = base_dir.join(scope_dir);
             if !scope_path.is_dir() {
                 continue;

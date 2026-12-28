@@ -8,7 +8,7 @@ use http::{Method, Request, Response, StatusCode};
 use serde_json::json;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tracing::error;
 
 use crate::config::{GatewayConfig, RetryConfig};
@@ -18,8 +18,9 @@ use crate::proxy::{transform_backend_path, Http3Proxy};
 use crate::sse_ngauge::{is_sse_path, NGaugeStream, SseHandshake};
 
 use crate::dashboard_server::{DashboardScope, DashboardServer};
+use crate::entry::NetworkEntry;
 use crate::onboarding::{GATEWAY_ADMIN_HTML, GATEWAY_PRIVATE_HTML, GATEWAY_PUBLIC_HTML};
-use hypermesh_lib::{NodeId, PrivacyMode};
+use hypermesh_lib::{GatewayEntry, NodeId, PrivacyMode};
 
 /// Gateway router for routing requests to backend services
 pub struct GatewayRouter {
@@ -43,6 +44,7 @@ pub struct GatewayRouter {
     _catalog_addr: SocketAddr,
     /// ngauge service address (retained for health check routing)
     _ngauge_addr: SocketAddr,
+    entry: NetworkEntry,
     dashboard: DashboardServer,
     cors: CorsMiddleware,
     retry_config: RetryConfig,
@@ -53,8 +55,23 @@ pub struct GatewayRouter {
     ngauge_breaker: Arc<CircuitBreaker>,
     /// NGauge SSE streaming endpoint state (M.6b).
     ngauge_stream: NGaugeStream,
+    started: Instant,
     /// Background stub frame producer task handle.
     _ngauge_stream_task: Arc<tokio::task::JoinHandle<()>>,
+}
+
+/// How long a backend may take to show that it is up.
+const HEALTH_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Backends do not check who is asking, and neither can the gateway yet: only
+/// requests that change nothing may reach them from outside.
+fn only_reads(method: &Method, path: &str) -> bool {
+    const LOOKUPS: [&str; 3] = [
+        "/api/v1/trustchain/dns/resolve",
+        "/api/v1/trustchain/certificates/validate",
+        "/api/v1/trustchain/ocsp",
+    ];
+    method == Method::GET || (method == Method::POST && LOOKUPS.contains(&path))
 }
 
 impl GatewayRouter {
@@ -134,8 +151,8 @@ impl GatewayRouter {
         let ngauge_stream = NGaugeStream::new(ngauge_node, PrivacyMode::PUBLIC);
         let ngauge_stream_task = Arc::new(ngauge_stream.spawn_stub_producer());
 
-        // Initialize dashboard server with onboarding HTML
-        let dashboard = DashboardServer::new(Duration::from_secs(3600));
+        // The onboarding pages are part of the program, so they never expire.
+        let dashboard = DashboardServer::new(Duration::MAX);
         dashboard
             .load_defaults(
                 "trust.hypermesh.online",
@@ -162,6 +179,10 @@ impl GatewayRouter {
             _caesar_addr: config.caesar_addr,
             _catalog_addr: config.catalog_addr,
             _ngauge_addr: config.ngauge_addr,
+            entry: NetworkEntry::new(
+                config.node_socket.clone(),
+                config.stoq_public_endpoint.clone(),
+            ),
             dashboard,
             cors: CorsMiddleware::new(config.cors.clone()),
             retry_config: config.retry.clone(),
@@ -171,6 +192,7 @@ impl GatewayRouter {
             catalog_breaker,
             ngauge_breaker,
             ngauge_stream,
+            started: Instant::now(),
             _ngauge_stream_task: ngauge_stream_task,
         })
     }
@@ -229,7 +251,9 @@ impl GatewayRouter {
         // Extract path before any mutations
         let path = req.uri().path().to_string();
 
-        let mut response = if path == "/health" {
+        let mut response = if path == GatewayEntry::PATH {
+            self.entry.answer().await?
+        } else if path == "/health" {
             self.handle_health_check().await?
         } else if path == "/" || path == "/index.html" || path.starts_with("/dashboard") {
             // Serve dashboard content for root and dashboard paths
@@ -254,6 +278,15 @@ impl GatewayRouter {
                         .map_err(|e| anyhow!("failed to build 404 response: {e}"))?
                 }
             }
+        } else if !only_reads(req.method(), &path) {
+            let body = json!({
+                "error": "Not forwarded",
+                "message": "This gateway cannot tell who is asking, so it passes on nothing that changes something."
+            });
+            Response::builder()
+                .status(StatusCode::FORBIDDEN)
+                .header("content-type", "application/json")
+                .body(Bytes::from(serde_json::to_vec(&body)?))?
         } else {
             let (proxy, breaker, backend_prefix) = self.select_backend(&path)?;
 
@@ -315,7 +348,7 @@ impl GatewayRouter {
             Ok((
                 &self.trustchain_proxy,
                 &self.trustchain_breaker,
-                "/api/v1/trustchain",
+                "", // Its routes carry the whole path.
             ))
         } else if path.starts_with("/api/v1/blockmatrix") {
             Ok((
@@ -350,136 +383,44 @@ impl GatewayRouter {
         }
     }
 
-    /// Handle health check endpoint
+    /// Which backends answer. All are asked at once, so one that is down does
+    /// not hold up the answer.
     async fn handle_health_check(&self) -> Result<Response<Bytes>> {
+        let pools = [
+            ("trustchain", &self.trustchain_pool),
+            ("blockmatrix", &self.blockmatrix_pool),
+            ("caesar", &self.caesar_pool),
+            ("catalog", &self.catalog_pool),
+            ("ngauge", &self.ngauge_pool),
+        ];
+        let checks = pools.map(|(name, pool)| async move {
+            let latency = tokio::time::timeout(HEALTH_TIMEOUT, pool.health_check()).await;
+            let latency = latency.ok().and_then(Result::ok);
+            let stats = pool.stats();
+            let backend = json!({
+                "status": if latency.is_some() { "up" } else { "down" },
+                "latency_ms": latency.map(|l| l.as_millis()),
+            });
+            let statistics = json!({
+                "total_connections": stats.total_connections,
+                "active_connections": stats.active_connections,
+                "requests_served": stats.requests_served,
+            });
+            (name, backend, statistics)
+        });
         let mut backends = serde_json::Map::new();
-
-        // Check TrustChain health
-        let trustchain_status = match self.trustchain_pool.health_check().await {
-            Ok(latency) => {
-                json!({
-                    "status": "up",
-                    "latency_ms": latency.as_millis()
-                })
-            }
-            Err(_) => {
-                json!({
-                    "status": "down",
-                    "latency_ms": null
-                })
-            }
-        };
-        backends.insert("trustchain".to_string(), trustchain_status);
-
-        // Check BlockMatrix health
-        let blockmatrix_status = match self.blockmatrix_pool.health_check().await {
-            Ok(latency) => {
-                json!({
-                    "status": "up",
-                    "latency_ms": latency.as_millis()
-                })
-            }
-            Err(_) => {
-                json!({
-                    "status": "down",
-                    "latency_ms": null
-                })
-            }
-        };
-        backends.insert("blockmatrix".to_string(), blockmatrix_status);
-
-        // Check Caesar health
-        let caesar_status = match self.caesar_pool.health_check().await {
-            Ok(latency) => {
-                json!({
-                    "status": "up",
-                    "latency_ms": latency.as_millis()
-                })
-            }
-            Err(_) => {
-                json!({
-                    "status": "down",
-                    "latency_ms": null
-                })
-            }
-        };
-        backends.insert("caesar".to_string(), caesar_status);
-
-        // Check Catalog health
-        let catalog_status = match self.catalog_pool.health_check().await {
-            Ok(latency) => {
-                json!({
-                    "status": "up",
-                    "latency_ms": latency.as_millis()
-                })
-            }
-            Err(_) => {
-                json!({
-                    "status": "down",
-                    "latency_ms": null
-                })
-            }
-        };
-        backends.insert("catalog".to_string(), catalog_status);
-
-        // Check ngauge health
-        let ngauge_status = match self.ngauge_pool.health_check().await {
-            Ok(latency) => {
-                json!({
-                    "status": "up",
-                    "latency_ms": latency.as_millis()
-                })
-            }
-            Err(_) => {
-                json!({
-                    "status": "down",
-                    "latency_ms": null
-                })
-            }
-        };
-        backends.insert("ngauge".to_string(), ngauge_status);
-
-        // Get pool statistics
-        let trustchain_stats = self.trustchain_pool.stats();
-        let blockmatrix_stats = self.blockmatrix_pool.stats();
-        let caesar_stats = self.caesar_pool.stats();
-        let catalog_stats = self.catalog_pool.stats();
-        let ngauge_stats = self.ngauge_pool.stats();
-
+        let mut statistics = serde_json::Map::new();
+        for (name, backend, stats) in futures::future::join_all(checks).await {
+            backends.insert(name.to_string(), backend);
+            statistics.insert(name.to_string(), stats);
+        }
         let response_body = json!({
             "status": "healthy",
             "backends": backends,
             "version": env!("CARGO_PKG_VERSION"),
-            "uptime_seconds": 0, // Would need to track from startup
-            "statistics": {
-                "trustchain": {
-                    "total_connections": trustchain_stats.total_connections,
-                    "active_connections": trustchain_stats.active_connections,
-                    "requests_served": trustchain_stats.requests_served,
-                },
-                "blockmatrix": {
-                    "total_connections": blockmatrix_stats.total_connections,
-                    "active_connections": blockmatrix_stats.active_connections,
-                    "requests_served": blockmatrix_stats.requests_served,
-                },
-                "caesar": {
-                    "total_connections": caesar_stats.total_connections,
-                    "active_connections": caesar_stats.active_connections,
-                    "requests_served": caesar_stats.requests_served,
-                },
-                "catalog": {
-                    "total_connections": catalog_stats.total_connections,
-                    "active_connections": catalog_stats.active_connections,
-                    "requests_served": catalog_stats.requests_served,
-                },
-                "ngauge": {
-                    "total_connections": ngauge_stats.total_connections,
-                    "active_connections": ngauge_stats.active_connections,
-                    "requests_served": ngauge_stats.requests_served,
-                }
-            }
+            "uptime_seconds": self.started.elapsed().as_secs(),
+            "statistics": statistics,
         });
-
         Ok(Response::builder()
             .status(StatusCode::OK)
             .header("content-type", "application/json")
