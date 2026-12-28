@@ -19,7 +19,7 @@ STOQ is QUIC with HyperMesh extensions. The shipped path today is IPv6 QUIC with
 
 ### Transport
 - **Protocol**: QUIC over IPv6 (quinn-based); extension frames are sent as QUIC datagrams, and nothing consumes them on receive
-- **Crypto**: TLS 1.3 key exchange from the rustls `ring` provider, which has no X25519MLKEM768 group, so no post-quantum hybrid is negotiated (`src/transport/manager/constructors.rs:35,78`, `src/lib.rs:194`); FALCON-1024 signatures bind node identity in the bilateral handshake
+- **Crypto**: TLS 1.3 with X25519MLKEM768 as the only key exchange (`src/transport/pq_tls.rs`, aws-lc-rs); FALCON-1024 signatures bind node identity to the TLS session in the bilateral handshake ([docs/PQKD.md](../docs/PQKD.md))
 - **Adaptive Tiers**: EWMA bandwidth estimation, MTU discovery and loss-based adjustment are built and tested; no shipped caller starts the adaptation loop, and an adaptation changes only stream-concurrency limits
 - **Multi-Path QUIC**: A path registry with scope/privacy/federation policy checks and four schedulers; it holds no QUIC connection, and `create_multipath_connection` has no caller
 - **Reflector Pool**: Heartbeat/health tracking and a sync protocol are built, but no crate outside stoq uses them; the sync half duplicates blockchain sync and is not wired
@@ -66,11 +66,11 @@ In the workspace run recorded at `15f1dabc` (`../PLAN.md` §Recorded test run), 
 
 ## Recent Changes
 - **Local FALCON-1024 PoS verification**: PoS validator verifies FALCON-1024 signatures locally (no TrustChain client needed); the connection gate that would call it is never invoked
-- **Bilateral handshake**: Called by blockmatrix on its connections; no two-node or public-host run is in the recorded evidence (`../PLAN.md:133-135`), the signature is not bound to the QUIC session, and replay controls are an open gate
+- **Bilateral handshake** (protocol 2.0.0, 2026-12-27): each signature covers the peer's nonce, the proof, the signer's role and a value exported from this TLS session, so a relayed handshake is refused; 1.x peers are refused. Run between daemons on one host by `../tests/e2e/run.sh`; no public-host run is recorded
 - **Since 2026-08-10**: kernel-acceleration switch and `accept_next` (53f64c0a), attach-before-socket ordering (75bf5949), UTF-8-safe identity diagnostics (e767abad), guest loopback attribution fixture (2cca6bac), network-scoped DNS resolution that fails closed when unbound (52d037f3)
 
 ## Security
-- TLS 1.3 with QUIC integration (rustls `ring` provider)
+- TLS 1.3 with QUIC integration; X25519MLKEM768 only, no classical fallback
 - No certificate-based peer authentication: client TLS accepts any server certificate except under the Public strategy, servers request no client certificate, and peer identity comes from the bilateral handshake
 - FALCON-1024 digital signatures (256-bit equivalent quantum resistance) for node identity in the bilateral handshake; X.509 certificates are not FALCON-signed (planned)
 - 0-RTT is never enabled: `enable_0rtt` defaults to false and no code reads it (`src/transport/config.rs:210`)

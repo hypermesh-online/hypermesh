@@ -353,10 +353,11 @@ impl StoqHandshakeExtension {
 /// R8 policy: Standard suite is mandatory on Public networks. Private and
 /// Anonymous networks may negotiate alternative suites by mutual agreement.
 /// Standard is the default for ALL networks unless both peers agree otherwise.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CipherSuite {
     /// Standard suite: FALCON-1024 + Kyber-1024 KEM + AES-256-GCM.
     /// Mandatory on Public networks. Default for all networks.
+    #[default]
     Standard,
     /// Lightweight suite: FALCON-512 + Kyber-768 + ChaCha20-Poly1305.
     /// Allowed on Private/Anonymous only, by mutual agreement.
@@ -364,12 +365,6 @@ pub enum CipherSuite {
     /// Maximum security suite: FALCON-1024 + Kyber-1024 + AES-256-GCM + double-ratchet.
     /// Available on any network type.
     MaxSecurity,
-}
-
-impl Default for CipherSuite {
-    fn default() -> Self {
-        Self::Standard
-    }
 }
 
 impl std::fmt::Display for CipherSuite {

@@ -37,9 +37,10 @@ pub struct StoqParameters {
 }
 
 /// Tokenization algorithms supported
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum TokenAlgorithm {
     /// SHA-256 based tokenization (default)
+    #[default]
     Sha256,
     /// SHA-384 based tokenization
     Sha384,
@@ -47,12 +48,6 @@ pub enum TokenAlgorithm {
     Sha3_256,
     /// Blake3 based tokenization
     Blake3,
-}
-
-impl Default for TokenAlgorithm {
-    fn default() -> Self {
-        Self::Sha256
-    }
 }
 
 impl TokenAlgorithm {

@@ -2,7 +2,7 @@
 
 ## Overview
 
-STOQ's transport and protocol layers implement a sophisticated QUIC-based transport system with FALCON-1024 signatures, PoS token validation, and intelligent protocol extensions. The QUIC tunnel's key exchange is classical today: every transport constructor installs the rustls `ring` provider, which has no X25519MLKEM768 group. The workspace enables rustls `aws_lc_rs` + `prefer-post-quantum`, but no code selects that provider. This document describes the architectural design decisions and error handling patterns.
+STOQ's transport and protocol layers implement a QUIC-based transport system with FALCON-1024 signatures, PoS token validation, and protocol extensions. The QUIC tunnel is keyed by X25519MLKEM768 and nothing else (`src/transport/pq_tls.rs`); see [Post-Quantum Key Distribution](../docs/PQKD.md). This document describes the architectural design decisions and error handling patterns.
 
 ## Error Handling Architecture
 

@@ -70,12 +70,7 @@ impl LatencyTracker {
     fn record(&mut self, latency_us: u64) {
         // Compute jitter as absolute difference between consecutive RTTs
         if let Some(prev) = self.last_sample {
-            let diff = if latency_us > prev {
-                latency_us - prev
-            } else {
-                prev - latency_us
-            };
-            self.jitter_sum += diff;
+            self.jitter_sum += latency_us.abs_diff(prev);
             self.jitter_count += 1;
         }
         self.last_sample = Some(latency_us);
@@ -100,11 +95,7 @@ impl LatencyTracker {
 
     /// Mean jitter (average absolute inter-sample RTT difference) in microseconds.
     fn jitter(&self) -> u64 {
-        if self.jitter_count == 0 {
-            0
-        } else {
-            self.jitter_sum / self.jitter_count
-        }
+        self.jitter_sum.checked_div(self.jitter_count).unwrap_or(0)
     }
 
     fn percentile(&self, p: f64) -> u64 {

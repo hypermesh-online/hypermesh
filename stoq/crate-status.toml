@@ -6,7 +6,7 @@ phase = "alpha"
 
 [features.working]
 items = [
-    "[component] QUIC/IPv6 transport via Quinn — binds an IPv6 address only (IPV6_V6ONLY is set after bind and a failure only warns), connect and accept_next, bidirectional streams with length-prefixed write_msg/read_msg; used by the node binary. Connection pool never filled; congestion setting only logged; stoq's own connection tests fail in the full run with address in use (they share port 9292) and pass alone",
+    "[component] QUIC/IPv6 transport via Quinn — binds an IPv6 address only (IPV6_V6ONLY is set before bind and a failure stops the start, tested in transport/manager/tests/construction.rs), connect and accept_next, bidirectional streams with length-prefixed write_msg/read_msg; used by the node binary. Connection pool never filled; congestion setting only logged; stoq's own connection tests fail in the full run with address in use (they share port 9292) and pass alone",
     "[component] Certificate management — two modes: Anonymous (an ephemeral self-signed certificate, a new one on each get_certificate call) and Authenticated (requested from a TrustChain endpoint; with local://trustchain, which the node binary uses for Private and Public, the node signs its own certificate)",
     "[component] BLAKE3 hashing — the declared node_id must equal BLAKE3 of the FALCON public key in the bilateral handshake, and packet tokens and shard hashes in extensions.rs use it (send side only)",
     "[component] Certificate store persistence across restarts (~/.stoq/certs/, keyed by node id) — a persisted certificate is reloaded by the next CertificateManager",
@@ -14,12 +14,15 @@ items = [
     "[component] Stale certificate auto-recovery — validates cert+key consistency on load, auto-deletes and regenerates on KeyMismatch",
     "[component] Protocol-version negotiation (P6) — Msg1 and Msg2 carry a protocol_version field (serde default 1.0.0); a major-version mismatch is rejected before identity checks or application data, minor and patch are tolerated, and old peers that omit the field still handshake",
     # Moved here 2026-12-17: reconciled against branch code at 15f1dabc
-    "[component] Bilateral handshake — 3-message challenge-response between two in-process localhost nodes: FALCON identity binding, nonce challenge, proof-signer check; forged identity and mismatched signer rejected. Not bound to the QUIC session, replay controls open, no network_id in the messages, no cross-process run",
+    "[integrated] Bilateral handshake, protocol 2.0.0 — 3 messages: FALCON identity binding, nonce challenge, proof-signer check, and signatures that cover this TLS session through its exported secret, so a relayed handshake is refused; 1.x peers are refused (protocol/tests/bilateral.rs over real connections; every scenario of tests/e2e/run.sh between daemons); no network_id in the messages",
+    "[integrated] Post-quantum QUIC tunnel — X25519MLKEM768 (aws-lc-rs) is the only key exchange offered or accepted, TLS 1.3 only; OpenSSL connects to a running node with it and is refused with X25519, P-256, P-384, X448 or MLKEM768 alone (tests/e2e/run.sh transport; transport/tests/pq_tls.rs)",
     # Added 2026-12-17: recorded from branch code at 15f1dabc
     "[component] Kernel-acceleration switch — TransportConfig.enable_kernel_acceleration (default true, also when absent from serialized config) gates every eBPF probe; when false the transport creates no orchestrator and no AF_XDP socket, and the node binary sets it false for a loopback --stoq-bind-address",
     "[component] accept_next — returns Ok(None) once the endpoint is closed and an error for a failed peer handshake without ending the endpoint; the blockmatrix accept loop uses it and accept() keeps the older contract on top of it",
     "[component] Attach-before-socket ordering (75bf5949) — no AF_XDP socket is created after attach_xdp returns an error and a socket is kept only when it is kernel-backed; checked with fake operations, not the kernel, and an attach that finds no BPF object still returns Ok in userspace mode",
     "[component] UTF-8-safe identity diagnostics (e767abad) — verify_identity_binding cuts a mismatching declared node_id on a character boundary before formatting the error, so a non-ASCII id from a peer cannot panic the handshake",
+    # Added 2026-12-27: beta gate tests/e2e/run.sh on the uncommitted tree over d12a44f2
+    "[integrated] Messages over 64KB (W2-97) — receive_limited reads up to a limit the caller sets (16 MiB in blockmatrix) and shards of a 3 MB asset cross between two daemons (tests/e2e/run.sh share); Stream::receive keeps its 64KB cap for other callers",
 ]
 
 [features.in_development]
@@ -33,7 +36,6 @@ items = [
     "Protocol extensions — packet tokens and shards with length-prefixed serialization; StoqTransport::send emits them as QUIC datagrams, but process_frame has no caller, so nothing consumes them on receive; missing: a receive-side consumer",
     "Adaptive transport tiers — EWMA bandwidth estimation, MTU discovery and loss-based adjustment are built and tested, but start_adaptation has no caller outside stoq and an adaptation changes only the stream-concurrency limits of a live connection (the TransportConfig it builds is dropped); missing: a caller that starts the loop",
     "Multi-path QUIC — MultiPathConnection is a path registry with scope/privacy/federation policy checks and four schedulers; it holds no QUIC connection and create_multipath_connection has no caller; missing: a caller and real path data",
-    "Post-quantum QUIC tunnel — not active: the workspace enables rustls aws_lc_rs and prefer-post-quantum, but every StoqTransport constructor installs the ring provider, which carries no X25519MLKEM768 group; no hybrid exchange is recorded; missing: the aws-lc-rs provider",
     "Real transport metrics — LatencyTracker (percentiles, jitter) and TransportSnapshot exist, but record_latency has no caller so latency and jitter stay zero; only byte and connection counters reach callers through StoqTransport::stats(); missing: a latency source",
     "Identity-aware connection establishment — extract_node_id (BLAKE3 of the X.509 SPKI) exists with a unit test, but no connection path calls it; peer identity comes from the bilateral handshake instead; missing: a caller",
     "Certificate manager with real X.509 validation — validate_certificate_chain parses X.509 and checks expiry, but no connection path calls it: client TLS uses AcceptAllVerifier for every mode except the Public strategy; missing: a caller",
@@ -57,16 +59,15 @@ items = [
     "Guest Aya STOQ qualification FAILED at the handshake — tools/demo_gate/stoq_guest/run_aya_qual.sh in stoq mode ended with deadline has elapsed; negative controls and verified attach pass, the STOQ echo does not; same cause as the libbpf run (no claim, budget 0). Open until the transport uses the admission lifecycle",
     "Network-scoped DNS resolution (52d037f3) — ServiceDiscovery resolves only through an immutable DnsBinding (protocol, NetworkId, native IPv6 authority) and fails closed when unbound; no crate outside stoq supplies a binding, so StoqApiClient::call cannot resolve a service on any shipped path; missing: a binding supplier",
     "Strict kernel-acceleration startup (53260cad, b7d10800) — TransportConfig.require_kernel_acceleration fails construction unless a strict XDP attach succeeds (and conflicts with acceleration disabled); attach_xdp_strict, detach_xdp_interface and kernel stats readers are on StoqTransport; no shipped caller sets it; missing: a caller",
-    "Step 05 open items — the listener binds before kernel attach, IPV6_V6ONLY is set after bind and a failure only warns, kernel acceleration falls back to the standard transport unless require_kernel_acceleration is set, and shutdown releases no kernel state; missing: transport ownership of the kernel gate",
+    "Step 05 open items — the listener binds before kernel attach, kernel acceleration falls back to the standard transport unless require_kernel_acceleration is set, and shutdown releases no kernel state; missing: transport ownership of the kernel gate",
 ]
 
 [features.planned]
 items = [
     "Real jitter benchmarking under controlled partitions",
     "Partition recovery timing measurements",
-    "FALCON-1024 X.509 cert signing (requires upstream TLS spec for post-quantum signature algorithms in rustls/Quinn; the QUIC key exchange is not post-quantum either while the ring provider is installed, see the Post-quantum QUIC tunnel item)",
+    "FALCON-1024 X.509 cert signing (requires upstream TLS spec for post-quantum signature algorithms in rustls/Quinn)",
     "Move app-layer surface out of the transport crate — api/ (StoqApiServer, served by the catalog, trustchain-stoq and caesar binaries) and extensions.rs still live in stoq (W2-99); relocate to keep stoq transport-only; network_isolation.rs is already deleted (11444640)",
-    ">64KB message transfer — Stream::receive read_to_end 64KB cap silently fails shard payloads and block-fetch responses over 64KB (W2-97)",
     "Connection pool activation — return_to_pool has no callers, so every dial is a fresh QUIC handshake and reuse_count is always 0 (W2-102)",
     "Single eBPF orchestrator — stoq attaches XDP on its own HyperMeshEbpf and never receives the peer validations that blockmatrix's mirror_peer_auth_to_kernel writes to a second instance that never attaches (W2-93)",
 ]

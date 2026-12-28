@@ -44,7 +44,7 @@ Merkle trees in HyperMesh exist exclusively to enable:
 ### Cryptography
 - **FALCON-1024**: Post-quantum signing for node identity, Proof of State envelopes, OCSP responses and key rotation entries; X.509 certificates are signed by rcgen (ECDSA), not FALCON
 - **Kyber-1024**: Key encapsulation for asset encryption
-- **X25519MLKEM768**: Hybrid post-quantum key exchange intended for STOQ QUIC tunnels (via aws-lc-rs); not selected in this tree, because every binary installs the rustls ring provider, which has no ML-KEM group
+- **X25519MLKEM768**: Hybrid post-quantum key exchange (aws-lc-rs). STOQ connections use nothing else; the HTTP/3 server prefers it and still accepts classical groups from browsers
 - **BLAKE3**: Content hashing for Proof of State and node IDs; the certificate transparency log uses SHA-256
 
 ### Privacy Model

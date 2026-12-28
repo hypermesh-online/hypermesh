@@ -11,13 +11,18 @@
 //! Protocol flow:
 //!   Msg 1 (A→B): node_id, falcon_pubkey, nonce_a, coordinate
 //!   Msg 2 (B→A): node_id, falcon_pubkey, nonce_b, coordinate,
-//!                 proof_bytes, signature(BLAKE3(nonce_a || proof))
-//!   Msg 3 (A→B): proof_bytes, signature(BLAKE3(nonce_b || proof))
+//!                 proof_bytes, signature(digest(responder, nonce_a, proof))
+//!   Msg 3 (A→B): proof_bytes, signature(digest(initiator, nonce_b, proof))
+//!
+//! `digest` also covers the channel binding of the TLS session. TLS accepts
+//! any certificate here, so without it a third party could sit between two
+//! nodes, relay these messages and be taken for each of them by the other.
 //!
 //! Both sides verify:
 //!   1. BLAKE3(falcon_pubkey) == declared node_id (identity binding)
 //!   2. FALCON signature covers OUR nonce (prevents replay)
-//!   3. StateProof validates (PoS thresholds)
+//!   3. FALCON signature covers OUR TLS session (prevents relaying)
+//!   4. StateProof validates (PoS thresholds)
 //!
 //! STOQ depends only on lib traits — NOT on trustchain or blockmatrix.
 
@@ -31,11 +36,13 @@ use crate::transport::connection::Stream;
 
 /// STOQ bilateral-handshake protocol version (semver).
 ///
+/// 2.0.0: the challenge signature covers the TLS session.
+///
 /// P6: stamped into Msg1/Msg2 and enforced on the MAJOR component only.
 /// Peers with a different major version speak an incompatible wire dialect and
 /// are rejected during the handshake (before any application data). Minor/patch
 /// differences are compatible — additive, backward-safe changes.
-pub const STOQ_PROTOCOL_VERSION: &str = "1.0.0";
+pub const STOQ_PROTOCOL_VERSION: &str = "2.0.0";
 
 /// Parse the major-version component of a semver string.
 ///
@@ -48,15 +55,10 @@ fn major_version(version: &str) -> Option<u64> {
 
 /// Whether a peer's advertised protocol version is compatible with ours.
 ///
-/// Backward-compat rule (P6): an EMPTY peer version (a pre-P6 node that omits
-/// the `#[serde(default)]` field) is always accepted — old peers keep working.
-/// Otherwise the MAJOR component must match [`STOQ_PROTOCOL_VERSION`]. This
-/// mirrors `blockmatrix::ipc::protocol::protocol_versions_compatible` but adds
-/// the empty-string escape hatch for forward-compatibility with v0 peers.
+/// The MAJOR component must match [`STOQ_PROTOCOL_VERSION`], as in
+/// `blockmatrix::ipc::protocol::protocol_versions_compatible`. A peer too old
+/// to state a version is refused with the rest of its major version.
 fn peer_version_compatible(peer_version: &str) -> bool {
-    if peer_version.is_empty() {
-        return true;
-    }
     major_version(peer_version) == major_version(STOQ_PROTOCOL_VERSION)
 }
 
@@ -87,9 +89,8 @@ struct Msg1 {
     falcon_pubkey: String, // hex
     nonce: String,         // hex, 32 bytes
     coordinate: (i64, i64, i64),
-    /// P6: STOQ bilateral-protocol version (semver). `#[serde(default)]` yields
-    /// an empty string for pre-P6 peers that omit it, which is treated as
-    /// compatible so old nodes still handshake.
+    /// P6: STOQ bilateral-protocol version (semver). Defaults to empty, so that
+    /// a peer that omits it is told about the version and not about the JSON.
     #[serde(default)]
     protocol_version: String,
     /// Optional key rotation chain: JSON-serialized KeyRotationEntry items.
@@ -108,7 +109,7 @@ struct Msg2 {
     nonce: String,
     coordinate: (i64, i64, i64),
     proof_bytes: String, // hex
-    signature: String,   // hex — FALCON sig over BLAKE3(nonce_a || proof)
+    signature: String,   // hex — FALCON sig over challenge_digest
     /// P6: STOQ bilateral-protocol version (semver). See [`Msg1`].
     #[serde(default)]
     protocol_version: String,
@@ -160,6 +161,7 @@ async fn do_initiate(
     proof_provider: &dyn StateProofProvider,
     local_coordinate: (i64, i64, i64),
 ) -> Result<HandshakeResult> {
+    let channel = stream.channel_binding()?;
     let nonce_a = generate_nonce();
     let msg1 = make_msg1(signer, &nonce_a, local_coordinate);
     let msg1_bytes = serde_json::to_vec(&msg1)?;
@@ -173,7 +175,8 @@ async fn do_initiate(
         hex::decode(&msg2.proof_bytes).map_err(|e| anyhow!("Invalid hex in proof_bytes: {e}"))?;
     let peer_signature =
         hex::decode(&msg2.signature).map_err(|e| anyhow!("Invalid hex in signature: {e}"))?;
-    verify_challenge_response(&peer_pubkey, &nonce_a, &peer_proof_bytes, &peer_signature)?;
+    let answered = challenge_digest(&channel, Role::Responder, &nonce_a, &peer_proof_bytes);
+    verify_challenge_response(&peer_pubkey, &answered, &peer_signature)?;
     if !proof_provider.validate_proof(&peer_proof_bytes).await? {
         return Err(anyhow!("Peer state proof validation failed"));
     }
@@ -183,7 +186,8 @@ async fn do_initiate(
         hex::decode(&msg2.nonce).map_err(|e| anyhow!("Invalid hex in peer nonce: {e}"))?;
     check_nonce_length(&nonce_b)?;
     let our_proof = proof_provider.generate_proof().await?;
-    let our_signature = sign_challenge(signer, &nonce_b, &our_proof)?;
+    let answer = challenge_digest(&channel, Role::Initiator, &nonce_b, &our_proof);
+    let our_signature = signer.sign(&answer)?;
     let msg3 = Msg3 {
         proof_bytes: hex::encode(&our_proof),
         signature: hex::encode(&our_signature),
@@ -219,9 +223,11 @@ pub async fn accept_handshake(
     let nonce_a =
         hex::decode(&msg1.nonce).map_err(|e| anyhow!("Invalid hex in peer nonce: {e}"))?;
     check_nonce_length(&nonce_a)?;
+    let channel = stream.channel_binding()?;
     let nonce_b = generate_nonce();
     let our_proof = proof_provider.generate_proof().await?;
-    let our_signature = sign_challenge(signer, &nonce_a, &our_proof)?;
+    let answer = challenge_digest(&channel, Role::Responder, &nonce_a, &our_proof);
+    let our_signature = signer.sign(&answer)?;
     let msg2 = make_msg2(
         signer,
         &nonce_b,
@@ -238,7 +244,8 @@ pub async fn accept_handshake(
         hex::decode(&msg3.proof_bytes).map_err(|e| anyhow!("Invalid hex in proof_bytes: {e}"))?;
     let peer_signature =
         hex::decode(&msg3.signature).map_err(|e| anyhow!("Invalid hex in signature: {e}"))?;
-    verify_challenge_response(&peer_pubkey, &nonce_b, &peer_proof_bytes, &peer_signature)?;
+    let answered = challenge_digest(&channel, Role::Initiator, &nonce_b, &peer_proof_bytes);
+    verify_challenge_response(&peer_pubkey, &answered, &peer_signature)?;
     if !proof_provider.validate_proof(&peer_proof_bytes).await? {
         return Err(anyhow!("Peer state proof validation failed"));
     }
@@ -361,41 +368,39 @@ fn verify_identity_binding(declared_id: &str, pubkey_hex: &str) -> Result<Vec<u8
     Ok(pubkey)
 }
 
-/// Sign BLAKE3(nonce || proof_bytes) with the node's FALCON key.
-fn sign_challenge(
-    signer: &dyn NodeSigner,
-    challenge_nonce: &[u8],
-    proof_bytes: &[u8],
-) -> Result<Vec<u8>> {
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(challenge_nonce);
-    hasher.update(proof_bytes);
-    let digest = hasher.finalize();
-    signer.sign(digest.as_bytes())
+/// Which side of the handshake is answering a challenge.
+#[derive(Debug, Clone, Copy)]
+enum Role {
+    Initiator,
+    Responder,
 }
 
-/// Verify a challenge-response: FALCON-1024 signature over BLAKE3(nonce || proof_bytes).
+/// What a node signs to answer the peer's challenge `nonce`.
+fn challenge_digest(channel: &[u8; 32], role: Role, nonce: &[u8], proof: &[u8]) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new_derive_key("STOQ bilateral handshake 2 challenge");
+    hasher.update(channel);
+    hasher.update(match role {
+        Role::Initiator => b"initiator",
+        Role::Responder => b"responder",
+    });
+    // The nonce is always 32 bytes, so the fields cannot run into each other.
+    hasher.update(nonce);
+    hasher.update(proof);
+    *hasher.finalize().as_bytes()
+}
+
+/// Verify the FALCON-1024 signature that answers a challenge.
 ///
 /// Uses pqcrypto_falcon directly — STOQ already depends on it.
-fn verify_challenge_response(
-    pubkey: &[u8],
-    our_nonce: &[u8],
-    proof_bytes: &[u8],
-    signature: &[u8],
-) -> Result<()> {
+fn verify_challenge_response(pubkey: &[u8], digest: &[u8; 32], signature: &[u8]) -> Result<()> {
     use pqcrypto_falcon::falcon1024;
     use pqcrypto_traits::sign::{DetachedSignature, PublicKey};
-
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(our_nonce);
-    hasher.update(proof_bytes);
-    let digest = hasher.finalize();
 
     let pk = falcon1024::PublicKey::from_bytes(pubkey)
         .map_err(|e| anyhow!("Invalid FALCON public key: {e}"))?;
     let sig = falcon1024::DetachedSignature::from_bytes(signature)
         .map_err(|e| anyhow!("Invalid FALCON signature: {e}"))?;
-    let valid = falcon1024::verify_detached_signature(&sig, digest.as_bytes(), &pk).is_ok();
+    let valid = falcon1024::verify_detached_signature(&sig, digest, &pk).is_ok();
 
     if !valid {
         return Err(anyhow!("FALCON challenge-response verification failed"));

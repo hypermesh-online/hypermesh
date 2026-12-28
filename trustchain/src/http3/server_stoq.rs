@@ -72,7 +72,7 @@ impl Http3StoqServer {
         info!("Starting HTTP/3 server (STOQ transport) on {}", self.addr);
 
         // Install default crypto provider for rustls
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
         // Ensure IPv6 address
         if !self.addr.is_ipv6() {

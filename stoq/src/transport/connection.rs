@@ -306,13 +306,23 @@ impl Connection {
     /// Open a new bidirectional stream
     pub async fn open_stream(&self) -> Result<Stream> {
         let (send, recv) = self.inner.open_bi().await?;
-        Ok(Stream::new(send, recv, self.metrics.clone()))
+        Ok(Stream::new(
+            self.inner.clone(),
+            send,
+            recv,
+            self.metrics.clone(),
+        ))
     }
 
     /// Accept an incoming bidirectional stream
     pub async fn accept_stream(&self) -> Result<Stream> {
         let (send, recv) = self.inner.accept_bi().await?;
-        Ok(Stream::new(send, recv, self.metrics.clone()))
+        Ok(Stream::new(
+            self.inner.clone(),
+            send,
+            recv,
+            self.metrics.clone(),
+        ))
     }
 
     /// Check if connection is still active
@@ -378,6 +388,7 @@ impl Clone for Connection {
 
 /// Bidirectional stream over a connection
 pub struct Stream {
+    connection: quinn::Connection,
     send: quinn::SendStream,
     recv: quinn::RecvStream,
     metrics: Arc<TransportMetrics>,
@@ -385,15 +396,29 @@ pub struct Stream {
 
 impl Stream {
     pub(crate) fn new(
+        connection: quinn::Connection,
         send: quinn::SendStream,
         recv: quinn::RecvStream,
         metrics: Arc<TransportMetrics>,
     ) -> Self {
         Self {
+            connection,
             send,
             recv,
             metrics,
         }
+    }
+
+    /// A value only the two ends of this TLS session can compute (RFC 5705).
+    ///
+    /// Signing it ties a signature to the session: someone who relays messages
+    /// between two sessions holds two different values.
+    pub fn channel_binding(&self) -> Result<[u8; 32]> {
+        let mut binding = [0u8; 32];
+        self.connection
+            .export_keying_material(&mut binding, b"EXPORTER-STOQ-channel-binding", b"")
+            .map_err(|_| anyhow!("this session has no channel binding"))?;
+        Ok(binding)
     }
 
     /// Send data over the stream with zero-copy optimization
@@ -420,13 +445,20 @@ impl Stream {
         Ok(())
     }
 
-    /// Receive data from the stream.
+    /// Receive data from the stream, up to 64KB.
     ///
-    /// Max receive size is 64KB — sufficient for handshakes, sync messages,
-    /// and shard metadata. Bulk shard data uses `send()`/`send_bytes()` with
-    /// length-prefixed framing rather than `read_to_end()`.
+    /// Sufficient for handshakes and control messages from peers that are not
+    /// authenticated yet. Use [`Self::receive_limited`] for larger messages.
     pub async fn receive(&mut self) -> Result<Bytes> {
-        let data = self.recv.read_to_end(64 * 1024).await?;
+        self.receive_limited(64 * 1024).await
+    }
+
+    /// Receive data from the stream, up to `max_bytes`.
+    ///
+    /// Errors when the peer sends more. The buffer grows with the bytes that
+    /// arrive, so the limit bounds memory without reserving it.
+    pub async fn receive_limited(&mut self, max_bytes: usize) -> Result<Bytes> {
+        let data = self.recv.read_to_end(max_bytes).await?;
         self.metrics.record_bytes_received(data.len());
         Ok(data.into())
     }

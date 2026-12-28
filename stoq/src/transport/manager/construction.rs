@@ -64,25 +64,22 @@ pub(super) fn bind_socket(config: &TransportConfig) -> Result<UdpSocket> {
             "STOQ only supports IPv6 addresses, got: {socket_addr}"
         ));
     }
-    let socket = UdpSocket::bind(socket_addr)?;
-    if let SocketAddr::V6(_) = socket_addr {
-        let socket = socket2::Socket::from(socket);
-        set_socket_options(&socket, config);
-        return Ok(socket.into());
-    }
-    Ok(socket)
+    let socket = socket2::Socket::new(
+        socket2::Domain::IPV6,
+        socket2::Type::DGRAM,
+        Some(socket2::Protocol::UDP),
+    )?;
+    // Linux refuses this once the socket is bound, and a socket on `::` would
+    // then accept IPv4 as well.
+    socket.set_only_v6(true)?;
+    // SO_REUSEADDR stays off: on UDP it lets a second node bind the same port
+    // and take part of the first one's packets.
+    socket.bind(&socket_addr.into())?;
+    set_buffer_sizes(&socket, config);
+    Ok(socket.into())
 }
 
-fn set_socket_options(socket: &socket2::Socket, config: &TransportConfig) {
-    if let Err(e) = socket.set_reuse_address(true) {
-        warn!("Could not set SO_REUSEADDR (continuing anyway): {}", e);
-    }
-    if let Err(e) = socket.set_only_v6(true) {
-        warn!(
-            "Could not set IPv6-only socket option (continuing anyway): {}",
-            e
-        );
-    }
+fn set_buffer_sizes(socket: &socket2::Socket, config: &TransportConfig) {
     if let Err(e) = socket.set_send_buffer_size(config.send_buffer_size) {
         warn!("Could not set send buffer size: {}", e);
     }
@@ -162,3 +159,7 @@ pub(super) fn pos_fast_validator() -> Arc<PosFastValidator> {
         validator,
     ))
 }
+
+#[cfg(test)]
+#[path = "tests/construction.rs"]
+mod tests;

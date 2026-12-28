@@ -19,6 +19,7 @@ use super::certificate_strategy::CertificateStrategy;
 use super::trustchain_client::TrustChainClient;
 use super::types::{AcceptAllVerifier, CertificateConfig, CertificateMode, StoqNodeCertificate};
 use crate::protocol::STOQ_ALPN;
+use crate::transport::pq_tls;
 
 /// Certificate manager with TrustChain integration
 pub struct CertificateManager {
@@ -144,12 +145,11 @@ impl CertificateManager {
 
                     let fp = ephemeral.fingerprint();
 
-                    let mut server_config = rustls::ServerConfig::builder()
-                        .with_no_client_auth()
-                        .with_single_cert(
-                        vec![ephemeral.certificate],
-                        ephemeral.private_key.clone_key(),
-                    )?;
+                    let mut server_config =
+                        pq_tls::server()?.with_no_client_auth().with_single_cert(
+                            vec![ephemeral.certificate],
+                            ephemeral.private_key.clone_key(),
+                        )?;
 
                     server_config.alpn_protocols = vec![STOQ_ALPN.to_vec(), b"h3".to_vec()];
 
@@ -164,7 +164,7 @@ impl CertificateManager {
             .as_ref()
             .ok_or_else(|| anyhow!("No certificate available"))?;
 
-        let mut server_config = rustls::ServerConfig::builder()
+        let mut server_config = pq_tls::server()?
             .with_no_client_auth()
             .with_single_cert(vec![cert.certificate.clone()], cert.private_key.clone_key())?;
 
@@ -181,14 +181,14 @@ impl CertificateManager {
     /// Get client crypto configuration for QUIC
     pub async fn client_crypto_config(&self) -> Result<rustls::ClientConfig> {
         let mut config = match self.config.mode {
-            CertificateMode::LocalhostTesting => rustls::ClientConfig::builder()
+            CertificateMode::LocalhostTesting => pq_tls::client()?
                 .dangerous()
                 .with_custom_certificate_verifier(Arc::new(AcceptAllVerifier))
                 .with_no_client_auth(),
             CertificateMode::TrustChainProduction => {
                 // Alpha: Accept TrustChain CA's self-signed cert during bootstrap.
                 // TODO: Pin the CA root cert after initial enrollment.
-                rustls::ClientConfig::builder()
+                pq_tls::client()?
                     .dangerous()
                     .with_custom_certificate_verifier(Arc::new(AcceptAllVerifier))
                     .with_no_client_auth()
@@ -200,22 +200,20 @@ impl CertificateManager {
                         // Note: NetworkType::P2P produces strategy_name "Private",
                         // NetworkType::Federated produces "Federated".
                         // All non-Public strategies use self-signed certs.
-                        "Anonymous" | "P2P" | "Private" | "Federated" => {
-                            rustls::ClientConfig::builder()
-                                .dangerous()
-                                .with_custom_certificate_verifier(Arc::new(AcceptAllVerifier))
-                                .with_no_client_auth()
-                        }
+                        "Anonymous" | "P2P" | "Private" | "Federated" => pq_tls::client()?
+                            .dangerous()
+                            .with_custom_certificate_verifier(Arc::new(AcceptAllVerifier))
+                            .with_no_client_auth(),
                         _ => {
                             let mut root_store = rustls::RootCertStore::empty();
                             root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-                            rustls::ClientConfig::builder()
+                            pq_tls::client()?
                                 .with_root_certificates(root_store)
                                 .with_no_client_auth()
                         }
                     }
                 } else {
-                    rustls::ClientConfig::builder()
+                    pq_tls::client()?
                         .dangerous()
                         .with_custom_certificate_verifier(Arc::new(AcceptAllVerifier))
                         .with_no_client_auth()

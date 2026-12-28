@@ -32,7 +32,7 @@ impl StoqTransport {
     pub async fn new(config: TransportConfig) -> Result<Self> {
         // Initialize crypto provider once (globally)
         CRYPTO_INIT.call_once(|| {
-            if let Err(e) = rustls::crypto::ring::default_provider().install_default() {
+            if let Err(e) = rustls::crypto::aws_lc_rs::default_provider().install_default() {
                 // Provider might already be installed, log but don't fail
                 debug!("Crypto provider initialization: {:?}", e);
             }
@@ -75,7 +75,7 @@ impl StoqTransport {
     ) -> Result<Self> {
         // Initialize crypto provider once (globally)
         CRYPTO_INIT.call_once(|| {
-            if let Err(e) = rustls::crypto::ring::default_provider().install_default() {
+            if let Err(e) = rustls::crypto::aws_lc_rs::default_provider().install_default() {
                 // Provider might already be installed, log but don't fail
                 debug!("Crypto provider initialization: {:?}", e);
             }
@@ -171,9 +171,11 @@ mod tests {
 
     #[test]
     fn explicit_ebpf_interface_overrides_substrate_injection() {
-        let mut config = TransportConfig::default();
-        config.ebpf_interface = Some("wlan5".to_string());
-        config.interface = Some("eno1".to_string());
+        let config = TransportConfig {
+            ebpf_interface: Some("wlan5".to_string()),
+            interface: Some("eno1".to_string()),
+            ..TransportConfig::default()
+        };
         // Explicit eBPF override wins over the Substrate-injected interface.
         assert_eq!(resolve_ebpf_interface(&config), "wlan5");
     }

@@ -84,20 +84,15 @@ impl NetworkTier {
 }
 
 /// Congestion control algorithms
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub enum CongestionControl {
-    /// BBR v2 for maximum throughput
+    /// BBR v2 for maximum throughput (default)
+    #[default]
     Bbr2,
-    /// CUBIC (default)
+    /// CUBIC
     Cubic,
     /// NewReno
     NewReno,
-}
-
-impl Default for CongestionControl {
-    fn default() -> Self {
-        Self::Bbr2 // BBR v2 for high performance
-    }
 }
 
 use super::falcon::FalconVariant;

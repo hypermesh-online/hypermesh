@@ -20,6 +20,7 @@ use crate::protocol::STOQ_ALPN;
 use crate::transport::falcon::{
     self, verify_certificate_signature, FalconEngine, FalconSignature, FalconVariant,
 };
+use crate::transport::pq_tls;
 
 /// TrustChain client for certificate operations
 #[derive(Clone)]
@@ -221,7 +222,7 @@ impl TrustChainClient {
         let ipv6_addr = self.resolve_ipv6(host, port).await?;
 
         // Alpha: Accept TrustChain CA's self-signed cert
-        let client_config = rustls::ClientConfig::builder()
+        let client_config = pq_tls::client()?
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(super::types::AcceptAllVerifier))
             .with_no_client_auth();
@@ -400,7 +401,7 @@ impl TrustChainClient {
     /// Build quinn client config with STOQ ALPN
     fn build_quinn_client_config(&self) -> Result<quinn::ClientConfig> {
         // Alpha: Accept TrustChain CA's self-signed cert
-        let mut client_config = rustls::ClientConfig::builder()
+        let mut client_config = pq_tls::client()?
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(super::types::AcceptAllVerifier))
             .with_no_client_auth();

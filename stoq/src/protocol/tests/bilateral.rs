@@ -1,4 +1,5 @@
 use super::*;
+use crate::transport::{Connection, Endpoint, NetworkType, StoqTransport, TransportConfig};
 
 /// Minimal NodeSigner for testing (uses FALCON-1024).
 struct TestSigner {
@@ -47,14 +48,15 @@ impl NodeSigner for TestSigner {
     }
 }
 
-/// Minimal StateProofProvider for testing.
-#[allow(dead_code)]
-struct TestProofProvider;
+/// Proofs that name the FALCON key they are signed with, as real ones do.
+struct TestProofProvider(Vec<u8>);
 
 #[async_trait::async_trait]
 impl StateProofProvider for TestProofProvider {
     async fn generate_proof(&self) -> Result<Vec<u8>> {
-        Ok(b"test-state-proof-data".to_vec())
+        Ok(serde_json::to_vec(
+            &serde_json::json!({ "signer_pubkey": self.0 }),
+        )?)
     }
     async fn validate_proof(&self, proof_bytes: &[u8]) -> Result<bool> {
         Ok(!proof_bytes.is_empty())
@@ -79,25 +81,85 @@ fn test_identity_binding_invalid() {
 }
 
 #[test]
-fn test_sign_verify_challenge() {
+fn an_answer_holds_for_one_session_role_nonce_and_proof_only() {
     let signer = TestSigner::generate();
-    let nonce = generate_nonce();
-    let proof = b"test-proof-data";
-
-    let sig = sign_challenge(&signer, &nonce, proof).expect("test: signing");
-    verify_challenge_response(&signer.pubkey, &nonce, proof, &sig).expect("test: verification");
+    let digest = challenge_digest(&[1; 32], Role::Initiator, &[2; 32], b"proof");
+    let answer = signer.sign(&digest).expect("test: sign");
+    let holds = |digest| verify_challenge_response(&signer.pubkey, &digest, &answer).is_ok();
+    assert!(holds(digest));
+    for other in [
+        challenge_digest(&[9; 32], Role::Initiator, &[2; 32], b"proof"),
+        challenge_digest(&[1; 32], Role::Responder, &[2; 32], b"proof"),
+        challenge_digest(&[1; 32], Role::Initiator, &[9; 32], b"proof"),
+        challenge_digest(&[1; 32], Role::Initiator, &[2; 32], b"other"),
+    ] {
+        assert!(!holds(other));
+    }
 }
 
-#[test]
-fn test_challenge_wrong_nonce_fails() {
-    let signer = TestSigner::generate();
-    let nonce = generate_nonce();
-    let wrong_nonce = generate_nonce();
-    let proof = b"test-proof-data";
+async fn node() -> StoqTransport {
+    let config = TransportConfig {
+        bind_address: std::net::Ipv6Addr::LOCALHOST,
+        port: 0,
+        enable_kernel_acceleration: false,
+        ..TransportConfig::default()
+    };
+    let node = StoqTransport::new_for_network(config, NetworkType::Anonymous).await;
+    node.expect("test: transport")
+}
 
-    let sig = sign_challenge(&signer, &nonce, proof).expect("test: signing");
-    let result = verify_challenge_response(&signer.pubkey, &wrong_nonce, proof, &sig);
-    assert!(result.is_err());
+/// Connect `from` to `to`: both ends of the connection.
+async fn link(from: &StoqTransport, to: &StoqTransport) -> (Arc<Connection>, Arc<Connection>) {
+    let port = to.local_addr().expect("test: address").port();
+    let endpoint = Endpoint::new(std::net::Ipv6Addr::LOCALHOST, port);
+    let (dialled, accepted) = tokio::join!(from.connect(&endpoint), to.accept());
+    (
+        dialled.expect("test: dial"),
+        accepted.expect("test: accept"),
+    )
+}
+
+async fn initiate(connection: Arc<Connection>) -> Result<HandshakeResult> {
+    let signer = TestSigner::generate();
+    let proofs = TestProofProvider(signer.pubkey.clone());
+    initiate_handshake(&connection, &signer, &proofs, (1, 2, 3)).await
+}
+
+async fn respond(connection: Arc<Connection>) -> Result<HandshakeResult> {
+    let signer = TestSigner::generate();
+    let proofs = TestProofProvider(signer.pubkey.clone());
+    let mut stream = connection.accept_stream().await?;
+    accept_handshake(&mut stream, &signer, &proofs, (4, 5, 6)).await
+}
+
+#[tokio::test]
+async fn two_nodes_authenticate_each_other() {
+    let (a, b) = (node().await, node().await);
+    let (ours, theirs) = link(&a, &b).await;
+    let (a, b) = tokio::join!(initiate(ours), respond(theirs));
+    assert_eq!(a.expect("test: a").peer_coordinate, (4, 5, 6));
+    assert_eq!(b.expect("test: b").peer_coordinate, (1, 2, 3));
+}
+
+/// Someone who terminates TLS on both sides passes every message on unchanged.
+#[tokio::test]
+async fn a_relayed_handshake_is_refused() {
+    let (a, b, relay) = (node().await, node().await, node().await);
+    let (from_a, relay_a) = link(&a, &relay).await;
+    let (relay_b, to_b) = link(&relay, &b).await;
+    let relaying = tokio::spawn(async move {
+        let mut a = relay_a.accept_stream().await?;
+        let mut b = relay_b.open_stream().await?;
+        b.write_msg(&a.read_msg().await?).await?;
+        a.write_msg(&b.read_msg().await?).await?;
+        b.write_msg(&a.read_msg().await?).await
+    });
+    let responding = tokio::spawn(respond(to_b));
+    let refused = initiate(from_a.clone()).await.expect_err("test: relayed");
+    assert!(refused.to_string().contains("challenge-response"));
+    from_a.close();
+    assert!(relaying.await.expect("test: relay").is_err());
+    responding.abort();
 }
 
 #[test]
@@ -162,46 +224,25 @@ fn test_msg2_roundtrips_with_rotation_chain() {
 // -- P6 protocol-version negotiation tests -----------------------------
 
 #[test]
-fn test_version_same_major_compatible() {
-    // Exact and minor/patch-different but same-major → compatible.
-    assert!(peer_version_compatible(STOQ_PROTOCOL_VERSION));
-    assert!(peer_version_compatible("1.4.2"));
-    assert!(peer_version_compatible("1.0.0-rc1"));
+fn only_the_same_major_version_is_compatible() {
+    for (version, compatible) in [
+        (STOQ_PROTOCOL_VERSION, true),
+        ("2.4.2", true),
+        ("2.0.0-rc1", true),
+        ("1.0.0", false),
+        ("3.0.0", false),
+        ("", false),
+    ] {
+        assert_eq!(peer_version_compatible(version), compatible, "{version:?}");
+    }
 }
 
 #[test]
-fn test_version_different_major_rejected() {
-    assert!(!peer_version_compatible("2.0.0"));
-    assert!(!peer_version_compatible("0.9.0"));
-}
-
-#[test]
-fn test_version_empty_is_backward_compatible() {
-    // A pre-P6 peer omits the field → serde default "" → accepted.
-    assert!(
-        peer_version_compatible(""),
-        "old peers omitting protocol_version must still handshake"
-    );
-}
-
-#[test]
-fn test_msg1_defaults_protocol_version_for_old_peer() {
-    // Old node's Msg1 (no protocol_version) deserializes with "" default.
+fn a_peer_that_states_no_version_is_told_about_the_version() {
     let json = r#"{"node_id":"abc","falcon_pubkey":"def","nonce":"012","coordinate":[1,2,3]}"#;
     let msg: Msg1 = serde_json::from_str(json).expect("test: deserialize Msg1");
-    assert_eq!(msg.protocol_version, "");
-    assert!(peer_version_compatible(&msg.protocol_version));
-}
-
-#[test]
-fn test_msg1_carries_protocol_version_when_present() {
-    let json = r#"{"node_id":"a","falcon_pubkey":"b","nonce":"c","coordinate":[0,0,0],"protocol_version":"2.3.4"}"#;
-    let msg: Msg1 = serde_json::from_str(json).expect("test: deserialize Msg1");
-    assert_eq!(msg.protocol_version, "2.3.4");
-    assert!(
-        !peer_version_compatible(&msg.protocol_version),
-        "major 2 must be rejected against our major 1"
-    );
+    let refused = check_peer_version(&msg.protocol_version).expect_err("test: too old");
+    assert!(refused.to_string().contains("version mismatch"));
 }
 
 #[test]
