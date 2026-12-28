@@ -14,6 +14,8 @@ items = [
     "[component] MetricsIngestionPipeline — ingests MetricsFrame: privacy-mode filter with Laplace noise, routing by payload type into five bounded series, ingestion stats; no dedup, validation or backpressure, and nothing outside tests reads the stored series",
     # Added 2026-12-17: recorded from branch code at 15f1dabc
     "[component] NGauge STOQ API handlers behind ngauge-server (cargo feature server), called directly: health reports status, traffic classifies caller-supplied numbers, throttle, routing advisory and pricing answer fixed constants; capacity and swarm answer fixed zeros (untested); no server start or QUIC round trip is recorded",
+    # Added 2026-12-27: beta gate tests/e2e/run.sh on the uncommitted tree over d12a44f2
+    "[integrated] Reed-Solomon sharding engine (ngauge::Sharder — k-of-n encode/decode, per-shard BLAKE3 check) — encode runs in store and decode in fetch between two daemons (tests/e2e/run.sh share); any k shards rebuild the exact bytes when the recorded size is given, and without it a missing last data shard is an error instead of padded output (unit tests)",
 ]
 
 [features.in_development]
@@ -27,7 +29,6 @@ items = [
     "ReplicationTrigger / routing-intelligence feedback into blockmatrix — consumed, but MetricsReporter frames never deserialize into ngauge::MetricsFrame (source_node is a hex string, NodeId is [u8; 32], W2-31) so ingestion is starved and RoutingIntelligence stays permanently neutral (W1-46/W1-49)",
     "PeerTrustSignals + TrustBand → TrustChain federation gating — built but UNMOUNTED (F.1 gating does not run, W2-32: set_trust_signal_provider is called only from trustchain tests); grading peers into bands from activity and traffic measurements also violates the no-reputation-float terminology canon",
     # Moved here 2026-12-17: reconciled against branch code at 15f1dabc
-    "Reed-Solomon sharding engine (ngauge::Sharder — k-of-n encode/decode, per-shard BLAKE3 check) — encode runs on the store path; reconstruct() returns the zero-padded length when the last data shard (which holds the total length) is missing and the length is not a multiple of k; recovery tests keep that shard and shipped retrieve loads every shard, so loss recovery has no shipped caller",
     "STOQ METRICS frame type integration (0xfe000007 custom frame) — MetricsFrameHandler, MetricsFrameBridge and the STOQ_METRICS frame id live in stoq behind its optional 'ngauge' cargo feature, which no workspace crate enables, and nothing outside their own files calls them",
     "Swarm analytics data structures (ShardPopularity, demand maps, cascade tracker) — ShardPopularity and the per-shard demand map are live in the daemon (the DMS planner reads them), but request_count is cumulative and consumer_positions gains an entry per recorded request with no eviction (W1-35/W1-47/W2-22/W2-69), and CascadeTracker has no caller",
     "eBPF policy feedback — EbpfPolicyFeedback trait (apply_routing_rules + apply_privacy_action), RoutingIntelFeed pushes a privacy action on publish_update(); the daemon calls it every 15 s while a peer is connected, but publish_update derives the action from a freshly built, empty RegionalAggregator, so the action is always Relax whatever was ingested, and the feed never calls apply_routing_rules",

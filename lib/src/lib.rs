@@ -15,6 +15,7 @@ pub mod crypto;
 pub mod economic;
 pub mod encoding;
 pub mod error;
+pub mod gateway_entry;
 pub mod http;
 pub mod proof;
 pub mod protocol;
@@ -41,6 +42,7 @@ pub use contextual_state::*;
 pub use economic::*;
 pub use encoding::{decode, encode, encode_bounded, EncodingError};
 pub use error::HypermeshError;
+pub use gateway_entry::GatewayEntry;
 pub use proof::{
     ProofValidationResult, SpaceProof, StakeProof, StateProof, StateRequirements, TimeProof,
     Validatable, WireSignedProof, WorkProof,

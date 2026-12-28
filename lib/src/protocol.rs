@@ -77,34 +77,35 @@ impl ErasureCodingParams {
         self.data_shards + self.parity_shards
     }
 
+    /// The parameters by asset size (R14): an asset of fewer bytes than the
+    /// limit is split this way. The totals all differ, so a shard count alone
+    /// tells which row an asset was split by; keep it so when changing them.
+    const TIERS: [(u64, u16, u16); 5] = [
+        (1_000_000, 4, 2),
+        (100_000_000, 10, 4),
+        (1_000_000_000, 20, 8),
+        (10_000_000_000, 40, 16),
+        (u64::MAX, 80, 32),
+    ];
+
     /// Scale parameters based on asset size.
-    ///
-    /// Thresholds:
-    /// - < 1 MB: 4 data + 2 parity (small files)
-    /// - < 100 MB: 10 data + 4 parity (default)
-    /// - < 1 GB: 20 data + 8 parity (large files)
-    /// - < 10 GB: 40 data + 16 parity (very large files)
-    /// - >= 10 GB: 80 data + 32 parity (massive files)
     pub fn for_asset_size(bytes: u64) -> Self {
-        const MB: u64 = 1_000_000;
-        const GB: u64 = 1_000_000_000;
-
-        let (data, parity) = if bytes < MB {
-            (4, 2)
-        } else if bytes < 100 * MB {
-            (10, 4)
-        } else if bytes < GB {
-            (20, 8)
-        } else if bytes < 10 * GB {
-            (40, 16)
-        } else {
-            (80, 32)
-        };
-
+        let tier = Self::TIERS.iter().find(|(limit, ..)| bytes < *limit);
+        let (_, data_shards, parity_shards) = *tier.unwrap_or(&Self::TIERS[4]);
         Self {
-            data_shards: data,
-            parity_shards: parity,
+            data_shards,
+            parity_shards,
         }
+    }
+
+    /// The parameters that split an asset into `total` shards, if any do.
+    pub fn for_total_shards(total: usize) -> Option<Self> {
+        let params = |&(_, data_shards, parity_shards): &(u64, u16, u16)| Self {
+            data_shards,
+            parity_shards,
+        };
+        let mut tiers = Self::TIERS.iter().map(params);
+        tiers.find(|tier| usize::from(tier.total_shards()) == total)
     }
 }
 
@@ -436,6 +437,17 @@ mod tests {
         let massive = ErasureCodingParams::for_asset_size(50_000_000_000);
         assert_eq!(massive.data_shards, 80);
         assert_eq!(massive.parity_shards, 32);
+    }
+
+    #[test]
+    fn a_shard_count_tells_the_parameters() {
+        for bytes in [1, 50_000_000, 500_000_000, 5_000_000_000, 50_000_000_000] {
+            let params = ErasureCodingParams::for_asset_size(bytes);
+            let total = usize::from(params.total_shards());
+            let found = ErasureCodingParams::for_total_shards(total);
+            assert_eq!(found, Some(params));
+        }
+        assert_eq!(ErasureCodingParams::for_total_shards(7), None);
     }
 
     #[test]

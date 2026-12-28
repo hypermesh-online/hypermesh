@@ -18,7 +18,7 @@ use ngauge::udp_ingest::{self, UdpIngestConfig};
 #[tokio::main]
 async fn main() -> Result<()> {
     // Initialize rustls crypto provider
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
     // Initialize logging
     tracing_subscriber::fmt()

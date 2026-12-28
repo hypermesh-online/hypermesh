@@ -87,7 +87,7 @@ field. Both are implemented and unit-tested.
 | `stoq/src/transport/config.rs:175` `interface` | `Substrate::active_interface()` (wired; used unless `ebpf_interface`, `config.rs:165`, is set) |
 | `stoq/src/transport/manager/kernel_acceleration.rs:27` `detect_outbound_interface()` | kept as the fallback when no interface is injected |
 
-Wiring happens at the node binary (`blockmatrix/src/bin/node/commands/node_transport.rs`),
+Wiring happens at the node binary (`node/src/commands/node_transport.rs`),
 which constructs the Substrate and passes the selected interface name into
 `TransportConfig.interface` when the STOQ listener is not bound to loopback.
 

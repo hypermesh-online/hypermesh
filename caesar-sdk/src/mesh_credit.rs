@@ -126,7 +126,7 @@ impl EgressAdapter for MeshCreditAdapter {
             destination_denomination: denomination.into(),
             destination_amount: value.0, // 1:1 for CAES
             gold_price_at_settlement: _gold_price_usd,
-            settling_node: self.node_id.clone(),
+            settling_node: self.node_id,
             settled_at: now,
             external_reference: format!("mesh-credit-{destination}"),
             finality: SettlementFinality::Trustless,
@@ -175,7 +175,7 @@ impl IngressAdapter for MeshCreditAdapter {
             source_denomination: denomination.into(),
             source_amount: amount, // 1:1 for CAES
             gold_price_at_lock: _gold_price_usd,
-            locking_node: self.node_id.clone(),
+            locking_node: self.node_id,
             locked_at: now,
             expires_at: now + chrono::Duration::hours(24),
             external_reference: format!("mesh-lock-{source}"),

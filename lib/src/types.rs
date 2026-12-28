@@ -997,13 +997,15 @@ mod tests {
     #[test]
     fn privacy_mode_presets() {
         assert_eq!(PrivacyMode::ANONYMOUS.scope, AccessScope::Unbounded);
-        assert!(!PrivacyMode::ANONYMOUS.tracked);
-
         assert_eq!(PrivacyMode::PRIVATE.scope, AccessScope::Bounded);
-        assert!(PrivacyMode::PRIVATE.tracked);
-
         assert_eq!(PrivacyMode::PUBLIC.scope, AccessScope::Unbounded);
-        assert!(PrivacyMode::PUBLIC.tracked);
+
+        let modes = [
+            PrivacyMode::ANONYMOUS,
+            PrivacyMode::PRIVATE,
+            PrivacyMode::PUBLIC,
+        ];
+        assert_eq!(modes.map(|mode| mode.tracked), [false, true, true]);
     }
 
     #[test]

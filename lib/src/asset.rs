@@ -81,7 +81,26 @@ pub enum SystemAssetKind {
 }
 
 impl SystemAssetKind {
-    /// Stable numeric identifier (0-9). Must never change once assigned.
+    /// Every kind, in the order of its [`type_id`](Self::type_id).
+    pub const ALL: [Self; 15] = [
+        Self::Cpu,
+        Self::Gpu,
+        Self::Memory,
+        Self::Storage,
+        Self::Network,
+        Self::Container,
+        Self::Economic,
+        Self::Blockchain,
+        Self::Dns,
+        Self::Transmission,
+        Self::Dashboard,
+        Self::Identity,
+        Self::KeyRotation,
+        Self::Invitation,
+        Self::Message,
+    ];
+
+    /// Stable numeric identifier (0-14). Must never change once assigned.
     pub fn type_id(&self) -> u8 {
         match self {
             Self::Cpu => 0,

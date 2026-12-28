@@ -1329,7 +1329,7 @@ mod tests {
     /// the replica count stays at 0 and the trigger fires forever.
     ///
     /// This is the pure-logic mirror of the E.2 actuator loop in
-    /// `blockmatrix/src/bin/node/commands/connect.rs`.
+    /// `node/src/commands/connect.rs`.
     #[test]
     fn replication_loop_converges_then_stops() {
         let mut analytics = SwarmAnalytics::new();

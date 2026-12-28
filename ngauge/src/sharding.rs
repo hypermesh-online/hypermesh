@@ -187,7 +187,29 @@ impl Sharder {
     }
 
     /// Reconstruct data from shards (requires at least data_shards available).
+    ///
+    /// Only the last data shard records the original length, so it must be
+    /// among `shards`. Without it, use [`Self::reconstruct_sized`].
     pub fn reconstruct(&self, shards: &[Shard]) -> Result<Vec<u8>, ShardingError> {
+        let last_data_shard = self.config.data_shards - 1;
+        let original_size = shards
+            .iter()
+            .find(|s| !s.metadata.is_parity && s.metadata.index == last_data_shard)
+            .map(|s| s.metadata.original_size)
+            .ok_or_else(|| {
+                ShardingError::ShardingFailed(format!(
+                    "shard {last_data_shard} is missing, and only it records the original length"
+                ))
+            })?;
+        self.reconstruct_sized(shards, original_size)
+    }
+
+    /// Reconstruct `original_size` bytes from any `data_shards` of the shards.
+    pub fn reconstruct_sized(
+        &self,
+        shards: &[Shard],
+        original_size: usize,
+    ) -> Result<Vec<u8>, ShardingError> {
         // Verify we have enough shards
         if shards.len() < self.config.data_shards {
             return Err(ShardingError::ShardingFailed(format!(
@@ -209,23 +231,14 @@ impl Sharder {
 
         // Create shard array with Options for missing shards
         let mut rs_shards: Vec<Option<Vec<u8>>> = vec![None; self.config.total_shards()];
-        let mut original_size = 0usize;
 
-        // Fill in available shards
+        // Fill in available shards. The index may come from a peer.
         for shard in shards {
-            rs_shards[shard.metadata.index] = Some(shard.data.clone());
-
-            // Last data shard stores the total original data length
-            if !shard.metadata.is_parity && shard.metadata.index == self.config.data_shards - 1 {
-                original_size = shard.metadata.original_size;
-            }
-        }
-
-        // If we don't have original size yet, calculate it
-        if original_size == 0 {
-            // Assume full size if we can't determine
-            let shard_size = shards[0].data.len();
-            original_size = shard_size * self.config.data_shards;
+            let index = shard.metadata.index;
+            let slot = rs_shards.get_mut(index).ok_or_else(|| {
+                ShardingError::ShardingFailed(format!("shard index {index} is out of range"))
+            })?;
+            *slot = Some(shard.data.clone());
         }
 
         // Reconstruct missing shards using Reed-Solomon
@@ -234,7 +247,7 @@ impl Sharder {
         })?;
 
         // Combine data shards back into original data
-        let mut reconstructed = Vec::with_capacity(original_size);
+        let mut reconstructed = Vec::new();
 
         for (i, rs_shard) in rs_shards.iter().enumerate().take(self.config.data_shards) {
             if let Some(shard_data) = rs_shard {
@@ -244,6 +257,13 @@ impl Sharder {
                     "Failed to reconstruct data shard {i}"
                 )));
             }
+        }
+
+        if original_size > reconstructed.len() {
+            return Err(ShardingError::ShardingFailed(format!(
+                "shards hold {} bytes, fewer than the recorded {original_size}",
+                reconstructed.len()
+            )));
         }
 
         // Trim to original size (remove padding)
@@ -259,221 +279,5 @@ impl Sharder {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_sharding_config() {
-        let config = ShardingConfig::default();
-        assert_eq!(config.total_shards(), 14); // 10 + 4
-        assert_eq!(config.min_shards_for_reconstruction(), 10);
-        config.validate().expect("test: validate config");
-    }
-
-    #[test]
-    fn test_shard_and_reconstruct() {
-        let sharder = Sharder::default().expect("test: create sharder");
-        let data = b"Hello, World! This is test data for sharding.".repeat(100);
-
-        let (shards, stats) = sharder.shard(&data).expect("test: shard data");
-        assert_eq!(shards.len(), 14); // 10 data + 4 parity
-        assert_eq!(stats.data_shards, 10);
-        assert_eq!(stats.parity_shards, 4);
-
-        // Verify all shards
-        for shard in &shards {
-            assert!(shard.verify());
-        }
-
-        // Test 1: Reconstruct from all shards
-        let reconstructed = sharder
-            .reconstruct(&shards)
-            .expect("test: reconstruct from all shards");
-        assert_eq!(reconstructed, data);
-
-        // Test 2: Reconstruct from minimum data shards (no parity needed)
-        let data_shards: Vec<_> = shards
-            .iter()
-            .filter(|s| !s.metadata.is_parity)
-            .cloned()
-            .collect();
-
-        let reconstructed = sharder
-            .reconstruct(&data_shards)
-            .expect("test: reconstruct from data shards");
-        assert_eq!(reconstructed, data);
-    }
-
-    #[test]
-    fn test_reed_solomon_recovery() {
-        let sharder = Sharder::default().expect("test: create sharder");
-        let data = b"Reed-Solomon recovery test data! ".repeat(500);
-
-        let (shards, _) = sharder.shard(&data).expect("test: shard data");
-
-        // Test recovering with 4 missing shards (using parity)
-        // Keep first 10 shards (mix of data and parity)
-        let partial_shards: Vec<_> = shards.iter().take(10).cloned().collect();
-
-        let reconstructed = sharder
-            .reconstruct(&partial_shards)
-            .expect("test: reconstruct from partial");
-        assert_eq!(reconstructed, data);
-
-        // Test with different missing shard patterns
-        // Missing shards 2, 5, 8, 11 (3 data, 1 parity)
-        let partial_shards: Vec<_> = shards
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| !matches!(i, 2 | 5 | 8 | 11))
-            .map(|(_, s)| s.clone())
-            .collect();
-
-        let reconstructed = sharder
-            .reconstruct(&partial_shards)
-            .expect("test: reconstruct from pattern");
-        assert_eq!(reconstructed, data);
-    }
-
-    #[test]
-    fn test_maximum_shard_loss() {
-        let config = ShardingConfig {
-            data_shards: 10,
-            parity_shards: 4,
-            target_shard_size: 1024,
-        };
-        let sharder = Sharder::new(config).expect("test: create sharder with config");
-        let data = vec![42u8; 10240]; // 10KB of data
-
-        let (shards, _) = sharder.shard(&data).expect("test: shard data");
-
-        // Test with exactly 4 shards missing (maximum allowed)
-        // Drop last 4 shards (all parity shards)
-        let partial_shards: Vec<_> = shards.iter().take(10).cloned().collect();
-
-        let reconstructed = sharder
-            .reconstruct(&partial_shards)
-            .expect("test: reconstruct from max loss");
-        assert_eq!(reconstructed, data);
-
-        // Test that we can't recover with 5 shards missing
-        let insufficient_shards: Vec<_> = shards.iter().take(9).cloned().collect();
-
-        assert!(sharder.reconstruct(&insufficient_shards).is_err());
-    }
-
-    #[test]
-    fn test_shard_integrity() {
-        let sharder = Sharder::default().expect("test: create sharder");
-        let data = vec![0u8; 10000];
-
-        let (shards, _) = sharder.shard(&data).expect("test: shard data");
-
-        // All shards should verify
-        for shard in &shards {
-            assert!(shard.verify());
-        }
-
-        // Corrupt a shard
-        let mut corrupted = shards[0].clone();
-        corrupted.data[0] ^= 1;
-        assert!(!corrupted.verify());
-    }
-
-    #[test]
-    fn test_insufficient_shards() {
-        let sharder = Sharder::default().expect("test: create sharder");
-        let data = b"Test data";
-
-        let (shards, _) = sharder.shard(data).expect("test: shard data");
-
-        // Try to reconstruct with too few shards
-        let result = sharder.reconstruct(&shards[0..5]);
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_sharding_stats() {
-        let sharder = Sharder::default().expect("test: create sharder");
-        let data = vec![0u8; 100000];
-
-        let (_shards, stats) = sharder.shard(&data).expect("test: shard data");
-        assert_eq!(stats.original_size, 100000);
-        assert!(stats.total_shard_size > stats.original_size);
-        assert!(stats.redundancy_factor > 1.0);
-        assert!(stats.throughput_mbps > 0.0);
-    }
-
-    #[test]
-    fn test_shard_reconstruct_small_data() {
-        // Regression: when data.len() < data_shards, padding spans multiple
-        // shards and the old per-shard original_size calculation via
-        // saturating_sub produced the wrong total, corrupting reconstruction.
-        let sharder = Sharder::default().expect("test: sharder"); // 10+4
-        for size in [1, 3, 5, 7, 9, 10, 11, 15, 20, 25, 30, 35, 40, 50] {
-            let data = vec![0xABu8; size];
-            let (shards, _) = sharder.shard(&data).expect("test: shard");
-            let reconstructed = sharder.reconstruct(&shards).expect("test: reconstruct");
-            assert_eq!(
-                reconstructed.len(),
-                data.len(),
-                "Size {} length mismatch: got {} expected {}",
-                size,
-                reconstructed.len(),
-                data.len()
-            );
-            assert_eq!(reconstructed, data, "Size {size} data mismatch");
-        }
-    }
-
-    #[test]
-    fn test_adaptive_sharding_small_asset() {
-        // < 1MB should get RS(4,2)
-        let config = ShardingConfig::adaptive_for_size(500_000);
-        assert_eq!(config.data_shards, 4);
-        assert_eq!(config.parity_shards, 2);
-
-        let sharder = Sharder::new(config).expect("test: adaptive sharder");
-        let data = vec![0xABu8; 500];
-        let (shards, stats) = sharder.shard(&data).expect("test: shard small");
-        assert_eq!(shards.len(), 6);
-        assert_eq!(stats.data_shards, 4);
-        assert_eq!(stats.parity_shards, 2);
-
-        let reconstructed = sharder.reconstruct(&shards).expect("test: reconstruct");
-        assert_eq!(reconstructed, data);
-    }
-
-    #[test]
-    fn test_adaptive_sharding_medium_asset() {
-        // 50MB should get RS(10,4)
-        let config = ShardingConfig::adaptive_for_size(50_000_000);
-        assert_eq!(config.data_shards, 10);
-        assert_eq!(config.parity_shards, 4);
-    }
-
-    #[test]
-    fn test_adaptive_sharding_large_asset() {
-        // 500MB should get RS(20,8)
-        let config = ShardingConfig::adaptive_for_size(500_000_000);
-        assert_eq!(config.data_shards, 20);
-        assert_eq!(config.parity_shards, 8);
-    }
-
-    #[test]
-    fn test_custom_config() {
-        let config = ShardingConfig {
-            data_shards: 6,
-            parity_shards: 2,
-            target_shard_size: 1024,
-        };
-
-        let sharder = Sharder::new(config).expect("test: create sharder with config");
-        let data = vec![1u8; 5000];
-
-        let (shards, stats) = sharder.shard(&data).expect("test: shard data");
-        assert_eq!(shards.len(), 8); // 6 + 2
-        assert_eq!(stats.data_shards, 6);
-        assert_eq!(stats.parity_shards, 2);
-    }
-}
+#[path = "tests/sharding.rs"]
+mod tests;
