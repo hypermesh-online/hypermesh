@@ -1,0 +1,261 @@
+#!/usr/bin/env python3
+# Copyright 2026 Hypermesh Foundation. All rights reserved.
+# Licensed under the Business Source License 1.1.
+"""The beta gate: real `hypermesh` daemons in one isolated IPv6 namespace, doing what a user does.
+
+usage: two_node.py <hypermesh-binary> <workdir> <private|public> <scenario>
+
+startup  two nodes list each other as peers and start together (docs/guides/PRIVATE_NETWORK.md)
+transport  OpenSSL, as an outsider, connects with the hybrid post-quantum key exchange and no other
+share    store, fetch, share, message and dns between two connected nodes
+keys     a shared asset's key is handed over, expires, is renewed, and is refused once revoked
+sync     a connected peer and a late joiner both learn of a stored asset, and of nothing private
+absent   an asset outlives its owner's presence: a peer serves it, even after its own restart
+restart  a node keeps its chain, assets, messages, invites and names across a restart and is reconnected to
+offline  store and fetch without a daemon, on the files the daemon uses
+types    a node starts with the system types, holds its hardware to them, and publishes types to peers
+write    typed assets, private or public, for the network or this device; b reads what it may
+peers    a peer is dropped, stays out across a restart, and is connected to again
+gateway  a node that knows only a gateway joins, and connects to no other node than the one it names
+backends the gateway passes lookups on to TrustChain, and nothing that changes something
+sdk      the examples of hypermesh-sdk, built next to the binary, against two nodes
+
+Run through run.sh, which supplies the namespace. Only the shipped binary is driven. In every
+scenario but `startup`, node a gets one unparsable peer entry: that brings its network up without
+dialling anyone, so the other scenarios still report while `startup` fails.
+"""
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # -I leaves it out.
+from asset_scenarios import peers, sdk, types, write  # noqa: E402
+from gateway_scenario import backends, gateway  # noqa: E402
+from harness import ADDR, ALPN, PORT, T0, Gate, check, results, sha, wait  # noqa: E402
+
+
+def startup(gate):
+    a, b = gate.node("a", ["b"]), gate.node("b", ["a"])
+    a.launch()
+    b.launch()
+    up = [n.ready(max(0.5, 10 - (time.time() - T0))) for n in (a, b)]
+    if check("both nodes answer within 10 s of starting together", all(up), dict(zip("ab", up))):
+        check("both nodes see each other", wait(lambda: a.peers() >= 1 and b.peers() >= 1, 8))
+
+
+def transport(gate):
+    a = gate.node("a", ["none"])
+    if not check("node a starts", a.start()):
+        return
+    usage = subprocess.run(["openssl", "s_client", "-help"], capture_output=True, text=True)
+    if "-quic" not in usage.stdout + usage.stderr:
+        print("SKIP  this openssl has no QUIC client; 3.5 or later is needed", flush=True)
+        return
+
+    def connects(groups):
+        run = subprocess.run(["openssl", "s_client", "-quic", "-alpn", ALPN, "-groups", groups, "-connect",
+                              f"[{ADDR['a']}]:{PORT}"], stdin=subprocess.DEVNULL, capture_output=True,
+                             text=True, timeout=20)
+        return "New, TLSv1.3, Cipher is TLS_" in run.stdout
+
+    for groups in ("X25519MLKEM768", "X25519:X25519MLKEM768"):
+        check(f"a client offering {groups} connects", connects(groups))
+    refusals = lambda: a.log.read_text(errors="replace").count("NoKxGroupsInCommon")
+    for groups in ("X25519", "P-256:P-384:X448", "MLKEM768"):
+        before = refusals()
+        refused = not connects(groups) and wait(lambda: refusals() > before, 3)
+        check(f"a client offering only {groups} is refused for that reason", refused)
+
+
+def share_one(a, b, asset, want, size):
+    ident_a, ident_b = a.ok("identity.pubkey"), b.ok("identity.pubkey")
+    text = a.cli("share", "send", asset, "--with", ident_b["node_id"])
+    check(f"`share send` of {size} bytes is accepted by the CLI", '"delivered": true' in text, text.strip().splitlines()[-1:])
+    sent = a.rpc("share.send", {"asset_id": asset, "recipient": ident_b["node_id"]})
+    signer = sent.get("result", {}).get("sender", "")
+    check("the invite is signed by a's node identity", signer == ident_a["node_id"], f"{signer[:12]} vs {ident_a['node_id'][:12]}")
+    invites = wait(lambda: [i for i in b.ok("share.inbox")["invites"] if i["asset_id"] == asset], 4)
+    if check(f"the {size}-byte asset's invite reaches b", invites, sent.get("result", {}).get("status")):
+        reply = b.rpc("share.accept", {"invite_id": invites[0]["invite_id"]})
+        check("b accepts the invite", "result" in reply, reply.get("error", ""))
+    check(f"b fetches the {size}-byte asset", *b.fetches(asset, want, size))
+
+
+def share(gate):
+    a, b, up = gate.pair()
+    if not up:
+        return
+    stored = {size: gate.store(a, size) for size in (36_000, 3_000_000)}
+    idents = [str(p.parent.relative_to(a.home)) for p in (a.home / "data").rglob("falcon_pubkey.der")]
+    check("node a has one identity on disk", len(idents) == 1, idents)
+    for size, (asset, want) in stored.items():
+        check(f"a fetches its own {size}-byte asset", *a.fetches(asset, want, size))
+    for size, (asset, want) in stored.items():
+        share_one(a, b, asset, want, size)
+    a.rpc("message.send", {"recipient": b.ok("status")["node_id"], "body": "hello-gate"})
+    check("a message from a reaches b", wait(lambda: "hello-gate" in json.dumps(b.ok("message.inbox")), 4))
+    text = a.cli("dns", "register", "gate-a", "--addr", ADDR["a"])
+    check("a registered name resolves", ADDR["a"] in json.dumps(a.rpc("dns.resolve", {"name": "gate-a"})), text.strip().splitlines()[-1:])
+
+
+def keys(gate):
+    a, b, up = gate.pair()
+    if not up:
+        return
+    valid, sweep = 8, 5  # Seconds a key is valid, and between two looks for expired ones.
+    encrypted = gate.mode == "private"
+    ident_b = b.ok("status")["node_id"]
+    asset, want = gate.store(a, 36_000)
+    lent = b.home / "data" / "lent_keys" / f"{asset}.json"
+    a.cli("share", "send", asset, "--with", ident_b, "--valid-for", f"{valid}s")
+    invites = wait(lambda: b.ok("share.inbox")["invites"], 4)
+    if not check("the invite reaches b", invites):
+        return
+    reply = b.rpc("share.accept", {"invite_id": invites[0]["invite_id"]})
+    accepted = time.time()
+    check("b accepts the invite", "result" in reply, reply.get("error", ""))
+    check("b holds a lent key only if the asset is encrypted", lent.exists() == encrypted)
+    check("a leaves", a.stop())
+    check("b fetches the asset while its key is valid", *b.fetches(asset, want, "valid"))
+    if not encrypted:
+        time.sleep(max(0, accepted + valid + 1 - time.time()))
+        check("an asset without a key does not expire", *b.fetches(asset, want, "later"))
+        return
+    check("the key was still valid then", time.time() < accepted + valid, f"{time.time() - accepted:.1f}s")
+    gone = wait(lambda: not lent.exists(), valid + sweep + 2)
+    check("the key is deleted when it expires", gone, f"after {time.time() - accepted:.1f}s")
+    ok, detail = b.fetches(asset, want, "expired")
+    check("b cannot open the asset without its owner", not ok and "not connected" in detail, detail)
+
+    check("a restarts", a.start())
+    check("b is linked to a again", wait(lambda: a.peers() >= 1 and b.peers() >= 1, 20))
+    check("b gets a new key from a and fetches", *b.fetches(asset, want, "renewed"))
+    c = gate.node("c", ["a"])
+    check("node c starts", c.start() and wait(lambda: c.peers() >= 1, 8))
+    maps = c.home / "data" / "shard_maps"
+    maps.mkdir(exist_ok=True)
+    shutil.copy(b.home / "data" / "shard_maps" / f"{asset}.json", maps)  # The map leaks; the key must not.
+    ok, detail = c.fetches(asset, want, "unshared")
+    check("a refuses the key to c, which it did not share with", not ok and "not shared" in detail, detail)
+
+    text = a.cli("share", "revoke", asset, "--with", ident_b)
+    check("a revokes the share", '"revoked": true' in text, text.strip().splitlines()[-1:])
+    check("b's last key expires", wait(lambda: not lent.exists(), valid + sweep + 2))
+    ok, detail = b.fetches(asset, want, "revoked")
+    check("a refuses b a new key", not ok and "not shared" in detail, detail)
+    check("a still opens its own asset", *a.fetches(asset, want, "own"))
+    check("b still knows the asset", b.knows(asset))
+
+
+def sync(gate):
+    a, b, up = gate.pair()
+    if not up:
+        return
+    ident_b = b.ok("status")["node_id"]
+    asset, _ = gate.store(a, 36_000)
+    stored = time.time()
+    # What a does with b, and what it records for itself, is not c's business.
+    a.rpc("message.send", {"recipient": ident_b, "body": "for-b-only"})
+    a.cli("share", "send", asset, "--with", ident_b)
+    a.cli("dns", "register", "gate-a", "--addr", ADDR["a"])
+    c = gate.node("c", ["a"])
+    check("late joiner c starts", c.start())
+    # Chains are presented every 2 s; 20 s leaves room for a loaded machine.
+    left = lambda: max(0.5, 20 - (time.time() - stored))
+    check("connected peer b learns of the asset", wait(lambda: b.knows(asset), left()), f"height a={a.height()} b={b.height()}")
+    check("late joiner c learns of the asset", wait(lambda: c.knows(asset), left()), f"height a={a.height()} c={c.height()}")
+    time.sleep(3)  # One more round: whatever else a would present has arrived by now.
+    check("c learns of nothing else a recorded", c.received() == {asset}, c.received())
+    check("b learns of nothing else a recorded", b.received() == {asset}, b.received())
+    listed = [x for x in c.ok("asset.list")["assets"] if x["asset_id"] == asset]
+    check("c knows whose asset it is", [x["owner"] for x in listed] == [a.ok("status")["node_id"]], listed)
+
+
+def absent(gate):
+    a, b, up = gate.pair()
+    if not up:
+        return
+    asset, want = gate.store(a, 36_000)
+    check("b learns of the asset", wait(lambda: b.knows(asset), 10))
+    c = gate.node("c", ["a", "b"])
+    check("node c starts", c.start())
+    check("c is linked to a and b", wait(lambda: c.peers() >= 2, 10), c.peers())
+    text = a.cli("share", "send", asset, "--with", c.ok("status")["node_id"])
+    check("a shares the asset with c", '"delivered": true' in text, text.strip().splitlines()[-1:])
+    invites = wait(lambda: c.ok("share.inbox")["invites"], 4)
+    if check("the invite reaches c", invites):
+        check("c accepts the invite", "result" in c.rpc("share.accept", {"invite_id": invites[0]["invite_id"]}))
+    check("a leaves", a.stop())
+    check("b stops", b.stop())
+    check("b restarts", b.start())
+    check("c is linked to b again", wait(lambda: b.peers() >= 1 and c.peers() >= 1, 20), f"b={b.peers()} c={c.peers()}")
+    check("b still knows the asset", b.knows(asset))
+    check("c fetches it from b while a is away", *c.fetches(asset, want, "absent"))
+
+
+def restart(gate):
+    a, b, up = gate.pair()
+    if not up:
+        return
+    asset, want = gate.store(a, 36_000)
+    a.cli("dns", "register", "gate-a", "--addr", ADDR["a"])
+    b.rpc("message.send", {"recipient": a.ok("status")["node_id"], "body": "before-restart"})
+    check("a has the message before the restart", "before-restart" in json.dumps(a.ok("message.inbox")))
+    theirs, _ = gate.store(b, 20_000)
+    b.cli("share", "send", theirs, "--with", a.ok("status")["node_id"])
+    invited = lambda: theirs in json.dumps(a.ok("share.inbox"))
+    check("a has an invite before the restart", invited())
+    before = a.height()
+    check("a stops on SIGTERM", a.stop())
+    if check("a restarts", a.start()):
+        check("a keeps its chain", a.height() >= before, f"{before} -> {a.height()}")
+        check("a fetches its asset after the restart", *a.fetches(asset, want, "restart"))
+        check("a keeps its messages", "before-restart" in json.dumps(a.ok("message.inbox")))
+        check("a keeps its invites", invited())
+        check("a keeps its names", ADDR["a"] in json.dumps(a.rpc("dns.resolve", {"name": "gate-a"})))
+        check("b reconnects to a", wait(lambda: a.peers() >= 1, 15), f"peers a={a.peers()}")
+
+
+def offline(gate):
+    a = gate.node("a", ["none"])
+    path = a.home / "offline.bin"
+    original = os.urandom(36_000)
+    path.write_bytes(original)
+    refused = a.ask("store", str(path), "--scope", "network")
+    check("a cannot store for the network without a daemon", "running node" in refused.get("said", ""), refused)
+    stored = a.ask("store", str(path))
+    asset = stored.get("asset_id", "")
+    check("a stores without a daemon", (a.home / "data" / "shard_maps" / f"{asset}.json").exists(), stored)
+    check("for this device, encrypted", (stored.get("scope"), stored.get("privacy")) == ("device", "private"), stored)
+    path.write_bytes(os.urandom(2_000))
+    clear = a.ask("store", str(path), "--privacy", "public")
+    check("in the clear when told to", clear.get("privacy") == "public", clear)
+    check("and fetches that", *a.fetches(clear.get("asset_id", ""), sha(path), "clear"))
+    path.write_bytes(original)
+    check("a fetches it without a daemon", *a.fetches(asset, sha(path), "offline"))
+    if check("node a starts", a.start()):
+        check("the daemon fetches it too", *a.fetches(asset, sha(path), "daemon"))
+        online, want = gate.store(a, 40_000, alone=True)
+        check("a stops on SIGTERM", a.stop())
+        check("an asset the daemon stored is fetched without it", *a.fetches(online, want, "after"))
+
+
+def main():
+    binary, work, mode, name = sys.argv[1:5]
+    gate = Gate(binary, work, mode)
+    try:
+        {"startup": startup, "transport": transport, "share": share, "keys": keys, "sync": sync,
+         "absent": absent, "restart": restart, "offline": offline, "types": types,
+         "write": write, "peers": peers, "sdk": sdk, "gateway": gateway, "backends": backends}[name](gate)
+    finally:
+        gate.finish()
+    print(f"{sum(results)}/{len(results)} checks passed: {mode} {name}, {time.time() - T0:.0f}s")
+    return 0 if all(results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
