@@ -66,10 +66,9 @@ impl Harness {
 async fn serve(store: &ShardStore, hash: ContentHash) -> Vec<u8> {
     let mut request = vec![0x02];
     request.extend_from_slice(&hash.0);
-    handle_shard_message(&request, store, None)
+    handle_shard_message(&request, "asker", store, None)
         .await
         .expect("serve handler")
-        .expect("serve response")
 }
 
 #[tokio::test]

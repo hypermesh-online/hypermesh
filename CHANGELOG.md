@@ -173,6 +173,11 @@ Earlier:
 
 2026-12-27, each shown by the beta gate unless noted:
 
+- `store` reported a shard as sent once it was on its way; now once the peer says that it keeps it, and
+  otherwise `distributed.reasons` says why not. What a peer refuses goes to another, and a peer that
+  has crashed is noticed after 5 seconds
+- The command line gave up on `store` and `fetch` after 30 seconds, however large the asset
+- A node held every shard in memory; they are read from disk when asked for
 - After TrustChain was restarted, or 30 quiet seconds, the gateway kept using the dead connection and
   lookups failed until the gateway itself was restarted
 - The gateway stops in order on SIGTERM; `/health` no longer reports a stopped backend as up, and says
@@ -225,6 +230,9 @@ Earlier:
 
 ### Security
 
+- Any linked peer could fill a node's disk and memory with shards. A node now lends 10 % of its disk,
+  or what `lend.storage` says, to its peers or those `lend.peers` names, and never the last 5 % or
+  10 GB (2026-12-27)
 - The gateway took any number of requests, connections and bytes from anybody. It now holds each caller
   (an IPv4 address or an IPv6 /64) and all together to the `[limits]` of `gateway.toml` (2026-12-27)
 - The gateway told the public its inner error text and the state of its connections, and gave every

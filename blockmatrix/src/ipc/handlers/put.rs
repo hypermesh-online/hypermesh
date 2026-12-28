@@ -141,7 +141,7 @@ pub(super) struct Stored {
     shard_hashes: Vec<String>,
     /// The block of this node's chain that records it.
     registered_block: u64,
-    /// Where in the matrix its shards were placed. This node keeps all of them.
+    /// Where in the matrix its shards were placed. This node keeps all of them too.
     placements: Vec<Placed>,
     distributed: Distributed,
 }
@@ -159,6 +159,8 @@ struct Placed {
 struct Distributed {
     sent: usize,
     failed: usize,
+    /// What the peers said that did not take a shard.
+    reasons: Vec<String>,
 }
 
 /// Store `asset` as this node.
@@ -204,7 +206,12 @@ pub(super) async fn put(state: &DaemonState, asset: NewAsset) -> Result<Stored, 
     let registered_block = record(state, hash, category, pointer, controls).await?;
     let (placements, distributed) = match controls.scope {
         BlockchainScope::Device => Default::default(),
-        BlockchainScope::Network => distribute(state, &shards, placements, &peers).await,
+        BlockchainScope::Network => {
+            for (hash, data) in shards {
+                state.shard_store.store(hash, data).await;
+            }
+            distribute(state, &processed, controls, placements, peers).await
+        }
     };
     Ok(Stored {
         asset_id: map.asset_id,
@@ -295,7 +302,8 @@ async fn place(
     let Some(network) = network.filter(|_| controls.scope == BlockchainScope::Network) else {
         return Default::default();
     };
-    let peers = network.get_connected_nodes().await;
+    let mut peers = network.get_connected_nodes().await;
+    peers.retain(|peer| peer.connection.is_some());
     let shards = &processed.shards;
     let placements = place_shards(&peers, shards, &processed.asset_id, controls.privacy).await;
     (peers, placements)
@@ -336,31 +344,44 @@ fn private_scope(node_id: &str) -> Result<NetworkScope, RpcError> {
     Ok(NetworkScope::Private(NodeFingerprint(id)))
 }
 
-/// Hand the shards to the store that serves peers, and send each to its peer.
+/// Send each shard to its peer, or to another.
 async fn distribute(
     state: &DaemonState,
-    shards: &[(ContentHash, Vec<u8>)],
+    asset: &ProcessedAsset,
+    controls: Controls,
     placements: Vec<ShardPlacement>,
-    peers: &[NetworkNode],
+    peers: Vec<NetworkNode>,
 ) -> (Vec<Placed>, Distributed) {
-    for (hash, data) in shards {
-        state.shard_store.store(*hash, data.clone()).await;
-    }
     let Some(transport) = &state.shard_transport else {
         return Default::default();
     };
-    let result = distribute_to_peers(shards, &placements, peers, transport.as_ref()).await;
-    let placed = placements.into_iter().map(|p| Placed {
-        shard: p.shard_index,
+    let result = distribute_to_peers(
+        &asset.shards,
+        &asset.asset_id,
+        controls.privacy,
+        placements,
+        peers,
+        transport.as_ref(),
+    );
+    let result = result.await;
+    let placed = result.placed.into_iter().map(|(shard, (p, sent))| Placed {
+        shard,
         node_id: p.node_id,
         coordinate: p.position,
-        sent: result.delivered.contains(&p.shard_index),
+        sent,
     });
+    let placed: Vec<Placed> = placed.collect();
+    let sent = placed.iter().filter(|p| p.sent).count();
+    let name = |id: &str| hypermesh_lib::shorten(id, 8).to_string();
+    let reasons = result.reasons.iter();
     let distributed = Distributed {
-        sent: result.delivered.len(),
-        failed: result.failed,
+        sent,
+        failed: placed.len() - sent,
+        reasons: reasons
+            .map(|(id, why)| format!("{}: {why}", name(id)))
+            .collect(),
     };
-    (placed.collect(), distributed)
+    (placed, distributed)
 }
 
 pub(super) fn invalid(message: impl Into<String>) -> RpcError {

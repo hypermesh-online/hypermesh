@@ -38,11 +38,11 @@
 
 ### **GitHub Organization**: [hypermesh-online](https://github.com/hypermesh-online)
 
-Working / total tracked features per `crate-status.toml` (2026-12-27; 60 working entries marked [integrated] come from the beta gate `tests/e2e/run.sh`, the rest are component level; regenerate with `./scripts/sync-status.sh`):
+Working / total tracked features per `crate-status.toml` (2026-12-27; 61 working entries marked [integrated] come from the beta gate `tests/e2e/run.sh`, the rest are component level; regenerate with `./scripts/sync-status.sh`):
 
 | Component | Repository | Status | Critical Gap |
 |-----------|------------|--------|--------------|
-| **BlockMatrix** | `/blockmatrix` | ⚡ **45% (99/221)** | Sync not run between two machines; cross-network transfers not end to end; 11 CLI service methods unregistered (Caesar, TrustChain, NGauge) |
+| **BlockMatrix** | `/blockmatrix` | ⚡ **45% (100/223)** | Sync not run between two machines; cross-network transfers not end to end; 11 CLI service methods unregistered (Caesar, TrustChain, NGauge) |
 | **Caesar** | `/caesar` | ⚡ **8% (3/39)** | Shipped binary only reads protocol state; mint, route and settle run only in tests; transmission-only bridge unfinished |
 | **Caesar-SDK** | `/caesar-sdk` | ⚡ **0% (0/7)** | No adapter implemented outside the SDK except Catalog's EgressAdapter |
 | **Catalog** | `/catalog` | ⚡ **14% (5/36)** | Types live in every node; packages, install and the separate `catalog-server` (no registry attached) are not |
@@ -567,7 +567,7 @@ Every node carries a Catalog on its own chain (`node/src/types.rs`): it writes t
 - ❌ **HTTP/REST APIs**: REMOVED from the node - node-to-node traffic runs through STOQ; the gateway and `trustchain-http3-server` still serve HTTP/3 for browsers and SDK clients
 - ❌ **Lua VM Integration**: REMOVED - Remote execution on HyperMesh nodes only
 
-**Current Phase**: Alpha development; 215 of 815 tracked features working (2026-12-27), 4,348 Rust test functions in the 14 workspace crates (counted, not a pass result; 8 known to fail as of 2026-12-27, PLAN.md)
+**Current Phase**: Alpha development; 216 of 817 tracked features working (2026-12-27), 4,355 Rust test functions in the 14 workspace crates (counted, not a pass result; 8 known to fail as of 2026-12-27, PLAN.md)
 **Next Milestone**: Harden network sync, cross-network asset transfers, multi-host deployment
 
 **Critical Understanding**:

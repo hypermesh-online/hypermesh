@@ -89,6 +89,16 @@ pub struct Stored {
     pub registered_block: u64,
     /// Where in the matrix its shards went. This node keeps all of them too.
     pub placements: Vec<Placement>,
+    pub distributed: Distributed,
+}
+
+/// How many shards the peers they were for keep now.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Distributed {
+    pub sent: usize,
+    pub failed: usize,
+    /// What the peers said that did not take a shard, such as that they lend no more storage.
+    pub reasons: Vec<String>,
 }
 
 /// Where one shard went.

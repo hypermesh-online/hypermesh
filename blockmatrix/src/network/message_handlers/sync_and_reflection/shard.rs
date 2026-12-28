@@ -3,20 +3,20 @@ use super::*;
 pub(in crate::network::message_handlers) async fn handle_shard_dispatch(
     data: &[u8],
     stream: &mut stoq::Stream,
+    peer_node_id: &str,
     ctx: &PeerContext,
 ) {
     // A6.6: pass the serving node's chain so a SHARD_FETCH hit is answered
     // with an ENVELOPE carrying the shard's on-chain registration — the
     // fetcher re-anchors it on its own chain (torrent share-compute model).
-    match shard_transport::handle_shard_message(data, &ctx.shard_store, Some(&ctx.blockchain)).await
-    {
-        Ok(Some(response_data)) => {
-            send_shard_response(stream, &response_data).await;
+    let chain = Some(ctx.blockchain.as_ref());
+    match shard_transport::handle_shard_message(data, peer_node_id, &ctx.shard_store, chain).await {
+        Ok(answer) => {
+            if let Err(e) = stream.send(&answer).await {
+                warn!("Failed to send shard response: {}", e);
+            }
         }
-        Ok(None) => {}
-        Err(e) => {
-            warn!("Shard message error: {}", e);
-        }
+        Err(e) => warn!("Shard message error: {}", e),
     }
 }
 
@@ -110,11 +110,5 @@ pub(in crate::network::message_handlers) async fn handle_shard_locate(
     let response = build_shard_locate_response(&providers);
     if let Err(e) = stream.send(&response).await {
         debug!("Failed to send shard-locate response to {}: {}", short, e);
-    }
-}
-
-async fn send_shard_response(stream: &mut stoq::Stream, response_data: &[u8]) {
-    if let Err(e) = stream.send(response_data).await {
-        warn!("Failed to send shard response: {}", e);
     }
 }

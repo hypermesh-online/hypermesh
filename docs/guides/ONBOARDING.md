@@ -255,7 +255,25 @@ hypermesh config set network.bootstrap_nodes '["[2600:1900:4001:cf7::]:9292"]'
 hypermesh config set network.stoq_port 9300
 ```
 
-The node reads five keys from the file: `node.coord_x/y/z`, `node.data_dir`, `network.stoq_port`, `network.bootstrap_nodes` and `network.reflector`. A CLI flag set to a non-default value overrides the file. The privacy mode is not read from the file: it is the `connect` argument.
+The node reads these keys from the file: `node.coord_x/y/z`, `node.data_dir`, `network.stoq_port`, `network.bootstrap_nodes`, `network.reflector`, `lend.storage` and `lend.peers`. A CLI flag set to a non-default value overrides the file. The privacy mode is not read from the file: it is the `connect` argument.
+
+### Storage you lend
+
+Peers store shards of their assets on your disk, and you on theirs. How much, and whose, is up to you:
+
+```bash
+hypermesh config set lend.storage 25%      # a share of the disk your data is on, up to 100%
+hypermesh config set lend.storage 50GB     # or a size; 0 lends nothing
+hypermesh config set lend.peers '["<node id>"]'   # only these nodes; [] is every peer of your network
+```
+
+- Without a setting it is 10 %. A change counts from the next start.
+- The last 5 % of the disk, or the last 10 GB of a large one, are never lent, whatever you set.
+- Your own assets, and those you fetch, do not count.
+- `hypermesh status` shows how much is lent (`lending`). A peer that is refused learns that you lend no more, not how full your disk is.
+- What peers have already stored stays, even if you lend less. Nothing gives lent space back yet.
+
+`hypermesh store` tells you the same from the other side: `distributed` says how many shards your peers keep, and which peers took none and why.
 
 ### Matrix coordinates
 

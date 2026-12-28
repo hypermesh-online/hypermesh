@@ -16,6 +16,7 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 
 use super::connected_peer_routes::NetworkNodes;
+use super::receipt::Receipt;
 use super::shard_store::ShardStore;
 use crate::blockchain::block::BlockAssetEntry;
 use crate::blockchain::node_chain::NodeBlockchain;
@@ -115,8 +116,8 @@ pub fn parse_shard_response(
 pub trait ShardTransport: Send + Sync {
     /// Send a shard to a target node.
     ///
-    /// The implementation must ensure the shard data reaches the target and
-    /// is stored under the given `shard_id`.
+    /// Success means that the target says it keeps the shard. If it says that it does not, the
+    /// error is [`TransportError::Refused`].
     async fn send_shard(
         &self,
         target: &NodeId,
@@ -280,12 +281,6 @@ impl ShardTransport for StoqShardTransport {
     ) -> Result<(), TransportError> {
         let connection = self.get_or_connect(target).await?;
 
-        // Open a unidirectional stream and send: [32-byte shard_id][shard data]
-        let mut stream = connection
-            .open_stream()
-            .await
-            .map_err(|e| TransportError::Network(format!("failed to open stream: {e}")))?;
-
         // Build message: tag(1) + shard_id(32) + data_len(8) + data
         let mut message = Vec::with_capacity(1 + 32 + 8 + data.len());
         message.push(0x01); // SHARD_SEND tag
@@ -293,12 +288,11 @@ impl ShardTransport for StoqShardTransport {
         message.extend_from_slice(&(data.len() as u64).to_le_bytes());
         message.extend_from_slice(data);
 
-        stream
-            .send(&message)
-            .await
-            .map_err(|e| TransportError::Network(format!("failed to send shard: {e}")))?;
-
-        Ok(())
+        match Receipt::of(&connection, &message).await {
+            Ok(Receipt::Accepted) => Ok(()),
+            Ok(Receipt::Refused(reason)) => Err(TransportError::Refused(reason)),
+            Err(e) => Err(TransportError::Network(e.to_string())),
+        }
     }
 
     async fn fetch_shard(
@@ -461,124 +455,56 @@ fn pushed_shard(message: &[u8]) -> Result<(ContentHash, &[u8]), TransportError> 
     Ok((ContentHash(*id), data))
 }
 
-/// Handle a shard message when the tag byte has already been read.
+/// Answer a shard message of the peer `peer`, a node id proven by its handshake.
 ///
-/// `data` is the full message payload INCLUDING the tag byte at `data[0]`.
-/// This is the same logic as [`handle_incoming_shard_stream`] but can be
-/// called from a dispatch loop that has already received the stream data.
-///
-/// Returns `Ok(None)` for SHARD_SEND (no reply), `Ok(Some(bytes))` for
-/// SHARD_FETCH (response data to send back).
+/// `data` is the full message payload INCLUDING the tag byte at `data[0]`:
+/// - 0x01 (SHARD_SEND): keep the shard, within what this node lends. The answer is a receipt.
+/// - 0x02 (SHARD_FETCH): the answer is the shard, or nothing if it is not here.
 ///
 /// A6.6: `blockchain` is the serving node's chain. On a SHARD_FETCH hit the
 /// response is an ENVELOPE (`len(4)+shard+registration_json`) so the fetcher
 /// can re-anchor the shard's registration on its own chain. Pass `None` to
-/// serve legacy bare shard bytes (no registration).
+/// attach no registration.
 pub async fn handle_shard_message(
     data: &[u8],
+    peer: &str,
     store: &ShardStore,
     blockchain: Option<&NodeBlockchain>,
-) -> Result<Option<Vec<u8>>, TransportError> {
-    if data.is_empty() {
-        return Err(TransportError::Protocol("empty shard message".into()));
-    }
-
-    let tag = data[0];
-
-    match tag {
-        0x01 => {
-            let (shard_id, shard_data) = pushed_shard(data)?;
-            store.store(shard_id, shard_data.to_vec()).await;
-            tracing::debug!("Stored shard {} from peer", hex::encode(shard_id.0));
-            Ok(None)
-        }
-        0x02 => {
-            // SHARD_FETCH: tag(1) + shard_id(32)
-            if data.len() < 33 {
-                return Err(TransportError::Protocol("SHARD_FETCH too short".into()));
-            }
-            let mut shard_id_bytes = [0u8; 32];
-            shard_id_bytes.copy_from_slice(&data[1..33]);
-            let shard_id = ContentHash(shard_id_bytes);
-
-            match store.get(&shard_id).await {
-                Some(shard_data) => {
-                    tracing::debug!("Serving shard {} to peer", hex::encode(shard_id_bytes));
-                    // A6.6: attach the shard's on-chain registration (when
-                    // present) so the fetcher can re-anchor it on its own chain.
-                    let enveloped =
-                        build_enveloped_response(&shard_id, &shard_data, blockchain).await;
-                    Ok(Some(enveloped))
+) -> Result<Vec<u8>, TransportError> {
+    match data.first() {
+        Some(0x01) => {
+            let kept = pushed_shard(data).and_then(|(shard_id, shard_data)| {
+                let stored = store.store_for_peer(shard_id, shard_data, peer);
+                stored.map_err(|refusal| TransportError::Refused(refusal.to_string()))
+            });
+            let receipt = match kept {
+                Ok(()) => Receipt::Accepted,
+                Err(e) => {
+                    tracing::debug!("Shard of {peer} not kept: {e}");
+                    Receipt::Refused(e.to_string())
                 }
-                None => {
-                    // Empty response indicates shard not found
-                    Ok(Some(Vec::new()))
-                }
-            }
+            };
+            serde_json::to_vec(&receipt)
+                .map_err(|e| TransportError::SerializationError(e.to_string()))
         }
-        _ => Err(TransportError::Protocol(format!(
+        Some(0x02) => {
+            let shard_id = data.get(1..33).and_then(|id| <[u8; 32]>::try_from(id).ok());
+            let shard_id = shard_id
+                .map(ContentHash)
+                .ok_or_else(|| TransportError::Protocol("SHARD_FETCH too short".into()))?;
+            // Empty response indicates shard not found
+            let Some(shard_data) = store.get(&shard_id).await else {
+                return Ok(Vec::new());
+            };
+            tracing::debug!("Serving shard {} to peer", hex::encode(shard_id.0));
+            // A6.6: attach the shard's on-chain registration (when
+            // present) so the fetcher can re-anchor it on its own chain.
+            Ok(build_enveloped_response(&shard_id, &shard_data, blockchain).await)
+        }
+        Some(tag) => Err(TransportError::Protocol(format!(
             "unknown shard tag: 0x{tag:02x}"
         ))),
-    }
-}
-
-/// Handle an incoming shard stream from a peer.
-///
-/// Reads the tag byte, then dispatches:
-/// - 0x01 (SHARD_SEND): peer is pushing a shard to us -- read shard_id(32) + data_len(8) + data, store in ShardStore
-/// - 0x02 (SHARD_FETCH): peer is requesting a shard from us -- read shard_id(32), look up in ShardStore, send data back
-pub async fn handle_incoming_shard_stream(
-    stream: &mut stoq::Stream,
-    store: &ShardStore,
-) -> Result<(), TransportError> {
-    // Read the full message from the stream
-    let data = stream
-        .receive()
-        .await
-        .map_err(|e| TransportError::Network(format!("failed to read stream: {e}")))?;
-
-    if data.is_empty() {
-        return Err(TransportError::Protocol("empty shard stream".into()));
-    }
-
-    let tag = data[0];
-
-    match tag {
-        0x01 => {
-            let (shard_id, shard_data) = pushed_shard(&data)?;
-            store.store(shard_id, shard_data.to_vec()).await;
-            tracing::debug!("Stored shard {} from peer", hex::encode(shard_id.0));
-            Ok(())
-        }
-        0x02 => {
-            // SHARD_FETCH: tag(1) + shard_id(32)
-            if data.len() < 33 {
-                return Err(TransportError::Protocol("SHARD_FETCH too short".into()));
-            }
-            let mut shard_id_bytes = [0u8; 32];
-            shard_id_bytes.copy_from_slice(&data[1..33]);
-            let shard_id = ContentHash(shard_id_bytes);
-
-            match store.get(&shard_id).await {
-                Some(shard_data) => {
-                    stream.send(&shard_data).await.map_err(|e| {
-                        TransportError::Network(format!("failed to send shard: {e}"))
-                    })?;
-                    tracing::debug!("Served shard {} to peer", hex::encode(shard_id_bytes));
-                    Ok(())
-                }
-                None => {
-                    // Send empty response to indicate shard not found
-                    stream.send(&[]).await.map_err(|e| {
-                        TransportError::Network(format!("failed to send not-found: {e}"))
-                    })?;
-                    Ok(())
-                }
-            }
-        }
-        _ => Err(TransportError::Protocol(format!(
-            "unknown shard tag: 0x{tag:02x}"
-        ))),
+        None => Err(TransportError::Protocol("empty shard message".into())),
     }
 }
 

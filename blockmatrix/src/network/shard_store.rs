@@ -4,106 +4,205 @@
 
 //! Local shard storage for serving shard requests from peers.
 //!
-//! Supports content-addressed deduplication with reference counting (R4).
+//! Supports content-addressed deduplication with reference counting (R4). What the node keeps for
+//! others is held to what it lends ([`super::lending`]); its own shards are not.
 
+use super::lending::{Lending, Refusal};
 use super::shard_dedup::{DedupPolicy, ShardStoreResult};
+use super::shard_folder::{bytes_on_disk, ShardFolder};
 use hypermesh_lib::ContentHash;
 use parking_lot::RwLock;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tracing::{info, warn};
 
-/// Internal shard entry with reference counting for dedup.
+/// So many peers are written down for a shard, which fits the space counted for the list. More may
+/// store the same shard, but it is not kept on their account.
+const PEERS_PER_SHARD: usize = 60;
+
+/// Where the bytes of a shard are.
+enum Bytes {
+    Memory(Vec<u8>),
+    /// In the folder, with this length.
+    Disk(u64),
+}
+
+/// A shard, and who holds it.
 struct ShardEntry {
-    data: Vec<u8>,
+    bytes: Bytes,
+    /// How often the node itself holds it.
     ref_count: u32,
+    /// Claims of the replication service, which expire.
     mirror_refs: u32,
+    /// The peers it is kept for.
+    lent_to: BTreeSet<String>,
+}
+
+impl ShardEntry {
+    fn new(data: Vec<u8>) -> Self {
+        Self {
+            bytes: Bytes::Memory(data),
+            ref_count: 0,
+            mirror_refs: 0,
+            lent_to: BTreeSet::new(),
+        }
+    }
+
+    /// What it takes of the storage lent to others: nothing if the node holds it for itself too.
+    fn lent_bytes(&self) -> u64 {
+        let length = match &self.bytes {
+            Bytes::Memory(data) => data.len() as u64,
+            Bytes::Disk(length) => *length,
+        };
+        match self.ref_count {
+            0 => bytes_on_disk(length),
+            _ => 0,
+        }
+    }
+
+    fn holders(&self) -> u32 {
+        let peers = u32::try_from(self.lent_to.len()).unwrap_or(u32::MAX);
+        self.ref_count
+            .saturating_add(self.mirror_refs)
+            .saturating_add(peers)
+    }
+}
+
+/// The shards, and how many bytes of them are lent.
+#[derive(Default)]
+struct Shelf {
+    entries: HashMap<ContentHash, ShardEntry>,
+    lent: u64,
+}
+
+impl Shelf {
+    fn lent_bytes(&self, id: &ContentHash) -> u64 {
+        self.entries.get(id).map_or(0, ShardEntry::lent_bytes)
+    }
 }
 
 /// Local shard storage with optional disk persistence.
 ///
-/// Holds shards that this node is responsible for serving to peers.
-/// Thread-safe via `RwLock`. When `shard_dir` is set, shards are
-/// persisted to disk and reloaded on startup.
+/// Holds shards that this node is responsible for serving to peers. With a folder they lie there
+/// and are read when asked for; without one they are held in memory.
 ///
 /// Supports privacy-scoped deduplication (R4): `DedupPolicy::Full`
 /// increments refcounts for duplicate stores, `DedupPolicy::HashOnly`
 /// detects dupes but skips refcount tracking, `DedupPolicy::None`
 /// always overwrites with refcount 1.
 pub struct ShardStore {
-    shards: Arc<RwLock<HashMap<ContentHash, ShardEntry>>>,
-    shard_dir: Option<PathBuf>,
+    shelf: RwLock<Shelf>,
+    folder: Option<ShardFolder>,
+    lending: Lending,
+    /// Whether it was said that no more is lent, so that it is said once.
+    said_full: AtomicBool,
 }
 
 impl ShardStore {
-    /// Create an in-memory-only shard store (no disk persistence).
+    /// Create an in-memory-only shard store. It has no disk to protect, and refuses nobody.
     pub fn new() -> Self {
         Self {
-            shards: Arc::new(RwLock::new(HashMap::new())),
-            shard_dir: None,
+            shelf: RwLock::default(),
+            folder: None,
+            lending: Lending::up_to(u64::MAX),
+            said_full: AtomicBool::new(false),
         }
     }
 
-    /// Create a shard store backed by `dir` on disk.
-    ///
-    /// Scans the directory for existing shard files (hex-encoded BLAKE3
-    /// filenames) and loads them into the in-memory map with refcount 1.
+    /// Create a shard store backed by `dir` on disk, with the shards that are there. It lends
+    /// nothing until told to.
     pub fn new_with_dir(dir: PathBuf) -> Self {
-        if let Err(e) = std::fs::create_dir_all(&dir) {
-            warn!("Failed to create shard directory {}: {e}", dir.display());
+        let folder = ShardFolder::open(dir.clone());
+        let mut shelf = Shelf::default();
+        for found in folder.shards() {
+            let entry = ShardEntry {
+                bytes: Bytes::Disk(found.length),
+                ref_count: found.ref_count,
+                mirror_refs: 0,
+                lent_to: found.lent_to,
+            };
+            shelf.lent += entry.lent_bytes();
+            shelf.entries.insert(found.id, entry);
         }
-
-        let mut map = HashMap::new();
-        match std::fs::read_dir(&dir) {
-            Ok(entries) => {
-                for entry in entries.flatten() {
-                    let name = entry.file_name();
-                    let name_str = name.to_string_lossy();
-                    if name_str.len() != 64 {
-                        continue;
-                    }
-                    let Ok(bytes) = hex::decode(name_str.as_ref()) else {
-                        continue;
-                    };
-                    if bytes.len() != 32 {
-                        continue;
-                    }
-                    match std::fs::read(entry.path()) {
-                        Ok(data) => {
-                            let mut hash = [0u8; 32];
-                            hash.copy_from_slice(&bytes);
-                            // Load refcount from companion .ref file, default to 1.
-                            let ref_count = Self::load_ref_count(&dir, &name_str);
-                            map.insert(
-                                ContentHash(hash),
-                                ShardEntry {
-                                    data,
-                                    ref_count,
-                                    mirror_refs: 0,
-                                },
-                            );
-                        }
-                        Err(e) => {
-                            warn!("Failed to read shard file {}: {e}", name_str);
-                        }
-                    }
-                }
-            }
-            Err(e) => {
-                warn!("Failed to read shard directory {}: {e}", dir.display());
-            }
-        }
-
-        info!("Loaded {} shards from {}", map.len(), dir.display());
-
+        info!(
+            "Loaded {} shards from {}",
+            shelf.entries.len(),
+            dir.display()
+        );
         Self {
-            shards: Arc::new(RwLock::new(map)),
-            shard_dir: Some(dir),
+            shelf: RwLock::new(shelf),
+            folder: Some(folder),
+            lending: Lending::up_to(0),
+            said_full: AtomicBool::new(false),
         }
     }
 
-    /// Store a shard locally with default `Full` dedup policy.
+    /// The same store, lending this much.
+    pub fn lending(self, lending: Lending) -> Self {
+        Self { lending, ..self }
+    }
+
+    /// How many bytes are lent, and how many may be.
+    pub fn lent(&self) -> (u64, u64) {
+        (self.shelf.read().lent, self.lending.limit())
+    }
+
+    /// Change the entry of a shard, if there is one or `fresh` bytes to make one from, and put its
+    /// bytes where they then belong. An entry nobody holds any more is removed.
+    fn change<R>(
+        &self,
+        shelf: &mut Shelf,
+        id: &ContentHash,
+        fresh: Option<Vec<u8>>,
+        change: impl FnOnce(&mut ShardEntry) -> R,
+    ) -> Option<(R, std::io::Result<()>)> {
+        let before = shelf.lent_bytes(id);
+        if let Some(data) = fresh {
+            shelf
+                .entries
+                .entry(*id)
+                .or_insert_with(|| ShardEntry::new(data));
+        }
+        let entry = shelf.entries.get_mut(id)?;
+        let result = change(entry);
+        let settled = self.settle(id, entry);
+        if entry.holders() == 0 {
+            shelf.entries.remove(id);
+        }
+        shelf.lent = shelf.lent.saturating_sub(before) + shelf.lent_bytes(id);
+        Some((result, settled))
+    }
+
+    /// Bytes held for the node or a peer belong in the folder, those of a mirror in memory.
+    fn settle(&self, id: &ContentHash, entry: &mut ShardEntry) -> std::io::Result<()> {
+        let Some(folder) = &self.folder else {
+            return Ok(());
+        };
+        if entry.ref_count == 0 && entry.lent_to.is_empty() {
+            if let (Bytes::Disk(_), 1..) = (&entry.bytes, entry.mirror_refs) {
+                entry.bytes = Bytes::Memory(folder.read(id)?);
+            }
+            folder.remove(id);
+            return Ok(());
+        }
+        folder.record(id, entry.ref_count, &entry.lent_to)?;
+        if let Bytes::Memory(data) = &entry.bytes {
+            folder.write(id, data)?;
+            entry.bytes = Bytes::Disk(data.len() as u64);
+        }
+        Ok(())
+    }
+
+    fn read(&self, id: &ContentHash, entry: &ShardEntry) -> Option<Vec<u8>> {
+        match (&entry.bytes, &self.folder) {
+            (Bytes::Memory(data), _) => Some(data.clone()),
+            (Bytes::Disk(_), Some(folder)) => folder.read(id).ok(),
+            (Bytes::Disk(_), None) => None,
+        }
+    }
+
+    /// Store a shard of the node's own with default `Full` dedup policy.
     ///
     /// Backward-compatible: existing callers get dedup behavior (idempotent
     /// store with refcount increment).
@@ -113,152 +212,148 @@ impl ShardStore {
     }
 
     /// Store with the requested owner dedup policy. Mirror claims are separate.
+    ///
+    /// Bytes that cannot be written to the folder are held in memory.
     pub async fn store_with_dedup(
         &self,
         shard_id: ContentHash,
         data: Vec<u8>,
         policy: DedupPolicy,
     ) -> ShardStoreResult {
-        match policy {
-            DedupPolicy::Full => self.store_full(shard_id, data),
-            DedupPolicy::HashOnly => self.store_hash_only(shard_id, data),
-            DedupPolicy::None => self.store_none(shard_id, data),
-        }
-    }
-
-    fn store_full(&self, shard_id: ContentHash, data: Vec<u8>) -> ShardStoreResult {
-        let mut shards = self.shards.write();
-        if let Some(entry) = shards.get_mut(&shard_id) {
-            if entry.ref_count == 0 {
-                self.persist_shard_data(&shard_id, &entry.data);
-            }
-            entry.ref_count = entry.ref_count.saturating_add(1);
-            self.persist_ref_count(&shard_id, entry.ref_count);
-            return ShardStoreResult::Deduplicated {
-                ref_count: entry.ref_count.saturating_add(entry.mirror_refs),
-            };
-        }
-        self.persist_shard_data(&shard_id, &data);
-        self.persist_ref_count(&shard_id, 1);
-        shards.insert(
-            shard_id,
-            ShardEntry {
-                data,
-                ref_count: 1,
-                mirror_refs: 0,
-            },
-        );
-        ShardStoreResult::Stored
-    }
-
-    fn store_hash_only(&self, shard_id: ContentHash, data: Vec<u8>) -> ShardStoreResult {
-        let mut shards = self.shards.write();
-        if let Some(entry) = shards.get_mut(&shard_id) {
-            if entry.ref_count > 0 {
+        let mut shelf = self.shelf.write();
+        let known = shelf.entries.get(&shard_id);
+        let owned = known.is_some_and(|entry| entry.ref_count > 0);
+        let holders = known.map_or(0, ShardEntry::holders);
+        let replaced = match (policy, known) {
+            (DedupPolicy::HashOnly, _) if owned => {
                 return ShardStoreResult::Deduplicated { ref_count: 1 };
             }
-            self.persist_shard_data(&shard_id, &entry.data);
-            self.persist_ref_count(&shard_id, 1);
-            entry.ref_count = 1;
+            // The bytes of a shard others hold are not replaced by different ones.
+            (DedupPolicy::None, Some(entry)) => {
+                let same = self.read(&shard_id, entry).as_ref() == Some(&data);
+                if !same && holders > entry.ref_count {
+                    return ShardStoreResult::Deduplicated { ref_count: holders };
+                }
+                (!same).then(|| data.clone())
+            }
+            _ => None,
+        };
+        let changed = self.change(&mut shelf, &shard_id, Some(data), |entry| {
+            if let Some(data) = replaced {
+                entry.bytes = Bytes::Memory(data);
+            }
+            entry.ref_count = match policy {
+                DedupPolicy::Full => entry.ref_count.saturating_add(1),
+                DedupPolicy::HashOnly | DedupPolicy::None => 1,
+            };
+            entry.holders()
+        });
+        let Some((ref_count, settled)) = changed else {
             return ShardStoreResult::Stored;
+        };
+        if let Err(e) = settled {
+            warn!(
+                "Shard {} is held in memory only: {e}",
+                hex::encode(shard_id.0)
+            );
         }
-        self.persist_shard_data(&shard_id, &data);
-        self.persist_ref_count(&shard_id, 1);
-        shards.insert(
-            shard_id,
-            ShardEntry {
-                data,
-                ref_count: 1,
-                mirror_refs: 0,
-            },
-        );
-        ShardStoreResult::Stored
+        match policy {
+            DedupPolicy::Full if holders > 0 => ShardStoreResult::Deduplicated { ref_count },
+            _ => ShardStoreResult::Stored,
+        }
     }
 
-    fn store_none(&self, shard_id: ContentHash, data: Vec<u8>) -> ShardStoreResult {
-        let mut shards = self.shards.write();
-        if let Some(entry) = shards.get_mut(&shard_id) {
-            if entry.mirror_refs > 0 && entry.data != data {
-                return ShardStoreResult::Deduplicated {
-                    ref_count: entry.ref_count.saturating_add(entry.mirror_refs),
-                };
-            }
-            entry.data = data;
-            entry.ref_count = 1;
-            self.persist_shard_data(&shard_id, &entry.data);
-            self.persist_ref_count(&shard_id, 1);
-            return ShardStoreResult::Stored;
+    /// Keep a shard for `peer`, within what this node lends.
+    pub fn store_for_peer(
+        &self,
+        shard_id: ContentHash,
+        data: &[u8],
+        peer: &str,
+    ) -> Result<(), Refusal> {
+        let mut shelf = self.shelf.write();
+        let more = match shelf.entries.contains_key(&shard_id) {
+            true => 0,
+            false => bytes_on_disk(data.len() as u64),
+        };
+        self.lending
+            .grants(peer, shelf.lent, more)
+            .inspect_err(|refusal| self.say_once(*refusal))?;
+        self.said_full.store(false, Ordering::Relaxed);
+        let lend = |entry: &mut ShardEntry| {
+            entry.lent_to.len() < PEERS_PER_SHARD && entry.lent_to.insert(peer.to_string())
+        };
+        let written = self.change(&mut shelf, &shard_id, Some(data.to_vec()), lend);
+        let Some((added, Err(e))) = written else {
+            return Ok(());
+        };
+        warn!("Shard {} not written: {e}", hex::encode(shard_id.0));
+        if added {
+            let _ = self.change(&mut shelf, &shard_id, None, |entry| {
+                entry.lent_to.remove(peer)
+            });
         }
-        self.persist_shard_data(&shard_id, &data);
-        self.persist_ref_count(&shard_id, 1);
-        shards.insert(
-            shard_id,
-            ShardEntry {
-                data,
-                ref_count: 1,
-                mirror_refs: 0,
-            },
-        );
-        ShardStoreResult::Stored
+        Err(Refusal::NotWritten)
+    }
+
+    fn say_once(&self, refusal: Refusal) {
+        if refusal == Refusal::Full && !self.said_full.swap(true, Ordering::Relaxed) {
+            info!(
+                "No more is lent: {} MB are, or the disk is nearly full (lend.storage)",
+                self.lending.limit() / 1_000_000
+            );
+        }
     }
 
     /// Claim verified mirror bytes under the store lock. Caller holds the index
     /// write lock first; neither lock crosses an await. Mirror-only bytes stay
     /// in RAM and are freed when the final provider claim is removed or expires.
+    /// They take of what this node lends.
     pub(crate) fn claim_mirror(&self, shard_id: ContentHash, data: &[u8]) -> bool {
-        let mut shards = self.shards.write();
-        if let Some(entry) = shards.get_mut(&shard_id) {
-            if entry.data != data {
-                return false;
+        let mut shelf = self.shelf.write();
+        match shelf.entries.get(&shard_id) {
+            Some(entry) => {
+                if self.read(&shard_id, entry).as_deref() != Some(data) {
+                    return false;
+                }
             }
-            let Some(next) = entry.mirror_refs.checked_add(1) else {
-                return false;
-            };
-            entry.mirror_refs = next;
-            return true;
+            None => {
+                let more = bytes_on_disk(data.len() as u64);
+                if !self.lending.has_room(shelf.lent, more) {
+                    return false;
+                }
+            }
         }
-        shards.insert(
-            shard_id,
-            ShardEntry {
-                data: data.to_vec(),
-                ref_count: 0,
-                mirror_refs: 1,
-            },
-        );
-        true
+        let claimed = self.change(&mut shelf, &shard_id, Some(data.to_vec()), |entry| {
+            let next = entry.mirror_refs.checked_add(1);
+            entry.mirror_refs = next.unwrap_or(entry.mirror_refs);
+            next.is_some()
+        });
+        claimed.is_some_and(|(claimed, _)| claimed)
     }
 
     /// Confirm an existing provider claim still points to these serve bytes.
     pub(crate) fn mirror_bytes_match(&self, shard_id: &ContentHash, data: &[u8]) -> bool {
-        self.shards
-            .read()
-            .get(shard_id)
-            .is_some_and(|entry| entry.data == data)
+        let shelf = self.shelf.read();
+        let entry = shelf.entries.get(shard_id);
+        entry.is_some_and(|entry| self.read(shard_id, entry).as_deref() == Some(data))
     }
 
     /// Release one provider-owned mirror hold; remove mirror-only bytes at zero.
     pub(crate) fn release_mirror(&self, shard_id: &ContentHash) {
-        let mut shards = self.shards.write();
-        let Some(entry) = shards.get_mut(shard_id) else {
-            return;
-        };
-        entry.mirror_refs = entry.mirror_refs.saturating_sub(1);
-        if entry.mirror_refs == 0 && entry.ref_count == 0 {
-            shards.remove(shard_id);
-            self.remove_shard_files(shard_id);
-        }
+        let mut shelf = self.shelf.write();
+        let _ = self.change(&mut shelf, shard_id, None, |entry| {
+            entry.mirror_refs = entry.mirror_refs.saturating_sub(1);
+        });
     }
 
     /// Increment an owner reference without changing any mirror claim.
     pub async fn acquire(&self, shard_id: &ContentHash) -> Option<u32> {
-        let mut shards = self.shards.write();
-        let entry = shards.get_mut(shard_id)?;
-        if entry.ref_count == 0 {
-            self.persist_shard_data(shard_id, &entry.data);
-        }
-        entry.ref_count = entry.ref_count.saturating_add(1);
-        self.persist_ref_count(shard_id, entry.ref_count);
-        Some(entry.ref_count.saturating_add(entry.mirror_refs))
+        let mut shelf = self.shelf.write();
+        let changed = self.change(&mut shelf, shard_id, None, |entry| {
+            entry.ref_count = entry.ref_count.saturating_add(1);
+            entry.holders()
+        });
+        changed.map(|(holders, _)| holders)
     }
 
     /// Release one owner reference; active mirror claims keep bytes servable.
@@ -267,115 +362,57 @@ impl ShardStore {
     }
 
     pub(crate) fn release_owner_now(&self, shard_id: &ContentHash) -> Option<u32> {
-        let mut shards = self.shards.write();
-        let entry = shards.get_mut(shard_id)?;
-        if entry.ref_count == 0 {
-            return None;
-        }
-        entry.ref_count -= 1;
-        let total = entry.ref_count.saturating_add(entry.mirror_refs);
-        if entry.ref_count == 0 {
-            self.remove_shard_files(shard_id);
-            if entry.mirror_refs == 0 {
-                shards.remove(shard_id);
-            }
-        } else {
-            self.persist_ref_count(shard_id, entry.ref_count);
-        }
-        Some(total)
+        let mut shelf = self.shelf.write();
+        let changed = self.change(&mut shelf, shard_id, None, |entry| {
+            entry.ref_count = entry.ref_count.checked_sub(1)?;
+            Some(entry.holders())
+        });
+        changed.and_then(|(holders, _)| holders)
     }
 
-    /// Total owner plus active mirror references for this shard.
+    /// Everybody who holds this shard: the node, active mirrors and peers.
     pub async fn ref_count(&self, shard_id: &ContentHash) -> Option<u32> {
-        self.shards
+        self.shelf
             .read()
+            .entries
             .get(shard_id)
-            .map(|e| e.ref_count.saturating_add(e.mirror_refs))
+            .map(ShardEntry::holders)
     }
 
-    /// Remove owner references; an active mirror claim defers byte removal.
+    /// Remove owner references; an active mirror claim or a peer keeps the bytes.
     pub async fn remove(&self, shard_id: &ContentHash) {
         self.remove_owner_now(shard_id);
     }
 
     pub(crate) fn remove_owner_now(&self, shard_id: &ContentHash) {
-        let mut shards = self.shards.write();
-        if let Some(entry) = shards.get_mut(shard_id) {
-            if entry.mirror_refs > 0 {
-                entry.ref_count = 0;
-                self.remove_shard_files(shard_id);
-                return;
-            }
-        }
-        shards.remove(shard_id);
-        self.remove_shard_files(shard_id);
+        let mut shelf = self.shelf.write();
+        let _ = self.change(&mut shelf, shard_id, None, |entry| entry.ref_count = 0);
     }
 
-    /// Retrieve bytes currently held by an owner or active mirror.
+    /// Retrieve bytes currently held, for whomever.
     pub async fn get(&self, shard_id: &ContentHash) -> Option<Vec<u8>> {
-        self.shards.read().get(shard_id).map(|e| e.data.clone())
+        // A shard in the folder is read without holding up the others.
+        match (
+            &self.shelf.read().entries.get(shard_id)?.bytes,
+            &self.folder,
+        ) {
+            (Bytes::Memory(data), _) => return Some(data.clone()),
+            (Bytes::Disk(_), None) => return None,
+            (Bytes::Disk(_), Some(_)) => {}
+        }
+        let read = self.folder.as_ref()?.read(shard_id);
+        read.inspect_err(|e| warn!("Shard {} not read: {e}", hex::encode(shard_id.0)))
+            .ok()
     }
 
     /// Check if a shard is currently held.
     pub async fn has(&self, shard_id: &ContentHash) -> bool {
-        self.shards.read().contains_key(shard_id)
+        self.shelf.read().entries.contains_key(shard_id)
     }
 
     /// Number of currently held shards.
     pub async fn count(&self) -> usize {
-        self.shards.read().len()
-    }
-
-    // ── Disk persistence helpers ────────────────────────────────────
-
-    /// Persist shard data to disk (if configured).
-    fn persist_shard_data(&self, shard_id: &ContentHash, data: &[u8]) {
-        if let Some(ref dir) = self.shard_dir {
-            let path = dir.join(hex::encode(shard_id.0));
-            if let Err(e) = std::fs::write(&path, data) {
-                warn!("Failed to persist shard to {}: {e}", path.display());
-            }
-        }
-    }
-
-    /// Persist refcount to a companion `.ref` file.
-    fn persist_ref_count(&self, shard_id: &ContentHash, ref_count: u32) {
-        if let Some(ref dir) = self.shard_dir {
-            let path = dir.join(format!("{}.ref", hex::encode(shard_id.0)));
-            if let Err(e) = std::fs::write(&path, ref_count.to_le_bytes()) {
-                warn!("Failed to persist refcount to {}: {e}", path.display());
-            }
-        }
-    }
-
-    /// Load refcount from companion `.ref` file, default 1 if missing.
-    fn load_ref_count(dir: &PathBuf, hex_hash: &str) -> u32 {
-        let path = dir.join(format!("{hex_hash}.ref"));
-        match std::fs::read(&path) {
-            Ok(bytes) if bytes.len() == 4 => {
-                u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
-            }
-            _ => 1,
-        }
-    }
-
-    /// Remove shard data file and companion `.ref` file from disk.
-    fn remove_shard_files(&self, shard_id: &ContentHash) {
-        if let Some(ref dir) = self.shard_dir {
-            let hex_name = hex::encode(shard_id.0);
-            let data_path = dir.join(&hex_name);
-            if let Err(e) = std::fs::remove_file(&data_path) {
-                if e.kind() != std::io::ErrorKind::NotFound {
-                    warn!("Failed to remove shard file {}: {e}", data_path.display());
-                }
-            }
-            let ref_path = dir.join(format!("{hex_name}.ref"));
-            if let Err(e) = std::fs::remove_file(&ref_path) {
-                if e.kind() != std::io::ErrorKind::NotFound {
-                    warn!("Failed to remove refcount file {}: {e}", ref_path.display());
-                }
-            }
-        }
+        self.shelf.read().entries.len()
     }
 }
 

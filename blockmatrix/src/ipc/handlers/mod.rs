@@ -76,6 +76,7 @@ pub fn register_all(handler: &mut RequestHandler, state: Arc<DaemonState>) {
                         None => 0,
                     };
                     let uptime = s.started_at.elapsed().as_secs();
+                    let (used, limit) = s.shard_store.lent();
                     Ok(serde_json::json!({
                         "node_id": s.node_id,
                         "network_id": s.network_id,
@@ -87,6 +88,7 @@ pub fn register_all(handler: &mut RequestHandler, state: Arc<DaemonState>) {
                         "chain_height": height,
                         "privacy_mode": s.privacy_mode,
                         "peers": peer_count,
+                        "lending": { "used_bytes": used, "limit_bytes": limit },
                         "uptime_secs": uptime,
                     }))
                 })

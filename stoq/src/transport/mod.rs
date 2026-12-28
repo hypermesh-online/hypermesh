@@ -15,6 +15,7 @@ pub mod manager;
 pub mod metrics;
 pub mod operations;
 pub mod pq_tls;
+mod silence;
 pub mod stats;
 
 pub mod multipath;

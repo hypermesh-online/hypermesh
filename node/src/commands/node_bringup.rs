@@ -22,8 +22,8 @@ use blockmatrix::network::NetworkManager;
 
 use super::node_transport::{
     bootstrap_nodes, create_network, create_transport, initialize_block_sync,
-    node_kernel_acceleration_allowed, Acceleration, BlockSyncSetup, PeerCore, ShardBase,
-    ShardServices,
+    node_kernel_acceleration_allowed, open_shard_store, Acceleration, BlockSyncSetup, PeerCore,
+    ShardBase, ShardServices,
 };
 #[cfg(test)]
 use super::node_transport::{stoq_listener_config, uses_physical_interface};
@@ -117,7 +117,12 @@ async fn prepare_base(input: &NetworkStartInput<'_>) -> Result<BaseNetwork> {
     )
     .await?;
     let peers = manager.connected_nodes();
-    let shard_base = ShardBase::new(input.data_dir, input.nid, &transport, peers.clone()).await;
+    let shard_base = ShardBase::new(
+        open_shard_store(input.cli, input.data_dir, input.nid)?,
+        &transport,
+        peers.clone(),
+    )
+    .await;
     let blocks = initialize_block_sync(
         input.coord,
         input.bootstrap,

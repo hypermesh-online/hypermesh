@@ -1,0 +1,378 @@
+// Copyright 2026 Hypermesh Foundation. All rights reserved.
+// Licensed under the Business Source License 1.1.
+// See the LICENSE file in the repository root for full license text.
+
+//! How much of its disk a node lends to its peers, and to which of them.
+
+use std::collections::HashSet;
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Deserializer, Serialize};
+use tracing::{info, warn};
+
+use crate::os_integration::{create_os_abstraction, OsAbstraction, StorageInfo};
+
+/// Lent storage never takes the last 5 % of a disk, or the last 10 GB of a large one.
+const KEPT_FREE_PERCENT: u64 = 5;
+const KEPT_FREE_AT_MOST: u64 = 10_000_000_000;
+
+/// `[lend]` in the node's configuration.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct LendConfig {
+    /// A share of the disk that holds the node's data ("10%"), or a size ("50GB"). "0" lends nothing.
+    pub storage: Amount,
+    /// The ids of the nodes that may store here. None named: every peer of the network.
+    #[serde(deserialize_with = "node_ids")]
+    pub peers: Vec<String>,
+}
+
+fn node_ids<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<String>, D::Error> {
+    let ids = Vec::<String>::deserialize(from)?;
+    match ids.iter().find(|id| !is_node_id(id)) {
+        Some(other) => Err(serde::de::Error::custom(format!(
+            "'{other}' is not a node id: 64 characters, as `hypermesh status` shows them"
+        ))),
+        None => Ok(ids),
+    }
+}
+
+fn is_node_id(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// How much a node lends.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "Written", into = "String")]
+pub enum Amount {
+    Percent(f64),
+    Bytes(u64),
+}
+
+impl Default for Amount {
+    fn default() -> Self {
+        Self::Percent(10.0)
+    }
+}
+
+/// An amount as people write it.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Written {
+    Bytes(u64),
+    Text(String),
+}
+
+const UNITS: [(&str, u64); 5] = [
+    ("TB", 1_000_000_000_000),
+    ("GB", 1_000_000_000),
+    ("MB", 1_000_000),
+    ("KB", 1_000),
+    ("B", 1),
+];
+
+impl TryFrom<Written> for Amount {
+    type Error = String;
+
+    fn try_from(written: Written) -> Result<Self, String> {
+        let text = match written {
+            Written::Bytes(bytes) => return Ok(Self::Bytes(bytes)),
+            Written::Text(text) => text,
+        };
+        let number = |digits: &str| {
+            let number = digits.trim().parse::<f64>().ok();
+            number.filter(|n| n.is_finite() && *n >= 0.0)
+        };
+        let upper = text.trim().to_uppercase();
+        let amount = if let Some(share) = upper.strip_suffix('%') {
+            number(share).filter(|n| *n <= 100.0).map(Self::Percent)
+        } else {
+            let unit = UNITS
+                .iter()
+                .find_map(|(unit, bytes)| Some((upper.strip_suffix(unit)?, *bytes)));
+            let (digits, bytes) = unit.unwrap_or((&upper, 1));
+            number(digits).map(|n| Self::Bytes((n * bytes as f64) as u64))
+        };
+        amount.ok_or_else(|| {
+            format!(
+                "'{text}' is neither a share up to 100%, like \"10%\", nor a size, like \"50GB\""
+            )
+        })
+    }
+}
+
+impl From<Amount> for String {
+    fn from(amount: Amount) -> Self {
+        amount.to_string()
+    }
+}
+
+impl fmt::Display for Amount {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Percent(share) => write!(f, "{share}%"),
+            Self::Bytes(0) => write!(f, "0"),
+            Self::Bytes(bytes) => {
+                let whole = UNITS.iter().find(|(_, size)| bytes % size == 0);
+                let (unit, size) = whole.unwrap_or(&("B", 1));
+                write!(f, "{}{unit}", bytes / size)
+            }
+        }
+    }
+}
+
+/// Why a node does not keep a shard for a peer. The peer is told no figures: how full a disk is, is
+/// nobody else's business.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Refusal {
+    #[error("this node stores no shards for you")]
+    NotForYou,
+    #[error("this node lends no more storage")]
+    Full,
+    #[error("this node could not write the shard")]
+    NotWritten,
+}
+
+/// What a node lends, worked out for the disk its data is on.
+pub struct Lending {
+    limit: u64,
+    /// `None`: to every peer of the network.
+    peers: Option<HashSet<String>>,
+    /// The folder the shards are in, and what tells how full its disk is.
+    disk: Option<(PathBuf, Box<dyn OsAbstraction>)>,
+}
+
+impl Lending {
+    /// Lend up to `limit` bytes to everybody, without a look at any disk.
+    pub fn up_to(limit: u64) -> Self {
+        Self {
+            limit,
+            peers: None,
+            disk: None,
+        }
+    }
+
+    /// Lend as configured, of the disk that `folder` is on.
+    pub fn new(config: &LendConfig, folder: &Path) -> Self {
+        let disk = create_os_abstraction()
+            .ok()
+            .map(|os| (folder.to_path_buf(), os));
+        let total = disk.as_ref().and_then(storage).map(|disk| disk.total_bytes);
+        let limit = match (config.storage, total) {
+            (Amount::Bytes(bytes), _) => bytes,
+            (Amount::Percent(share), Some(total)) => (total as f64 * share / 100.0) as u64,
+            (Amount::Percent(share), None) => {
+                warn!(
+                    "Lending nothing: {share}% of the disk is unknown, because its size is. \
+                     Set lend.storage to a size, like \"50GB\""
+                );
+                0
+            }
+        };
+        let named = config.peers.len();
+        let whom = match named {
+            0 => "every peer of the network".to_string(),
+            _ => format!("{named} named peers"),
+        };
+        info!(
+            "Lending {} ({} MB) of the disk to {whom} (lend.storage, lend.peers)",
+            config.storage,
+            limit / 1_000_000
+        );
+        Self {
+            limit,
+            peers: (named > 0).then(|| config.peers.iter().cloned().collect()),
+            disk,
+        }
+    }
+
+    pub fn limit(&self) -> u64 {
+        self.limit
+    }
+
+    /// Whether `bytes` more may be kept for `peer`, with `lent` bytes lent already.
+    pub(super) fn grants(&self, peer: &str, lent: u64, bytes: u64) -> Result<(), Refusal> {
+        if self
+            .peers
+            .as_ref()
+            .is_some_and(|peers| !peers.contains(peer))
+        {
+            return Err(Refusal::NotForYou);
+        }
+        self.has_room(lent, bytes)
+            .then_some(())
+            .ok_or(Refusal::Full)
+    }
+
+    /// Whether `bytes` more may be kept for others at all.
+    pub(super) fn has_room(&self, lent: u64, bytes: u64) -> bool {
+        if bytes == 0 {
+            return true; // It is here anyway.
+        }
+        let within = lent.checked_add(bytes).is_some_and(|sum| sum <= self.limit);
+        within
+            && self.disk.as_ref().and_then(storage).is_none_or(|disk| {
+                let kept_free = (disk.total_bytes / 100 * KEPT_FREE_PERCENT).min(KEPT_FREE_AT_MOST);
+                disk.available_bytes >= kept_free.saturating_add(bytes)
+            })
+    }
+}
+
+fn storage((folder, os): &(PathBuf, Box<dyn OsAbstraction>)) -> Option<StorageInfo> {
+    os.storage_of(folder)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::network::shard_store::ShardStore;
+    use hypermesh_lib::ContentHash;
+
+    fn read(text: &str) -> Result<LendConfig, String> {
+        toml::from_str(text).map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn amounts_are_read_and_written_as_people_write_them() {
+        for (written, meant, back) in [
+            ("\"10%\"", Amount::Percent(10.0), "10%"),
+            ("\"100 %\"", Amount::Percent(100.0), "100%"),
+            ("\"0.5%\"", Amount::Percent(0.5), "0.5%"),
+            ("\"50GB\"", Amount::Bytes(50_000_000_000), "50GB"),
+            ("\"1.5 gb\"", Amount::Bytes(1_500_000_000), "1500MB"),
+            ("\"0\"", Amount::Bytes(0), "0"),
+            ("0", Amount::Bytes(0), "0"),
+            ("1234", Amount::Bytes(1234), "1234B"),
+        ] {
+            let config = read(&format!("storage = {written}")).expect("test: an amount");
+            assert_eq!(config.storage, meant, "{written}");
+            assert_eq!(config.storage.to_string(), back, "{written}");
+        }
+        for wrong in [
+            "\"101%\"",
+            "\"-1%\"",
+            "\"lots\"",
+            "\"\"",
+            "\"NaN%\"",
+            "\"5 apples\"",
+            "-1",
+        ] {
+            assert!(read(&format!("storage = {wrong}")).is_err(), "{wrong}");
+        }
+        assert_eq!(read("").expect("test: nothing said"), LendConfig::default());
+        assert!(read("peers = [\"bob\"]").is_err());
+    }
+
+    #[test]
+    fn a_node_lends_to_whom_it_names_and_no_more_than_it_said() {
+        let friend = "ab".repeat(32);
+        let config = LendConfig {
+            storage: Amount::Bytes(100),
+            peers: vec![friend.clone()],
+        };
+        let lending = Lending::new(&config, Path::new("/nonexistent"));
+        assert_eq!(lending.grants(&friend, 40, 60), Ok(()));
+        assert_eq!(lending.grants(&friend, 41, 60), Err(Refusal::Full));
+        assert_eq!(lending.grants(&friend, u64::MAX, 60), Err(Refusal::Full));
+        assert_eq!(lending.grants("cd", 0, 1), Err(Refusal::NotForYou));
+        assert!(
+            lending.has_room(500, 0),
+            "what is here anyway takes nothing"
+        );
+    }
+
+    // What the store makes of it.
+
+    fn shard(seed: u8) -> (ContentHash, Vec<u8>) {
+        let data = vec![seed; 4000];
+        (ContentHash(*blake3::hash(&data).as_bytes()), data)
+    }
+
+    /// Room for two shards of up to 4096 bytes, with their records.
+    fn lends_two(dir: &std::path::Path) -> ShardStore {
+        ShardStore::new_with_dir(dir.to_path_buf()).lending(Lending::up_to(2 * 3 * 4096))
+    }
+
+    #[tokio::test]
+    async fn peers_get_what_is_lent_and_the_node_what_it_needs() {
+        let dir = tempfile::tempdir().expect("test: folder");
+        let store = lends_two(dir.path());
+        let [(a, data_a), (b, data_b), (c, data_c)] = [shard(1), shard(2), shard(3)];
+        assert_eq!(store.store_for_peer(a, &data_a, "p"), Ok(()));
+        assert_eq!(
+            store.store_for_peer(a, &data_a, "q"),
+            Ok(()),
+            "costs nothing twice"
+        );
+        assert_eq!(store.store_for_peer(b, &data_b, "p"), Ok(()));
+        assert_eq!(store.store_for_peer(c, &data_c, "p"), Err(Refusal::Full));
+        assert!(!store.has(&c).await);
+        assert!(
+            !store.claim_mirror(c, &data_c),
+            "a mirror is lent storage too"
+        );
+
+        store.store(c, data_c.clone()).await;
+        assert_eq!(store.get(&c).await, Some(data_c.clone()));
+        assert_eq!(
+            store.lent(),
+            (24_576, 24_576),
+            "its own takes nothing of it"
+        );
+        assert_eq!(
+            store.store_for_peer(c, &data_c, "p"),
+            Ok(()),
+            "it is here anyway"
+        );
+
+        // Once the node needs a shard itself, it is no longer lent.
+        store.store(a, data_a).await;
+        assert_eq!(store.lent().0, 12_288);
+        // And one it no longer needs stays for the peer.
+        store.remove(&c).await;
+        assert_eq!(store.get(&c).await, Some(data_c));
+        assert_eq!(store.lent().0, 24_576);
+    }
+
+    #[tokio::test]
+    async fn a_restart_forgets_neither_the_peers_nor_the_limit() {
+        let dir = tempfile::tempdir().expect("test: folder");
+        let [(a, data_a), (b, data_b), (c, data_c)] = [shard(1), shard(2), shard(3)];
+        let store = lends_two(dir.path());
+        store.store_for_peer(a, &data_a, "p").expect("test: room");
+        store.store_for_peer(b, &data_b, "p").expect("test: room");
+        drop(store);
+
+        let store = lends_two(dir.path());
+        assert_eq!(store.lent().0, 24_576);
+        assert_eq!(store.store_for_peer(c, &data_c, "p"), Err(Refusal::Full));
+        assert_eq!(store.get(&a).await, Some(data_a));
+
+        let lends_nothing = ShardStore::new_with_dir(dir.path().to_path_buf());
+        assert_eq!(
+            lends_nothing.store_for_peer(c, &data_c, "p"),
+            Err(Refusal::Full)
+        );
+        assert_eq!(
+            lends_nothing.get(&b).await,
+            Some(data_b),
+            "what it took it keeps"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_shard_that_cannot_be_written_is_refused_and_not_counted() {
+        let dir = tempfile::tempdir().expect("test: folder");
+        let blocked = dir.path().join("not-a-directory");
+        std::fs::write(&blocked, b"file").expect("test: a file in the way");
+        let store = ShardStore::new_with_dir(blocked).lending(Lending::up_to(u64::MAX));
+        let (a, data) = shard(1);
+        assert_eq!(
+            store.store_for_peer(a, &data, "p"),
+            Err(Refusal::NotWritten)
+        );
+        assert!(!store.has(&a).await);
+        assert_eq!(store.lent().0, 0);
+    }
+}

@@ -129,7 +129,7 @@ async fn dispatch_shard(
             return;
         }
     }
-    handle_shard_dispatch(&data, stream, ctx).await;
+    handle_shard_dispatch(data, stream, peer_node_id, ctx).await;
 }
 
 async fn dispatch_control(

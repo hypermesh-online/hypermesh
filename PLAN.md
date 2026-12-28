@@ -108,7 +108,7 @@ releasing and deleting unused code each wait for a yes of their own.
 | 2. Pin dependencies | done, `Cargo.lock` tracked (`6b17aa40`) |
 | 3. Kernel packet filter off by default | done; needs a reviewer other than me |
 | 4. Unused code | reviewed case by case, 144,600 lines; 42,310 of the 50,220 for the archive have moved, 7,910 follow with the step that reworks the files still using them; the rest is integrated, finished or kept (owner, below) |
-| Build order for item 4 | A (gateway limits) done; B to G open |
+| Build order for item 4 | A (gateway limits) and B (storage you lend) done; C to G open |
 | 7. Failing tests | 20 of 28 resolved; the other 8 wait for an answer from the owner, below |
 | 8. CI honest | done but for the lint gate, which waits for item 4; no run on GitHub yet |
 | 9. Identity gaps | done, with one more found on the way; needs a reviewer other than me |
@@ -183,6 +183,16 @@ one host. Not looked at: load from many addresses at once, and the limits behind
 `WEEK1_ENDPOINTS_IMPLEMENTATION.md` test or describe a BlockMatrix HTTP/3 server that no longer exists
 (the tests skip themselves and count as passed); the review did not cover them, so they wait for the
 owner.
+
+**Step B, storage you lend (2026-12-27):** any linked peer could fill the disk and the memory of a node.
+A node now lends 10 % of its disk unless its user says otherwise (`lend.storage`, up to 100 % or a
+size; `lend.peers`), and keeps the last 5 %, at most 10 GB, free: with a disk nearly full, 10 % of it
+is more than what is left. The 5 % is my choice, not the owner's. `store` waits for the peer's word
+before it calls a shard sent. That showed that the gate had been passing on a false "sent": in
+`hostile` all shards had gone to a peer that had left. What a peer does not take now goes to another
+(scenario `gone`, fails on the build before), and a peer that answers nothing for 5 s counts as gone. Shards are read from disk instead of held in memory. New scenario
+`lend`, fails on the build before. Open: lent space is never given back, and the chain names the peer
+chosen first, even if another took the shard (step D).
 
 **Open, seen on the way:** `PosTokenValidator` (called by no program) keeps its answer by token id
 only, so a forged token with a known id would pass; to be fixed or removed before it is used.

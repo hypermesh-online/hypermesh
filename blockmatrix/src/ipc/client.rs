@@ -12,8 +12,17 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
-/// Default timeout for RPC calls.
+/// How long to wait for the answer to a call.
 const CALL_TIMEOUT: Duration = Duration::from_secs(30);
+/// The same for a call that moves an asset, which takes as long as the network needs.
+const TRANSFER_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+
+fn patience(method: &str) -> Duration {
+    match method {
+        "store" | "fetch" | "asset.write" | "asset.read" => TRANSFER_TIMEOUT,
+        _ => CALL_TIMEOUT,
+    }
+}
 
 /// Client for communicating with the HyperMesh daemon over IPC.
 #[derive(Debug, Clone)]
@@ -48,14 +57,15 @@ impl IpcClient {
         UnixStream::connect(&self.socket_path).await.is_ok()
     }
 
-    /// Send an RPC request and wait for the response (with 30s timeout).
+    /// Send an RPC request and wait for the response: up to 30 s, or an hour if it moves an asset.
     pub async fn call(&self, method: &str, params: serde_json::Value) -> Result<RpcResponse> {
         let request = RpcRequest::new(method, params);
         let mut request_bytes =
             serde_json::to_vec(&request).context("failed to serialize request")?;
         request_bytes.push(b'\n');
 
-        let result = tokio::time::timeout(CALL_TIMEOUT, async {
+        let limit = patience(method);
+        let result = tokio::time::timeout(limit, async {
             let stream = UnixStream::connect(&self.socket_path)
                 .await
                 .context("failed to connect to daemon socket")?;
@@ -81,7 +91,7 @@ impl IpcClient {
 
         match result {
             Ok(inner) => inner,
-            Err(_elapsed) => anyhow::bail!("RPC call timed out after {}s", CALL_TIMEOUT.as_secs()),
+            Err(_elapsed) => anyhow::bail!("RPC call timed out after {}s", limit.as_secs()),
         }
     }
 

@@ -8,6 +8,7 @@
 //! cannot be read, or names a setting that does not exist, is an error: taking
 //! the defaults instead would start another node than the one asked for.
 
+use crate::network::lending::LendConfig;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -96,6 +97,8 @@ pub struct HypermeshConfig {
     #[serde(default)]
     pub network: NetworkConfig,
     #[serde(default)]
+    pub lend: LendConfig,
+    #[serde(default)]
     pub logging: LoggingConfig,
     #[serde(default)]
     pub services: ServicesConfig,
@@ -142,6 +145,7 @@ impl Default for HypermeshConfig {
         Self {
             node: NodeConfig::default(),
             network: NetworkConfig::default(),
+            lend: LendConfig::default(),
             logging: LoggingConfig::default(),
             services: ServicesConfig::default(),
         }

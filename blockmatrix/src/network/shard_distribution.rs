@@ -3,113 +3,201 @@
 
 //! Sends an asset's shards to the peers they were placed on.
 //!
-//! The placement authority ([`crate::network::placement::place_shards`] →
-//! [`crate::distribution::distribute_shards_pos_aware`]) names a peer for every
-//! shard. A shard without one, or whose peer cannot be reached, stays here only.
+//! The placement authority ([`place_shards`]) names a peer for every shard. What that peer does
+//! not take, because it lends no more space or is gone, is placed again on the others. A shard
+//! that nobody takes stays here only.
 
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+use futures::{FutureExt, StreamExt};
+use hypermesh_lib::{ContentHash, PrivacyMode};
+
+use crate::assets::pipeline::sharding::Shard;
 use crate::distribution::ShardPlacement;
+use crate::network::placement::place_shards;
 use crate::network::shard_transport::{peer_shard_id, ShardTransport};
 use crate::network::NetworkNode;
-use hypermesh_lib::ContentHash;
 
-/// Result of distributing shards to network peers.
+/// Shards on their way at once.
+const AT_ONCE: usize = 4;
+/// After this long no further peers are tried.
+const TIME_FOR_OTHERS: Duration = Duration::from_secs(30);
+
+/// What became of an asset's shards.
 #[derive(Debug, Default)]
 pub struct NetworkDistributionResult {
-    /// The shards that reached their peer, by index.
-    pub delivered: Vec<usize>,
-    /// Number of send attempts that failed.
-    pub failed: usize,
+    /// Where each shard was placed last, by its index, and whether that peer keeps it.
+    pub placed: BTreeMap<usize, (ShardPlacement, bool)>,
+    /// What the peers said that did not take a shard, by node id.
+    pub reasons: BTreeMap<String, String>,
 }
 
-/// Send every placed shard to its peer.
-///
-/// `shards` are all shards of the asset in order, `peers` the connected peers
-/// that `placements` was computed over.
+impl NetworkDistributionResult {
+    fn is_kept(&self, shard: &Shard) -> bool {
+        let placed = self.placed.get(&shard.metadata.index);
+        placed.is_some_and(|(_, kept)| *kept)
+    }
+}
+
+/// Send every shard to the peer in `placements`, which was computed over `peers`, or else to
+/// another of them.
 pub async fn distribute_to_peers(
-    shards: &[(ContentHash, Vec<u8>)],
-    placements: &[ShardPlacement],
-    peers: &[NetworkNode],
+    shards: &[Shard],
+    asset_id: &str,
+    privacy: PrivacyMode,
+    mut placements: Vec<ShardPlacement>,
+    mut peers: Vec<NetworkNode>,
     transport: &dyn ShardTransport,
 ) -> NetworkDistributionResult {
+    let began = Instant::now();
     let mut result = NetworkDistributionResult::default();
-    for placement in placements {
-        let connected =
-            |peer: &&NetworkNode| peer.node_id == placement.node_id && peer.connection.is_some();
-        let index = placement.shard_index;
-        let (Some((hash, data)), Some(peer)) = (shards.get(index), peers.iter().find(connected))
-        else {
-            continue;
-        };
-        if send_shard_to_peer(transport, peer, index, hash, data).await {
-            result.delivered.push(index);
-        } else {
-            result.failed += 1;
+    while !placements.is_empty() {
+        offer(shards, placements, transport, &mut result).await;
+        let left: Vec<Shard> = shards
+            .iter()
+            .filter(|shard| !result.is_kept(shard))
+            .cloned()
+            .collect();
+        if left.is_empty() || began.elapsed() > TIME_FOR_OTHERS {
+            break;
         }
+        peers.retain(|peer| !result.reasons.contains_key(&peer.node_id));
+        placements = place_shards(&peers, &left, asset_id, privacy).await;
     }
+    let kept = result.placed.values().filter(|(_, kept)| *kept).count();
     tracing::info!(
-        "Shard distribution: {} of {} sent, {} failed",
-        result.delivered.len(),
+        "Shard distribution: peers keep {kept} of {} shards {:?}",
         shards.len(),
-        result.failed
+        result.reasons
     );
     result
 }
 
-/// Send a single shard to a peer. Returns true on success.
-async fn send_shard_to_peer(
+/// Offer each shard to its peer once. A peer that does not take one is not asked again.
+async fn offer(
+    shards: &[Shard],
+    placements: Vec<ShardPlacement>,
     transport: &dyn ShardTransport,
-    peer: &NetworkNode,
-    shard_index: usize,
-    shard_hash: &ContentHash,
-    shard_data: &[u8],
-) -> bool {
-    let node_id = peer_shard_id(&peer.node_id);
-    match transport.send_shard(&node_id, shard_hash, shard_data).await {
-        Ok(()) => {
-            tracing::debug!(
-                "Shard {} sent to peer {}",
-                shard_index,
-                hypermesh_lib::shorten(&peer.node_id, 8),
-            );
-            true
+    result: &mut NetworkDistributionResult,
+) {
+    let mut waiting = placements.into_iter();
+    let mut under_way = futures::stream::FuturesUnordered::new();
+    loop {
+        while under_way.len() < AT_ONCE {
+            let Some(placement) = waiting.next() else {
+                break;
+            };
+            let index = placement.shard_index;
+            let shard = shards.iter().find(|s| s.metadata.index == index);
+            match shard.filter(|_| !result.reasons.contains_key(&placement.node_id)) {
+                Some(shard) => under_way.push(send(transport, shard, placement).boxed()),
+                None => drop(result.placed.insert(index, (placement, false))),
+            }
         }
-        Err(e) => {
-            tracing::warn!(
-                "Shard {} send to {} failed: {e}",
-                shard_index,
-                hypermesh_lib::shorten(&peer.node_id, 8),
-            );
-            false
+        let Some((placement, answer)) = under_way.next().await else {
+            return;
+        };
+        if let Err(reason) = &answer {
+            let peer = placement.node_id.clone();
+            result.reasons.insert(peer, reason.clone());
         }
+        let index = placement.shard_index;
+        result.placed.insert(index, (placement, answer.is_ok()));
     }
+}
+
+async fn send(
+    transport: &dyn ShardTransport,
+    shard: &Shard,
+    placement: ShardPlacement,
+) -> (ShardPlacement, Result<(), String>) {
+    let node_id = peer_shard_id(&placement.node_id);
+    let hash = ContentHash(*blake3::hash(&shard.data).as_bytes());
+    let answer = transport.send_shard(&node_id, &hash, &shard.data).await;
+    (placement, answer.map_err(|e| e.to_string()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::assets::pipeline::sharding::ShardMetadata;
+    use crate::matrix::coordinate::MatrixCoordinate;
     use crate::network::shard_transport::MockShardTransport;
 
-    #[tokio::test]
-    async fn a_shard_whose_peer_has_no_connection_is_not_sent() {
-        let position = crate::matrix::coordinate::MatrixCoordinate::origin();
-        let placement = ShardPlacement {
-            shard_index: 0,
-            position,
-            node_id: "away".into(),
-            octant: 0,
-            distance_from_origin: 0.0,
-        };
-        let peer = NetworkNode {
-            coordinate: position,
-            address: "[::1]:9292".parse().expect("test: valid addr"),
-            node_id: "away".into(),
-            privacy_mode: crate::bootstrap::PrivacyMode::PUBLIC,
+    fn shard(index: usize) -> Shard {
+        Shard {
+            data: vec![index as u8; 100],
+            metadata: ShardMetadata {
+                index,
+                is_parity: false,
+                size: 100,
+                original_size: 100,
+                hash: String::new(),
+            },
+        }
+    }
+
+    fn peer(id: &str, x: i64) -> NetworkNode {
+        NetworkNode {
+            coordinate: MatrixCoordinate::new(x, 0, 0).expect("test: cell"),
+            address: "[::1]:9292".parse().expect("test: address"),
+            node_id: id.into(),
+            privacy_mode: PrivacyMode::PUBLIC,
             connection: None,
-        };
-        let shards = [(ContentHash([0xAA; 32]), vec![1, 2, 3])];
+        }
+    }
+
+    /// Six shards over the peers `ids`, of which `away` cannot be reached.
+    async fn distributed(ids: &[&str], away: &[&str]) -> NetworkDistributionResult {
+        let shards: Vec<Shard> = (0..6).map(shard).collect();
+        let peers: Vec<_> = ids
+            .iter()
+            .zip(1..)
+            .map(|(id, x)| peer(id, x * 10))
+            .collect();
         let transport = MockShardTransport::new();
-        let result = distribute_to_peers(&shards, &[placement], &[peer], &transport).await;
-        assert!(result.delivered.is_empty() && result.failed == 0);
-        assert_eq!(transport.shard_count().await, 0);
+        for id in away {
+            transport.set_unreachable(&peer_shard_id(id)).await;
+        }
+        let placements = place_shards(&peers, &shards, "asset", PrivacyMode::PUBLIC).await;
+        assert_eq!(placements.len(), if ids.is_empty() { 0 } else { 6 });
+        let result = distribute_to_peers(
+            &shards,
+            "asset",
+            PrivacyMode::PUBLIC,
+            placements,
+            peers,
+            &transport,
+        );
+        let result = result.await;
+        let kept = result.placed.values().filter(|(_, kept)| *kept).count();
+        assert_eq!(kept, transport.shard_count().await);
+        result
+    }
+
+    #[tokio::test]
+    async fn what_one_peer_does_not_take_goes_to_the_others() {
+        for away in [&["a"][..], &["b"], &["c"], &["a", "b"], &["b", "c"]] {
+            let result = distributed(&["a", "b", "c"], away).await;
+            let holders = result.placed.values();
+            let holders: Vec<_> = holders
+                .map(|(p, kept)| (p.node_id.as_str(), *kept))
+                .collect();
+            assert_eq!(holders.len(), 6);
+            for (holder, kept) in holders {
+                assert!(kept && !away.contains(&holder), "{away:?}: {holder}");
+            }
+            assert!(result.reasons.keys().all(|id| away.contains(&id.as_str())));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_shard_nobody_takes_is_not_said_to_be_kept() {
+        let result = distributed(&["a", "b"], &["a", "b"]).await;
+        assert_eq!(result.placed.len(), 6);
+        assert!(result.placed.values().all(|(_, kept)| !kept));
+        assert_eq!(result.reasons.len(), 2);
+        assert!(distributed(&[], &[]).await.placed.is_empty());
     }
 }

@@ -23,6 +23,8 @@ peers    a peer is dropped, stays out across a restart, and is connected to agai
 gateway  a node that knows only a gateway joins, and connects to no other node than the one it names
 backends the gateway passes lookups on to TrustChain, and nothing that changes something
 limits   a gateway among callers that ask for too much, and what it tells and keeps to itself
+lend     a node keeps for others as much as it lends, for those it lends to, and tells the rest
+gone     shards that a crashed or unwilling peer does not take go to another, without delay
 sdk      the examples of hypermesh-sdk, built next to the binary, against two nodes
 
 Run through run.sh, which supplies the namespace. Only the shipped binary is driven. In every
@@ -42,6 +44,7 @@ from asset_scenarios import peers, sdk, types, write  # noqa: E402
 from gateway_limits import limits  # noqa: E402
 from gateway_scenario import backends, gateway  # noqa: E402
 from harness import ADDR, ALPN, PORT, T0, Gate, check, results, sha, wait  # noqa: E402
+from lend_scenario import gone, lend  # noqa: E402
 
 
 def startup(gate):
@@ -299,7 +302,7 @@ def offline(gate):
 
 
 SCENARIOS = {scenario.__name__: scenario for scenario in (
-    startup, transport, silent, hostile, anonymous, share, keys, sync, absent, restart, crash, offline, types, write, peers, sdk, gateway, backends, limits)}
+    startup, transport, silent, hostile, anonymous, share, keys, sync, absent, restart, crash, offline, types, write, peers, sdk, gateway, backends, limits, lend, gone)}
 
 
 def main():

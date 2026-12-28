@@ -25,7 +25,17 @@ pub struct NodeStatus {
     pub chain_height: u64,
     /// How many peers are connected.
     pub peers: usize,
+    pub lending: Lending,
     pub uptime_secs: u64,
+}
+
+/// How much of its disk the node lends to its peers (`lend.storage`, `lend.peers`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Lending {
+    /// What peers have stored so far.
+    pub used_bytes: u64,
+    /// What they may store in all.
+    pub limit_bytes: u64,
 }
 
 /// See [`HyperMeshClient::node`].

@@ -11,6 +11,8 @@ use tracing::{info, warn};
 use blockmatrix::bootstrap::PrivacyMode;
 use blockmatrix::matrix::coordinate::MatrixCoordinate;
 use blockmatrix::network::connected_peer_routes::NetworkNodes;
+use blockmatrix::network::lending::Lending;
+use blockmatrix::network::shard_store::ShardStore;
 use blockmatrix::network::{BootstrapPeer, NetworkManager};
 use stoq::transport::NetworkType;
 
@@ -185,20 +187,25 @@ pub(super) async fn initialize_block_sync(
 }
 
 pub(super) struct ShardBase {
-    pub(super) store: Arc<blockmatrix::network::shard_store::ShardStore>,
+    pub(super) store: Arc<ShardStore>,
     pub(super) transport: Arc<blockmatrix::network::shard_transport::StoqShardTransport>,
+}
+
+/// The shards on this node's disk, and as much room for those of others as it lends.
+pub(super) fn open_shard_store(cli: &Cli, data_dir: &Path, nid: &str) -> Result<Arc<ShardStore>> {
+    let lend = crate::config::load_config(cli)?.lend;
+    let dir = data_dir.join(nid).join("shards");
+    let store = ShardStore::new_with_dir(dir.clone());
+    Ok(Arc::new(store.lending(Lending::new(&lend, &dir))))
 }
 
 impl ShardBase {
     pub(super) async fn new(
-        data_dir: &Path,
-        nid: &str,
+        store: Arc<ShardStore>,
         transport: &Arc<stoq::StoqTransport>,
         peers: NetworkNodes,
     ) -> Self {
-        use blockmatrix::network::shard_store::ShardStore;
         use blockmatrix::network::shard_transport::StoqShardTransport;
-        let store = Arc::new(ShardStore::new_with_dir(data_dir.join(nid).join("shards")));
         let shard_transport = Arc::new(StoqShardTransport::with_peers(transport.clone(), peers));
         info!(
             "Shard store and transport initialized (store={} shards)",

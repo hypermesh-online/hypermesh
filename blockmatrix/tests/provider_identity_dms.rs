@@ -134,10 +134,9 @@ async fn index_identity_survives_planner_and_keyed_fetch_then_serves() {
     );
     let mut request = vec![0x02];
     request.extend_from_slice(&h.shard.0);
-    let response = handle_shard_message(&request, &h.store, None)
+    let response = handle_shard_message(&request, "asker", &h.store, None)
         .await
-        .expect("serve handler")
-        .expect("response");
+        .expect("serve handler");
     assert_eq!(parse_shard_response(&response, &h.shard).0, h.data);
 }
 

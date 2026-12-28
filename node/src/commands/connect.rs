@@ -18,6 +18,7 @@ use blockmatrix::persistence::PersistenceManager;
 
 use crate::cli::Cli;
 
+use super::node_transport::open_shard_store;
 use super::services::register_default_dashboard;
 
 /// Call a service method via IPC and print the result.
@@ -146,9 +147,10 @@ pub async fn run_connect(
     // --- IPC Server Setup ---
     let (shutdown_tx, mut shutdown_rx) = tokio::sync::watch::channel(false);
 
-    let daemon_shard_store = shard_store_ref.unwrap_or_else(|| {
-        std::sync::Arc::new(ShardStore::new_with_dir(data_dir.join(nid).join("shards")))
-    });
+    let daemon_shard_store = match shard_store_ref {
+        Some(store) => store,
+        None => open_shard_store(cli, &data_dir, nid)?,
+    };
 
     #[cfg(feature = "caesar")]
     let caesar_instance = {
