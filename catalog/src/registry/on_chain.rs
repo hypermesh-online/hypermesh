@@ -1,7 +1,8 @@
 // Copyright © 2026 Hypermesh Foundation. All rights reserved.
 // Licensed under the Business Source License 1.1.
 
-//! Types as they stand on asset chains, this node's and its peers'.
+//! Types as they stand on asset chains, this node's and its peers', and where
+//! everything else that Catalog keeps there is read.
 //!
 //! The chain is the only store: the registry is filled from it at start, and
 //! again whenever a chain has grown.
@@ -18,6 +19,7 @@ use serde_json::Value;
 use super::asset_type::AssetTypeDefinition;
 use super::catalog_registry::{CatalogRegistry, PUBLISHER_MARK};
 use super::publish::is_valid_name;
+use crate::package;
 
 /// The largest type definition a node writes or reads.
 const MAX_DEFINITION_BYTES: usize = 64 * 1024;
@@ -103,8 +105,8 @@ fn read_version(entry: &BlockAssetEntry) -> Option<AssetTypeDefinition> {
 }
 
 impl CatalogRegistry {
-    /// Read the types on the node's chain, and those its peers presented, as far
-    /// as they are new since the last time.
+    /// Read the types and packages on the node's chain, and those its peers
+    /// presented, as far as they are new since the last time.
     pub async fn refresh(&self) -> Result<()> {
         let Some(chain) = &self.chain else {
             return Ok(());
@@ -116,7 +118,14 @@ impl CatalogRegistry {
             }
             let own = chain.has_ever_seen_asset(&asset).await;
             for entry in &chain.asset_lineage(&asset).await.entries {
-                if !entry.registration.category.is_type_definition() {
+                let category = &entry.registration.category;
+                if category.is_package() {
+                    if let Some((version, package)) = package::read(entry) {
+                        self.packages.write().await.add(version, package);
+                    }
+                    continue;
+                }
+                if !category.is_type_definition() {
                     break;
                 }
                 let Some(mut version) = read_version(entry) else {

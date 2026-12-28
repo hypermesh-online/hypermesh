@@ -537,6 +537,6 @@ hypermesh --debug --privacy public --bootstrap "[2600:1900:4001:cf7::]:9292" con
 ## Next Steps
 
 - [Setting Up a Private Network](PRIVATE_NETWORK.md) — connect your own devices
-- [Running a Private Catalog](PRIVATE_CATALOG.md) — distribute packages within your mesh
+- [Types and Packages in Your Network](PRIVATE_CATALOG.md)
 - [Exposing Public Endpoints](PUBLIC_ENDPOINTS.md) — make services accessible via gateway
 - [Full Installation Guide](INSTALL.md) — private offline install of a locally built binary, plus multi-service reference notes

@@ -7,6 +7,7 @@
 use anyhow::{Context, Result};
 use tracing::info;
 
+use blockmatrix::assets::bundle::Bundle;
 use blockmatrix::bootstrap::NodeBootstrap;
 use blockmatrix::ipc;
 
@@ -97,21 +98,16 @@ async fn deploy_dashboard(
     let files = blockmatrix::dashboard::deploy::collect_dashboard_files(path, &manifest.access)
         .with_context(|| "failed to collect dashboard files")?;
 
-    if files.is_empty() {
+    if files.files().is_empty() {
         eprintln!("No files found in dashboard scope directories");
         std::process::exit(1);
     }
-
-    let bundle = blockmatrix::dashboard::deploy::bundle_files(&files);
 
     let client = ipc::IpcClient::new();
     if client.is_daemon_running().await {
         deploy_via_daemon(&client, &manifest, &toml_str, &files).await?;
     } else {
-        deploy_standalone(
-            &manifest, &toml_str, &bundle, bootstrap, data_dir, nid, &files,
-        )
-        .await?;
+        deploy_standalone(&manifest, &toml_str, &files, bootstrap, data_dir, nid).await?;
     }
     Ok(())
 }
@@ -120,17 +116,14 @@ async fn deploy_via_daemon(
     client: &ipc::IpcClient,
     manifest: &blockmatrix::dashboard::DashboardManifest,
     toml_str: &str,
-    files: &std::collections::BTreeMap<String, Vec<u8>>,
+    files: &Bundle,
 ) -> Result<()> {
     use base64::Engine as _;
+    let base64 = base64::engine::general_purpose::STANDARD;
     let files_json: serde_json::Value = files
+        .files()
         .iter()
-        .map(|(k, v)| {
-            (
-                k.clone(),
-                serde_json::Value::String(base64::engine::general_purpose::STANDARD.encode(v)),
-            )
-        })
+        .map(|(path, file)| (path.clone(), base64.encode(&file.content).into()))
         .collect::<serde_json::Map<String, serde_json::Value>>()
         .into();
 
@@ -160,20 +153,20 @@ async fn deploy_via_daemon(
 async fn deploy_standalone(
     manifest: &blockmatrix::dashboard::DashboardManifest,
     toml_str: &str,
-    bundle: &[u8],
+    files: &Bundle,
     bootstrap: &NodeBootstrap,
     data_dir: &std::path::Path,
     nid: &str,
-    files: &std::collections::BTreeMap<String, Vec<u8>>,
 ) -> Result<()> {
     use blockmatrix::assets::core::{
         AssetCategory, AssetData, AssetRegistration, BaseSystemType, NetworkScope,
     };
     use blockmatrix::StateProof;
 
+    let bundle = files.to_bytes();
     let asset_data = AssetData {
         config: format!("DASHBOARD:DEPLOY:{}", manifest.dashboard.name).into_bytes(),
-        definition: bundle.to_vec(),
+        definition: bundle.clone(),
         metadata: toml_str.as_bytes().to_vec(),
     };
     let registration = AssetRegistration::from_asset_data(
@@ -195,7 +188,7 @@ async fn deploy_standalone(
         data_dir,
         &content_hash,
         toml_str,
-        bundle,
+        &bundle,
     )
     .with_context(|| "failed to store dashboard bundle")?;
 
@@ -207,7 +200,7 @@ async fn deploy_standalone(
     println!("  domain:  {}", manifest.dashboard.domain);
     println!("  hash:    {}", hex::encode(content_hash));
     println!("  block:   #{}", block.index);
-    println!("  files:   {}", files.len());
+    println!("  files:   {}", files.files().len());
     println!();
     Ok(())
 }

@@ -7,10 +7,14 @@
 //! so the daemon holds its registry as `Arc<dyn CatalogProvider>`; the `node`
 //! crate, which depends on both, connects them.
 
+use std::path::Path;
+
 use async_trait::async_trait;
 use hypermesh_lib::ContentHash;
 use serde::{Deserialize, Serialize};
 use trustchain::proof_of_state::StateProof;
+
+use super::package::{CatalogPackage, PackageDraft, PackageWish};
 
 /// A single resolved typedef node in a dependency graph.
 ///
@@ -178,6 +182,41 @@ pub trait CatalogProvider: Send + Sync {
         _reference: &str,
         _value: &serde_json::Value,
     ) -> Result<CatalogTypeInfo, CatalogProviderError> {
+        Err(CatalogProviderError::Refused(READ_ONLY.into()))
+    }
+
+    /// Read and check the package in `folder` as `publisher` would publish it now. A file that
+    /// seems to hold a secret is refused, unless `allow_secrets`.
+    async fn draft_package(
+        &self,
+        _folder: &Path,
+        _publisher: &str,
+        _allow_secrets: bool,
+    ) -> Result<PackageDraft, CatalogProviderError> {
+        Err(CatalogProviderError::Refused(READ_ONLY.into()))
+    }
+
+    /// Record a package whose files are stored, as the node `state_proof` names.
+    async fn publish_package(
+        &self,
+        _package: &CatalogPackage,
+        _state_proof: &StateProof,
+    ) -> Result<(), CatalogProviderError> {
+        Err(CatalogProviderError::Refused(READ_ONLY.into()))
+    }
+
+    /// Every version of every package this node knows, the newest of each first.
+    async fn packages(&self) -> Result<Vec<CatalogPackage>, CatalogProviderError> {
+        Ok(Vec::new())
+    }
+
+    /// The packages that satisfy all `wishes` and each other, one version of each: one whose
+    /// files are in `kept` where it will do, else the highest.
+    async fn resolve_packages(
+        &self,
+        _wishes: &[PackageWish],
+        _kept: &[String],
+    ) -> Result<Vec<CatalogPackage>, CatalogProviderError> {
         Err(CatalogProviderError::Refused(READ_ONLY.into()))
     }
 }

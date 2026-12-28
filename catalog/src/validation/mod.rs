@@ -5,7 +5,7 @@
 //! Asset Validation Framework
 //!
 //! Provides comprehensive validation for asset packages including syntax validation,
-//! security analysis, dependency resolution, and compliance checking.
+//! security analysis, and compliance checking. What a package needs is resolved in `crate::package`.
 //!
 //! # Module Organization
 //!
@@ -14,11 +14,9 @@
 //! - `traits` - Core validation traits
 //! - `validators` - Type-specific validator implementations
 //! - `scanners` - Security scanner implementations
-//! - `dependency` - Dependency resolution and analysis
 //! - `validator` - Main validator orchestration
 
 pub mod config;
-pub mod dependency;
 pub mod results;
 pub mod scanners;
 pub mod traits;
@@ -30,10 +28,6 @@ pub use config::{
     DependencyValidationConfig, LintCategory, LintRule, LintSeverity, PerformanceValidationConfig,
     SecurityRule, SecuritySeverity, SecurityValidationConfig, SyntaxValidationConfig,
     ValidationConfig,
-};
-
-pub use dependency::{
-    Dependency, DependencyGraph, DependencyNode, DependencyResolver, VersionConflict,
 };
 
 pub use results::{

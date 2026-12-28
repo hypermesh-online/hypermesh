@@ -16,6 +16,7 @@ pub mod encoding;
 pub mod error;
 pub mod gateway_entry;
 pub mod http;
+pub mod ids;
 pub mod period;
 pub mod private_dir;
 pub mod proof;

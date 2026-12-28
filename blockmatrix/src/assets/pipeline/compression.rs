@@ -100,6 +100,34 @@ impl CompressionStats {
     }
 }
 
+/// Takes up to a number of bytes, and an error after that.
+struct Bounded {
+    data: Vec<u8>,
+    at_most: usize,
+}
+
+impl Bounded {
+    fn new(at_most: usize) -> Self {
+        let data = Vec::new();
+        Self { data, at_most }
+    }
+}
+
+impl std::io::Write for Bounded {
+    fn write(&mut self, more: &[u8]) -> std::io::Result<usize> {
+        if more.len() > self.at_most - self.data.len() {
+            let most = self.at_most;
+            return Err(std::io::Error::other(format!("more than {most} bytes")));
+        }
+        self.data.extend_from_slice(more);
+        Ok(more.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /// Compressor for asset data
 pub struct Compressor {
     config: CompressionConfig,
@@ -142,10 +170,16 @@ impl Compressor {
 
     /// Decompress data
     pub fn decompress(&self, data: &[u8]) -> PipelineResult<Vec<u8>> {
+        self.decompress_up_to(data, usize::MAX)
+    }
+
+    /// Decompress data that somebody else compressed: a few bytes can stand for more than fits
+    /// into memory. An error if it becomes more than `at_most` bytes.
+    pub fn decompress_up_to(&self, data: &[u8], at_most: usize) -> PipelineResult<Vec<u8>> {
         match self.config.algorithm {
-            CompressionAlgorithm::Brotli => self.decompress_brotli(data),
+            CompressionAlgorithm::Brotli => Self::decompress_brotli(data, at_most),
             CompressionAlgorithm::None => Ok(data.to_vec()),
-            CompressionAlgorithm::Zstd => self.decompress_zstd(data),
+            CompressionAlgorithm::Zstd => Self::decompress_zstd(data, at_most),
             CompressionAlgorithm::Auto => {
                 // Auto-detect: zstd magic bytes (0x28 0xB5 0x2F 0xFD), else try brotli
                 if data.len() >= 4
@@ -154,9 +188,9 @@ impl Compressor {
                     && data[2] == 0x2F
                     && data[3] == 0xFD
                 {
-                    self.decompress_zstd(data)
+                    Self::decompress_zstd(data, at_most)
                 } else {
-                    self.decompress_brotli(data)
+                    Self::decompress_brotli(data, at_most)
                 }
             }
         }
@@ -183,17 +217,12 @@ impl Compressor {
     }
 
     /// Decompress using Brotli
-    fn decompress_brotli(&self, data: &[u8]) -> PipelineResult<Vec<u8>> {
-        use brotli::BrotliDecompress;
-
-        let mut output = Vec::new();
-        let mut cursor = std::io::Cursor::new(&mut output);
-
-        BrotliDecompress(&mut std::io::Cursor::new(data), &mut cursor).map_err(|e| {
+    fn decompress_brotli(mut data: &[u8], at_most: usize) -> PipelineResult<Vec<u8>> {
+        let mut output = Bounded::new(at_most);
+        brotli::BrotliDecompress(&mut data, &mut output).map_err(|e| {
             PipelineError::CompressionFailed(format!("Brotli decompression failed: {e}"))
         })?;
-
-        Ok(output)
+        Ok(output.data)
     }
 
     /// Compress using Zstd (raw bytes, stats calculated by caller)
@@ -204,10 +233,12 @@ impl Compressor {
     }
 
     /// Decompress using Zstd
-    fn decompress_zstd(&self, data: &[u8]) -> PipelineResult<Vec<u8>> {
-        zstd::decode_all(std::io::Cursor::new(data)).map_err(|e| {
+    fn decompress_zstd(data: &[u8], at_most: usize) -> PipelineResult<Vec<u8>> {
+        let mut output = Bounded::new(at_most);
+        zstd::stream::copy_decode(data, &mut output).map_err(|e| {
             PipelineError::CompressionFailed(format!("zstd decompression failed: {e}"))
-        })
+        })?;
+        Ok(output.data)
     }
 
     /// Select the best compression algorithm based on content type and size.
@@ -365,229 +396,5 @@ impl Compressor {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_brotli_compression() {
-        let compressor = Compressor::default();
-        let data = vec![0u8; 10000]; // Highly compressible data
-
-        let (compressed, stats) = compressor
-            .compress(&data)
-            .expect("test: compression operation");
-        assert!(compressed.len() < data.len());
-        assert!(stats.ratio < 1.0);
-
-        let decompressed = compressor
-            .decompress(&compressed)
-            .expect("test: compression operation");
-        assert_eq!(decompressed, data);
-    }
-
-    #[test]
-    fn test_brotli_text_compression() {
-        let config = CompressionConfig {
-            algorithm: CompressionAlgorithm::Brotli,
-            level: 4,
-            ..Default::default()
-        };
-        let compressor = Compressor::new(config);
-        let data = b"Hello, World! ".repeat(1000);
-
-        let (compressed, stats) = compressor
-            .compress(&data)
-            .expect("test: compression operation");
-        assert!(compressed.len() < data.len());
-        assert!(stats.ratio < 0.1); // Brotli excels at text compression
-
-        let decompressed = compressor
-            .decompress(&compressed)
-            .expect("test: compression operation");
-        assert_eq!(decompressed, data);
-    }
-
-    #[test]
-    fn test_no_compression() {
-        let config = CompressionConfig {
-            algorithm: CompressionAlgorithm::None,
-            ..Default::default()
-        };
-        let compressor = Compressor::new(config);
-        let data = vec![1, 2, 3, 4, 5];
-
-        let (compressed, stats) = compressor
-            .compress(&data)
-            .expect("test: compression operation");
-        assert_eq!(compressed, data);
-        assert_eq!(stats.ratio, 1.0);
-    }
-
-    #[test]
-    fn test_compression_stats() {
-        let compressor = Compressor::default();
-        let data = vec![0u8; 100000];
-
-        let (_, stats) = compressor
-            .compress(&data)
-            .expect("test: compression operation");
-        assert_eq!(stats.original_size, 100000);
-        assert!(stats.compressed_size < stats.original_size);
-        assert!(stats.ratio < 1.0);
-        assert!(stats.throughput_mbps > 0.0);
-    }
-
-    #[test]
-    fn test_different_brotli_levels() {
-        let data = b"The quick brown fox jumps over the lazy dog. ".repeat(1000);
-
-        for level in [1, 4, 7, 11] {
-            let config = CompressionConfig {
-                algorithm: CompressionAlgorithm::Brotli,
-                level,
-                ..Default::default()
-            };
-            let compressor = Compressor::new(config);
-
-            let (compressed, stats) = compressor
-                .compress(&data)
-                .expect("test: compression operation");
-            let decompressed = compressor
-                .decompress(&compressed)
-                .expect("test: compression operation");
-            assert_eq!(decompressed, data);
-            assert!(stats.ratio < 1.0);
-
-            // Higher levels should generally give better compression
-            if level > 1 {
-                println!(
-                    "Level {}: ratio = {:.3}, size = {}",
-                    level,
-                    stats.ratio,
-                    compressed.len()
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn test_streaming_compression() {
-        let config = CompressionConfig {
-            algorithm: CompressionAlgorithm::Brotli,
-            level: 4,
-            streaming: true,
-            ..Default::default()
-        };
-        let compressor = Compressor::new(config);
-
-        // Create large test data
-        let data = b"Stream test data. ".repeat(10000);
-        let mut reader = std::io::Cursor::new(&data);
-        let mut output = Vec::new();
-
-        let stats = compressor
-            .compress_stream(&mut reader, &mut output)
-            .expect("test: expected success");
-
-        assert!(output.len() < data.len());
-        assert!(stats.ratio < 1.0);
-
-        // Verify we can decompress
-        let decompressed = compressor
-            .decompress(&output)
-            .expect("test: compression operation");
-        assert_eq!(decompressed, data);
-    }
-
-    // --- Zstd and Auto tests ---
-
-    #[test]
-    fn test_zstd_compression_roundtrip() {
-        let data = b"Hello, zstd compression! This is a test of the zstd algorithm.".repeat(100);
-        let compressor = Compressor::new(CompressionConfig {
-            algorithm: CompressionAlgorithm::Zstd,
-            level: 3,
-            ..CompressionConfig::default()
-        });
-        let (compressed, stats) = compressor.compress(&data).expect("test: compress");
-        assert!(compressed.len() < data.len(), "test: zstd should compress");
-        assert!(stats.ratio < 1.0);
-
-        let decompressed = compressor
-            .decompress(&compressed)
-            .expect("test: decompress");
-        assert_eq!(decompressed, data);
-    }
-
-    #[test]
-    fn test_zstd_large_data() {
-        let data: Vec<u8> = (0..1_000_000).map(|i| (i % 256) as u8).collect();
-        let compressor = Compressor::new(CompressionConfig {
-            algorithm: CompressionAlgorithm::Zstd,
-            level: 3,
-            ..CompressionConfig::default()
-        });
-        let (compressed, _) = compressor.compress(&data).expect("test: compress 1MB");
-        let decompressed = compressor
-            .decompress(&compressed)
-            .expect("test: decompress 1MB");
-        assert_eq!(decompressed, data);
-    }
-
-    #[test]
-    fn test_auto_detect_video_skips_compression() {
-        let compressor = Compressor::default();
-        assert!(matches!(
-            compressor.select_algorithm("video/mp4", 1000),
-            CompressionAlgorithm::None
-        ));
-        assert!(matches!(
-            compressor.select_algorithm("audio/mpeg", 1000),
-            CompressionAlgorithm::None
-        ));
-        assert!(matches!(
-            compressor.select_algorithm("image/jpeg", 1000),
-            CompressionAlgorithm::None
-        ));
-        assert!(matches!(
-            compressor.select_algorithm("application/zip", 1000),
-            CompressionAlgorithm::None
-        ));
-    }
-
-    #[test]
-    fn test_auto_detect_text_uses_brotli() {
-        let compressor = Compressor::default();
-        assert!(matches!(
-            compressor.select_algorithm("text/html", 5000),
-            CompressionAlgorithm::Brotli
-        ));
-        assert!(matches!(
-            compressor.select_algorithm("application/json", 1_000_000),
-            CompressionAlgorithm::Brotli
-        ));
-    }
-
-    #[test]
-    fn test_auto_detect_large_text_uses_zstd() {
-        let compressor = Compressor::default();
-        // Text > 10MB uses zstd
-        assert!(matches!(
-            compressor.select_algorithm("text/plain", 20_000_000),
-            CompressionAlgorithm::Zstd
-        ));
-    }
-
-    #[test]
-    fn test_auto_detect_binary_uses_zstd() {
-        let compressor = Compressor::default();
-        assert!(matches!(
-            compressor.select_algorithm("application/octet-stream", 1000),
-            CompressionAlgorithm::Zstd
-        ));
-        assert!(matches!(
-            compressor.select_algorithm("application/pdf", 1000),
-            CompressionAlgorithm::Zstd
-        ));
-    }
-}
+#[path = "tests/compression.rs"]
+mod tests;

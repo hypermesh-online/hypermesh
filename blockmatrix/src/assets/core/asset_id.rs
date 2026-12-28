@@ -72,21 +72,36 @@ pub enum AssetCategory {
     Application(ApplicationDomain),
 }
 
-/// The domain of the assets that define types: what Catalog writes.
+/// The domains of what Catalog writes: assets that define types, and packages.
 const TYPE_DEFINITION_DOMAIN: &str = "catalog.type";
+const PACKAGE_DOMAIN: &str = "catalog.package";
 
 impl AssetCategory {
+    fn of_domain(name: &str) -> Self {
+        Self::Application(ApplicationDomain {
+            domain_name: name.to_string(),
+            domain_hash: *blake3::hash(name.as_bytes()).as_bytes(),
+        })
+    }
+
     /// The category of an asset that defines a type.
     pub fn type_definition() -> Self {
-        Self::Application(ApplicationDomain {
-            domain_name: TYPE_DEFINITION_DOMAIN.to_string(),
-            domain_hash: *blake3::hash(TYPE_DEFINITION_DOMAIN.as_bytes()).as_bytes(),
-        })
+        Self::of_domain(TYPE_DEFINITION_DOMAIN)
     }
 
     /// Whether assets of this category define types.
     pub fn is_type_definition(&self) -> bool {
         *self == Self::type_definition()
+    }
+
+    /// The category of an asset that lists the versions of a package.
+    pub fn package() -> Self {
+        Self::of_domain(PACKAGE_DOMAIN)
+    }
+
+    /// Whether assets of this category list the versions of a package.
+    pub fn is_package(&self) -> bool {
+        *self == Self::package()
     }
 }
 

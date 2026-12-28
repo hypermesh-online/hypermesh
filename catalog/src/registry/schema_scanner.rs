@@ -116,8 +116,7 @@ mod tests {
     fn permissive_policy() -> TrustPolicy {
         TrustPolicy {
             require_state_proof: false,
-            allowed_publishers: Vec::new(),
-            require_certificate: false,
+            ..TrustPolicy::default()
         }
     }
 

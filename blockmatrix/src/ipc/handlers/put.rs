@@ -29,6 +29,7 @@ use crate::matrix::coordinate::MatrixCoordinate;
 use crate::network::placement::place_shards;
 use crate::network::shard_distribution::distribute_to_peers;
 use crate::network::NetworkNode;
+use crate::sharing::retrieve::LARGEST_UNKNOWN;
 use crate::sharing::shard_holders::Holders;
 use crate::sharing::shard_map::ShardMap;
 
@@ -40,6 +41,12 @@ pub(super) struct Controls {
 }
 
 impl Controls {
+    /// Anyone can read it, and the network learns of it.
+    pub(super) const FOR_EVERYONE: Self = Self {
+        privacy: PrivacyMode::PUBLIC,
+        scope: BlockchainScope::Network,
+    };
+
     /// The `privacy` and `scope` a caller gave. Without them an asset is as
     /// private as the node, and goes to the network.
     pub(super) fn from_params(
@@ -168,6 +175,12 @@ struct Distributed {
 /// Store `asset` as this node.
 pub(super) async fn put(state: &DaemonState, asset: NewAsset) -> Result<Stored, RpcError> {
     let controls = asset.controls;
+    let for_all = !controls.is_private() && controls.scope == BlockchainScope::Network;
+    if for_all && asset.data.len() > LARGEST_UNKNOWN {
+        return Err(invalid(
+            "a public asset can have 1 GiB on the network: other nodes refuse a larger one",
+        ));
+    }
     let id = |private| {
         state
             .keys()

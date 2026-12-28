@@ -29,13 +29,13 @@ pub(crate) mod hypermesh_bridge;
 pub(crate) mod hypermesh_integration;
 pub mod integration;
 pub mod library;
+pub mod package;
 pub mod registry;
 pub mod security;
 pub mod settlement;
 pub mod sharing;
 pub mod template;
 pub mod validation;
-pub mod versioning;
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -101,7 +101,6 @@ pub use sharing::protocols::SharePermission;
 pub use sharing::{PeerInfo, SharingConfig, SharingEvent, SharingStats};
 pub use template::{CatalogTemplateGenerator, TemplateConfig, TemplateRuntime};
 pub use validation::{AssetValidator, ValidationConfig, ValidationResult};
-pub use versioning::{DependencyResolver, SemanticVersion, VersionManager};
 
 /// Catalog version
 pub const CATALOG_VERSION: &str = "0.1.0";
@@ -114,7 +113,6 @@ pub struct Catalog {
     template_generator: Arc<template::CatalogTemplateGenerator>,
     asset_validator: Arc<validation::AssetValidator>,
     documentation_generator: Arc<documentation::DocumentationGenerator>,
-    version_manager: Arc<versioning::VersionManager>,
     hypermesh_client: Arc<tokio::sync::Mutex<hypermesh_integration::HyperMeshClient>>,
 }
 
@@ -165,7 +163,6 @@ impl Catalog {
         let documentation_generator = Arc::new(documentation::DocumentationGenerator::new(
             config.documentation,
         )?);
-        let version_manager = Arc::new(versioning::VersionManager::new());
 
         // Initialize HyperMesh client
         let hypermesh_address = config
@@ -186,7 +183,6 @@ impl Catalog {
             template_generator,
             asset_validator,
             documentation_generator,
-            version_manager,
             hypermesh_client: Arc::new(tokio::sync::Mutex::new(hypermesh_client)),
         })
     }
@@ -215,11 +211,6 @@ impl Catalog {
     /// Get documentation generator
     pub fn documentation_generator(&self) -> Arc<documentation::DocumentationGenerator> {
         Arc::clone(&self.documentation_generator)
-    }
-
-    /// Get version manager
-    pub fn version_manager(&self) -> Arc<versioning::VersionManager> {
-        Arc::clone(&self.version_manager)
     }
 
     /// Publish an asset package

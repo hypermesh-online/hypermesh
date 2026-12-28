@@ -19,6 +19,7 @@ use blockmatrix::blockchain::NodeBlockchain;
 use hypermesh_lib::PrivacyMode;
 
 use super::asset_type::AssetTypeDefinition;
+use crate::package::Packages;
 
 /// Content-addressed type registration record.
 ///
@@ -75,14 +76,14 @@ pub struct CatalogRegistry {
     /// Privacy level configuration
     privacy: PrivacyMode,
 
-    /// Full type definitions (for scoring metadata)
+    /// The newest version of each type, by its name
     pub(super) type_definitions: Arc<RwLock<HashMap<String, AssetTypeDefinition>>>,
 
-    /// Content-addressed type registrations (type_hash → TypeRegistration)
-    type_registrations: Arc<RwLock<HashMap<String, TypeRegistration>>>,
+    /// Every version of every type, by the hash of its schema
+    pub(super) versions: Arc<RwLock<HashMap<String, AssetTypeDefinition>>>,
 
     /// Trust policy
-    trust_policy: TrustPolicy,
+    pub(crate) trust_policy: TrustPolicy,
 
     /// Registry configuration
     pub(super) config: RegistryConfig,
@@ -94,8 +95,11 @@ pub struct CatalogRegistry {
     /// The chains already read, with the sequence number they were read up to.
     pub(crate) read_up_to: Arc<Mutex<HashMap<[u8; 32], u64>>>,
 
-    /// Held while a type is written, so that two versions cannot cross.
-    pub(super) registering: Arc<Mutex<()>>,
+    /// Held while a type or a package is written, so that two versions cannot cross.
+    pub(crate) registering: Arc<Mutex<()>>,
+
+    /// The packages on the chains read.
+    pub(crate) packages: Arc<RwLock<Packages>>,
 }
 
 /// Trust policy for registry operations
@@ -104,11 +108,11 @@ pub struct TrustPolicy {
     /// Require Proof of State for registration
     pub require_state_proof: bool,
 
-    /// Allowed publishers (empty = allow all)
+    /// The nodes whose packages may be installed. None named: any
     pub allowed_publishers: Vec<String>,
 
-    /// Require certificate validation
-    pub require_certificate: bool,
+    /// The nodes whose packages may not, in any case
+    pub blocked_publishers: Vec<String>,
 }
 
 impl Default for TrustPolicy {
@@ -116,7 +120,7 @@ impl Default for TrustPolicy {
         Self {
             require_state_proof: true,
             allowed_publishers: Vec::new(),
-            require_certificate: true,
+            blocked_publishers: Vec::new(),
         }
     }
 }
@@ -171,13 +175,14 @@ impl CatalogRegistry {
             registry_id,
             index: Arc::new(RwLock::new(HashMap::new())),
             type_definitions: Arc::new(RwLock::new(HashMap::new())),
-            type_registrations: Arc::new(RwLock::new(HashMap::new())),
+            versions: Arc::default(),
             privacy,
             trust_policy,
             config,
             chain: None,
             read_up_to: Arc::default(),
             registering: Arc::default(),
+            packages: Arc::default(),
         }
     }
 
@@ -261,15 +266,14 @@ impl CatalogRegistry {
     /// Hold `type_def` in memory as the newest version of its name.
     pub(crate) async fn record(&self, type_def: AssetTypeDefinition) -> Result<()> {
         let name = type_def.type_name.clone();
-        let registration = TypeRegistration::of(&type_def)?;
+        let hash = TypeRegistration::of(&type_def)?.type_hash;
         {
-            let mut by_hash = self.type_registrations.write().await;
-            let hash = registration.type_hash.clone();
+            let mut versions = self.versions.write().await;
             // A peer's type must not take the place of ours with the same schema.
             if name.contains(PUBLISHER_MARK) {
-                by_hash.entry(hash).or_insert(registration);
+                versions.entry(hash).or_insert_with(|| type_def.clone());
             } else {
-                by_hash.insert(hash, registration);
+                versions.insert(hash, type_def.clone());
             }
         }
         self.index
@@ -336,14 +340,19 @@ impl CatalogRegistry {
 
     /// Look up a type registration by its content-addressed hash.
     pub async fn lookup_type_by_hash(&self, hash: &str) -> Option<TypeRegistration> {
-        let regs = self.type_registrations.read().await;
-        regs.get(hash).cloned()
+        TypeRegistration::of(&self.version(hash).await?).ok()
+    }
+
+    /// The version of a type whose schema has this hash.
+    pub async fn version(&self, hash: &str) -> Option<AssetTypeDefinition> {
+        self.versions.read().await.get(hash).cloned()
     }
 
     /// List all type registrations.
     pub async fn list_type_registrations(&self) -> Vec<TypeRegistration> {
-        let regs = self.type_registrations.read().await;
-        regs.values().cloned().collect()
+        let versions = self.versions.read().await;
+        let registrations = versions.values().map(TypeRegistration::of);
+        registrations.filter_map(Result::ok).collect()
     }
 
     /// This node's own type called `name`, never a peer's.

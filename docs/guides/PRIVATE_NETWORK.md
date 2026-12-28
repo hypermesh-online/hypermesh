@@ -185,5 +185,5 @@ If you later want to bridge your private network to another network or the publi
 
 ## Next Steps
 
-- [Running a Private Catalog](PRIVATE_CATALOG.md) — design target; its commands do not exist yet
+- [Types and Packages in Your Network](PRIVATE_CATALOG.md)
 - [Private Network Integration](PRIVATE_INTEGRATION.md) — design target; federation is not implemented

@@ -31,6 +31,7 @@ crowd    an asset is found with the one of many peers that has it
 secret   the id of a private asset does not tell what it is
 load     nodes tell their peers how busy they are; a full one is not asked to keep more; a gateway shows it
 certificate  a node gets, checks and loses a certificate for another's asset; the log, the names
+package  folders of files published by one node and installed by another, with what they need
 sdk      the examples of hypermesh-sdk, built next to the binary, against two nodes
 
 Run through run.sh, which supplies the namespace. Only the shipped binary is driven. In every
@@ -54,6 +55,7 @@ from harness import ADDR, ALPN, PORT, T0, Gate, check, results, sha, wait  # noq
 from keeping_scenarios import crowd, departed, parted, secret  # noqa: E402
 from lend_scenario import gone, lend  # noqa: E402
 from load_scenario import load  # noqa: E402
+from package_scenario import package  # noqa: E402
 
 
 def startup(gate):
@@ -311,7 +313,7 @@ def offline(gate):
 
 
 SCENARIOS = {scenario.__name__: scenario for scenario in (
-    startup, transport, silent, hostile, anonymous, share, keys, sync, absent, restart, crash, offline, types, write, peers, sdk, gateway, backends, limits, lend, gone, departed, parted, crowd, secret, load, certificate)}
+    startup, transport, silent, hostile, anonymous, share, keys, sync, absent, restart, crash, offline, types, write, peers, sdk, gateway, backends, limits, lend, gone, departed, parted, crowd, secret, load, certificate, package)}
 
 
 def main():

@@ -11,6 +11,7 @@ pub mod dns;
 pub mod domain;
 mod node_bringup;
 mod node_transport;
+pub mod packages;
 pub mod ping;
 mod services;
 pub mod store;

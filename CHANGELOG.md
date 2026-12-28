@@ -12,6 +12,13 @@ current state of each feature is in the `crate-status.toml` files and PLAN.md.
 
 ### Added
 
+- Packages: `package publish`, `install`, `info` and `list`. A node publishes a folder of files under
+  its name, in versions; another installs it with what it needs, in versions that go together, and
+  `package.lock` keeps them. A file that seems to hold a key or password is not published; a folder
+  changed by hand is not touched; `[packages]` in the configuration says whose packages may be
+  installed. In the Rust SDK too (2026-12-28)
+- An asset of another node cannot unpack to more than its owner said it is, or 1 GiB if it was not
+  said; `store` refuses a larger public asset for the network (2026-12-28)
 - Nodes measure how busy they are and tell their linked peers; a peer without room is asked last to
   keep a shard; `n-gauge capacity` and `traffic` show measured figures, and a gateway beside a public
   node streams that node's (`[limits]` `streams`) (2026-12-28)
@@ -177,6 +184,8 @@ Earlier:
 
 ### Removed
 
+- Catalog's `versioning.rs` and `validation/dependency.rs`, which nothing used and packages now do
+  right (2026-12-28)
 - `ngauge.throttle`, `ngauge.routing` and `stoq.performance`, which answered invented figures, and
   `ngauge marketplace`, `metrics` and `leases`, which asked for methods that do not exist
   (2026-12-28)
@@ -202,6 +211,9 @@ Earlier:
 
 2026-12-28:
 
+- An older version of a type was described with the newest one's text, licence and dependencies
+- A dashboard with a link or an unreadable file in it was deployed without that file and without a word;
+  now it is refused
 - The reports nodes sent about their load could not be read by any node, and said 0 % processor on
   Linux; `ngauge.capacity`, `ngauge.traffic`, `stoq.stats` and `stoq.connections` showed zeros nobody
   had measured

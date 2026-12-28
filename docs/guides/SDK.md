@@ -108,6 +108,8 @@ Sharing is `node.share()`: `send`, `inbox`, `accept`, `reject`, `revoke`. How th
 
 A node that an asset is shared with can get a TLS certificate for it from the owner: `node.certificate()` has `issue`, `validate`, `revoke` and `held`. Names for assets are `node.dns().register_for(asset, name, address)`; `find(name, owner)` asks the connected nodes too.
 
+Folders of files are published and installed with `node.package()`: `publish(folder)`, `install(name, versions, into)`, `versions(name)` and `list()`. What a package is: [Types and Packages in Your Network](PRIVATE_CATALOG.md).
+
 ## Errors
 
 Every call returns `SdkError`. `Rpc` is the node's own refusal, with its reason in words. `Connection` means that no node is listening at the socket. `Timeout` means no answer in time, 30 seconds unless set with `with_timeout`.

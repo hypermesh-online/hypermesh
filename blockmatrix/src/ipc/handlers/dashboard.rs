@@ -8,9 +8,9 @@
 //! keyed by content hash. List/info query the blockchain — the chain is the
 //! source of truth.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use crate::assets::bundle::{Bundle, BundledFile};
 use crate::assets::core::{
     AssetCategory, AssetData, AssetRegistration, BaseSystemType, NetworkScope,
 };
@@ -83,7 +83,7 @@ fn register_deploy(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
 
                 // Decode base64 files
                 use base64::Engine as _;
-                let mut files = BTreeMap::new();
+                let mut files = Bundle::default();
                 for (path, val) in files_obj {
                     let b64 = val.as_str().ok_or_else(|| RpcError {
                         code: INVALID_PARAMS,
@@ -97,11 +97,19 @@ fn register_deploy(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                             message: format!("invalid base64 for '{path}': {e}"),
                             data: None,
                         })?;
-                    files.insert(path.clone(), content);
+                    let file = BundledFile {
+                        content,
+                        executable: false,
+                    };
+                    files.add(path.clone(), file).map_err(|e| RpcError {
+                        code: INVALID_PARAMS,
+                        message: format!("{e:#}"),
+                        data: None,
+                    })?;
                 }
 
                 // Bundle files
-                let bundle = deploy::bundle_files(&files);
+                let bundle = files.to_bytes();
 
                 // Register as blockchain asset — content_hash includes
                 // scope + category + all data fields
@@ -148,7 +156,7 @@ fn register_deploy(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                     "domain": manifest.dashboard.domain,
                     "hash": hex::encode(content_hash),
                     "block": block.index,
-                    "files": files.len(),
+                    "files": files.files().len(),
                 }))
             })
         }),
@@ -229,9 +237,8 @@ fn register_info(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                     {
                         if let Ok(m) = crate::dashboard::parse_manifest(&manifest_toml) {
                             if m.dashboard.name == name {
-                                let file_count = deploy::unbundle_files(&bundle)
-                                    .map(|f| f.len())
-                                    .unwrap_or(0);
+                                let files = Bundle::from_bytes(&bundle).ok();
+                                let file_count = files.map(|bundle| bundle.files().len());
 
                                 return Ok(serde_json::json!({
                                     "name": m.dashboard.name,

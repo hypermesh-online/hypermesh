@@ -606,8 +606,7 @@ mod tests {
             PrivacyMode::PUBLIC,
             TrustPolicy {
                 require_state_proof: false,
-                allowed_publishers: Vec::new(),
-                require_certificate: false,
+                ..TrustPolicy::default()
             },
             RegistryConfig::default(),
         )

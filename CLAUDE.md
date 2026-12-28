@@ -38,14 +38,14 @@
 
 ### **GitHub Organization**: [hypermesh-online](https://github.com/hypermesh-online)
 
-Working / total tracked features per `crate-status.toml` (2026-12-28; 77 working entries marked [integrated] come from the beta gate `tests/e2e/run.sh`, the rest are component level; regenerate with `./scripts/sync-status.sh`):
+Working / total tracked features per `crate-status.toml` (2026-12-28; 82 working entries marked [integrated] come from the beta gate `tests/e2e/run.sh`, the rest are component level; regenerate with `./scripts/sync-status.sh`):
 
 | Component | Repository | Status | Critical Gap |
 |-----------|------------|--------|--------------|
-| **BlockMatrix** | `/blockmatrix` | ⚡ **49% (110/225)** | Sync not run between two machines; cross-network transfers not end to end; 3 CLI service methods unregistered (Caesar) |
+| **BlockMatrix** | `/blockmatrix` | ⚡ **49% (111/226)** | Sync not run between two machines; cross-network transfers not end to end; 3 CLI service methods unregistered (Caesar) |
 | **Caesar** | `/caesar` | ⚡ **8% (3/39)** | Shipped binary only reads protocol state; mint, route and settle run only in tests; transmission-only bridge unfinished |
 | **Caesar-SDK** | `/caesar-sdk` | ⚡ **0% (0/7)** | No adapter implemented outside the SDK except Catalog's EgressAdapter |
-| **Catalog** | `/catalog` | ⚡ **14% (5/36)** | Types live in every node; packages, install and the separate `catalog-server` (no registry attached) are not |
+| **Catalog** | `/catalog` | ⚡ **21% (8/39)** | Types and packages live in every node; no private packages; the separate `catalog-server` has no registry attached |
 | **NGauge** | `/ngauge` | ⚡ **30% (9/30)** | Nodes tell each other how busy they are; analytics and marketplace unreachable |
 | **Gateway** | `/gateway` | ⚡ **28% (13/46)** | Lets nodes in and answers TrustChain lookups from the node beside it; nothing behind it authenticates a caller, so writes get 403; SNI, load balancing and federation not wired into the binary |
 | **Hypermesh-eBPF** | `/hypermesh-ebpf` | ⚡ **3% (1/31)** | AF_XDP redirect never fires, not zero-copy; two disconnected orchestrators; optional at runtime; the Step 03/04 kernel binding gate and admission lifecycle (guest-qualified only) are called by nothing in stoq or blockmatrix |
@@ -53,7 +53,7 @@ Working / total tracked features per `crate-status.toml` (2026-12-28; 77 working
 | **Lib** | `/lib` | ⚡ **41% (17/41)** | Several canonical types have no consumer outside lib |
 | **STOQ** | `/stoq` | ⚡ **30% (16/53)** | PoS gate, extensions, adaptive tiers and multipath not called on a live path; sends no binding claim, so the 9292 gate drops its handshake (both guest qualifications FAILED) |
 | **TrustChain** | `/trustchain` | ⚡ **26% (19/72)** | Certificates, log and names per asset work between nodes; X.509 is ECDSA; the older CA, federation, threshold signing and CRL/OCSP propagation are not called by the daemon |
-| **HyperMesh SDK** | `/hypermesh-sdk` | ⚡ **82% (9/11)** | No event subscription; joining a domain is not offered, because the daemon does not check the invitation |
+| **HyperMesh SDK** | `/hypermesh-sdk` | ⚡ **83% (10/12)** | No event subscription; joining a domain is not offered, because the daemon does not check the invitation |
 | **HyperMesh FFI** | `/hypermesh-ffi` | ⚡ **22% (7/32)** | No test loads the library against a daemon (done once by hand, 2026-12-27); `dashboard_deploy` lacks fields the daemon requires |
 | **Base** | `/base` | ⚡ **25% (3/12)** | Address derivation called only by the substrate |
 | **UI** | `/ui` | ⚠️ **0% (0/65)** | Behind the gateway only TrustChain lookups are answered; no UI screen was run against it |
@@ -353,9 +353,9 @@ DNS names are blockchain assets earning CAESAR rewards.
 **Domain-as-Network (partly implemented)**: Domain registration records the domain as a blockchain asset with a derived `network_id`, but creates and joins no Network-scope chain (`blockmatrix/src/ipc/handlers/domain.rs:58`), and `domain.join` ignores its invitation. Hierarchical DNS resolution (walks parent chains) and BLAKE3-HMAC invitation tokens are built and unit-tested but not on the daemon path.
 
 ### **Catalog: Types, and an Asset Package Manager with Execution Delegation (⚡ types live in the node)**
-Every node carries a Catalog on its own chain (`node/src/types.rs`): it writes twelve system types before the hardware is registered, publishes the user's types to connected peers and holds written values to their JSON Schema. The rest below is not live, and the separate `catalog-server` runs with no registry attached; detail in `catalog/crate-status.toml`.
+Every node carries a Catalog on its own chain (`node/src/types.rs`): it writes twelve system types before the hardware is registered, publishes the user's types and packages to connected peers and holds written values to their JSON Schema. What is not marked ✅ below is not live, and the separate `catalog-server` runs with no registry attached; detail in `catalog/crate-status.toml`.
 **Catalog Architecture**:
-- ⚡ **Pure Asset Package Manager**: Manages asset packages (definitions, versioning, distribution) — built and unit-tested
+- ✅ **Packages**: folders of files published under a node's name, in versions; installed with what they need and a lock file (`catalog/src/package/`, `tests/e2e/run.sh` package; one host)
 - ⚡ **Execution Delegation Framework**: Delegates execution to HyperMesh infrastructure (no local VM) — design; the Asset Adapters it relies on are constructed only by tests
 - ⚡ **Asset SDK**: Plugin development and asset creation tools — built, no shipped caller
 - ✅ **Payload Validation**: JSON Schema 2020-12, on every typed write (`catalog/src/registry/`)
@@ -507,7 +507,7 @@ Every node carries a Catalog on its own chain (`node/src/types.rs`): it writes t
 - `/trustchain/` - Certificate authority of a node's own assets (`ca/asset/`), certificate log (`ct/log.rs`); X.509 signed with ECDSA via rcgen; FALCON-1024 for identity, roots, log heads and proofs
 - `/blockmatrix/src/certificates/` - Certificates and names between nodes
 - `/node/` - The `hypermesh` program: start-up, command line, Catalog and gateway joined to the node
-- `/catalog/` - Types (live in the node) and the asset package manager
+- `/catalog/` - Types and packages (live in the node), and older package code for plug-ins
 - `/gateway/` - HTTP/3 + STOQ gateway (alpha; see `gateway/crate-status.toml`)
 - `/blockmatrix/src/ipc/` - IPC daemon, client, protocol, config, handler modules
 - `/blockmatrix/src/dashboard/` - Dashboard manifest, default content, scaffold
@@ -568,7 +568,7 @@ Every node carries a Catalog on its own chain (`node/src/types.rs`): it writes t
 - ❌ **HTTP/REST APIs**: REMOVED from the node - node-to-node traffic runs through STOQ; the gateway and `trustchain-http3-server` still serve HTTP/3 for browsers and SDK clients
 - ❌ **Lua VM Integration**: REMOVED - Remote execution on HyperMesh nodes only
 
-**Current Phase**: Alpha development; 232 of 822 tracked features working (2026-12-28), 4,323 Rust test functions in the 14 workspace crates (counted, not a pass result)
+**Current Phase**: Alpha development; 237 of 827 tracked features working (2026-12-28), 4,334 Rust test functions in the 14 workspace crates (counted, not a pass result)
 **Next Milestone**: Harden network sync, cross-network asset transfers, multi-host deployment
 
 **Critical Understanding**:

@@ -85,6 +85,25 @@ async fn an_asset_is_rebuilt_without_knowing_its_length() {
     }
 }
 
+/// A shared asset cannot unpack to more than its owner said it is.
+#[tokio::test]
+async fn an_asset_is_no_larger_than_was_said() {
+    let dir = tempfile::tempdir().expect("test: tempdir");
+    let files = ShardFiles::in_data_dir(dir.path());
+    let (asset, mut map) = store(&files, PrivacyMode::PUBLIC).await;
+    map.original_size -= 1;
+    let held = peer(&asset, &[0, 1, 2, 3]);
+    let refused = retrieve(&files, &map, None, |hash| {
+        let data = held.get(&hash.0).cloned();
+        async move { data.ok_or_else(|| anyhow!("not held")) }
+    });
+    let refused = refused.await.expect_err("test: too large");
+    assert!(
+        format!("{refused:#}").contains("more than 20010 bytes"),
+        "{refused:#}"
+    );
+}
+
 #[tokio::test]
 async fn too_few_shards_is_an_error_that_says_so() {
     let dir = tempfile::tempdir().expect("test: tempdir");

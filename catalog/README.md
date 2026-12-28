@@ -1,6 +1,6 @@
 # Catalog
 
-The types that HyperMesh assets are of, and the start of a package manager. In every node, Catalog writes the system types on the node's chain, publishes the user's types to connected peers and holds values to their type (`tests/e2e/run.sh`, scenarios `types` and `write`). Packages come on top of that and are not live. Catalog manages asset definitions, versioning, distribution, and discovery. It is not a marketplace, not a VM, and does not execute code locally.
+The types that HyperMesh assets are of, and packages. In every node, Catalog writes the system types on the node's chain, publishes the user's types to connected peers, holds values to their type, and publishes and resolves packages (`tests/e2e/run.sh`, scenarios `types`, `write` and `package`). It is not a marketplace, not a VM, and does not execute code locally.
 
 **Status**: Alpha, 5 of 36 tracked features working
 
@@ -9,7 +9,8 @@ The types that HyperMesh assets are of, and the start of a package manager. In e
 ## What Catalog Does
 
 - **Types** (`src/registry/`): Publish, find and version types, resolve their dependencies, and check values against their JSON Schema; the chain is the only store (`CatalogRegistry`, live in the node)
-- **Package Management**: package publish and install through the `Catalog` facade are stubs (publish stores nothing, install always errors)
+- **Packages** (`src/package/`): read a folder with a `package.toml`, look for keys and passwords in it, record versions on the chain of the name, and find versions that go together. The node stores, fetches and unpacks the files (`blockmatrix/src/ipc/handlers/package.rs`, `assets/bundle.rs`, `catalog/installed.rs`). [Guide](../docs/guides/PRIVATE_CATALOG.md)
+- **`Catalog` facade** (`src/lib.rs`): an older package interface with an `AssetPackage` of its own; publish stores nothing and install always errors. Used by the plug-in code, which is not live
 - **Template Generation**: Create new asset packages from the one built-in template (`lua-script`)
 - **Distribution**: BLAKE3 content addressing and a local DHT (routing table, value store); DHT requests go out over STOQ, but the receiving side stores nothing and returns empty results, so P2P sharing is local-only
 - **Security**: FALCON-1024 package signing, certificate expiry checks only (unparseable certificates pass, no revocation or chain check, locally generated self-signed CA root), binary publisher authentication (pass/fail, no reputation scoring) that passes any fingerprint not revoked in memory
@@ -29,7 +30,8 @@ The types that HyperMesh assets are of, and the start of a package manager. In e
 
 ```
 catalog.hypermesh.online
-    |- Registry         (publish/install/search, semantic versioning, dependency resolution)
+    |- Registry         (types: publish/search/versions/dependencies, on the node's chain)
+    |- Package          (packages: manifest, versions, which go together)
     |- Distribution     (DHT content-addressed storage, STOQ transport, P2P sharing)
     |- Templates        (built-in asset templates, generation framework)
     |- Security         (TrustChain certs, binary publisher auth, PoS validation)
@@ -52,6 +54,7 @@ cargo test -p catalog
 ```
 
 ## Recent Changes
+- **Packages** (2026-12-28): `src/package/`; it replaces `src/versioning.rs` and `src/validation/dependency.rs`, which ordered `1.0.0` before `1.0.0-alpha` and never found an indirect dependency (branch `archive/unused-2026-12`)
 - **In the node** (2026-12-27): `node/src/types.rs` opens the registry on the node's chain; `src/registry/` was split up and no longer keeps a store of its own
 - **OOM cache bug fixed**: LRU cache byte-to-entry count conversion corrected with 10K entry cap
 

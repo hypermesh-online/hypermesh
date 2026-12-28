@@ -169,7 +169,7 @@ impl CatalogRegistry {
         let mut out: Vec<ContentHash> = Vec::new();
         let mut seen: HashSet<ContentHash> = HashSet::new();
 
-        if let Some(def) = self.get_type_definition(&reg.type_name).await {
+        if let Some(def) = self.version(&reg.type_hash).await {
             for dep in &def.dependencies {
                 if seen.insert(*dep) {
                     out.push(*dep);

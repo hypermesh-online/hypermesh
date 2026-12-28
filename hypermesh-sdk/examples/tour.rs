@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 use std::net::Ipv6Addr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use hypermesh_sdk::api::asset::Controls;
@@ -86,7 +86,7 @@ async fn chain(a: &HyperMeshClient) -> Result<()> {
     show("the chain is valid", a.blockchain().validate().await?)
 }
 
-async fn files(a: &HyperMeshClient, folder: &std::path::Path) -> Result<()> {
+async fn files(a: &HyperMeshClient, folder: &Path) -> Result<()> {
     println!("it stores a file");
     let (path, copy) = (folder.join("tour.bin"), folder.join("copy.bin"));
     let content: Vec<u8> = (0..200_000u32).flat_map(u32::to_le_bytes).collect();
@@ -159,7 +159,7 @@ async fn messages(a: &HyperMeshClient, b: &HyperMeshClient) -> Result<()> {
     )
 }
 
-async fn invites(a: &HyperMeshClient, b: &HyperMeshClient, folder: &std::path::Path) -> Result<()> {
+async fn invites(a: &HyperMeshClient, b: &HyperMeshClient, folder: &Path) -> Result<()> {
     println!("it offers its peer an asset");
     let path = folder.join("offer.txt");
     std::fs::write(&path, "an offer")?;
@@ -201,11 +201,7 @@ async fn names(a: &HyperMeshClient) -> Result<()> {
     )
 }
 
-async fn certificates(
-    a: &HyperMeshClient,
-    b: &HyperMeshClient,
-    folder: &std::path::Path,
-) -> Result<()> {
+async fn certificates(a: &HyperMeshClient, b: &HyperMeshClient, folder: &Path) -> Result<()> {
     println!("it is the authority of its assets");
     let path = folder.join("site.txt");
     std::fs::write(&path, "a site")?;
@@ -246,6 +242,36 @@ async fn certificates(
     show("until it is revoked", !verdict.valid)
 }
 
+async fn packages(a: &HyperMeshClient, b: &HyperMeshClient, folder: &Path) -> Result<()> {
+    println!("it publishes a folder, and its peer installs it");
+    let source = folder.join("package");
+    std::fs::create_dir(&source)?;
+    let manifest = "[package]\nname = \"tour\"\nversion = \"1.2.0\"\nlicense = \"MIT\"\n";
+    std::fs::write(source.join("package.toml"), manifest)?;
+    std::fs::write(source.join(".notes"), "for me")?;
+    let published = a.package().publish(&source).await?;
+    let left_out = published.left_out == [".notes"];
+    show("but not its hidden files", left_out)?;
+
+    let name = format!("tour@{}", published.package.publisher);
+    let known = || async { b.package().versions(&name).await.is_ok() };
+    for _ in 0..50 {
+        if known().await {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let versions = b.package().versions(&name).await?;
+    show("the peer hears of it", versions == [published.package])?;
+    let all = b.package().list().await?;
+    show("and lists it", all == versions)?;
+    let into = folder.join("installed");
+    let installed = b.package().install(&name, Some("^1.0"), &into).await?;
+    let there = std::fs::read_to_string(installed[0].folder.join("package.toml"))?;
+    let as_asked = installed[0].wanted.as_deref() == Some("^1.0");
+    show("then it has it", as_asked && there == manifest)
+}
+
 async fn config(a: &HyperMeshClient) -> Result<()> {
     println!("it reads the user's configuration");
     let port = a.config().get("network.stoq_port").await?;
@@ -277,5 +303,6 @@ async fn main() -> Result<()> {
     invites(&a, &b, folder.path()).await?;
     names(&a).await?;
     certificates(&a, &b, folder.path()).await?;
+    packages(&a, &b, folder.path()).await?;
     config(&a).await
 }

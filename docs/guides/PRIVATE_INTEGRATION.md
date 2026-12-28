@@ -3,7 +3,7 @@
 # Private Network Integration (Federation)
 
 > **Status (2026-12-27): design target, not current behavior.**
-> Not in the code: `hypermesh certs`, `hypermesh federation`, `hypermesh catalog tag`, `install` and `verify`, the `--federation` flag and `status --blockchain` (`node/src/cli.rs`); `GatewayConfig` has no `[gateway] mode` or `[[federation.peers]]` (`gateway/src/config.rs`); `hypermesh catalog publish` publishes a type, not a package; `trustchain.service` is now `trustchain-http3` and `trustchain-stoq`.
+> Not in the code: `hypermesh certs`, `hypermesh federation`, `hypermesh catalog tag`, `install` and `verify`, the `--federation` flag and `status --blockchain` (`node/src/cli.rs`); `GatewayConfig` has no `[gateway] mode` or `[[federation.peers]]` (`gateway/src/config.rs`); `hypermesh catalog publish` publishes a type; packages are published with `hypermesh package publish`, to connected peers of the same network only; `trustchain.service` is now `trustchain-http3` and `trustchain-stoq`.
 >
 > Exists today (asset transfer between two installations is not demonstrated, `PLAN.md:133-135`):
 > - Federation trust-level types, with no cross-network relay: `gateway/src/federation.rs`
@@ -358,5 +358,5 @@ Lists any transfer attempts that were blocked by policy, helping you identify mi
 ## Next Steps
 
 - [Setting Up a Private HyperMesh Network](PRIVATE_NETWORK.md) — prerequisite for federation
-- [Running a Private Catalog](PRIVATE_CATALOG.md) — publish assets for federation sharing
+- [Types and Packages in Your Network](PRIVATE_CATALOG.md)
 - [Exposing Services via Public Gateway](PUBLIC_ENDPOINTS.md) — alternative to federation for public access

@@ -197,9 +197,10 @@ pub async fn run_connect(
         }
     };
 
+    let packages = crate::config::load_config(cli)?.packages;
     // A node from before Catalog gets its system types here.
     let proof = crate::hardware::build_hardware_state_proof(nid, coord);
-    let types = crate::types::open(bootstrap.blockchain(), &proof).await?;
+    let types = crate::types::open(bootstrap.blockchain(), &proof, packages).await?;
 
     let daemon_state = std::sync::Arc::new(ipc::DaemonState {
         blockchain: bootstrap.blockchain().clone(),

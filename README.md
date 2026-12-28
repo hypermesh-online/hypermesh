@@ -2,7 +2,7 @@
 
 A sovereign distributed computing platform with post-quantum cryptography, Block-MATRIX topology, and bilateral Proof of State authentication.
 
-**14 workspace crates** (+ UI, desktop and mobile shells) | **959 Rust source files** | **291,534 lines of Rust** | **4,323 test functions** (counted, not a pass result) | **232 of 822 tracked features working**
+**14 workspace crates** (+ UI, desktop and mobile shells) | **977 Rust source files** | **292,878 lines of Rust** | **4,334 test functions** (counted, not a pass result) | **237 of 827 tracked features working**
 
 ---
 
@@ -127,7 +127,7 @@ For musl static builds (deployment): `rustup target add x86_64-unknown-linux-mus
 | [trustchain](trustchain/) | Certificate authority (X.509 signed with ECDSA via rcgen), DNS, FALCON-1024 identity and proof signing; threshold signing, federation and OCSP/CRL propagation in development |
 | [node](node/) | The `hypermesh` program: puts the crates of this table together; start-up and command line |
 | [blockmatrix](blockmatrix/) | Block-MATRIX library — topology, assets, pipeline, blockchain, peers, IPC |
-| [catalog](catalog/) | The types that assets are of, kept on each node's chain; packages, DHT and `catalog-server` are not live |
+| [catalog](catalog/) | The types that assets are of, and packages, kept on each node's chain ([guide](docs/guides/PRIVATE_CATALOG.md)); DHT and `catalog-server` are not live |
 | [caesar](caesar/) | Gold-denominated Ephemeral Value Protocol: types and CLI live; mint, route and settle run only in tests |
 | [caesar-sdk](caesar-sdk/) | UPI adapter traits for Caesar payment rails |
 | [gateway](gateway/) | HTTP/3 gateway: lets nodes into its network, passes lookups on to TrustChain, onboarding page and `/health`, limits what a caller may ask; domain routing and load balancing are library code the binary does not call |
@@ -221,7 +221,7 @@ The public bootstrap node at `35.208.78.211:9292` (GCP, Debian 12), recorded as 
 
 ## Project Status
 
-> Source of truth: each crate's `crate-status.toml`, generated into `scripts/output/status.ts` by `./scripts/sync-status.sh`. As of 2026-12-28, 232 of 822 tracked features are working: 77 are shown by separate daemon processes on one host (the beta gate, PLAN.md), the rest at component level, none on a deployed host; the rest are in development or planned. The public status board reads the generated file from the `main` branch.
+> Source of truth: each crate's `crate-status.toml`, generated into `scripts/output/status.ts` by `./scripts/sync-status.sh`. As of 2026-12-28, 237 of 827 tracked features are working: 82 are shown by separate daemon processes on one host (the beta gate, PLAN.md), the rest at component level, none on a deployed host; the rest are in development or planned. The public status board reads the generated file from the `main` branch.
 
 ### What Works
 
@@ -249,7 +249,7 @@ Evidence level is component unless stated. Items the status record keeps in deve
 - **Contextual authorization**: the authenticated authority producer from Catalog creator and delegation binding; the S2.2 scoped-grant and replay-table slices (947d9882, 7f504cb3, 6c52870d, 4e9d0d3b, 93a8b53a, d316f73d, b3a1e0cf) are merged on this branch; nothing outside tests constructs the authority or the replay table (PLAN.md Step 02)
 - **Network sync between installations**: nodes present their asset chains to each other by default (integrated on one host, `tests/e2e/run.sh`, and between three VMs with their own kernels, `tests/e2e/two_host.py`); not yet run between two physical machines
 - **STOQ**: eBPF/AF_XDP acceleration
-- **Catalog packages, Caesar settlement, cross-network transfers, TrustChain federation and threshold signing**: built and unit-tested, not called by the shipped binaries
+- **Caesar settlement, cross-network transfers, TrustChain federation and threshold signing**: built and unit-tested, not called by the shipped binaries
 - **UI and language SDK data path**: nothing behind the gateway answers `/api/v1/*` except TrustChain
 - **Public alpha** at trust.hypermesh.online: unverified since 2026-11-09
 - **CI**: red at `012e30bd`; the port-collision and Clippy fixes are merged on this branch (47698752, 888d0503); no CI run on this branch is recorded, so CI is not shown green

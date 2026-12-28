@@ -14,5 +14,6 @@ pub mod domain;
 pub mod message;
 pub mod network;
 pub mod node;
+pub mod package;
 pub mod share;
 pub mod topology;

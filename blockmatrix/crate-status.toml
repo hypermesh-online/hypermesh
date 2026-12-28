@@ -44,6 +44,7 @@ items = [
     "[component] Dashboard manifest (dashboard.toml) with parse and validate, scope-aware access (public and private)",
     "[component] Dashboard scaffold generator — creates dashboard.toml and public and private scope content",
     "[component] Dashboard asset type (BaseSystemType::Dashboard, AssetType::Dashboard) — a deployed dashboard is a first-class chain asset that dashboard.list reads back",
+    "[integrated] Many files as one asset — a bundle keeps paths, contents and the executable mark, is the same on every node, and refuses links, paths that lead out of its folder, duplicates and more than 256 MB; packages and dashboards use it (tests/e2e/run.sh package; src/assets/bundle.rs)",
     "[component] Dashboard deploy pipeline — bundle files, BLAKE3 content hash, register on the blockchain, store the bundle in the asset store",
     "[component] Dashboard IPC deploy — registers a Dashboard asset on the blockchain and stores the bundle keyed by content hash; missing name and invalid manifest are rejected",
     "[component] dashboard.list reads Dashboard-type assets from the chain (chain is the source of truth); dashboard.info is tested only for the not-found and missing-parameter cases",

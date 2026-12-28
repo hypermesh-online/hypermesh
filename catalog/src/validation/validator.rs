@@ -14,7 +14,6 @@ use std::time::Instant;
 
 // Use local Catalog AssetPackage
 use super::config::{SecuritySeverity, ValidationConfig};
-use super::dependency::{DependencyResolver, VersionConflict};
 use super::results::{
     ComplexityAnalysis, ComplianceValidationResult, HalsteadMetrics, PerformanceValidationResult,
     ResourceUsage, RiskLevel, SecurityValidationResult, SyntaxValidationResult, ValidationResult,
@@ -32,8 +31,6 @@ pub struct AssetValidator {
     type_validators: HashMap<String, Box<dyn TypeValidator>>,
     /// Security scanners
     security_scanners: Vec<Box<dyn SecurityScanner>>,
-    /// Dependency resolver
-    dependency_resolver: DependencyResolver,
 }
 
 impl Default for AssetValidator {
@@ -54,7 +51,6 @@ impl AssetValidator {
             config,
             type_validators: HashMap::new(),
             security_scanners: Vec::new(),
-            dependency_resolver: DependencyResolver::new(),
         };
 
         // Register default validators
@@ -367,25 +363,5 @@ impl AssetValidator {
         }
 
         true
-    }
-
-    /// Validate dependencies
-    pub async fn validate_dependencies(
-        &self,
-        asset: &AssetPackage,
-    ) -> Result<Vec<VersionConflict>> {
-        let graph = self.dependency_resolver.resolve(asset).await?;
-
-        // Check dependency depth
-        if graph.get_depth() > self.config.dependency.max_dependency_depth as usize {
-            return Err(anyhow::anyhow!(
-                "Dependency depth exceeds maximum allowed: {} > {}",
-                graph.get_depth(),
-                self.config.dependency.max_dependency_depth
-            ));
-        }
-
-        // Check for conflicts
-        Ok(self.dependency_resolver.check_conflicts(&graph))
     }
 }

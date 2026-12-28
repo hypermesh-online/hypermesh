@@ -17,9 +17,9 @@ export const crateStats: CrateStats[] = [
   },
   {
     "id": "block-matrix",
-    "files": 456,
-    "linesOfCode": 134298,
-    "testCount": 2057
+    "files": 463,
+    "linesOfCode": 135341,
+    "testCount": 2063
   },
   {
     "id": "caesar",
@@ -35,9 +35,9 @@ export const crateStats: CrateStats[] = [
   },
   {
     "id": "catalog",
-    "files": 109,
-    "linesOfCode": 33686,
-    "testCount": 367
+    "files": 117,
+    "linesOfCode": 33761,
+    "testCount": 371
   },
   {
     "id": "desktop",
@@ -65,14 +65,14 @@ export const crateStats: CrateStats[] = [
   },
   {
     "id": "hypermesh-lib",
-    "files": 24,
-    "linesOfCode": 8020,
-    "testCount": 190
+    "files": 25,
+    "linesOfCode": 8060,
+    "testCount": 191
   },
   {
     "id": "hypermesh-sdk",
-    "files": 17,
-    "linesOfCode": 1381,
+    "files": 18,
+    "linesOfCode": 1483,
     "testCount": 1
   },
   {
@@ -89,8 +89,8 @@ export const crateStats: CrateStats[] = [
   },
   {
     "id": "node",
-    "files": 25,
-    "linesOfCode": 5535,
+    "files": 26,
+    "linesOfCode": 5619,
     "testCount": 6
   },
   {
@@ -120,8 +120,8 @@ export const crateStats: CrateStats[] = [
 ];
 
 export const totalStats = {
-  "totalFiles": 1185,
-  "totalLines": 321427,
-  "totalTests": 4330,
+  "totalFiles": 1203,
+  "totalLines": 322771,
+  "totalTests": 4341,
   "crateCount": 18
 };

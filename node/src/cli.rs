@@ -297,6 +297,12 @@ pub enum Commands {
         action: CatalogAction,
     },
 
+    /// Publish folders of files, and install those of other nodes
+    Package {
+        #[clap(subcommand)]
+        action: crate::commands::packages::PackageAction,
+    },
+
     /// Cross-scope asset transfer operations (Device <-> Network)
     Gateway {
         #[clap(subcommand)]

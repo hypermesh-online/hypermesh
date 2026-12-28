@@ -87,6 +87,7 @@ export const crateStatuses: CrateStatus[] = [
         "[component] Dashboard manifest (dashboard.toml) with parse and validate, scope-aware access (public and private)",
         "[component] Dashboard scaffold generator — creates dashboard.toml and public and private scope content",
         "[component] Dashboard asset type (BaseSystemType::Dashboard, AssetType::Dashboard) — a deployed dashboard is a first-class chain asset that dashboard.list reads back",
+        "[integrated] Many files as one asset — a bundle keeps paths, contents and the executable mark, is the same on every node, and refuses links, paths that lead out of its folder, duplicates and more than 256 MB; packages and dashboards use it (tests/e2e/run.sh package; src/assets/bundle.rs)",
         "[component] Dashboard deploy pipeline — bundle files, BLAKE3 content hash, register on the blockchain, store the bundle in the asset store",
         "[component] Dashboard IPC deploy — registers a Dashboard asset on the blockchain and stores the bundle keyed by content hash; missing name and invalid manifest are rejected",
         "[component] dashboard.list reads Dashboard-type assets from the chain (chain is the source of truth); dashboard.info is tested only for the not-found and missing-parameter cases",
@@ -368,7 +369,10 @@ export const crateStatuses: CrateStatus[] = [
         "[integrated] System types — a node writes the 12 defined system types on its chain before its hardware, and records hardware only as a value that fits its type; types and their hashes are kept across a restart and written once (tests/e2e/run.sh types; registry/tests/system_types.rs)",
         "[integrated] Type registry on the node's chain — catalog.publish, get, search and dependencies on a CatalogRegistry whose only store is the chain (W2-87 closed); a second version keeps the first readable by its hash; a lower version, a system type's name and an unusable schema are refused (tests/e2e/run.sh types; registry/tests/publish.rs)",
         "[integrated] Types between nodes — a published type reaches connected peers as an asset chain, is known there as name@publisher with the same schema and hash, and stays while its publisher is away (tests/e2e/run.sh types)",
-        "[integrated] Values held to their type — JSON Schema 2020-12 through the jsonschema crate, which loads no reference from network or disk; asset.write refuses a value that does not fit and asset.read says whether one fits (tests/e2e/run.sh write; registry/tests/payload_check.rs)"
+        "[integrated] Values held to their type — JSON Schema 2020-12 through the jsonschema crate, which loads no reference from network or disk; asset.write refuses a value that does not fit and asset.read says whether one fits (tests/e2e/run.sh write; registry/tests/payload_check.rs)",
+        "[integrated] Packages published — a folder with a package.toml becomes one public asset, and an entry on the chain of the name with version, licence and dependencies; a lower version, a link, a file that seems to hold a key or password and a dependency nobody has are refused (tests/e2e/run.sh package; src/package)",
+        "[integrated] Packages installed — versions that go together are found by backtracking over ranges, highest first, those of the lock file before; fetched from peers, also while the publisher is away; a folder changed by hand is left alone; the lock file gives the same bytes elsewhere (tests/e2e/run.sh package)",
+        "[integrated] Whose packages — [packages] publishers and blocked in the node configuration hold for dependencies too, before anything is fetched (tests/e2e/run.sh package)"
       ],
       "inDevelopment": [
         "Caesar contribution reward integration — CatalogRewardAdapter implements the caesar-sdk EgressAdapter (the catalog no longer depends on the caesar crate) and is unit-tested, but no Caesar settlement connection exists and no shipped binary constructs it",
@@ -377,13 +381,11 @@ export const crateStatuses: CrateStatus[] = [
         "Shared asset library — browse and install packages across nodes on the public network",
         "Asset package types and metadata — AssetPackage, AssetSpec and PackageSpecMetadata with YAML loading and a BLAKE3 package hash (src/assets) are built and unit-tested; no shipped caller constructs a package",
         "Template generation framework — CatalogTemplateGenerator (handlebars) with one built-in template, lua-script; no shipped caller",
-        "Semantic versioning — SemanticVersion, VersionConstraint and VersionManager (src/versioning.rs) parse, compare and match in unit tests; no shipped caller",
         "Catalog and CatalogBuilder facade in src/lib.rs — publish_asset ends in the deprecated AssetRegistry shim that returns a random id without storing, install_asset always errors, and it is constructed only by the unloaded CatalogExtension and by tests; types and values go through the node instead",
         "Typedef registry marketplace (browsing, multi-factor search scoring) — search_types scores name match, tags, author, recency and version count (tests in tests/sprint24_test.rs); reachable only through catalog/browse and catalog/search when a registry is attached, which catalog-server never does",
         "Binary publisher authentication (interface only) — PublisherAuthenticator::verify returns authenticated for every fingerprint that is not in an in-memory revocation map; it checks no certificate and no proof, and its module file is still reputation.rs (W2-5); no shipped caller",
         "BLAKE3 content hashing — ContentAddress, MerkleTree and ContentChunker (distribution/content_addressing.rs) hash with BLAKE3 and are tested; no shipped caller",
         "DHT distribution — local data structures (XOR-distance routing, k-bucket management, value store) are built and unit-tested; no shipped caller constructs a DhtNetwork",
-        "Dependency resolution (flat list, version conflicts) — versioning::DependencyResolver resolves a flat dependency list and reports version conflicts; get_transitive_dependencies returns an empty list, so transitive resolution, cycle detection and depth ordering never run on real data; no shipped caller",
         "Dashboard manifest types (DashboardManifest parse/validate) — src/assets/dashboard.rs is a separate copy of blockmatrix::dashboard::DashboardManifest, not a shared type, and nothing outside its own unit tests uses it",
         "Asset validation pipeline (size limits, BLAKE3 hash verification, metadata completeness) — the static scanner in validation/scanners.rs performs these checks and injection-pattern scans; AssetValidator performance and compliance stages return fixed constants, no syntax validator is registered, and there is no shipped caller",
         "catalog.hypermesh.online STOQ API endpoint (8 handlers) — catalog-server binds loopback [::1]:9295 by default, no deployment under this name is recorded (public alpha unverified since 2026-11-09), no test starts the server or records a STOQ round trip, and the six data handlers have no registry behind them",
@@ -402,11 +404,13 @@ export const crateStatuses: CrateStatus[] = [
         "Dependency separation (Step 01) — catalog imports EgressAdapter, SettlementReceipt, SettlementFinality and UpiError from caesar-sdk and no longer depends on the caesar crate (blockmatrix keeps caesar behind the opt-in feature caesar); the settlement adapter is unit-tested but no shipped binary constructs it"
       ],
       "planned": [
+        "Private packages — a package is public; the files of a private one would have to be shared with share.send",
+        "Install packages of a public library — a node keeps the chains of 1,024 assets of peers, and a package takes one and one more per version",
         "Rename security/reputation.rs → publisher_authenticator (W2-5) — the module file survives the ReputationSystem→PublisherAuthenticator rename and re-introduces the banned 'reputation' concept at every import site (catalog::security::reputation::PublisherAuthenticator)",
         "System types for Container, Economic and Blockchain — registry::system_payload answers NotYetDefined for these three of the 15 kinds"
       ]
     },
-    "completion": 14
+    "completion": 21
   },
   {
     "id": "desktop",
@@ -741,6 +745,7 @@ export const crateStatuses: CrateStatus[] = [
         "[integrated] Matrix — this node's cell, neighbors, route and path (tests/e2e/run.sh sdk, examples/tour.rs)",
         "[integrated] Messages, names, domains, dashboards, chain and configuration — every typed call against its real reply (tests/e2e/run.sh sdk, examples/tour.rs)",
         "[integrated] Guide — docs/guides/SDK.md; its commands were run as written on 2026-12-27",
+        "[integrated] Packages — publish a folder, install, list, versions (tests/e2e/run.sh sdk, examples/tour.rs)",
         "[integrated] Certificates and names of assets — issue, validate, revoke and held; register_for and find (tests/e2e/run.sh sdk, examples/tour.rs)"
       ],
       "inDevelopment": [],
@@ -749,7 +754,7 @@ export const crateStatuses: CrateStatus[] = [
         "Domain networks — joining one is not offered, because the daemon does not check the invitation"
       ]
     },
-    "completion": 82
+    "completion": 83
   },
   {
     "id": "mobile",
@@ -850,7 +855,7 @@ export const crateStatuses: CrateStatus[] = [
       "working": [
         "[integrated] First start — genesis, then the system types, then identity and measured hardware as assets of those types, with no network; a node that cannot write its types does not start (tests/e2e/run.sh types, startup)",
         "[integrated] Joining through a gateway — connect --gateway host:port with the gateway's certificate checked against public authorities or --gateway-cert; another network, another certificate or another node than the one named is refused; the last answer is kept for a start without the gateway (tests/e2e/run.sh gateway)",
-        "[integrated] Commands for assets, types, sharing and peers — store, fetch, asset write/read/list, catalog publish/browse/info/search, share, message, peer list/connect/disconnect through the daemon; answers go to standard output and the log to standard error (tests/e2e/run.sh write, peers, share, types)",
+        "[integrated] Commands for assets, types, sharing and peers — store, fetch, asset write/read/list, catalog publish/browse/info/search, package publish/install/info/list, share, message, peer list/connect/disconnect through the daemon; answers go to standard output and the log to standard error (tests/e2e/run.sh write, peers, share, types, package)",
         "[integrated] store and fetch without a daemon — for this device only; asking for the network is refused (tests/e2e/run.sh offline)",
         "[integrated] Key folders closed to other users of the machine — the data folder, the identity folder and the certificate cache are set to owner-only on every start; until 2026-12-27 any local user could read the node's secret keys (tests/e2e/run.sh startup)",
         "[integrated] Stop and restart — SIGTERM ends the node cleanly; chain, assets, messages, invites, names, keys and dropped peers are still there afterwards; a stored asset also survives a kill right after the reply (tests/e2e/run.sh restart, crash, keys, peers)"

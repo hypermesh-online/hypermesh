@@ -149,6 +149,11 @@ impl HyperMeshClient {
         api::catalog::CatalogApi { client: self }
     }
 
+    /// Packages: publishing folders of files and installing them.
+    pub fn package(&self) -> api::package::PackageApi<'_> {
+        api::package::PackageApi { client: self }
+    }
+
     /// Assets: writing, reading and listing them.
     pub fn asset(&self) -> api::asset::AssetApi<'_> {
         api::asset::AssetApi { client: self }

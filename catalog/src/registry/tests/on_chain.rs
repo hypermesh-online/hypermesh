@@ -30,6 +30,15 @@ async fn types_are_read_back_from_the_chain() {
     assert_eq!(car.metadata.author.as_deref(), Some(node.id.as_str()));
     assert_eq!(car.dependencies, [ContentHash::from_bytes([7; 32])]);
     assert_eq!(restarted.list_type_registrations().await.len(), 2);
+
+    // An older version is described as it was published.
+    let hash = blake3::hash(schema("vin").to_string().as_bytes()).to_hex();
+    let first = restarted.version(&hash).await.expect("test: by its hash");
+    assert_eq!(
+        first.metadata.description.as_deref(),
+        Some("a road vehicle")
+    );
+    assert!(first.dependencies.is_empty() && first.metadata.tags.is_empty());
 }
 
 #[tokio::test]

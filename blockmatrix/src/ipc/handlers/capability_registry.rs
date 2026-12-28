@@ -79,6 +79,8 @@ pub fn required_capability(method: &str) -> Capability {
         | "asset.info"
         | "dashboard.list"
         | "dashboard.info"
+        | "package.list"
+        | "package.info"
         | "share.inbox"
         | "message.inbox"
         | "message.history"
@@ -111,6 +113,8 @@ pub fn required_capability(method: &str) -> Capability {
         "asset.register"
         | "store"
         | "fetch"
+        | "package.publish"
+        | "package.install"
         | "share.send"
         | "share.revoke"
         | "share.accept"
@@ -211,6 +215,8 @@ mod tests {
             "asset.register",
             "store",
             "fetch",
+            "package.publish",
+            "package.install",
             "share.send",
             "share.revoke",
             "share.accept",

@@ -159,6 +159,9 @@ pub(crate) async fn dispatch_command(
         Some(Commands::Catalog { action }) => {
             dispatch_catalog(action, cli.json).await?;
         }
+        Some(Commands::Package { action }) => {
+            crate::commands::packages::dispatch(action, cli.json).await?;
+        }
         Some(Commands::Gateway { action }) => {
             dispatch_gateway(action, cli.json).await?;
         }

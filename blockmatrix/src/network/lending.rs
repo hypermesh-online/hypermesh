@@ -9,8 +9,9 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use hypermesh_lib::ids::node_ids;
 use hypermesh_lib::Period;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
 use crate::os_integration::{create_os_abstraction, OsAbstraction, StorageInfo};
@@ -40,20 +41,6 @@ impl Default for LendConfig {
             keep: Period::hours(30 * 24),
         }
     }
-}
-
-fn node_ids<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<String>, D::Error> {
-    let ids = Vec::<String>::deserialize(from)?;
-    match ids.iter().find(|id| !is_node_id(id)) {
-        Some(other) => Err(serde::de::Error::custom(format!(
-            "'{other}' is not a node id: 64 characters, as `hypermesh status` shows them"
-        ))),
-        None => Ok(ids),
-    }
-}
-
-fn is_node_id(text: &str) -> bool {
-    text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// How much a node lends.

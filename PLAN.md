@@ -242,6 +242,20 @@ in a parallel run and led to `HYPERMESH_ACCEPT_UNSIGNED_BLOCKS`, a switch from t
 without a signature through; it is gone. Gate 54 of 54, 939 checks, debug build, one host; all 134 test
 programs of the workspace pass (4,114 tests).
 
+**Step F, packages (2026-12-28):** a node publishes a folder of files under its name, in versions;
+another installs it with what it needs, in versions that go together, and `package.lock` keeps them.
+A package goes into `<first 16 characters of the publisher's id>/<name>`, the same on every machine.
+Links, paths that lead out of the folder and a folder changed by hand are refused; so is publishing a
+file that seems to hold a key or password, unless told otherwise. `[packages]` names the publishers that
+are allowed or blocked. Seen on the way and fixed: an older version of a type was described with the
+text, licence and needs of the newest; a few bytes from another node could unpack to more than fits in
+memory (now no more than its owner said, or 1 GiB); two orphaned files are gone (`versioning.rs`,
+`validation/dependency.rs`, both in the archive branch). Open: public packages only; no command to
+uninstall; a peer keeps 1,024 received chains, so about 500 packages; the check for keys knows the common
+kinds. A node that runs as a service reads and writes the files itself, so it cannot reach a user's home
+(`docs/guides/INSTALL.md`). New scenario `package`, which fails on the build before. Gate 56 of 56,
+1,001 checks, debug build, one host; all 134 test programs of the workspace pass (4,125 tests).
+
 **Open, seen on the way:** `PosTokenValidator` (called by no program) keeps its answer by token id
 only, so a forged token with a known id would pass; to be fixed or removed before it is used.
 

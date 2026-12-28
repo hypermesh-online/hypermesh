@@ -15,7 +15,7 @@ impl AssetPipeline {
     /// `layout` is the metadata of every shard the asset was split into, so the
     /// Reed-Solomon parameters and the exact blob length are known even when
     /// the shards that carried them are missing. `key` is `None` for an asset
-    /// stored in the clear.
+    /// stored in the clear. An asset of more than `at_most` bytes is an error.
     ///
     /// A layout read from the chain does not record the blob length (it is 0).
     /// The blob then keeps the zeros it was padded with, which do no harm in
@@ -25,6 +25,7 @@ impl AssetPipeline {
         shards: &[Shard],
         layout: &[ShardMetadata],
         key: Option<&DecryptionKey>,
+        at_most: usize,
     ) -> PipelineResult<Vec<u8>> {
         let data: Vec<_> = layout.iter().filter(|m| !m.is_parity).collect();
         let blob_len = data
@@ -44,7 +45,7 @@ impl AssetPipeline {
             Some(key) => self.decrypt_blob(blob, key)?,
             None => blob,
         };
-        self.compressor.decompress(&compressed)
+        self.compressor.decompress_up_to(&compressed, at_most)
     }
 
     /// Reconstruct an asset that still carries its pipeline output.

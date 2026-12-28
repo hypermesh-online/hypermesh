@@ -6,7 +6,7 @@ HyperMesh is a sovereign distributed computing platform. Each node runs as a sys
 
 The workspace holds 14 Rust crates, layered bottom-up across 9 layers. A React dashboard (`ui/`), a Tauri desktop shell (`desktop/`) and a React Native mobile shell (`mobile/`) sit outside the workspace.
 
-**14 workspace members** | **959 Rust source files** | **291,534 lines** | **4,323 test functions** (counted in the tree, not a pass result) | **232 of 822 tracked features working** (the `crate-status.toml` files, 2026-12-28)
+**14 workspace members** | **977 Rust source files** | **292,878 lines** | **4,334 test functions** (counted in the tree, not a pass result) | **237 of 827 tracked features working** (the `crate-status.toml` files, 2026-12-28)
 
 ## Design Philosophy
 
@@ -47,7 +47,7 @@ A minimal node runs layers 1-4. Caesar, ngauge, Catalog, and Gateway are optiona
 
 ## Layer 1 -- hypermesh-lib (Foundation)
 
-**Crate**: `lib/` | **8,020 lines** | **190 test functions** | **Status**: alpha, 17 of 41 tracked features working
+**Crate**: `lib/` | **8,060 lines** | **191 test functions** | **Status**: alpha, 17 of 41 tracked features working
 
 The single source of truth for canonical types shared across its 11 dependent crates:
 
@@ -115,7 +115,7 @@ Manages decentralized identity through a Certificate Authority. X.509 certificat
 
 ## Layer 4 -- BlockMatrix (Matrix)
 
-**Crate**: `blockmatrix/` | **134,298 lines** | **2,057 test functions** | **Status**: alpha, 110 of 225 tracked features working
+**Crate**: `blockmatrix/` | **135,341 lines** | **2,063 test functions** | **Status**: alpha, 111 of 226 tracked features working
 
 The largest crate. Assigns every node a position in a 3D coordinate space (the Block-MATRIX) and manages the entire asset lifecycle.
 
@@ -194,7 +194,7 @@ Extracted SDK traits with zero Caesar-internal dependencies:
 
 **Crate**: `ngauge/` | **13,561 lines** | **266 test functions** | **Status**: alpha, 9 of 30 tracked features working
 
-Resource dispatch is NGauge's mandate (VISION.md §3). It owns Reed-Solomon sharding (`Sharder`, used by the BlockMatrix store path) and the DMS placement decisions BlockMatrix executes. Every node tells its linked peers how busy it is in an NGauge report (`blockmatrix/src/network/load.rs`). The separate `ngauge-server` takes MetricsFrames over UDP `[::1]:9297` with differential privacy, and the `ngauge-server` QUIC API on `[::1]:9296`. Detail: `ngauge/crate-status.toml`.
+Resource dispatch is NGauge's mandate (VISION.md §3). It owns Reed-Solomon sharding (`Sharder`, used by the BlockMatrix store path) and the DMS placement decisions BlockMatrix executes. Every node tells its linked peers how busy it is in an NGauge report (`blockmatrix/src/network/load.rs`). The separate `ngauge-server` receives such reports over UDP on `[::1]:9297`, blurred by differential privacy, and answers questions over QUIC on `[::1]:9296`. Detail: `ngauge/crate-status.toml`.
 
 Built and unit-tested, but unreachable from a shipped caller:
 
@@ -211,15 +211,14 @@ Built and unit-tested, but unreachable from a shipped caller:
 
 ## Layer 7 -- Catalog (Registry)
 
-**Crate**: `catalog/` | **33,686 lines** | **367 test functions** | **Status**: alpha, 5 of 36 tracked features working
+**Crate**: `catalog/` | **33,761 lines** | **371 test functions** | **Status**: alpha, 8 of 39 tracked features working
 
-The types that assets are of. Every node carries a Catalog on its own chain: it writes the system types before it registers its hardware, holds values to their type (JSON Schema), and shows the types its user publishes to connected peers (`node/src/types.rs`). Asset packages come on top of that and are not live. Catalog is a **registry and package manager**, not a marketplace and not an execution environment.
+The types that assets are of. Every node carries a Catalog on its own chain: it writes the system types before it registers its hardware, holds values to their type (JSON Schema), and shows the types its user publishes to connected peers (`node/src/types.rs`). Packages are folders of files published under a node's name, in versions; the files are one public asset, the name is another whose chain lists the versions (`catalog/src/package/`). Catalog is a **registry and package manager**, not a marketplace and not an execution environment.
 
-**Live in the node** (`tests/e2e/run.sh` types, write): twelve system types (Container, Economic and Blockchain open), publishing and finding types, versions on the asset chain, checking values.
+**Live in the node** (`tests/e2e/run.sh` types, write, package): twelve system types (Container, Economic and Blockchain open), publishing and finding types, versions on the asset chain, checking values; publishing packages, finding versions that go together, installing them with a lock file.
 
 **Built and unit-tested only** (the separate `catalog-server` runs with no registry attached: `catalog/crate-status.toml`):
-- Asset package types, metadata, versioning, dependency resolution
-- Package operations: publish, install
+- `AssetPackage` and the library built on it, for plug-ins
 - DHT-based distributed discovery
 - STOQ transport and TrustChain security integration
 - Template generation framework

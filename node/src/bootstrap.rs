@@ -318,7 +318,7 @@ pub(crate) async fn fresh_boot(
     // Collapsed node ID: these proofs use the canonical device node ID, not the
     // coord-derived data-dir alias.
     let proof = build_hardware_state_proof(&falcon_identity.node_id, coord);
-    let types = crate::types::open(bootstrap.blockchain(), &proof).await?;
+    let types = crate::types::open(bootstrap.blockchain(), &proof, Default::default()).await?;
     let recovery = recovery_commitment(identity_dir, &falcon_identity.node_id)?;
     let identity_asset = build_identity_asset_registration(&falcon_identity, recovery);
     register_this_machine(

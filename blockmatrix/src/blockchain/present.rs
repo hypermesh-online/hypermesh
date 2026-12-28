@@ -77,24 +77,26 @@ pub fn author(entry: &BlockAssetEntry) -> &str {
 ///   not for system ones, which describe this machine; two identical machines
 ///   have the same CPU asset.
 /// - Local: the data itself sits in the entry (a message, an invite, a session
-///   audit, a name), so it is not shown. A type that this node published is the
-///   exception: peers need it to read the assets of that type.
+///   audit, a name), so it is not shown. A type or a package that this node
+///   published is the exception: peers need the one to read assets of that type,
+///   and the other to install it.
 pub fn is_shareable(entry: &BlockAssetEntry) -> bool {
     let shareable = match &entry.storage_pointer {
         StoragePointer::Sharded { .. } => true,
         StoragePointer::Genesis => {
             matches!(entry.registration.category, AssetCategory::Application(_))
         }
-        StoragePointer::Local { .. } => is_published_type(&entry.registration),
+        StoragePointer::Local { .. } => is_published(&entry.registration),
     };
     shareable && entry.signed_proof.is_some()
 }
 
-/// A type is published under its node's name. The system types are not: every
-/// node defines the same ones for itself.
-fn is_published_type(registration: &AssetRegistration) -> bool {
-    registration.category.is_type_definition()
-        && matches!(registration.network_scope, NetworkScope::Private(_))
+/// Types and packages are published under their node's name. The system types are not: every node
+/// defines the same ones for itself.
+fn is_published(registration: &AssetRegistration) -> bool {
+    let from_catalog =
+        registration.category.is_type_definition() || registration.category.is_package();
+    from_catalog && matches!(registration.network_scope, NetworkScope::Private(_))
 }
 
 #[cfg(test)]

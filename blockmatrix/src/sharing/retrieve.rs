@@ -16,6 +16,10 @@ use crate::assets::pipeline::{AssetPipeline, DecryptionKey, Shard};
 /// Shards asked for at the same time.
 const AT_ONCE: usize = 4;
 
+/// The largest asset whose size is not known beforehand: a public one of another node. All of it is
+/// held in memory.
+pub const LARGEST_UNKNOWN: usize = 1024 * 1024 * 1024;
+
 /// A rebuilt asset and where its shards came from.
 #[derive(Debug)]
 pub struct Retrieved {
@@ -86,8 +90,12 @@ where
         )));
     }
 
+    let at_most = match map.original_size {
+        0 => LARGEST_UNKNOWN,
+        stated => stated,
+    };
     let data = AssetPipeline::default()?
-        .reconstruct_from_layout(&shards, &map.shard_metadata, key)
+        .reconstruct_from_layout(&shards, &map.shard_metadata, key, at_most)
         .context("reconstruct the asset")?;
     // The id of a private asset is no hash of its content, which would tell others what it is.
     // Its key opens nothing but what its owner sealed with it.

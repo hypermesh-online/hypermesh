@@ -6,6 +6,7 @@
 
 use tracing::{info, warn};
 
+use blockmatrix::assets::bundle::{Bundle, BundledFile};
 use blockmatrix::assets::core::{
     AssetCategory, AssetData, AssetRegistration, BaseSystemType, NetworkScope,
 };
@@ -30,7 +31,7 @@ pub(super) async fn register_default_dashboard(
 
     info!("Registering default system dashboard as blockchain asset...");
 
-    let mut files = std::collections::BTreeMap::new();
+    let mut files = Bundle::default();
 
     let ui_dist_candidates = [
         std::path::PathBuf::from("ui/frontend/dist"),
@@ -44,38 +45,38 @@ pub(super) async fn register_default_dashboard(
     let mut loaded_ui = false;
     for ui_dist in &ui_dist_candidates {
         if ui_dist.join("index.html").exists() {
-            match deploy::collect_dir_files(ui_dist) {
-                Ok(ui_files) if !ui_files.is_empty() => {
+            match deploy::add_folder(&mut files, "private", ui_dist) {
+                Ok(()) => {
                     info!("Loading UI from {}", ui_dist.display());
-                    for (path, content) in &ui_files {
-                        files.insert(format!("private/{path}"), content.clone());
-                    }
                     loaded_ui = true;
                     break;
                 }
-                _ => {}
+                Err(e) => {
+                    warn!("UI in {} not used: {e:#}", ui_dist.display());
+                    files = Bundle::default();
+                }
             }
         }
     }
 
+    use blockmatrix::dashboard::default::{DEFAULT_PRIVATE_HTML, DEFAULT_PUBLIC_HTML};
+    let mut built_in = vec![("public/index.html", DEFAULT_PUBLIC_HTML)];
     if !loaded_ui {
         info!("Built UI not found, using embedded fallback dashboard");
-        files.insert(
-            "private/index.html".to_string(),
-            blockmatrix::dashboard::default::DEFAULT_PRIVATE_HTML
-                .as_bytes()
-                .to_vec(),
-        );
+        built_in.push(("private/index.html", DEFAULT_PRIVATE_HTML));
+    }
+    for (path, html) in built_in {
+        let page = BundledFile {
+            content: html.as_bytes().to_vec(),
+            executable: false,
+        };
+        if let Err(e) = files.add(path.to_string(), page) {
+            warn!("No default dashboard: {e:#}");
+            return;
+        }
     }
 
-    files.insert(
-        "public/index.html".to_string(),
-        blockmatrix::dashboard::default::DEFAULT_PUBLIC_HTML
-            .as_bytes()
-            .to_vec(),
-    );
-
-    let bundle = deploy::bundle_files(&files);
+    let bundle = files.to_bytes();
 
     let manifest_toml = r#"[dashboard]
 name = "default"

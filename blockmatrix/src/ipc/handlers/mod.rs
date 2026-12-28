@@ -25,6 +25,7 @@ pub mod intelligence;
 pub mod message;
 pub mod network;
 pub mod ngauge;
+mod package;
 mod put;
 pub mod shard;
 pub mod share;
@@ -123,6 +124,7 @@ pub fn register_all(handler: &mut RequestHandler, state: Arc<DaemonState>) {
     auth::register(handler, &state);
     catalog::register(handler, &state);
     catalog_types::register(handler, &state);
+    package::register(handler, &state);
     config::register(handler);
 
     // Phase K.2 — install capability enforcement when the daemon was
@@ -326,6 +328,10 @@ pub(crate) mod tests {
             "catalog.search",
             "catalog.publish",
             "catalog.get",
+            "package.publish",
+            "package.install",
+            "package.list",
+            "package.info",
         ] {
             let req = RpcRequest::new(method, serde_json::json!({}));
             let resp = handler.dispatch(req).await;

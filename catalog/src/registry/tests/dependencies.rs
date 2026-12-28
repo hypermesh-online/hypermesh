@@ -29,8 +29,7 @@ fn create_test_state_proof() -> StateProof {
 fn relaxed_policy() -> TrustPolicy {
     TrustPolicy {
         require_state_proof: false,
-        allowed_publishers: Vec::new(),
-        require_certificate: false,
+        ..TrustPolicy::default()
     }
 }
 
@@ -209,11 +208,12 @@ async fn test_resolve_dependencies_cycle() {
     )
     .await;
     // Mutate B's stored definition so B → A (introduce the cycle).
-    // We do this directly on the type_definitions map because the public
+    // We do this directly on the versions map because the public
     // API does not support replacing a registered definition.
     {
-        let mut defs = registry.type_definitions.write().await;
-        let b_def = defs.get_mut("B").expect("B registered");
+        let mut versions = registry.versions.write().await;
+        let b_def = versions.get_mut(&hex::encode(b.as_bytes()));
+        let b_def = b_def.expect("B registered");
         b_def.add_dependency(a);
     }
 

@@ -203,6 +203,10 @@ To let nodes join through this gateway, `gateway.toml` needs `node_socket` (the 
 
 On a service host the node's socket is `/run/hypermesh/ctl.sock`: set `HYPERMESH_SOCK` to it before using the `hypermesh` commands there.
 
+### Files of a node that runs as a service
+
+The files and folders named in `store`, `fetch --output`, `package publish` and `package install` are read and written by the node, not by the program you type into. With `systemd/blockmatrix.service` the node runs as the user `hypermesh`, cannot see `/home` at all, and can write only below `/var/lib/hypermesh/blockmatrix`. Put files for it where it can read them, and let it install below that folder. A node you start yourself with `hypermesh connect` has your own rights.
+
 At minimum, review `gateway.toml` to confirm port bindings and the TrustChain file to set your certificate storage path.
 
 ## Starting Services
@@ -283,4 +287,4 @@ sudo ufw allow from fd00::/8 to any port 8444:9296 proto udp
 - [Joining the Network (Quick Start)](ONBOARDING.md) — join the public mesh in one command
 - [Setting Up a Private HyperMesh Network](PRIVATE_NETWORK.md) — connect multiple devices
 - [Exposing Services via Public Gateway](PUBLIC_ENDPOINTS.md) — make your node publicly accessible
-- [Running a Private Catalog](PRIVATE_CATALOG.md) — distribute packages within your network
+- [Types and Packages in Your Network](PRIVATE_CATALOG.md)
