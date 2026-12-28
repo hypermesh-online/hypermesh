@@ -54,93 +54,6 @@ pub use proxy::{
 };
 pub use status::{AssetState, AssetStatus};
 
-/// Result type for asset operations
-pub type AssetResult<T> = Result<T, AssetError>;
-
-/// Asset management errors
-#[derive(Debug, thiserror::Error)]
-pub enum AssetError {
-    /// Asset not found
-    #[error("Asset not found: {asset_id}")]
-    AssetNotFound { asset_id: String },
-
-    /// State proof validation failed
-    #[error("State proof validation failed: {reason}")]
-    StateProofValidationFailed { reason: String },
-
-    /// Invalid privacy level configuration
-    #[error("Invalid privacy level: {level:?}")]
-    InvalidPrivacyLevel { level: PrivacyMode },
-
-    /// Resource allocation failed
-    #[error("Resource allocation failed: {reason}")]
-    AllocationFailed { reason: String },
-
-    /// Proxy address resolution failed
-    #[error("Proxy address resolution failed: {address:?}")]
-    ProxyResolutionFailed { address: ProxyAddress },
-
-    /// Certificate validation failed
-    #[error("Certificate validation failed: {fingerprint}")]
-    CertificateValidationFailed { fingerprint: String },
-
-    /// Adapter operation failed
-    #[error("Adapter operation failed: {message}")]
-    AdapterError { message: String },
-
-    /// Validation error
-    #[error("Validation error: {message}")]
-    ValidationError { message: String },
-
-    /// Network error
-    #[error("Network error: {message}")]
-    NetworkError { message: String },
-
-    /// Resource unavailable
-    #[error("Resource unavailable: {0}")]
-    ResourceUnavailable(String),
-
-    /// Memory mapping failed
-    #[error("Memory mapping failed at {address}: {reason}")]
-    MemoryMappingFailed { address: String, reason: String },
-
-    /// Memory not mapped
-    #[error("Memory not mapped: {address}")]
-    MemoryNotMapped { address: String },
-
-    /// Permission denied
-    #[error("Permission denied for {operation} on {resource}: {reason}")]
-    PermissionDenied {
-        operation: String,
-        resource: String,
-        reason: String,
-    },
-
-    /// Memory access failed
-    #[error("Memory access failed: {reason}")]
-    MemoryAccessFailed { reason: String },
-
-    /// Operation timeout
-    #[error("Operation timeout: {operation}")]
-    OperationTimeout { operation: String },
-
-    /// Resource not found
-    #[error("Resource not found: {resource}")]
-    NotFound { resource: String },
-
-    /// Serialization error
-    #[error("Serialization error: {message}")]
-    SerializationError { message: String },
-
-    /// Deserialization error
-    #[error("Deserialization error: {message}")]
-    DeserializationError { message: String },
-
-    /// Internal error
-    #[error("Internal error: {0}")]
-    Internal(#[from] anyhow::Error),
-}
-
 // Import Proof of State Four-Proof validation system
 pub use crate::proof_of_state::proof_of_state_integration::{
     ClientCredentials, Proof, SpaceProof, StakeProof, StateProof, TimeProof, WorkProof,
@@ -149,6 +62,9 @@ pub use crate::proof_of_state::proof_of_state_integration::{
 // WorkloadType is a DESCRIPTIVE workload label (lib::types), not a proof field.
 // Re-exported here for asset/orchestration consumers (e.g. WorkloadOptimized).
 pub use hypermesh_lib::WorkloadType;
+
+mod error;
+pub use error::{AssetError, AssetResult};
 
 // All state proof types are now imported from Proof of State integration above
 
@@ -549,36 +465,5 @@ pub struct AssetStatistics {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_state_proof_validation() {
-        // Test Proof of State Four-Proof validation system integration
-        let stake_proof = StakeProof::new("test-holder".to_string(), "test-holder-id".to_string());
-
-        let space_proof = SpaceProof::new("test-node".to_string(), "/test/path".to_string(), 1024);
-
-        // CANONICAL MODEL: PoWork carries the HASH of work done (WHAT).
-        let work_proof = WorkProof::new(
-            "test-worker".to_string(),
-            "test-workload".to_string(),
-            *blake3::hash(b"test-work").as_bytes(),
-        );
-
-        let time_proof = TimeProof::new(Duration::from_secs(10));
-
-        // StateProof::new expects: (stake, time, space, work)
-        let state_proof = StateProof::new(stake_proof, time_proof, space_proof, work_proof);
-
-        // Test basic validation (synchronous)
-        assert!(state_proof.validate());
-    }
-
-    #[tokio::test]
-    async fn test_asset_manager_creation() {
-        let manager = AssetManager::new();
-        let stats = manager.get_asset_statistics().await;
-        assert_eq!(stats.total_assets, 0);
-    }
-}
+#[path = "tests/core.rs"]
+mod tests;
