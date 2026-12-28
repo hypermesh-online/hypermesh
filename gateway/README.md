@@ -35,9 +35,9 @@ HTTP/3 + STOQ gateway for `*.hypermesh.online`, serving as the clearnet entry po
 
 HTTP/3 listens on port 8443. An optional STOQ accept loop (port 8444 by default, left off in `config/gateway.toml`) runs in its own task and currently only logs each connection. `ScopeRouter` and `FederationBridge` are library modules that the binary does not call yet.
 
-## 25 Modules
+## 22 Modules
 
-`config`, `dashboard_server`, `doh`, `domain_router`, `entry`, `error`, `federation`, `gateway_mode`, `health`, `inbound`, `load_balancer`, `middleware`, `onboarding`, `outbound`, `pool`, `proxy`, `rate_limiter`, `remote_proxy`, `router`, `scope_bridge_proxy`, `scope_router`, `sse_ngauge`, `stoq_bridge`, `stoq_listener`, `tls`
+`config`, `dashboard_server`, `domain_router`, `entry`, `error`, `federation`, `gateway_mode`, `health`, `load_balancer`, `middleware`, `onboarding`, `outbound`, `pool`, `proxy`, `rate_limiter`, `remote_proxy`, `router`, `scope_router`, `sse_ngauge`, `stoq_bridge`, `stoq_listener`, `tls`
 
 ## Key Features
 
@@ -53,7 +53,6 @@ The gateway binary currently uses the resilience stack and path routing below an
 
 ### Cross-Scope Routing
 - `ScopeRouter` routes between Device and Network blockchain scopes
-- `ScopeBridgeProxy` tracks cross-scope transfers through Pending -> InProgress -> Completed | Failed
 - `RouteDecision`: Direct | ViaGateway | ViaFederation | Denied
 
 ### Rate Limiting and DDoS Protection

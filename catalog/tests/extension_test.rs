@@ -10,14 +10,12 @@
 use std::path::PathBuf;
 
 use catalog::extension::{
-    AssetLibraryExtension, CatalogExtension, CatalogExtensionConfig, ExtensionCapability,
-    ExtensionCategory, HyperMeshExtension,
+    CatalogExtension, CatalogExtensionConfig, ExtensionCapability, ExtensionCategory,
+    HyperMeshExtension,
 };
 
 use blockmatrix::assets::core::AssetType;
-use blockmatrix::extensions::{
-    ExtensionHealth, ExtensionRequest, ExtensionState, PackageFilter, SearchOptions,
-};
+use blockmatrix::extensions::{ExtensionHealth, ExtensionRequest, ExtensionState};
 
 // ---------------------------------------------------------------------------
 // Helper: test-friendly config with small cache to avoid OOM
@@ -62,8 +60,7 @@ fn test_extension_provided_assets() {
     let extension = CatalogExtension::new(test_config());
 
     let metadata = extension.metadata();
-    // provided_assets has: VirtualMachine, Library, Library(overwritten by Dataset), Container
-    assert!(metadata.provided_assets.contains(&AssetType::Blockchain));
+    assert!(!metadata.provided_assets.contains(&AssetType::Blockchain));
     assert!(metadata.provided_assets.contains(&AssetType::Dns));
     assert!(metadata.provided_assets.contains(&AssetType::Container));
 }
@@ -94,13 +91,12 @@ async fn test_extension_register_assets_returns_handlers() {
 
     let handlers = extension.register_assets().await.unwrap();
     // HashMap deduplicates by key, so Library is overwritten by DatasetHandler
-    // Expected keys: VirtualMachine, Library (DatasetHandler), Container (TemplateHandler)
+    // Expected keys: Dns (DatasetHandler), Container (TemplateHandler)
     assert_eq!(
         handlers.len(),
-        3,
-        "Should have 3 distinct asset type handlers"
+        2,
+        "Should have 2 distinct asset type handlers"
     );
-    assert!(handlers.contains_key(&AssetType::Blockchain));
     assert!(handlers.contains_key(&AssetType::Dns));
     assert!(handlers.contains_key(&AssetType::Container));
 }
@@ -233,57 +229,6 @@ async fn test_extension_request_increments_counter() {
     assert!(
         status_after.total_requests > 0,
         "Total requests should be incremented"
-    );
-}
-
-// ===========================================================================
-// AssetLibraryExtension trait
-// ===========================================================================
-
-#[tokio::test]
-async fn test_extension_list_packages_returns_empty() {
-    let extension = CatalogExtension::new(test_config());
-
-    let filter = PackageFilter {
-        asset_type: None,
-        author: None,
-        license: None,
-        min_rating: None,
-        verified_only: false,
-    };
-    let packages = extension.list_packages(filter).await.unwrap();
-    assert!(
-        packages.is_empty(),
-        "list_packages should return empty for new extension"
-    );
-}
-
-#[tokio::test]
-async fn test_extension_get_package_returns_stub() {
-    let extension = CatalogExtension::new(test_config());
-
-    let package = extension.get_package("test-pkg-id").await.unwrap();
-    assert_eq!(package.id, "test-pkg-id");
-    assert_eq!(package.name, "stub_package");
-}
-
-#[tokio::test]
-async fn test_extension_search_packages_returns_empty() {
-    let extension = CatalogExtension::new(test_config());
-
-    let options = SearchOptions {
-        limit: None,
-        offset: None,
-        sort_by: None,
-        order: None,
-    };
-    let packages = extension
-        .search_packages("anything", options)
-        .await
-        .unwrap();
-    assert!(
-        packages.is_empty(),
-        "search_packages should return empty for new extension"
     );
 }
 

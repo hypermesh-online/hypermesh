@@ -23,9 +23,7 @@ use crate::{
     Catalog,
 };
 
-use super::super::asset_handlers::{
-    DatasetHandler, LibraryHandler, TemplateHandler, VirtualMachineHandler,
-};
+use super::super::asset_handlers::{DatasetHandler, LibraryHandler, TemplateHandler};
 use super::super::config::CatalogExtensionConfig;
 
 /// CatalogExtension - HyperMesh plugin for asset library management
@@ -72,12 +70,7 @@ impl CatalogExtension {
                 ExtensionCapability::VMExecution,
                 ExtensionCapability::FileSystemAccess,
             ]),
-            provided_assets: vec![
-                AssetType::Blockchain,
-                AssetType::Dns,
-                AssetType::Dns,
-                AssetType::Container,
-            ],
+            provided_assets: vec![AssetType::Dns, AssetType::Dns, AssetType::Container],
             certificate_fingerprint: config.certificate_fingerprint.clone(),
             config_schema: Some(serde_json::json!({
                 "type": "object",
@@ -114,10 +107,6 @@ impl CatalogExtension {
         let asset_registry = None;
 
         let mut asset_handlers = HashMap::new();
-        asset_handlers.insert(
-            AssetType::Blockchain,
-            Box::new(VirtualMachineHandler::new()) as Box<dyn AssetExtensionHandler>,
-        );
         asset_handlers.insert(
             AssetType::Dns,
             Box::new(LibraryHandler::new()) as Box<dyn AssetExtensionHandler>,

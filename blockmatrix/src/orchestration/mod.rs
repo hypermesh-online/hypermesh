@@ -20,6 +20,4 @@ pub use hypermesh_integration::{
 
 pub use container::ContainerOrchestrator;
 
-pub use crate::integration::IntegrationManager;
-
 pub use service_mesh::ServiceMesh;

@@ -107,7 +107,7 @@ releasing and deleting unused code each wait for a yes of their own.
 | 1. Save the work | done, `20029686` to `cb81c11c` |
 | 2. Pin dependencies | done, `Cargo.lock` tracked (`6b17aa40`) |
 | 3. Kernel packet filter off by default | done; needs a reviewer other than me |
-| 4. Unused code | reviewed case by case, 144,600 lines; 50,220 to the archive branch, the rest integrated, finished or kept (owner, below) |
+| 4. Unused code | reviewed case by case, 144,600 lines; 42,310 of the 50,220 for the archive have moved, 7,910 follow with the step that reworks the files still using them; the rest is integrated, finished or kept (owner, below) |
 | 7. Failing tests | 20 of 28 resolved; the other 8 wait for an answer from the owner, below |
 | 8. CI honest | done but for the lint gate, which waits for item 4; no run on GitHub yet |
 | 9. Identity gaps | done, with one more found on the way; needs a reviewer other than me |

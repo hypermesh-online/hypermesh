@@ -49,23 +49,8 @@ pub use authz::{
 pub use hypermesh_lib::PrivacyMode;
 pub use privacy::AssetAllocation;
 pub use proxy::{
-    GlobalAddress,
-    NATTranslator,
-    ProxyAddress,
-    ProxyAddressResolver,
-    ProxyCapabilities,
-    ProxyForwarder,
-    ProxyNetworkConfig,
-    ProxyNodeInfo,
-    ProxyRouter,
-    ProxyStatistics,
-    ProxySystemStats,
-    ProxyType,
-    QuantumSecurity,
-    // CRITICAL Remote Proxy/NAT system exports
-    RemoteProxyManager,
-    ShardedDataAccess,
-    TrustChainIntegration,
+    GlobalAddress, NATTranslator, ProxyAddress, ProxyAddressResolver, ProxyCapabilities,
+    ProxyNetworkConfig, ProxyNodeInfo, ProxyStatistics, ProxySystemStats, ProxyType,
 };
 pub use status::{AssetState, AssetStatus};
 

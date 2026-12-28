@@ -13,7 +13,7 @@
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use tracing::{debug, error, info, warn};
+use tracing::{debug, info, warn};
 
 pub mod certificate;
 pub mod falcon;

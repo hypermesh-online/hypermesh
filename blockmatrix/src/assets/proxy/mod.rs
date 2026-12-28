@@ -9,33 +9,19 @@
 //!
 //! This module implements the highest priority missing component from the Caesar Asset Roadmap.
 
-pub mod forwarding;
-pub mod manager;
 pub mod nat_translation;
-pub mod proxy_selector;
 pub mod remote_memory_transport;
-pub mod routing;
 pub mod scope_routing;
-pub mod security;
-pub mod sharding;
-pub mod trust_integration;
 
-pub use forwarding::{ForwardingMode, ForwardingRule, ForwardingRuleType, ProxyForwarder};
-pub use manager::RemoteProxyManager;
 pub use nat_translation::{GlobalAddress, MemoryPermissions, NATTranslator, PrivacyConfig};
-pub use proxy_selector::{ProxyNode, ProxySelector, ProxySelectorConfig, TrustLevel};
 pub use remote_memory_transport::{
     MappedMemoryRegion, MemoryOperationType, OperationResult, RemoteMemoryTransport,
     TransportConfig, TransportMetrics,
 };
-pub use routing::{ProxyRoute, ProxyRouter, RouteTable};
 pub use scope_routing::{
     GatewayNodeInfo, ScopeAwareRoute, ScopeAwareRouter, ScopeRoutingConfig, ScopeRoutingError,
     ScopeRoutingStats,
 };
-pub use security::{FalconSigner, KyberEncryption, QuantumSecurity};
-pub use sharding::{EncryptedShard, ShardManager, ShardedDataAccess};
-pub use trust_integration::{CertificateValidator, TrustChainIntegration};
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;

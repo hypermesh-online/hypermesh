@@ -9,7 +9,7 @@
 //! participating entities (DMV, Dealer, Insurance, Bank, Manufacturer, etc.)
 //! while nodes maintain BlockMatrix indices that they cache, validate, and sign.
 
-pub use super::blockchain::{AssetRecordType, HyperMeshAssetRecord};
+pub use super::asset_record::{AssetRecordType, HyperMeshAssetRecord};
 use crate::assets::core::asset_id::AssetRegistration;
 use crate::proof_of_state::StateProof;
 use hypermesh_lib::PrivacyMode;

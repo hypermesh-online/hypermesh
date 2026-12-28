@@ -15,7 +15,6 @@ use super::super::{
     StateProofRequirementConfig,
 };
 use crate::assets::core::PrivacyMode;
-use crate::assets::proxy::RemoteProxyManager;
 
 /// Main privacy manager configuration
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -133,15 +132,6 @@ pub struct PrivacyManager {
 
     /// Active privacy allocations
     pub(crate) active_allocations: Arc<RwLock<HashMap<String, PrivacyAllocationResult>>>,
-
-    /// Remote proxy manager reference
-    pub(crate) _proxy_manager: Option<Arc<RemoteProxyManager>>,
-
-    /// Privacy enforcement engine
-    pub(crate) enforcer: Arc<super::super::PrivacyEnforcer>,
-
-    /// CAESAR reward calculator
-    pub(crate) reward_calculator: Arc<super::super::CaesarRewardCalculator>,
 
     /// Privacy audit logger
     pub(crate) audit_logger: Arc<RwLock<Vec<PrivacyAuditEntry>>>,

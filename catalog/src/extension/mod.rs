@@ -12,7 +12,7 @@ pub mod asset_handlers;
 pub mod catalog_extension;
 pub mod config;
 
-pub use asset_handlers::{DatasetHandler, LibraryHandler, TemplateHandler, VirtualMachineHandler};
+pub use asset_handlers::{DatasetHandler, LibraryHandler, TemplateHandler};
 pub use catalog_extension::CatalogExtension;
 pub use config::{CatalogExtensionConfig, ExtensionSettings};
 

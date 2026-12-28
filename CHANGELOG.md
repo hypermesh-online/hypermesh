@@ -157,6 +157,9 @@ Earlier:
 
 ### Removed
 
+- 42,310 lines that nothing used, after a file-by-file review, and about 4,500 lines of module files
+  that only held them together; all are kept on the branch
+  `archive/unused-2026-12`, with the tests and examples that covered nothing else (2026-12-27)
 - Exchange of whole blocks between nodes, which would have shown peers the messages, invites and
   names a node recorded for itself (2026-12-27)
 - HTTP listener in the node; IPC handlers bridge to the STOQ API (March)

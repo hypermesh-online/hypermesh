@@ -172,9 +172,6 @@ pub mod persistence;
 /// Asset Pipeline, and Content-Addressed Storage
 pub mod intelligence;
 
-// Integration modules for cross-phase coordination
-pub mod integration;
-
 // Node Bootstrap - Unified TrustChain + BlockMatrix initialization
 /// CRITICAL: Every node starts with its own genesis block and self-signed certificate
 /// TrustChain and BlockMatrix are ONE SYSTEM, not separate components
@@ -233,7 +230,7 @@ pub use assets::core::{
 
 pub use assets::adapters::{
     AdapterRegistry, ContainerAssetAdapter, CpuAssetAdapter, GpuAssetAdapter, MemoryAssetAdapter,
-    NetworkAssetAdapter, StorageAssetAdapter,
+    StorageAssetAdapter,
 };
 
 pub use extensions::UnifiedExtensionManager;
@@ -285,7 +282,6 @@ pub mod transport;
 pub mod extensions;
 pub mod orchestration;
 pub mod platform;
-pub mod security;
 // pub mod http3; // temporarily disabled
 
 // Export container types at root for backwards compatibility
@@ -295,10 +291,6 @@ pub mod error {
     pub use anyhow::{Error, Result};
 }
 
-// Integration types - re-export from integration module
-pub use integration::phase1_foundation::{MatrixFoundation, MatrixFoundationConfig};
-pub use integration::IntegrationError;
-pub type IntegrationResult<T> = Result<T, IntegrationError>;
 // Export config module
 pub mod config {
     pub use super::container::config::ContainerConfig;

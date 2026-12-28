@@ -2,7 +2,7 @@
 
 A sovereign distributed computing platform with post-quantum cryptography, Block-MATRIX topology, and bilateral Proof of State authentication.
 
-**14 workspace crates** (+ UI, desktop and mobile shells) | **1,065 Rust source files** | **336,950 lines of Rust** | **4,780 test functions** (counted, not a pass result; 8 known to fail as of 2026-12-27, PLAN.md) | **212 of 815 tracked features working**
+**14 workspace crates** (+ UI, desktop and mobile shells) | **933 Rust source files** | **290,635 lines of Rust** | **4,386 test functions** (counted, not a pass result; 8 known to fail as of 2026-12-27, PLAN.md) | **212 of 815 tracked features working**
 
 ---
 

@@ -7,11 +7,9 @@
 //! Integrates TrustChain certificate authority with HyperMesh asset system,
 //! providing binary authentication, Byzantine fault detection, and remote proxy management.
 
-pub mod operations;
 pub mod types;
 
 // Re-export all public types for backward compatibility
-pub use operations::*;
 pub use types::*;
 
 #[cfg(test)]
@@ -19,12 +17,6 @@ mod tests {
     use super::*;
     use std::time::SystemTime;
     use uuid::Uuid;
-
-    #[tokio::test]
-    async fn test_trust_validator_creation() {
-        let config = TrustValidatorConfig::default();
-        let _validator = HyperMeshTrustValidator::new(config).await;
-    }
 
     #[test]
     fn test_authenticated_asset_creation() {

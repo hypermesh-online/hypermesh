@@ -12,17 +12,11 @@
 pub mod genesis_proof;
 pub mod network_rules;
 pub mod proof;
-pub mod state_proof_impl;
 pub mod validation;
 pub mod validation_service;
 
 // Re-export all types from TrustChain
 pub use trustchain::proof_of_state::*;
-
-// Re-export our concrete implementation types
-pub use state_proof_impl::{
-    AsyncStateProof, DefaultStateProof, StateProofAdapter, StateProofOpResult, StateProofState,
-};
 
 // BlockMatrix-specific types that extend TrustChain
 use serde::{Deserialize, Serialize};

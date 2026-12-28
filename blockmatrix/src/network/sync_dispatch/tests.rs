@@ -6,22 +6,15 @@
 
 #![cfg(test)]
 
-use std::collections::HashMap;
-use std::net::SocketAddr;
-
 use crate::blockchain::block::Block;
-use crate::blockchain::node_chain::NodeBlockchain;
 use crate::blockchain::sync_manager::{BlockProvider, SyncConfig, SyncManager, SyncMessage};
 use crate::bootstrap::PrivacyMode;
 use crate::matrix::coordinate::MatrixCoordinate;
-use crate::network::reflector_pool::{Reflector, ReflectorConfig, ReflectorPool};
+use crate::network::reflector_pool::{ReflectorConfig, ReflectorPool};
 use crate::network::stoq_integration::MatrixMessage;
 use hypermesh_lib::MatrixPosition;
 
 use super::dispatcher::{DispatchResponse, SyncDispatcher};
-use super::transport_sync_driver::{
-    filter_missing_hashes, resolve_reflector_addr, TransportSyncDriver,
-};
 
 /// A trivial BlockProvider that returns predictable hashes.
 struct FakeBlockProvider {
@@ -667,142 +660,4 @@ fn test_sync_manager_with_block_provider() {
         }
         other => unreachable!("test: expected Response, got {:?}", other),
     }
-}
-
-// ------------------------------------------------------------------
-// TransportSyncDriver helper tests
-// ------------------------------------------------------------------
-
-#[test]
-fn test_resolve_reflector_addr_found() {
-    let mut node_map = HashMap::new();
-    let addr: SocketAddr = "[::1]:9292".parse().expect("test: parse addr");
-    node_map.insert("1,2,3".to_string(), ("node-abc".to_string(), addr));
-
-    let reflector = Reflector {
-        node_id: "node-abc".to_string(),
-        position: zero_position(),
-        last_seen: 0,
-        block_height: 0,
-        health_score: 1.0,
-        privacy_mode: PrivacyMode::PUBLIC,
-    };
-
-    let result = resolve_reflector_addr(&reflector, &node_map);
-    assert!(result.is_ok());
-    assert_eq!(result.expect("test: addr"), addr);
-}
-
-#[test]
-fn test_resolve_reflector_addr_not_found() {
-    let node_map = HashMap::new();
-
-    let reflector = Reflector {
-        node_id: "missing-node".to_string(),
-        position: zero_position(),
-        last_seen: 0,
-        block_height: 0,
-        health_score: 1.0,
-        privacy_mode: PrivacyMode::PUBLIC,
-    };
-
-    let result = resolve_reflector_addr(&reflector, &node_map);
-    assert!(result.is_err());
-}
-
-#[test]
-fn test_block_fetch_request_serialization() {
-    let msg = MatrixMessage::BlockFetchRequest {
-        block_hashes: vec!["abc123".to_string(), "def456".to_string()],
-    };
-    let json = serde_json::to_string(&msg).expect("test: serialize");
-    let parsed: MatrixMessage = serde_json::from_str(&json).expect("test: deserialize");
-    match parsed {
-        MatrixMessage::BlockFetchRequest { block_hashes } => {
-            assert_eq!(block_hashes.len(), 2);
-            assert_eq!(block_hashes[0], "abc123");
-            assert_eq!(block_hashes[1], "def456");
-        }
-        other => unreachable!("test: expected BlockFetchRequest, got {:?}", other),
-    }
-}
-
-#[test]
-fn test_block_fetch_response_serialization() {
-    let coord = MatrixCoordinate::new(0, 0, 0).expect("test: coord");
-    let block = Block::genesis(coord);
-    let block_json = serde_json::to_string(&block).expect("test: serialize block");
-
-    let msg = MatrixMessage::BlockFetchResponse {
-        blocks: vec![block_json.clone()],
-    };
-    let json = serde_json::to_string(&msg).expect("test: serialize");
-    let parsed: MatrixMessage = serde_json::from_str(&json).expect("test: deserialize");
-    match parsed {
-        MatrixMessage::BlockFetchResponse { blocks } => {
-            assert_eq!(blocks.len(), 1);
-            let deserialized: Block =
-                serde_json::from_str(&blocks[0]).expect("test: deserialize block");
-            assert_eq!(deserialized.index, block.index);
-            assert!(deserialized.verify_hash());
-        }
-        other => unreachable!("test: expected BlockFetchResponse, got {:?}", other),
-    }
-}
-
-#[tokio::test]
-async fn test_filter_missing_hashes() {
-    let coord = MatrixCoordinate::new(0, 0, 0).expect("test: coord");
-    let blockchain = NodeBlockchain::new(coord);
-    let chain = blockchain.get_chain().await;
-    let genesis_hash = chain.first().map(|b| b.hash.clone()).unwrap_or_default();
-
-    let hashes = vec![
-        genesis_hash.clone(),
-        "nonexistent_hash_1".to_string(),
-        "nonexistent_hash_2".to_string(),
-    ];
-
-    let missing = filter_missing_hashes(&hashes, &blockchain).await;
-    // Genesis hash exists, the other two do not
-    assert_eq!(missing.len(), 2);
-    assert!(!missing.contains(&genesis_hash));
-    assert!(missing.contains(&"nonexistent_hash_1".to_string()));
-    assert!(missing.contains(&"nonexistent_hash_2".to_string()));
-}
-
-#[tokio::test]
-async fn test_run_sync_round_no_reflectors_returns_empty() {
-    let mut sm = make_sync_manager();
-    sm.join_network("net-1".to_string(), PrivacyMode::PUBLIC, 100)
-        .expect("test: join");
-
-    let mut rp = make_reflector_pool();
-    let coord = MatrixCoordinate::new(0, 0, 0).expect("test: coord");
-    let blockchain = NodeBlockchain::new(coord);
-    let node_map = HashMap::new();
-
-    // Cannot create a real StoqTransport in unit tests without binding,
-    // but with no reflectors the driver never connects.
-    let config = stoq::TransportConfig {
-        port: 0,
-        bind_address: std::net::Ipv6Addr::LOCALHOST,
-        ..stoq::TransportConfig::default()
-    };
-    let transport = match stoq::StoqTransport::new(config).await {
-        Ok(t) => t,
-        Err(_) => return, // Skip if socket binding fails
-    };
-
-    let blocks = TransportSyncDriver::run_sync_round(
-        &mut sm,
-        &mut rp,
-        &blockchain,
-        &transport,
-        &node_map,
-        &coord,
-    )
-    .await;
-
-    assert!(blocks.is_empty(), "No reflectors means no blocks fetched");
 }

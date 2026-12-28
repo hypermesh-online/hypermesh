@@ -8,7 +8,7 @@ STOQ's transport and protocol layers implement a QUIC-based transport system wit
 
 ### Typed Error Hierarchy
 
-STOQ defines a structured error type system (`stoq/src/errors.rs`, `stoq/src/error_utils.rs`) for better debugging and error recovery. The transport and protocol code still returns `anyhow::Result`; nothing outside those two files constructs these types yet:
+STOQ defines a structured error type system (`stoq/src/errors.rs`) for better debugging and error recovery. The transport and protocol code still returns `anyhow::Result`; nothing outside that file constructs these types yet:
 
 ```rust
 StoqError
@@ -34,22 +34,6 @@ TransportError::StreamError {
     operation: String,       // "read" or "write"
     reason: String,          // "stream reset by peer"
 }
-```
-
-**Error Construction Patterns**:
-
-```rust
-use stoq::error_utils::transport;
-
-// Explicit context (the helpers return a StoqError value)
-return Err(transport::connection_failed("[::1]:9292", "timeout after 30s"));
-
-// Builder pattern for complex errors
-return Err(TransportErrorBuilder::new()
-    .remote("[::1]:9292")
-    .stream_id(42)
-    .operation("read")
-    .stream_error("connection reset"));
 ```
 
 ### Protocol Errors (PoS Validation, Frames, Sharding)
@@ -465,15 +449,11 @@ async fn test_token_validation_and_shard_reassembly() {
 
 **DO**:
 ```rust
-// Use builder pattern for complex errors
-TransportErrorBuilder::new()
-    .remote(endpoint.to_string())
-    .stream_id(stream.id())
-    .operation("write")
-    .stream_error("buffer overflow")?;
-
-// Use convenience functions for simple errors
-transport::connection_failed("[::1]:9292", "timeout")?;
+// Say which peer and what happened
+Err(TransportError::ConnectionFailed {
+    remote: "[::1]:9292".to_string(),
+    reason: "timeout".to_string(),
+}.into())
 ```
 
 **DON'T**:

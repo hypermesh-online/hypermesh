@@ -9,7 +9,6 @@
 
 pub mod extensions;
 pub mod ipc_bridge;
-pub mod proof_of_state_api;
 
 use anyhow::Result;
 use std::net::Ipv6Addr;

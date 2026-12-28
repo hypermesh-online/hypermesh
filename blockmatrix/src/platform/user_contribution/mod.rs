@@ -11,17 +11,9 @@
 pub mod distribution_bridge;
 pub mod hardware;
 pub mod notifications;
-pub mod platform;
 pub mod pricing;
-pub mod rewards;
 pub mod session;
 pub mod sharing;
-
-// Re-export main types
-pub use hardware::{
-    CpuInfo, GpuInfo, HardwareConfiguration, MemoryInfo, MemoryModule, NetworkInfo,
-    NetworkInterface, NetworkLocation, StorageInfo, StorageType, VerificationStatus,
-};
 
 pub use sharing::{
     AccessPattern, ComputeType, CpuConstraints, CpuPriority, EmergencyOverride, GpuConstraints,
@@ -47,46 +39,10 @@ pub use session::{
     SessionPerformance, SessionStatus, UsageMetrics, UserId,
 };
 
-pub use rewards::{AuthenticationConfig, PerformanceMultipliers, PlatformMetrics, RewardEngine};
-
-pub use platform::{PlatformConfig, UserContributionPlatform, UserProfile};
-
 #[cfg(test)]
 mod tests {
+    use super::hardware::*;
     use super::*;
-    use crate::assets::core::AssetManager;
-    use std::sync::Arc;
-
-    #[tokio::test]
-    async fn test_platform_creation() {
-        let asset_manager = Arc::new(AssetManager::new());
-        let config = PlatformConfig::default();
-
-        let platform = UserContributionPlatform::new(asset_manager, config).await;
-        assert!(platform.is_ok());
-    }
-
-    #[tokio::test]
-    async fn test_user_registration() {
-        let asset_manager = Arc::new(AssetManager::new());
-        let config = PlatformConfig::default();
-        let platform = UserContributionPlatform::new(asset_manager, config)
-            .await
-            .expect("test: expected success");
-
-        let profile = platform
-            .register_user(
-                "user123".to_string(),
-                "Test User".to_string(),
-                "test@example.com".to_string(),
-            )
-            .await;
-
-        assert!(profile.is_ok());
-        let profile = profile.expect("test: profile operation");
-        assert_eq!(profile.user_id, "user123");
-        assert_eq!(profile.display_name, "Test User");
-    }
 
     #[test]
     fn test_sharing_preferences_creation() {

@@ -29,7 +29,6 @@ pub(crate) mod hypermesh_bridge;
 pub(crate) mod hypermesh_integration;
 pub mod integration;
 pub mod library;
-pub(crate) mod plugin;
 pub mod registry;
 pub mod security;
 pub mod settlement;

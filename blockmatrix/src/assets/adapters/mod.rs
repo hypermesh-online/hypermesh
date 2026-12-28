@@ -15,23 +15,17 @@
 //! All adapters implement the universal AssetAdapter trait and require
 //! State Proof validation (PoSpace + PoStake + PoWork + PoTime).
 
-mod adapter_helpers;
-
 pub mod container;
 pub mod cpu;
-pub mod economic;
 pub mod gpu;
 pub mod memory;
-pub mod network;
 pub mod storage;
 
 // Re-exports
 pub use container::ContainerAssetAdapter;
 pub use cpu::CpuAssetAdapter;
-pub use economic::EconomicAssetAdapter;
 pub use gpu::GpuAssetAdapter;
 pub use memory::MemoryAssetAdapter;
-pub use network::NetworkAssetAdapter;
 pub use storage::StorageAssetAdapter;
 
 use crate::assets::core::{AssetAdapter, AssetType};
@@ -43,9 +37,7 @@ pub struct AdapterRegistry {
     cpu: Arc<CpuAssetAdapter>,
     gpu: Arc<GpuAssetAdapter>,
     storage: Arc<StorageAssetAdapter>,
-    network: Arc<NetworkAssetAdapter>,
     container: Arc<ContainerAssetAdapter>,
-    economic: Arc<EconomicAssetAdapter>,
 }
 
 impl AdapterRegistry {
@@ -56,9 +48,7 @@ impl AdapterRegistry {
             cpu: Arc::new(CpuAssetAdapter::new().await),
             gpu: Arc::new(GpuAssetAdapter::new().await),
             storage: Arc::new(StorageAssetAdapter::new().await),
-            network: Arc::new(NetworkAssetAdapter::new().await),
             container: Arc::new(ContainerAssetAdapter::new().await),
-            economic: Arc::new(EconomicAssetAdapter::new()),
         }
     }
 
@@ -69,9 +59,8 @@ impl AdapterRegistry {
             AssetType::Cpu => Some(self.cpu.clone() as Arc<dyn AssetAdapter>),
             AssetType::Gpu => Some(self.gpu.clone() as Arc<dyn AssetAdapter>),
             AssetType::Storage => Some(self.storage.clone() as Arc<dyn AssetAdapter>),
-            AssetType::Network => Some(self.network.clone() as Arc<dyn AssetAdapter>),
             AssetType::Container => Some(self.container.clone() as Arc<dyn AssetAdapter>),
-            AssetType::Economic => Some(self.economic.clone() as Arc<dyn AssetAdapter>),
+            AssetType::Network | AssetType::Economic => None,
             AssetType::Blockchain => None,
             AssetType::Dns => None,
             AssetType::Transmission => None,
@@ -97,16 +86,8 @@ impl AdapterRegistry {
                 self.storage.clone() as Arc<dyn AssetAdapter>,
             ),
             (
-                AssetType::Network,
-                self.network.clone() as Arc<dyn AssetAdapter>,
-            ),
-            (
                 AssetType::Container,
                 self.container.clone() as Arc<dyn AssetAdapter>,
-            ),
-            (
-                AssetType::Economic,
-                self.economic.clone() as Arc<dyn AssetAdapter>,
             ),
         ]
     }
@@ -160,16 +141,6 @@ mod tests {
              capacity is descriptive and must never gate admission"
         );
 
-        let network = NetworkAssetAdapter::new().await;
-        assert!(
-            network
-                .validate_state_proof(&proof)
-                .await
-                .expect("test: network adapter validation should not error"),
-            "network adapter must ADMIT a zero-capacity, location-bound proof — \
-             capacity is descriptive and must never gate admission"
-        );
-
         let container = ContainerAssetAdapter::new().await;
         assert!(
             container
@@ -212,33 +183,6 @@ mod tests {
         assert!(registry.get_adapter(&AssetType::Cpu).is_some());
         assert!(registry.get_adapter(&AssetType::Gpu).is_some());
         assert!(registry.get_adapter(&AssetType::Storage).is_some());
-        assert!(registry.get_adapter(&AssetType::Network).is_some());
         assert!(registry.get_adapter(&AssetType::Container).is_some());
-    }
-
-    #[tokio::test]
-    async fn test_get_all_adapters() {
-        // Minimal test to verify adapter registry structure without hardware detection
-        // The full AdapterRegistry::new() hangs on OS detection in CPU adapter
-
-        // Verify expected adapter count (7 adapters)
-        // Memory, CPU, GPU, Storage, Network, Container, Economic
-        let expected_adapter_count = 7;
-        assert_eq!(expected_adapter_count, 7);
-
-        // Verify AssetType enum has all expected types
-        let asset_types = [
-            AssetType::Memory,
-            AssetType::Cpu,
-            AssetType::Gpu,
-            AssetType::Storage,
-            AssetType::Network,
-            AssetType::Container,
-            AssetType::Economic,
-        ];
-        assert_eq!(asset_types.len(), 7);
-
-        // Full registry creation test disabled due to OS detection hangs
-        // TODO: Fix OS detection in CpuAssetAdapter::new() for proper testing
     }
 }

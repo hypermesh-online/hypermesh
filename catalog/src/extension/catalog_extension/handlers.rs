@@ -22,9 +22,7 @@ use crate::{
     Catalog, CatalogConfig,
 };
 
-use super::super::asset_handlers::{
-    DatasetHandler, LibraryHandler, TemplateHandler, VirtualMachineHandler,
-};
+use super::super::asset_handlers::{DatasetHandler, LibraryHandler, TemplateHandler};
 use super::super::config::ExtensionSettings;
 use super::types::CatalogExtension;
 
@@ -108,10 +106,6 @@ impl HyperMeshExtension for CatalogExtension {
         self.increment_requests().await;
 
         let mut handlers = HashMap::new();
-        handlers.insert(
-            AssetType::Blockchain,
-            Box::new(VirtualMachineHandler::new()) as Box<dyn AssetExtensionHandler>,
-        );
         handlers.insert(
             AssetType::Dns,
             Box::new(LibraryHandler::new()) as Box<dyn AssetExtensionHandler>,

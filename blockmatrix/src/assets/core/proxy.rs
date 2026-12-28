@@ -434,17 +434,7 @@ pub struct ProxyStatistics {
 }
 
 // CRITICAL Remote Proxy/NAT System modules - import from separate proxy directory
-pub use crate::assets::proxy::{
-    GlobalAddress,
-    NATTranslator,
-    ProxyForwarder,
-    ProxyRouter,
-    ProxySystemStats, // ProxyNetworkConfig already imported above
-    QuantumSecurity,
-    RemoteProxyManager,
-    ShardedDataAccess,
-    TrustChainIntegration,
-};
+pub use crate::assets::proxy::{GlobalAddress, NATTranslator, ProxySystemStats};
 
 #[cfg(test)]
 mod tests {

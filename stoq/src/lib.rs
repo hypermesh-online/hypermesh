@@ -15,7 +15,6 @@
 
 pub mod api;
 pub mod config;
-pub mod error_utils;
 pub mod errors;
 pub mod extensions;
 pub mod protocol;
@@ -51,9 +50,6 @@ pub use api::{ApiError, ApiHandler, ApiRequest, ApiResponse, StoqApiClient, Stoq
 
 // Re-export multi-path QUIC connection management
 pub use transport::multipath::{MultiPathConnection, PathPolicy, PathScheduler};
-
-// Re-export reflector pool transport for Network-scope sync
-pub use transport::reflector::{ReflectorMessage, StoqBlockTransport, SyncProtocol};
 
 // Re-export bilateral handshake protocol (R11)
 pub use protocol::bilateral::{

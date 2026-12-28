@@ -21,7 +21,7 @@ Node Boot
 ## Key Features
 
 - **Block-MATRIX topology** -- 3D coordinate system, tensor math (Vector3D, routing vectors, interpolated hop paths), geospatial GPS conversion and clustering
-- **Universal asset system** -- 6 adapters (CPU, GPU, Memory, Storage, Network, Container) with privacy-aware allocation; only tests construct the adapters, and `PrivacyManager` is never constructed
+- **Universal asset system** -- 5 adapters (CPU, GPU, Memory, Storage, Container) with privacy-aware allocation; only tests construct the adapters, and `PrivacyManager` is never constructed
 - **Asset pipeline** -- Compress (Brotli) -> Encrypt (Kyber-1024 KEM, Private assets only; Public and Anonymous shards are cleartext) -> Shard (Reed-Solomon scaled by size: 4+2 under 1 MB, 10+4 under 100 MB, up to 80+32) -> Distribute (octant placement across connected peers, whose eligibility check currently admits every peer; shards stay local when none are connected)
 - **Instruction-based retrieval** -- a shard map (`ShardMap`), not the file, drives reconstruction; the default 10+4 map is about 3 KB of JSON, above the R6 <1KB target; `fetch` reads shards from disk and falls back to `shard.fetch` over IPC
 - **IPv6 asset addressing** -- `fd48:4d00` prefix encoding matrix coords, content fingerprint, and shard sub-address

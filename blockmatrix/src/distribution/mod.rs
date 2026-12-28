@@ -58,7 +58,6 @@ pub mod matrix_optimizer;
 pub mod migration;
 pub mod pos_validator;
 pub mod rebalancing;
-pub mod redistribution;
 pub mod swarm;
 
 // Re-exports
@@ -67,7 +66,6 @@ pub use matrix_optimizer::{
     calculate_octant_placements, distribute_across_octants, OctantDistribution,
 };
 pub use pos_validator::{get_eligible_nodes, validate_node_eligibility, StorageAccessValidation};
-pub use redistribution::{handle_pos_revocation, redistribute_shards, RedistributionStrategy};
 
 /// Node information for distribution
 #[derive(Debug, Clone, Serialize, Deserialize)]

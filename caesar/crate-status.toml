@@ -17,7 +17,7 @@ items = [
     "Multi-node packet routing — routing logic exists but packets don't actually traverse QUIC connections between nodes",
     "Blockchain-backed acceptance criteria — currently in-memory, should be on Network chain",
     "NGauge capacity metrics integration — feature-gated code exists but no real data pipeline",
-    "Banking interop bridge — velocity-zone scoring and fee adjustment are unit-tested (health scoring, gold price adjustment, stabilization zones), but no banking provider is implemented and nothing outside the module calls it; the module header marks its status as PLANNED",
+    "Banking providers — the provider contract (banking_interop_bridge/types.rs) waits to move into caesar-sdk; the bridge around it, which reported payments as completed without making them, was archived 2026-12-27",
     # Moved here 2026-12-17: reconciled against branch code at 15f1dabc
     "CaesPacket state machine (Minted->InTransit->Delivered->Settling->Settled, plus Hold/Stall/Expire/Refund/Dissolve/Disperse) — unit-tested, but no shipped caller mints or advances a packet",
     "Tier-based demurrage decay (L0 ~5%/hr, L1 ~0.1%/day, L2 ~0.01%/day, L3 ~0.001%/day) — rates and decay math are unit-tested, but no shipped caller creates a packet for them to act on",
@@ -41,8 +41,8 @@ items = [
     "STOQ API handlers (5 handlers over QUIC) — registered and served by the caesar binary; health and effective_rate read live protocol state, but route_packet answers accepted without minting or routing, node_status reports zero settled count and fees, governor_params returns defaults; no test serves them over QUIC",
     "Caesar binary CLI (--bind, --service-name, STOQ API server launcher) — caesar/src/bin/caesar.rs parses the flags and starts the STOQ API server; no test or recorded run starts the binary or the server",
     "Cross-chain bridge trait — ChainBridge with InternalBridge (in-memory balances and lock records) and MockChainBridge, in a module lib.rs marks as legacy; FAILED: test_internal_bridge_lock_release_cycle fails on this branch; no caller outside its own tests; the earlier claim of conservation checks is not in the code",
-    "UI-facing API handlers (wallet, balance, transactions, rewards, staking, exchange_rates, analytics, earnings) — placeholders on the STOQ API: wallet and balance echo the in-transit float, rates echo the configured gold price, rewards and earnings are zero, staking returns zeros and an empty lock-period list (the invented APY figures were removed in 63e74bf8); no persistent wallet",
-    "Remove coin-staking from the UI /staking surface (W2-9) — the handler no longer serves invented APY and lock-period figures (63e74bf8); the endpoint still answers, with zeros, and ui/frontend/components/modules/CaesarModule.tsx:66 still reads total_staked from it",
+    "Wallet, balance and rewards screens — the placeholder handlers of the STOQ API were archived 2026-12-27; Caesar holds nothing, so what a screen can show is payments and price points",
+    "Remove coin-staking from the UI /staking surface (W2-9) — the STOQ endpoint is gone (2026-12-27); the daemon still answers caesar.staking with zeros, and ui/frontend/components/modules/CaesarModule.tsx:66 still reads total_staked",
     # Added 2026-12-17: recorded from branch code at 15f1dabc
     "InternalBridge release-path lock check — FAILED: release_funds rejects a release whose recipient or amount differs from the recorded lock, so test_internal_bridge_lock_release_cycle (lock for alice, release to bob) fails; a release naming an unknown lock is accepted and one lock can be released twice; no caller outside tests",
 ]

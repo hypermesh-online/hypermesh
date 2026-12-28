@@ -5,7 +5,7 @@
 //! Performance benchmarks for TrustChain certificate and state proof operations.
 //!
 //! Benchmarks real FALCON-1024 key generation, signing, verification,
-//! BinaryAuthenticator pass/fail, and StateProof validation latency.
+//! and StateProof validation latency.
 
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
 use std::time::Duration;
@@ -13,7 +13,6 @@ use std::time::Duration;
 use pqcrypto_falcon::falcon1024;
 
 use trustchain::proof_of_state::{StateProof, StateRequirements};
-use trustchain::security::BinaryAuthenticator;
 
 /// Benchmark FALCON-1024 key-pair generation.
 fn bench_falcon_keygen(c: &mut Criterion) {
@@ -52,62 +51,6 @@ fn bench_falcon_verify(c: &mut Criterion) {
                 black_box(&pk),
             );
             let _ = black_box(result);
-        });
-    });
-}
-
-/// Benchmark BinaryAuthenticator pass path (node not revoked).
-fn bench_binary_auth_pass(c: &mut Criterion) {
-    let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
-    let authenticator = BinaryAuthenticator::new();
-
-    c.bench_function("binary_auth_pass", |b| {
-        b.to_async(&rt).iter(|| {
-            let auth = &authenticator;
-            async move {
-                let result = auth
-                    .authenticate(black_box("bench_node_42"))
-                    .await
-                    .expect("auth should succeed");
-                black_box(result);
-            }
-        });
-    });
-}
-
-/// Benchmark BinaryAuthenticator fail path (node revoked, lookup in map).
-fn bench_binary_auth_revoked(c: &mut Criterion) {
-    let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
-    let authenticator = BinaryAuthenticator::new();
-
-    // Pre-populate 1000 revoked nodes so the lookup is non-trivial
-    rt.block_on(async {
-        for i in 0..1000 {
-            let node = format!("revoked_node_{i}");
-            // Use is_revoked just to confirm map access works;
-            // we need to revoke via the available API
-            authenticator
-                .revoke(
-                    &node,
-                    &trustchain::security::ByzantineViolation::InvalidStakeSignature {
-                        stake_holder_id: node.clone(),
-                    },
-                )
-                .await
-                .expect("revoke should succeed");
-        }
-    });
-
-    c.bench_function("binary_auth_revoked_1k", |b| {
-        b.to_async(&rt).iter(|| {
-            let auth = &authenticator;
-            async move {
-                let result = auth
-                    .authenticate(black_box("revoked_node_500"))
-                    .await
-                    .expect("auth should succeed");
-                black_box(result);
-            }
         });
     });
 }
@@ -170,8 +113,6 @@ criterion_group! {
     targets = bench_falcon_keygen,
               bench_falcon_sign,
               bench_falcon_verify,
-              bench_binary_auth_pass,
-              bench_binary_auth_revoked,
               bench_pos_validate_sync,
               bench_pos_validate_with_requirements,
               bench_pos_serde_roundtrip,

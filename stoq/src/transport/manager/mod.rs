@@ -28,7 +28,6 @@ mod construction;
 mod constructors;
 mod kernel_acceleration;
 mod monitoring;
-mod pos;
 mod trait_impl;
 
 #[cfg(test)]

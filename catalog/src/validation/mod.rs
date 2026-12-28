@@ -23,7 +23,6 @@ pub mod results;
 pub mod scanners;
 pub mod traits;
 pub mod validator;
-pub mod validators;
 
 // Re-export main types for convenience
 pub use config::{

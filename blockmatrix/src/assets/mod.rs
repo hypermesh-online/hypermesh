@@ -8,7 +8,7 @@
 //! treating all resources as assets with state proof validation.
 
 pub mod adapters;
-pub mod blockchain;
+pub mod asset_record;
 pub mod core;
 pub mod cross_chain;
 pub mod matrix_blockchain;
@@ -26,14 +26,9 @@ pub use core::{
 
 pub use adapters::{CpuAssetAdapter, GpuAssetAdapter, MemoryAssetAdapter, StorageAssetAdapter};
 
-pub use proxy::{ProxyAddress, ProxyNetworkConfig, RemoteProxyManager};
+pub use proxy::{ProxyAddress, ProxyNetworkConfig};
 
 pub use privacy::{PrivacyManager, ResourceAllocation};
-
-#[cfg(feature = "multi-node")]
-pub use multi_node::{MultiNodeCoordinator, NetworkTopology, NodeCapabilities, NodeInfo};
-
-pub use blockchain::{AssetBlockchainManager, AssetRecordType, HyperMeshAssetRecord};
 
 pub use matrix_blockchain::{
     BlockchainMatrixCoordinate, EntityBlockchain, EntityType, MatrixBlockchainManager,
@@ -43,8 +38,4 @@ pub use pipeline::{
     AssetPipeline, Compressor, Encryptor, PipelineConfig, PipelineStats, ProcessedAsset, Sharder,
 };
 
-pub use storage::{
-    BucketId, BucketMapper, ContentAddress, ContentAddressedStorage, DeduplicationEngine,
-    DeduplicationResult, DeduplicationStats, Hash, HashBucket, PopularityMetrics,
-    ReplicationConfig, ReplicationStrategy, RetrievalInstructions, StorageStats,
-};
+pub use storage::{ContentAddress, Hash, RetrievalInstructions};

@@ -15,7 +15,6 @@ pub mod crypto; // NEW: Post-quantum cryptography (FALCON-1024 + Kyber)
 pub mod ct;
 pub mod deployment; // NEW: Quality gates and deployment validation
 pub mod dns;
-pub mod ephemeral;
 pub mod errors;
 pub mod http3; // NEW: HTTP/3 server infrastructure
 pub mod identity; // FALCON-1024 node identity (implements NodeSigner trait from lib)

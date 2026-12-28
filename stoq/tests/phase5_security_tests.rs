@@ -36,7 +36,6 @@ mod quantum_crypto_tests {
         let server_handle = tokio::spawn(async move {
             let conn = server_clone.accept().await.unwrap();
 
-            assert!(server_clone.falcon_transport().is_some());
             let mut stream = conn.accept_stream().await.unwrap();
             assert_eq!(&stream.receive().await.unwrap()[..], b"hello");
             stream.send(b"FALCON secured").await.unwrap();
@@ -60,17 +59,6 @@ mod quantum_crypto_tests {
         assert_eq!(&data[..], b"FALCON secured");
 
         server_handle.await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_falcon_signature_verification() {
-        let config = TransportConfig {
-            port: 0,
-            ..Default::default()
-        };
-        let transport = StoqTransport::new(config).await.unwrap();
-        let signature = transport.falcon_sign(b"message").unwrap();
-        assert!(signature.is_some(), "FALCON is on by default");
     }
 }
 

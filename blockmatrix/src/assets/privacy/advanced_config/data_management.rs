@@ -10,7 +10,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::time::Duration;
 
-use super::sharing::{AnonymizationPreferences, SharingMinimizationSettings};
 use crate::assets::core::{AssetError, AssetResult};
 
 /// Data minimization settings
@@ -21,12 +20,6 @@ pub struct DataMinimizationSettings {
 
     /// Data retention preferences
     pub retention_preferences: RetentionPreferences,
-
-    /// Data sharing minimization
-    pub sharing_minimization: SharingMinimizationSettings,
-
-    /// Anonymization preferences
-    pub anonymization_preferences: AnonymizationPreferences,
 }
 
 /// Data retention preferences
@@ -437,8 +430,6 @@ pub enum ArchiveRestrictionType {
 impl DataMinimizationSettings {
     pub fn validate(&self) -> AssetResult<()> {
         self.retention_preferences.validate()?;
-        self.sharing_minimization.validate()?;
-        self.anonymization_preferences.validate()?;
         Ok(())
     }
 }
@@ -559,8 +550,6 @@ impl Default for DataMinimizationSettings {
         Self {
             enabled: true,
             retention_preferences: RetentionPreferences::default(),
-            sharing_minimization: SharingMinimizationSettings::default(),
-            anonymization_preferences: AnonymizationPreferences::default(),
         }
     }
 }

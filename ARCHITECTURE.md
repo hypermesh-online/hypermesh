@@ -6,7 +6,7 @@ HyperMesh is a sovereign distributed computing platform. Each node runs as a sys
 
 The workspace holds 14 Rust crates, layered bottom-up across 9 layers. A React dashboard (`ui/`), a Tauri desktop shell (`desktop/`) and a React Native mobile shell (`mobile/`) sit outside the workspace.
 
-**14 workspace members** | **1,065 Rust source files** | **336,950 lines** | **4,780 test functions** (counted in the tree, not a pass result) | **212 of 815 tracked features working** (the `crate-status.toml` files, 2026-12-27)
+**14 workspace members** | **933 Rust source files** | **290,635 lines** | **4,386 test functions** (counted in the tree, not a pass result) | **212 of 815 tracked features working** (the `crate-status.toml` files, 2026-12-27)
 
 ## Design Philosophy
 
@@ -47,7 +47,7 @@ A minimal node runs layers 1-4. Caesar, ngauge, Catalog, and Gateway are optiona
 
 ## Layer 1 -- hypermesh-lib (Foundation)
 
-**Crate**: `lib/` | **8,478 lines** | **207 test functions** | **Status**: alpha, 17 of 41 tracked features working
+**Crate**: `lib/` | **7,869 lines** | **188 test functions** | **Status**: alpha, 17 of 41 tracked features working
 
 The single source of truth for canonical types shared across its 11 dependent crates:
 
@@ -69,7 +69,7 @@ No circular dependencies. All other crates depend on hypermesh-lib.
 
 ### STOQ
 
-**Crate**: `stoq/` | **22,077 lines** | **390 test functions** | **Status**: alpha, 16 of 53 tracked features working
+**Crate**: `stoq/` | **18,649 lines** | **340 test functions** | **Status**: alpha, 16 of 53 tracked features working
 
 STOQ is the OS-level transport protocol. It runs QUIC over IPv6, with optional eBPF/XDP packet classification.
 
@@ -98,7 +98,7 @@ Today only pass and drop occur: no userspace code inserts a socket into `xsk_map
 
 ## Layer 3 -- TrustChain (Trust)
 
-**Crate**: `trustchain/` | **42,838 lines** | **454 test functions** | **Status**: alpha, 17 of 72 tracked features working
+**Crate**: `trustchain/` | **41,712 lines** | **442 test functions** | **Status**: alpha, 17 of 72 tracked features working
 
 Manages decentralized identity through a Certificate Authority. X.509 certificates are signed with ECDSA P-256 through rcgen; FALCON-1024 signs identities, the STOQ handshake and Proof of State.
 
@@ -115,7 +115,7 @@ Manages decentralized identity through a Certificate Authority. X.509 certificat
 
 ## Layer 4 -- BlockMatrix (Matrix)
 
-**Crate**: `blockmatrix/` | **168,303 lines** | **2,305 test functions** | **Status**: alpha, 99 of 221 tracked features working
+**Crate**: `blockmatrix/` | **133,588 lines** | **2,082 test functions** | **Status**: alpha, 99 of 221 tracked features working
 
 The largest crate. Assigns every node a position in a 3D coordinate space (the Block-MATRIX) and manages the entire asset lifecycle.
 
@@ -129,7 +129,7 @@ The largest crate. Assigns every node a position in a 3D coordinate space (the B
 ### Assets (everything in the mesh is an asset)
 
 - Content-addressed shard storage with refcount deduplication (`DedupPolicy`)
-- Built and unit-tested, but constructed only by tests: the 6 asset adapters (CPU, GPU, Memory, Storage, Network, Container), privacy allocation with user controls (`PrivacyManager`), and NAT-like remote proxy addressing (`assets/proxy`)
+- Built and unit-tested, but constructed only by tests: the 5 asset adapters (CPU, GPU, Memory, Storage, Container), privacy allocation with user controls (`PrivacyManager`), and address translation for remote memory (`assets/proxy`)
 
 ### IPv6 Asset Addressing
 
@@ -167,7 +167,7 @@ A segment-oriented streaming pipeline (Zstd, per-segment keys, byte-range reads)
 
 ### Caesar
 
-**Crate**: `caesar/` | **13,823 lines** | **276 test functions** | **Status**: alpha, 3 of 39 tracked features working
+**Crate**: `caesar/` | **10,222 lines** | **234 test functions** | **Status**: alpha, 3 of 39 tracked features working
 
 The EVP (Ephemeral Value Protocol) gold-gram payment protocol. Tracks value through CaesPackets with state machine transitions and conservation invariants. It is to become a financial transmission-only bridge; no persistent circulating coin is authorized (PLAN.md).
 
@@ -211,7 +211,7 @@ Built and unit-tested, but unreachable from a shipped caller:
 
 ## Layer 7 -- Catalog (Registry)
 
-**Crate**: `catalog/` | **35,646 lines** | **383 test functions** | **Status**: alpha, 5 of 36 tracked features working
+**Crate**: `catalog/` | **33,681 lines** | **366 test functions** | **Status**: alpha, 5 of 36 tracked features working
 
 The types that assets are of. Every node carries a Catalog on its own chain: it writes the system types before it registers its hardware, holds values to their type (JSON Schema), and shows the types its user publishes to connected peers (`node/src/types.rs`). Asset packages come on top of that and are not live. Catalog is a **registry and package manager**, not a marketplace and not an execution environment.
 
@@ -231,7 +231,7 @@ The types that assets are of. Every node carries a Catalog on its own chain: it 
 
 ## Layer 8 -- Gateway (Entry Point)
 
-**Crate**: `gateway/` | **10,425 lines** | **276 test functions** | **Status**: alpha, 8 of 45 tracked features working
+**Crate**: `gateway/` | **9,554 lines** | **245 test functions** | **Status**: alpha, 8 of 45 tracked features working
 
 HTTP/3 + STOQ dual-listener for `trust.hypermesh.online`. 4 operational roles:
 

@@ -16,15 +16,11 @@ pub mod metrics;
 pub mod operations;
 pub mod pq_tls;
 pub mod stats;
-pub mod streams;
 
 pub mod multipath;
 
-pub mod reflector;
-
 pub mod ebpf;
 pub mod min_spec;
-pub mod pos_extension_validator;
 
 // Re-exports for backward compatibility
 pub use adaptive::{
@@ -48,10 +44,6 @@ pub use min_spec::{
     ConnectionBudget, TransportMinSpec,
 };
 pub use multipath::{MultiPathConnection, MultiPathMetrics, PathInfo, PathPolicy, PathScheduler};
-pub use pos_extension_validator::StoqPosExtensionValidator;
-pub use reflector::{
-    ReflectorBridge, ReflectorMessage, StoqBlockTransport, SyncProtocol, SyncProtocolConfig,
-};
 pub use stats::{ConnectionPoolStats, PerformanceStats};
 
 #[cfg(test)]

@@ -14,10 +14,8 @@
 mod dispatcher;
 mod reflector_handler;
 mod sync_manager_handler;
-mod transport_sync_driver;
 
 #[cfg(test)]
 mod tests;
 
 pub use dispatcher::{DispatchResponse, SyncDispatcher};
-pub use transport_sync_driver::TransportSyncDriver;

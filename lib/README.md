@@ -11,14 +11,12 @@ Canonical shared types for the HyperMesh ecosystem. Every workspace crate except
 - `AssetId(String)` -- blockchain-registered universal asset identifier
 - `NetworkId([u8; 16])` -- 128-bit network identifier
 - `ContentHash([u8; 32])` -- 256-bit BLAKE3 digest
-- `KeyPairId` -- cryptographic key pair reference (`crypto.rs`)
 - `AssetAddress([u8; 16])` -- IPv6 asset address (`fd48:4d00` prefix, matrix coords, content fingerprint, shard sub-addressing)
 
 ### Enums (`types.rs`)
 - `BlockchainScope` -- binary: `Device` (local-only, always running) | `Network` (synchronized via reflector/swarm)
 - `ProofType` -- `Space` | `Stake` | `Work` | `Time`
 - `PipelineStage` -- asset processing pipeline stages
-- `CryptoAlgorithm` -- `Falcon1024` | `Kyber1024` | `Aes256Gcm` (`crypto.rs`)
 
 ### Privacy (`types.rs`)
 - `PrivacyMode` -- struct with 2 axes: `scope: AccessScope` + `tracked: bool`

@@ -26,7 +26,6 @@ pub mod storage;
 
 // Legacy banking/cross-chain modules (future sprint update)
 pub mod banking_interop_bridge;
-pub mod cross_chain_bridge;
 #[cfg(feature = "ethereum")]
 pub mod crypto_exchange_providers;
 
@@ -36,7 +35,7 @@ pub mod conservation;
 // STOQ API layer
 pub mod api;
 
-// CLI module (library, no framework deps)
+// Command shapes and printed output
 pub mod cli;
 
 // Core EVP sub-systems

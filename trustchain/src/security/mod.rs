@@ -16,7 +16,6 @@ use crate::errors::Result as TrustChainResult;
 use crate::proof_of_state::{FourProofValidator, StateProof, StateProofResult};
 
 pub mod alerts;
-pub mod binary_auth;
 pub mod blockchain_crl;
 pub mod byzantine;
 pub mod cascading_revocation;
@@ -26,7 +25,6 @@ pub mod types;
 
 #[allow(ambiguous_glob_reexports)]
 pub use alerts::*;
-pub use binary_auth::*;
 pub use blockchain_crl::{BlockchainCrl, CrlBlock, CrlBlockEntry, CrlBlockType};
 pub use byzantine::*;
 pub use cascading_revocation::{CascadeResult, CascadeRevocation, CascadingRevocation};

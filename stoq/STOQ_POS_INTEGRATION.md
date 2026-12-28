@@ -18,11 +18,7 @@ This document describes the protocol-level integration of Proof of State (PoS) v
    - Caching layer with configurable TTL
    - Verifies the FALCON-1024 signature locally, or through a `TrustChainClient` when one is set
 
-3. **`StoqTransport` Integration** (`stoq/src/transport/manager/pos.rs`)
-   - PoS validation entry points (`validate_connection_with_pos`, `validate_and_gate_connection`); `connect` and `accept_next` do not call them
-   - Asset hash verification before application layer
-   - Matrix-aware shard addressing
-   - Privacy tier enforcement
+3. **Entry points on `StoqTransport`**: archived 2026-12-27 (branch `archive/unused-2026-12`); nothing called them. Live connections are checked by the bilateral handshake (`stoq/src/protocol/bilateral.rs`)
 
 ## Four Privacy Tiers
 
@@ -62,7 +58,7 @@ This document describes the protocol-level integration of Proof of State (PoS) v
 // Public network requires PoS token
 let pos_token = create_pos_token(); // 4 proofs
 
-let result = transport.validate_connection_with_pos(
+let result = integration.validate_connection(
     "conn_id".to_string(),
     &NetworkType::Public,
     Some(&pos_token), // Required for Public
@@ -83,7 +79,7 @@ let result = transport.validate_connection_with_pos(
 let hash: [u8; 32] = *blake3::hash(asset_data).as_bytes();
 
 // Validate at protocol level
-let is_valid = transport.validate_asset_hash(
+let is_valid = integration.validate_asset_hash(
     "conn_id",
     asset_id,
     &hash,
@@ -117,7 +113,7 @@ let result = pos_integration.enforce_privacy_tier(
 
 ```rust
 // Calculate optimal shard positions
-let positions = transport.calculate_shard_positions(
+let positions = integration.calculate_shard_positions(
     num_shards,
     origin,
     min_distance,
@@ -126,7 +122,7 @@ let positions = transport.calculate_shard_positions(
 
 // Register shard addresses
 for (i, position) in positions.iter().enumerate() {
-    transport.register_shard_address(
+    integration.register_shard_address(
         shard_id,
         position,
         network_id,
@@ -135,7 +131,7 @@ for (i, position) in positions.iter().enumerate() {
 }
 
 // Retrieve for instruction-based distribution
-let addresses = transport.get_shard_addresses(&shard_ids);
+let addresses = integration.get_shard_addresses(&shard_ids);
 ```
 
 **Features**:
@@ -148,10 +144,7 @@ let addresses = transport.get_shard_addresses(&shard_ids);
 ## Integration Points
 
 ### STOQ Transport Layer
-- `stoq/src/transport/manager/pos.rs`: PoS entry points on `StoqTransport`
-- Connection establishment does not call them; the caller must
-- Asset verification at protocol level
-- Shard addressing capabilities
+- `StoqTransport` does not call this module
 
 ### BlockMatrix Network Layer
 - `/blockmatrix/src/proof_of_state/`: Proof of State orchestration (the former `network/trust/` and `network/multi_network.rs` were deleted in `11444640`)
@@ -180,64 +173,7 @@ cd stoq
 cargo test --test pos_integration_test
 ```
 
-### Demo Application
-```bash
-cd stoq
-cargo run --example pos_integration_demo
-```
-
 ## API Reference
-
-### StoqTransport Methods
-
-```rust
-// Validate connection with PoS token
-pub async fn validate_connection_with_pos(
-    &self,
-    connection_id: String,
-    network_type: &NetworkType,
-    pos_token: Option<&PosToken>,
-) -> Result<bool>
-
-// Register shard address for matrix distribution
-pub fn register_shard_address(
-    &self,
-    shard_id: u32,
-    position: MatrixPosition,
-    network_id: String,
-    node_id: Option<String>,
-)
-
-// Get shard addresses for retrieval
-pub fn get_shard_addresses(
-    &self,
-    shard_ids: &[u32]
-) -> Vec<ShardAddress>
-
-// Calculate optimal shard positions
-pub fn calculate_shard_positions(
-    &self,
-    num_shards: usize,
-    origin: MatrixPosition,
-    min_distance: f64,
-    max_distance: f64,
-) -> Vec<MatrixPosition>
-
-// Validate asset hash at protocol level
-pub fn validate_asset_hash(
-    &self,
-    connection_id: &str,
-    asset_id: &[u8],
-    content_hash: &[u8; 32],
-    data: &[u8],
-) -> Result<bool>
-
-// Get integration statistics
-pub fn get_pos_integration_stats(&self) -> IntegrationStats
-
-// Cleanup expired connections and assets
-pub fn cleanup_expired(&self)
-```
 
 ### StoqPosIntegration Methods
 
@@ -284,48 +220,6 @@ pub fn get_stats(&self) -> IntegrationStats
 - **Shard Position Calculation**: O(n) for n shards
 - **Concurrent Connections**: Tested up to 100 simultaneous
 
-## Integration Example
-
-```rust
-use stoq::transport::{StoqTransport, TransportConfig};
-use stoq::transport::certificate_strategy::NetworkType;
-use stoq::protocol::{PosToken, MatrixPosition};
-
-// Initialize transport
-let transport = StoqTransport::new(TransportConfig::default()).await?;
-
-// Connect to Public network with PoS
-let pos_token = create_pos_token(); // All 4 proofs
-transport.validate_connection_with_pos(
-    "conn1".to_string(),
-    &NetworkType::Public,
-    Some(&pos_token),
-).await?;
-
-// Verify asset hash
-let is_valid = transport.validate_asset_hash(
-    "conn1",
-    asset_id,
-    &content_hash,
-    asset_data,
-)?;
-
-// Register shard addresses
-let positions = transport.calculate_shard_positions(
-    10, MatrixPosition::origin(), 10.0, 100.0
-);
-for (i, pos) in positions.iter().enumerate() {
-    transport.register_shard_address(
-        i as u32, *pos, "network1".to_string(), None
-    );
-}
-
-// Get statistics
-let stats = transport.get_pos_integration_stats();
-println!("Total connections: {}", stats.total_connections);
-println!("PoS validations: {}", stats.pos_validations);
-```
-
 ## Security Considerations
 
 1. **PoS Token Expiration**: Tokens have configurable expiration (default: 5 minutes)
@@ -347,12 +241,10 @@ println!("PoS validations: {}", stats.pos_validations);
 ### Created Files
 1. `/stoq/src/protocol/pos_integration.rs` (661 lines) - Integration manager
 2. `/stoq/tests/pos_integration_test.rs` (502 lines) - Comprehensive tests
-3. `/stoq/examples/pos_integration_demo.rs` (380 lines) - Demo application
-4. `/stoq/STOQ_POS_INTEGRATION.md` (this file) - Documentation
+3. `/stoq/STOQ_POS_INTEGRATION.md` (this file) - Documentation
 
 ### Modified Files
 1. `/stoq/src/protocol/mod.rs` - Added exports for integration types
-2. `/stoq/src/transport/manager/pos.rs` - PoS entry points on the transport
 
 ## Compilation & Test Results
 

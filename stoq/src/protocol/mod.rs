@@ -20,7 +20,6 @@ pub mod frame_codec;
 pub mod frames;
 mod handler_ops;
 pub mod handshake;
-pub mod parameters;
 pub mod pos_fast_validator;
 pub mod pos_integration;
 pub mod pos_validator;

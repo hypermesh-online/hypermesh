@@ -31,7 +31,6 @@ pub mod resolver;
 pub mod stoq_transport;
 // DEPRECATED: Legacy modules to be removed after full STOQ migration
 pub mod authoritative_server;
-pub mod dns_over_quic;
 pub mod production_zones;
 
 pub use bootstrap::*;
@@ -42,7 +41,6 @@ pub use resolver::*;
 pub use stoq_transport::*;
 // DEPRECATED: Legacy exports to be removed after full STOQ migration
 pub use authoritative_server::*;
-pub use dns_over_quic::*;
 pub use production_zones::*;
 
 /// TrustChain DNS resolver with STOQ transport (architectural compliance)

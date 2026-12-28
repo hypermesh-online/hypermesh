@@ -25,34 +25,19 @@
 // Sub-modules for integration layer
 #[cfg(feature = "intelligence")]
 pub mod ebpf_feedback;
-pub mod integration;
 pub mod metrics_bridge;
 pub mod ngauge_bridge;
-#[cfg(feature = "intelligence")]
-pub mod ngauge_trust_adapter;
 pub mod performance;
-pub mod types;
 pub mod validation;
 pub mod workflows;
 
 #[cfg(feature = "intelligence")]
 pub use ebpf_feedback::EbpfFeedbackAdapter;
-#[cfg(feature = "intelligence")]
-pub use ngauge_trust_adapter::NGaugeTrustAdapter;
 
-// Re-exports from types module
-pub use types::{AssetHandle, IntelligenceLayerConfig, IntelligenceMetrics};
-
-// Re-exports for external use
-pub use integration::{
-    ComponentIntegration, ComponentStatus, HealthCheck, IntegrationConfig, IntegrationHealth,
-};
 pub use performance::{
     LatencyMetrics, PerformanceMetrics, PerformanceMonitor, PerformanceReport, ThroughputMetrics,
 };
-pub use validation::{
-    ComponentValidation, E2EValidation, IntegrationValidator, ValidationReport, ValidationResult,
-};
+pub use validation::{ComponentValidation, E2EValidation, ValidationReport, ValidationResult};
 pub use workflows::{
     AssetWorkflow, ProcessingWorkflow, RetrievalWorkflow, WorkflowMetrics, WorkflowResult,
 };

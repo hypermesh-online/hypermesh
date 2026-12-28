@@ -130,7 +130,7 @@ scripts/deploy/deploy-all.sh              # One-command deployment
 **Universal Requirements**:
 - Everything in BlockMatrix is an Asset (containers, CPU, GPU, RAM, storage, services)
 - ✅ Universal AssetId system with blockchain registration - IMPLEMENTED
-- ⚡ AssetAdapter trait and the six adapters - built and unit-tested; constructed only by tests (`AdapterRegistry::new` has no daemon caller)
+- ⚡ AssetAdapter trait and the five adapters - built and unit-tested; constructed only by tests (`AdapterRegistry::new` has no daemon caller)
 - ⚡ Remote proxy addressing (NAT-like for memory) - built and unit-tested; nothing outside `assets/` uses `assets::proxy`
 
 **Asset Adapter Pattern** (⚡ built; not on the daemon path):
@@ -147,8 +147,7 @@ pub struct MemoryAssetAdapter;
 // Storage Asset Adapter - Sharding, encryption, PoSp storage commitment
 pub struct StorageAssetAdapter;
 
-// Network & Container Adapters - Resource isolation and orchestration
-pub struct NetworkAssetAdapter;
+// Container Adapter - Resource isolation and orchestration
 pub struct ContainerAssetAdapter;
 ```
 
@@ -186,15 +185,13 @@ pub struct ContainerAssetAdapter;
 **Implementation Status** (all built and unit-tested; nothing outside `blockmatrix/src/assets/` uses `assets::proxy`):
 - ⚡ **NAT-like addressing for memory/resources**
 - ⚡ Global proxy addresses (IPv6-like addressing for BlockMatrix ecosystem)
-- ⚡ Proxy selection gated by PoStake authorization (identity, never a magnitude)
-- ⚡ Federated trust integration with TrustChain certificate hierarchy
-- ⚡ Sharded data access through encrypted/sharded pools
-- ⚡ User-configurable privacy-aware proxy selection and routing
+- ⚡ Routes between scopes through a gateway node
+- Proxy selection, trust integration, sharded access and forwarding were archived 2026-12-27 (branch `archive/unused-2026-12`)
 
 **Key Files**:
 - `/blockmatrix/src/assets/adapters/memory/` - NAT-like memory addressing (`mod.rs`, `types.rs`)
 - `/blockmatrix/src/assets/proxy/nat_translation/` - Address translation logic (`translation.rs`, `types.rs`)
-- `/blockmatrix/src/assets/proxy/routing.rs` - Proxy forwarding and selection
+- `/blockmatrix/src/assets/proxy/scope_routing.rs` - Routes between scopes through a gateway node
 
 ## Blockchain Architecture
 
@@ -569,7 +566,7 @@ Every node carries a Catalog on its own chain (`node/src/types.rs`): it writes t
 - ❌ **HTTP/REST APIs**: REMOVED from the node - node-to-node traffic runs through STOQ; the gateway and `trustchain-http3-server` still serve HTTP/3 for browsers and SDK clients
 - ❌ **Lua VM Integration**: REMOVED - Remote execution on HyperMesh nodes only
 
-**Current Phase**: Alpha development; 212 of 815 tracked features working (2026-12-27), 4,780 Rust test functions in the 14 workspace crates (counted, not a pass result; 8 known to fail as of 2026-12-27, PLAN.md)
+**Current Phase**: Alpha development; 212 of 815 tracked features working (2026-12-27), 4,386 Rust test functions in the 14 workspace crates (counted, not a pass result; 8 known to fail as of 2026-12-27, PLAN.md)
 **Next Milestone**: Harden network sync, cross-network asset transfers, multi-host deployment
 
 **Critical Understanding**:

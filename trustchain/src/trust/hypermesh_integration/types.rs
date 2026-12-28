@@ -305,14 +305,6 @@ pub struct ProxyPerformanceMetrics;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SecurityContext;
 
-/// Node behavior tracking (binary: authenticated or byzantine)
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub(crate) struct NodeBehavior {
-    pub(crate) is_authenticated: bool,
-    pub(crate) is_byzantine: bool,
-    pub(crate) last_seen: SystemTime,
-}
-
 // ---------------------------------------------------------------------------
 // Workload Identity Types (Items 1.6-1.8)
 // ---------------------------------------------------------------------------
@@ -477,34 +469,6 @@ impl IdentityScopeExtension {
             workload_type,
         }
     }
-}
-
-// Supporting type stubs
-pub(crate) struct HyperMeshNetworkClient;
-pub(crate) struct AssetVerificationRecord;
-pub(crate) struct AssetVerificationEngine;
-pub(crate) struct ByzantinePatterns;
-pub(crate) struct DetectionAlgorithms;
-pub(crate) struct AlertSystem;
-pub(crate) struct ProxySelectionStrategy;
-pub(crate) struct ProxyPerformanceMonitor;
-
-/// Byzantine behavior analysis result
-pub(crate) struct ByzantineBehaviorAnalysis {
-    pub(crate) is_byzantine: bool,
-    pub(crate) fault_type: ByzantineFaultType,
-    pub(crate) evidence: Vec<ByzantineEvidence>,
-    pub(crate) confidence: f64,
-    pub(crate) recommended_action: RecommendedAction,
-    pub(crate) alert_level: AlertLevel,
-}
-
-/// Proxy candidate for selection
-pub(crate) struct ProxyCandidate {
-    pub(crate) _node: AuthenticatedNode,
-    pub(crate) _is_authenticated: bool,
-    pub(crate) _performance_metrics: ProxyPerformanceMetrics,
-    pub(crate) _distance_hops: u32,
 }
 
 impl Default for TrustValidatorConfig {

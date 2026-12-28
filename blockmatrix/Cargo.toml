@@ -16,20 +16,12 @@ workspace = true
 name = "blockmatrix"
 path = "src/lib.rs"
 
-[[example]]
-name = "car_purchase"
-path = "examples/car_purchase.rs"
-
 [[bench]]
 name = "basic_benchmark"
 harness = false
 
 [[bench]]
 name = "tensor_bench"
-harness = false
-
-[[bench]]
-name = "phase1_bench"
 harness = false
 
 [[bench]]

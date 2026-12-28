@@ -57,7 +57,6 @@ async fn test_gate2_adapter_registry_complete() {
         AssetType::Gpu,
         AssetType::Memory,
         AssetType::Storage,
-        AssetType::Network,
         AssetType::Container,
     ] {
         assert!(
@@ -66,7 +65,7 @@ async fn test_gate2_adapter_registry_complete() {
         );
     }
 
-    assert!(registry.get_all_adapters().len() >= 6);
+    assert!(registry.get_all_adapters().len() >= 5);
 }
 
 #[test]
@@ -100,7 +99,7 @@ async fn test_gate2_zero_capacity_is_admitted_by_adapters() {
 
     let registry = AdapterRegistry::new().await;
 
-    for asset_type in [AssetType::Storage, AssetType::Network, AssetType::Container] {
+    for asset_type in [AssetType::Storage, AssetType::Container] {
         let adapter = registry
             .get_adapter(&asset_type)
             .expect("test: adapter must exist");

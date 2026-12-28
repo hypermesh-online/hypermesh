@@ -7,10 +7,8 @@
 //! Split into submodules:
 //! - `types`: CatalogExtension struct definition, constructor, internal helpers
 //! - `handlers`: HyperMeshExtension trait implementation and request routing
-//! - `lifecycle`: AssetLibraryExtension trait implementation (package operations)
 
 pub mod handlers;
-pub mod lifecycle;
 pub mod types;
 
 pub use types::CatalogExtension;
@@ -31,7 +29,7 @@ mod tests {
 
         assert_eq!(extension.metadata.id, "catalog");
         assert_eq!(extension.metadata.category, ExtensionCategory::AssetLibrary);
-        assert_eq!(extension.metadata.provided_assets.len(), 4);
+        assert_eq!(extension.metadata.provided_assets.len(), 3);
     }
 
     #[tokio::test]

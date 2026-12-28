@@ -11,7 +11,6 @@
 #![cfg(feature = "future-tests")]
 //! - NATTranslator (NAT-like memory addressing)
 //! - RemoteMemoryTransport (RDMA-style operations)
-//! - ProxyRouter (trust-based routing)
 
 use blockmatrix::assets::core::privacy::privacy_priority;
 use blockmatrix::assets::core::{AssetRegistration, AssetType, PrivacyMode};
@@ -178,67 +177,6 @@ async fn test_gate3_memory_permissions() {
     println!("✓ Read-write permissions: OK");
 
     println!("✓ Memory permissions working correctly");
-}
-
-#[tokio::test]
-async fn test_gate3_proxy_routing() {
-    println!("\n=== Gate 3: Proxy Routing Test ===");
-
-    use blockmatrix::assets::core::{ProxyCapabilities, ProxyNodeInfo};
-    use std::time::SystemTime;
-
-    // Create proxy router
-    let router = ProxyRouter::new().await.unwrap();
-
-    // Add test proxy nodes
-    let node1 = ProxyNodeInfo {
-        node_id: *b"proxy-01",
-        network_address: "192.168.1.100".to_string(),
-        capabilities: ProxyCapabilities {
-            http_proxy: true,
-            socks5_proxy: true,
-            tcp_forwarding: true,
-            vpn_tunnel: false,
-            max_connections: 1000,
-            bandwidth_mbps: 1000,
-            protocols: vec!["HTTP".to_string(), "QUIC".to_string()],
-        },
-        is_authenticated: true,
-        last_heartbeat: SystemTime::now(),
-        certificate_fingerprint: "node1-cert-fingerprint".to_string(),
-    };
-
-    let node2 = ProxyNodeInfo {
-        node_id: *b"proxy-02",
-        network_address: "192.168.1.101".to_string(),
-        capabilities: ProxyCapabilities {
-            http_proxy: true,
-            socks5_proxy: true,
-            tcp_forwarding: true,
-            vpn_tunnel: true,
-            max_connections: 2000,
-            bandwidth_mbps: 2000,
-            protocols: vec!["HTTP".to_string(), "QUIC".to_string(), "STOQ".to_string()],
-        },
-        is_authenticated: true,
-        last_heartbeat: SystemTime::now(),
-        certificate_fingerprint: "node2-cert-fingerprint".to_string(),
-    };
-
-    router.add_proxy_node(&node1).await.unwrap();
-    router.add_proxy_node(&node2).await.unwrap();
-
-    println!("Added proxy nodes:");
-    println!(
-        "  - {:?} (authenticated: {}, bandwidth: {} Mbps)",
-        node1.node_id, node1.is_authenticated, node1.capabilities.bandwidth_mbps
-    );
-    println!(
-        "  - {:?} (authenticated: {}, bandwidth: {} Mbps)",
-        node2.node_id, node2.is_authenticated, node2.capabilities.bandwidth_mbps
-    );
-
-    println!("✓ Proxy routing working correctly");
 }
 
 #[tokio::test]

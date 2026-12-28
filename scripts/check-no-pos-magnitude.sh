@@ -132,10 +132,9 @@ collect_files
 #   hypermesh-ebpf/src/{validation,hypermesh_headers}.rs : difficulty
 #       Assertion messages in guard tests that PROVE difficulty is absent.
 #
-#   stoq/examples/pos_integration_demo.rs : difficulty
 #       Demo output string stating PoWork is a hash, not a difficulty.
 # ---------------------------------------------------------------------------
-EXCEPTIONS_RE='^\./(blockmatrix/src/blockchain/chain\.rs:[0-9]+:.*total_size|hypermesh-ebpf/(programs/hypermesh_xdp\.c|src/(validation|hypermesh_headers)\.rs):[0-9]+:.*difficult|stoq/examples/pos_integration_demo\.rs:[0-9]+:.*difficult)'
+EXCEPTIONS_RE='^\./(blockmatrix/src/blockchain/chain\.rs:[0-9]+:.*total_size|hypermesh-ebpf/(programs/hypermesh_xdp\.c|src/(validation|hypermesh_headers)\.rs):[0-9]+:.*difficult)'
 
 # Match on CODE SHAPE, not prose: blank out string literals and strip comments
 # before testing, so assertion messages and doc comments that NAME a forbidden
