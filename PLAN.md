@@ -382,8 +382,14 @@ release builds and the beta gate. Of the quality gates, compilation, security, p
 documentation pass; coverage was cut off after 15 minutes, and could not have passed, because it looked
 for its figure in the wrong file and took none for 0 %. Repaired and measured here: 57.9 % (38,842 of
 67,096 lines) of the 60 % it asks for. That counts unit and integration tests, not `tests/e2e`, so
-`node` shows 2 % and `hypermesh-sdk` 4 %. Whether the gate's runs should count too, or the threshold
-change, is the owner's decision; until then this one check is red.
+`node` shows 2 % and `hypermesh-sdk` 4 %.
+
+**The gate's lines count too (owner's decision, 2026-12-28):** `tests/e2e/coverage.sh` runs the gate with
+instrumented programs, `scripts/coverage.py` joins its lines with those of the unit and integration
+tests. Which lines can run is still what tarpaulin says, so the gate adds hits and no lines, and the
+threshold stays 60 %. Joined: 64.7 % of 67,096 lines (64.5 % in CI's container), tests alone 58.0 %; `node` 66.5 %, `hypermesh-sdk`
+97 %, `gateway` 76 %, `blockmatrix` 70 %. Lowest now: `catalog` 49 %, `hypermesh-ffi` 49 %, `trustchain`
+56 %, and `desktop`, whose 76 lines nothing runs.
 
 **Open, seen on the way:** `PosTokenValidator` (called by no program) keeps its answer by token id
 only, so a forged token with a known id would pass; to be fixed or removed before it is used.

@@ -77,6 +77,7 @@ that with `--valid-for`, or end it with `hypermesh share revoke`. See
 `tests/e2e/run.sh <hypermesh-binary>` runs these against real daemons on one host, in about 40
 seconds and without root. `tests/e2e/two_host.py <hypermesh-binary> <workdir>` runs them with every
 node on a machine of its own: three throwaway VMs it boots itself (Linux with KVM), or hosts you name.
+`tests/e2e/coverage.sh <report.lcov>` counts the lines the first of them runs.
 
 To do the same from a Rust program, see [Writing Assets with the Rust SDK](docs/guides/SDK.md).
 
