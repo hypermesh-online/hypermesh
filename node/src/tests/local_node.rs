@@ -14,6 +14,8 @@ async fn a_folder_belongs_to_one_node_at_a_time() {
     let refused = take(0).await.err().expect("test: the second has not");
     assert!(refused.to_string().contains("does not answer at"));
     assert!(FolderLock::is_held(folder.path()));
+    let socket = FolderLock::socket(folder.path()).expect("test: it says where it answers");
+    assert_eq!(socket, IpcClient::new().socket_path());
 
     // One that is being stopped is waited for.
     let stopping = async {

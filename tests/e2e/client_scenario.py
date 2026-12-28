@@ -71,7 +71,8 @@ def clients(gate):
     with ThreadPoolExecutor() as pool:
         answers = list(pool.map(lambda command: elsewhere(a, *command), lost))
     for command, (code, said) in zip(lost, answers):
-        check(f"`{command[0]}` that cannot find the node leaves its folder alone", code and "does not answer at" in said, said)
+        known_at = "does not answer at" in said and "set HYPERMESH_SOCK to that" in said and "ctl.sock" in said
+        check(f"`{command[0]}` that cannot find the node leaves its folder alone, and says where it is", code and known_at, said)
     check("a stops on SIGTERM", a.stop())
     check("without it, the domains are the same", a.ask("domain", "list") == known, json.dumps(known))
     a.launch()

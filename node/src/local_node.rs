@@ -8,6 +8,7 @@
 //! time beside the daemon, but ask the daemon.
 
 use std::fs::{File, TryLockError};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -27,6 +28,9 @@ use crate::commands::node_transport::open_shard_store;
 
 /// A node that was told to stop needs a moment to do so.
 const LOCK_WAIT: Duration = Duration::from_secs(5);
+
+/// A node with a long chain on a slow machine needs longer to start.
+const START_WAIT: Duration = Duration::from_secs(60);
 
 pub(crate) struct LocalNode {
     pub(crate) coord: MatrixCoordinate,
@@ -101,13 +105,21 @@ impl LocalNode {
 /// waited for.
 pub(crate) async fn daemon_answers(cli: &Cli) -> Result<bool> {
     let (client, folder) = (IpcClient::new(), data_dir(cli)?);
-    let end = Instant::now() + LOCK_WAIT;
+    let (begin, mut told) = (Instant::now(), false);
     while !client.is_daemon_running().await {
         if !FolderLock::is_held(&folder) {
             return Ok(false);
         }
-        if Instant::now() > end {
+        let here = FolderLock::socket(&folder).as_deref() == Some(client.socket_path());
+        if begin.elapsed() > if here { START_WAIT } else { LOCK_WAIT } {
             return Err(in_use(&folder));
+        }
+        if here && !told && begin.elapsed() > LOCK_WAIT {
+            eprintln!(
+                "The node in {} is starting; waiting for it",
+                folder.display()
+            );
+            told = true;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
@@ -115,11 +127,19 @@ pub(crate) async fn daemon_answers(cli: &Cli) -> Result<bool> {
 }
 
 fn in_use(folder: &Path) -> anyhow::Error {
+    let (client, held) = (IpcClient::new(), FolderLock::socket(folder));
+    let elsewhere = held.filter(|socket| socket != client.socket_path());
+    let advice = match elsewhere {
+        Some(socket) => format!(
+            "Its socket is {}: set HYPERMESH_SOCK to that",
+            socket.display()
+        ),
+        None => "If it is only just starting, try again".to_string(),
+    };
     anyhow!(
-        "a node has {} open, but does not answer at {}. If it is only just starting, try again; if \
-         its socket is elsewhere, set HYPERMESH_SOCK to that",
+        "a node has {} open, but does not answer at {}. {advice}",
         folder.display(),
-        IpcClient::new().socket_path().display()
+        client.socket_path().display()
     )
 }
 
@@ -191,15 +211,26 @@ impl FolderLock {
         matches!(asked, Ok(Err(TryLockError::WouldBlock)))
     }
 
+    /// Where the one who has the node open answers, or will once it has started.
+    fn socket(data_dir: &Path) -> Option<PathBuf> {
+        let path = std::fs::read_to_string(data_dir.join("lock")).ok()?;
+        (!path.is_empty()).then(|| PathBuf::from(path))
+    }
+
     pub(crate) async fn take(data_dir: &Path, wait: Duration) -> Result<Self> {
         let path = data_dir.join("lock");
         let mut options = File::options();
         let file = options.create(true).truncate(false).write(true).open(&path);
-        let file = file.with_context(|| format!("open {}", path.display()))?;
+        let mut file = file.with_context(|| format!("open {}", path.display()))?;
         let end = Instant::now() + wait;
         loop {
             match file.try_lock() {
-                Ok(()) => return Ok(Self(file)),
+                Ok(()) => {
+                    let socket = IpcClient::new().socket_path().display().to_string();
+                    file.set_len(0)?;
+                    file.write_all(socket.as_bytes())?;
+                    return Ok(Self(file));
+                }
                 Err(TryLockError::WouldBlock) if Instant::now() < end => {
                     tokio::time::sleep(Duration::from_millis(100)).await;
                 }
