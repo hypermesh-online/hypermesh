@@ -85,7 +85,7 @@ pub fn try_load_cached_certificate(
     // Use an explicit CryptoProvider so this works even before the
     // process-level default is installed.
     let validation_result = rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()
     .map_err(|e| e.to_string())

@@ -84,6 +84,34 @@ jobs:
       - name: Run doc tests for ${{ matrix.component }}
         run: cargo test -p ${{ matrix.component }} --doc --all-features
 
+  gate:
+    name: Beta Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Real nodes, each in a network namespace of its own. The scenarios need an openssl that speaks
+    # QUIC and ML-KEM and a curl that speaks HTTP/3; ubuntu-latest has neither.
+    container:
+      image: archlinux:latest
+      options: --privileged
+    steps:
+      - name: Install tools
+        run: pacman -Syu --noconfirm --needed base-devel clang curl git iproute2 lld openssl python rust
+
+      - uses: actions/checkout@v4
+
+      - name: Build the programs
+        run: cargo build --locked -p hypermesh-node -p gateway -p trustchain -p hypermesh-sdk --bins --examples
+
+      - name: Run every scenario in both privacy modes
+        run: tests/e2e/run.sh target/debug/hypermesh gate-logs
+
+      - name: Keep the logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-logs
+          path: gate-logs
+
   security:
     name: Security Audit
     runs-on: ubuntu-latest
@@ -97,13 +125,12 @@ jobs:
         run: cargo install cargo-audit
 
       - name: Run security audit
-        continue-on-error: true
-        run: cargo audit --ignore RUSTSEC-2024-0421 --ignore RUSTSEC-2025-0009
+        run: cargo audit  # What it passes over, and why: .cargo/audit.toml
 
   build:
     name: Build Components
     runs-on: ubuntu-latest
-    needs: [lint, test]
+    needs: [lint, test, gate]
     strategy:
       matrix:
         component:

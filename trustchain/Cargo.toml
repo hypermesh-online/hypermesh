@@ -7,6 +7,7 @@ description = "TrustChain - Certificate Authority with Certificate Transparency 
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/web3-ecosystem/trustchain"
 keywords = ["ca", "certificate", "transparency", "dns", "proof-of-state"]
+publish = false
 
 [lints]
 workspace = true
@@ -43,7 +44,7 @@ falcon-rust = "0.1"  # Alternative FALCON implementation
 serde_arrays = "0.1"  # For serializing fixed-size arrays
 
 # HTTP client (for bootstrap testing only)
-reqwest = { version = "0.11", default-features = false, features = ["rustls-tls", "json"], optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"], optional = true }
 
 # Compression
 flate2 = { workspace = true }
@@ -54,12 +55,9 @@ flate2 = { workspace = true }
 # tower-http = ... # REMOVED: STOQ-only transport
 # hyper = ... # REMOVED: STOQ-only transport
 
-# DNS (trust-dns only — hickory is the same project renamed, removed duplicate)
-trust-dns-client = { workspace = true }
-trust-dns-proto = { workspace = true }
-# trust-dns-server = ... # REMOVED: zero usage in codebase
-# hickory-client = ... # REMOVED: hickory IS trust-dns renamed, duplicate deps
-# hickory-proto = ... # REMOVED: hickory IS trust-dns renamed, duplicate deps
+# DNS
+hickory-net = { workspace = true }
+hickory-proto = { workspace = true }
 
 # Data structures and serialization
 serde = { workspace = true }

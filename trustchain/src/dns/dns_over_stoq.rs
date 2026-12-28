@@ -360,7 +360,7 @@ impl DnsOverStoq {
         Ok(DnsRecord {
             name: record.name,
             record_type: self.u16_to_record_type(record.record_type),
-            class: trust_dns_proto::rr::DNSClass::IN, // Assume IN class
+            class: hickory_proto::rr::DNSClass::IN, // Assume IN class
             ttl: record.ttl,
             data,
         })
@@ -463,43 +463,43 @@ impl DnsOverStoq {
     }
 
     /// Convert record type enum to u16
-    fn record_type_to_u16(&self, record_type: trust_dns_proto::rr::RecordType) -> u16 {
+    fn record_type_to_u16(&self, record_type: hickory_proto::rr::RecordType) -> u16 {
         match record_type {
-            trust_dns_proto::rr::RecordType::A => 1,
-            trust_dns_proto::rr::RecordType::AAAA => 28,
-            trust_dns_proto::rr::RecordType::CNAME => 5,
-            trust_dns_proto::rr::RecordType::MX => 15,
-            trust_dns_proto::rr::RecordType::TXT => 16,
-            trust_dns_proto::rr::RecordType::NS => 2,
-            trust_dns_proto::rr::RecordType::SOA => 6,
+            hickory_proto::rr::RecordType::A => 1,
+            hickory_proto::rr::RecordType::AAAA => 28,
+            hickory_proto::rr::RecordType::CNAME => 5,
+            hickory_proto::rr::RecordType::MX => 15,
+            hickory_proto::rr::RecordType::TXT => 16,
+            hickory_proto::rr::RecordType::NS => 2,
+            hickory_proto::rr::RecordType::SOA => 6,
             _ => 1, // Default to A record
         }
     }
 
     /// Convert u16 to record type enum
-    fn u16_to_record_type(&self, type_num: u16) -> trust_dns_proto::rr::RecordType {
+    fn u16_to_record_type(&self, type_num: u16) -> hickory_proto::rr::RecordType {
         match type_num {
-            1 => trust_dns_proto::rr::RecordType::A,
-            28 => trust_dns_proto::rr::RecordType::AAAA,
-            5 => trust_dns_proto::rr::RecordType::CNAME,
-            15 => trust_dns_proto::rr::RecordType::MX,
-            16 => trust_dns_proto::rr::RecordType::TXT,
-            2 => trust_dns_proto::rr::RecordType::NS,
-            6 => trust_dns_proto::rr::RecordType::SOA,
-            _ => trust_dns_proto::rr::RecordType::A, // Default
+            1 => hickory_proto::rr::RecordType::A,
+            28 => hickory_proto::rr::RecordType::AAAA,
+            5 => hickory_proto::rr::RecordType::CNAME,
+            15 => hickory_proto::rr::RecordType::MX,
+            16 => hickory_proto::rr::RecordType::TXT,
+            2 => hickory_proto::rr::RecordType::NS,
+            6 => hickory_proto::rr::RecordType::SOA,
+            _ => hickory_proto::rr::RecordType::A, // Default
         }
     }
 
     /// Convert response code
-    fn convert_response_code(&self, code: u16) -> trust_dns_proto::op::ResponseCode {
+    fn convert_response_code(&self, code: u16) -> hickory_proto::op::ResponseCode {
         match code {
-            0 => trust_dns_proto::op::ResponseCode::NoError,
-            1 => trust_dns_proto::op::ResponseCode::FormErr,
-            2 => trust_dns_proto::op::ResponseCode::ServFail,
-            3 => trust_dns_proto::op::ResponseCode::NXDomain,
-            4 => trust_dns_proto::op::ResponseCode::NotImp,
-            5 => trust_dns_proto::op::ResponseCode::Refused,
-            _ => trust_dns_proto::op::ResponseCode::ServFail,
+            0 => hickory_proto::op::ResponseCode::NoError,
+            1 => hickory_proto::op::ResponseCode::FormErr,
+            2 => hickory_proto::op::ResponseCode::ServFail,
+            3 => hickory_proto::op::ResponseCode::NXDomain,
+            4 => hickory_proto::op::ResponseCode::NotImp,
+            5 => hickory_proto::op::ResponseCode::Refused,
+            _ => hickory_proto::op::ResponseCode::ServFail,
         }
     }
 
@@ -534,7 +534,7 @@ impl DnsOverStoq {
     /// Cache DNS response
     async fn cache_response(&self, cache_key: &str, response: &DnsResponse) {
         // Only cache successful responses
-        if response.response_code == trust_dns_proto::op::ResponseCode::NoError {
+        if response.response_code == hickory_proto::op::ResponseCode::NoError {
             let cache_entry = CachedDnsResponse {
                 response: response.clone(),
                 cached_at: SystemTime::now(),

@@ -13,9 +13,11 @@ use std::time::SystemTime;
 use tokio::sync::{Mutex, RwLock};
 use tracing::{debug, warn};
 
-use trust_dns_client::client::{AsyncClient, ClientHandle};
-use trust_dns_proto::op::Message;
-use trust_dns_proto::rr::{Name, RData, Record};
+use hickory_net::client::{Client, ClientHandle};
+use hickory_net::runtime::TokioRuntimeProvider;
+use hickory_net::udp::UdpClientStream;
+use hickory_proto::op::Message;
+use hickory_proto::rr::{Name, RData, Record};
 
 use super::{DnsQuery, DnsRecord, DnsRecordData, DnsResponse};
 use crate::errors::{DnsError, Result as TrustChainResult};
@@ -29,7 +31,7 @@ pub struct TrustChainResolver {
     /// Resolver statistics
     stats: Arc<RwLock<ResolverStats>>,
     /// Client pool
-    client_pool: Arc<Mutex<Vec<AsyncClient>>>,
+    client_pool: Arc<Mutex<Vec<Client<TokioRuntimeProvider>>>>,
 }
 
 /// Resolver statistics
@@ -150,11 +152,11 @@ impl TrustChainResolver {
         Ok(())
     }
 
-    async fn create_client(&self, resolver_addr: Ipv6Addr) -> TrustChainResult<AsyncClient> {
+    async fn create_client(
+        &self,
+        resolver_addr: Ipv6Addr,
+    ) -> TrustChainResult<Client<TokioRuntimeProvider>> {
         // DNS client creation using tokio UDP
-        use trust_dns_client::client::AsyncClient;
-        use trust_dns_client::udp::UdpClientStream;
-
         let socket_addr = std::net::SocketAddr::V6(std::net::SocketAddrV6::new(
             resolver_addr,
             53, // Standard DNS port
@@ -163,14 +165,10 @@ impl TrustChainResolver {
         ));
 
         // Create UDP client stream (connects to resolver)
-        let stream = UdpClientStream::<tokio::net::UdpSocket>::new(socket_addr);
+        let stream = UdpClientStream::builder(socket_addr, TokioRuntimeProvider::new()).build();
 
         // Create async client
-        let (client, bg) = AsyncClient::connect(stream).await.map_err(|e| {
-            crate::errors::TrustChainError::Internal {
-                message: format!("Failed to create DNS client: {e}"),
-            }
-        })?;
+        let (client, bg) = Client::from_sender(stream);
 
         // Spawn background task for client
         tokio::spawn(bg);
@@ -215,21 +213,21 @@ impl TrustChainResolver {
         let mut additionals = Vec::new();
 
         // Convert answers
-        for record in response.answers() {
+        for record in &response.answers {
             if let Some(dns_record) = self.convert_record(record) {
                 answers.push(dns_record);
             }
         }
 
         // Convert authorities
-        for record in response.name_servers() {
+        for record in &response.authorities {
             if let Some(dns_record) = self.convert_record(record) {
                 authorities.push(dns_record);
             }
         }
 
         // Convert additionals
-        for record in response.additionals() {
+        for record in &response.additionals {
             if let Some(dns_record) = self.convert_record(record) {
                 additionals.push(dns_record);
             }
@@ -240,7 +238,7 @@ impl TrustChainResolver {
 
         Ok(DnsResponse {
             id: query.id,
-            response_code: response.response_code(),
+            response_code: response.metadata.response_code,
             answers,
             authorities,
             additionals,
@@ -250,16 +248,16 @@ impl TrustChainResolver {
     }
 
     fn convert_record(&self, record: &Record) -> Option<DnsRecord> {
-        let data = match record.data()? {
+        let data = match &record.data {
             RData::A(addr) => DnsRecordData::A((*addr).into()),
             RData::AAAA(addr) => DnsRecordData::AAAA((*addr).into()),
             RData::CNAME(name) => DnsRecordData::CNAME(name.to_string()),
             RData::MX(mx) => DnsRecordData::MX {
-                priority: mx.preference(),
-                exchange: mx.exchange().to_string(),
+                priority: mx.preference,
+                exchange: mx.exchange.to_string(),
             },
             RData::TXT(txt) => DnsRecordData::TXT(
-                txt.txt_data()
+                txt.txt_data
                     .iter()
                     .map(|bytes| String::from_utf8_lossy(bytes).to_string())
                     .collect::<Vec<_>>()
@@ -267,22 +265,22 @@ impl TrustChainResolver {
             ),
             RData::NS(ns) => DnsRecordData::NS(ns.to_string()),
             RData::SOA(soa) => DnsRecordData::SOA {
-                mname: soa.mname().to_string(),
-                rname: soa.rname().to_string(),
-                serial: soa.serial(),
-                refresh: soa.refresh(),
-                retry: soa.retry(),
-                expire: soa.expire(),
-                minimum: soa.minimum(),
+                mname: soa.mname.to_string(),
+                rname: soa.rname.to_string(),
+                serial: soa.serial,
+                refresh: soa.refresh,
+                retry: soa.retry,
+                expire: soa.expire,
+                minimum: soa.minimum,
             },
             _ => return None, // Unsupported record type
         };
 
         Some(DnsRecord {
-            name: record.name().to_string(),
+            name: record.name.to_string(),
             record_type: record.record_type(),
-            class: record.dns_class(),
-            ttl: record.ttl(),
+            class: record.dns_class,
+            ttl: record.ttl,
             data,
         })
     }
@@ -319,8 +317,8 @@ impl TrustChainResolver {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hickory_proto::rr::RecordType;
     use std::net::Ipv6Addr;
-    use trust_dns_proto::rr::RecordType;
 
     #[allow(dead_code)]
     fn create_test_query() -> DnsQuery {
@@ -328,7 +326,7 @@ mod tests {
             id: 1234,
             name: "example.com".to_string(),
             record_type: RecordType::AAAA,
-            class: trust_dns_proto::rr::DNSClass::IN,
+            class: hickory_proto::rr::DNSClass::IN,
             client_addr: Ipv6Addr::LOCALHOST,
             timestamp: SystemTime::now(),
         }
@@ -424,7 +422,7 @@ mod tests {
 
         let name = Name::from_utf8("test.example.com").expect("Failed to parse domain name");
         let ipv6_addr = Ipv6Addr::LOCALHOST;
-        use trust_dns_proto::rr::rdata::AAAA;
+        use hickory_proto::rr::rdata::AAAA;
         let trust_dns_record = Record::from_rdata(name, 300, RData::AAAA(AAAA::from(ipv6_addr)));
 
         let dns_record = resolver
@@ -454,7 +452,7 @@ mod tests {
 
         let name = Name::from_utf8("alias.example.com").expect("Failed to parse alias domain");
         let target = Name::from_utf8("target.example.com").expect("Failed to parse target domain");
-        use trust_dns_proto::rr::rdata::CNAME;
+        use hickory_proto::rr::rdata::CNAME;
         let trust_dns_record = Record::from_rdata(name, 300, RData::CNAME(CNAME(target)));
 
         let dns_record = resolver
@@ -483,7 +481,7 @@ mod tests {
         let name = Name::from_utf8("example.com").expect("Failed to parse domain name");
         let exchange =
             Name::from_utf8("mail.example.com").expect("Failed to parse mail exchange domain");
-        let mx_data = trust_dns_proto::rr::rdata::MX::new(10, exchange);
+        let mx_data = hickory_proto::rr::rdata::MX::new(10, exchange);
         let trust_dns_record = Record::from_rdata(name, 300, RData::MX(mx_data));
 
         let dns_record = resolver

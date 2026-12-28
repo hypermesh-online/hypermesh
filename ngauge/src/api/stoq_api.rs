@@ -686,7 +686,9 @@ impl NGaugeStoqApi {
         let key_der = rustls::pki_types::PrivateKeyDer::try_from(cert.key_pair.serialize_der())
             .map_err(|e| anyhow!("Failed to serialize private key: {e}"))?;
 
-        let mut server_config = rustls::ServerConfig::builder()
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let mut server_config = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()?
             .with_no_client_auth()
             .with_single_cert(vec![cert_der], key_der)
             .map_err(|e| anyhow!("TLS config error: {e}"))?;

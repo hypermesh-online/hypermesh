@@ -13,7 +13,7 @@ use stoq::transport::{Connection, Endpoint, StoqTransport, TransportConfig};
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_real_throughput() {
     // Initialize crypto provider
-    if rustls::crypto::ring::default_provider()
+    if rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .is_err()
     {
@@ -208,7 +208,7 @@ async fn handle_connection(conn: std::sync::Arc<Connection>) {
 #[tokio::test]
 async fn test_adaptive_tier_detection() {
     // Initialize crypto provider
-    if rustls::crypto::ring::default_provider()
+    if rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .is_err()
     {

@@ -109,7 +109,7 @@ impl EndpointTestClient {
 
     async fn new_with_port(port: u16) -> Result<Option<Self>> {
         // Initialize rustls crypto provider
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
         // Server address (defaults to BlockMatrix backend at 8446, gateway would be 8443)
         let gateway_addr = SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), port);

@@ -15,7 +15,7 @@ static TEST_INIT: Once = Once::new();
 pub fn init_test_crypto() {
     TEST_INIT.call_once(|| {
         // Install crypto provider for tests
-        if let Err(e) = rustls::crypto::ring::default_provider().install_default() {
+        if let Err(e) = rustls::crypto::aws_lc_rs::default_provider().install_default() {
             // Provider might already be installed, which is fine
             eprintln!("Test crypto provider initialization: {e:?}");
         }

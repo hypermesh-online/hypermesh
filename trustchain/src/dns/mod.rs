@@ -16,8 +16,8 @@ use tokio::sync::Mutex;
 use tracing::{debug, error, info, warn};
 
 // ARCHITECTURAL ENFORCEMENT: Use STOQ transport instead of direct QUIC
-use trust_dns_proto::op::ResponseCode;
-use trust_dns_proto::rr::{DNSClass, Name, RData, Record, RecordType};
+use hickory_proto::op::ResponseCode;
+use hickory_proto::rr::{DNSClass, Name, RData, Record, RecordType};
 
 use crate::config::DnsConfig;
 use crate::errors::{DnsError, Result as TrustChainResult};
@@ -124,8 +124,8 @@ pub struct DnsRecord {
 
 // Custom serde implementations for DNS types
 mod record_type_serde {
+    use hickory_proto::rr::RecordType;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
-    use trust_dns_proto::rr::RecordType;
 
     pub fn serialize<S>(record_type: &RecordType, serializer: S) -> Result<S::Ok, S::Error>
     where
@@ -153,8 +153,8 @@ mod record_type_serde {
 }
 
 mod dns_class_serde {
+    use hickory_proto::rr::DNSClass;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
-    use trust_dns_proto::rr::DNSClass;
 
     pub fn serialize<S>(dns_class: &DNSClass, serializer: S) -> Result<S::Ok, S::Error>
     where
@@ -178,8 +178,8 @@ mod dns_class_serde {
 }
 
 mod response_code_serde {
+    use hickory_proto::op::ResponseCode;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
-    use trust_dns_proto::op::ResponseCode;
 
     pub fn serialize<S>(response_code: &ResponseCode, serializer: S) -> Result<S::Ok, S::Error>
     where
@@ -495,20 +495,18 @@ impl DnsResolver {
     fn _dns_record_to_trust_dns(&self, record: &DnsRecord) -> AnyhowResult<Record> {
         let name = Name::from_utf8(&record.name)?;
         let rdata = match &record.data {
-            DnsRecordData::A(addr) => RData::A(trust_dns_proto::rr::rdata::A(*addr)),
-            DnsRecordData::AAAA(addr) => RData::AAAA(trust_dns_proto::rr::rdata::AAAA(*addr)),
+            DnsRecordData::A(addr) => RData::A(hickory_proto::rr::rdata::A(*addr)),
+            DnsRecordData::AAAA(addr) => RData::AAAA(hickory_proto::rr::rdata::AAAA(*addr)),
             DnsRecordData::CNAME(name) => {
-                RData::CNAME(trust_dns_proto::rr::rdata::CNAME(Name::from_utf8(name)?))
+                RData::CNAME(hickory_proto::rr::rdata::CNAME(Name::from_utf8(name)?))
             }
             DnsRecordData::MX { priority, exchange } => RData::MX(
-                trust_dns_proto::rr::rdata::MX::new(*priority, Name::from_utf8(exchange)?),
+                hickory_proto::rr::rdata::MX::new(*priority, Name::from_utf8(exchange)?),
             ),
             DnsRecordData::TXT(text) => {
-                RData::TXT(trust_dns_proto::rr::rdata::TXT::new(vec![text.clone()]))
+                RData::TXT(hickory_proto::rr::rdata::TXT::new(vec![text.clone()]))
             }
-            DnsRecordData::NS(ns) => {
-                RData::NS(trust_dns_proto::rr::rdata::NS(Name::from_utf8(ns)?))
-            }
+            DnsRecordData::NS(ns) => RData::NS(hickory_proto::rr::rdata::NS(Name::from_utf8(ns)?)),
             DnsRecordData::SOA {
                 mname,
                 rname,
@@ -517,7 +515,7 @@ impl DnsResolver {
                 retry,
                 expire,
                 minimum,
-            } => RData::SOA(trust_dns_proto::rr::rdata::SOA::new(
+            } => RData::SOA(hickory_proto::rr::rdata::SOA::new(
                 Name::from_utf8(mname)?,
                 Name::from_utf8(rname)?,
                 *serial,
@@ -673,6 +671,6 @@ mod tests {
             ._dns_record_to_trust_dns(&dns_record)
             .expect("Failed to convert DNS record to trust-dns format");
         assert_eq!(trust_dns_record.record_type(), RecordType::AAAA);
-        assert_eq!(trust_dns_record.ttl(), 300);
+        assert_eq!(trust_dns_record.ttl, 300);
     }
 }

@@ -50,7 +50,9 @@ async fn only_the_hybrid_exchange_connects() {
         .retain(|group| group.name() != NamedGroup::X25519MLKEM768);
     assert!(!classical.kx_groups.is_empty());
     assert!(!dial(&node, classical).await);
-    assert!(!dial(&node, rustls::crypto::ring::default_provider()).await);
+    #[allow(deprecated)] // A client that has never heard of the exchange.
+    let old = rustls::crypto::ring::default_provider();
+    assert!(!dial(&node, old).await);
     assert!(dial(&node, hybrid).await);
 }
 

@@ -3,6 +3,7 @@ name = "hypermesh-lib"
 version.workspace = true
 edition = "2021"
 description = "HyperMesh shared types and traits"
+publish = false
 
 [lints]
 workspace = true

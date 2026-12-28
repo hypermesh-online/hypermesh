@@ -19,7 +19,7 @@ async fn main() -> Result<()> {
         .init();
 
     // Initialize crypto provider
-    rustls::crypto::ring::default_provider()
+    rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .map_err(|_| anyhow::anyhow!("Failed to install crypto provider"))?;
 

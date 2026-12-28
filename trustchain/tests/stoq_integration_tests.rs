@@ -80,7 +80,7 @@ async fn test_dns_over_stoq() {
             let resolver = resolver.unwrap();
 
             // Test DNS query
-            use trust_dns_proto::rr::{DNSClass, RecordType};
+            use hickory_proto::rr::{DNSClass, RecordType};
             use trustchain::dns::DnsQuery;
 
             let query = DnsQuery {

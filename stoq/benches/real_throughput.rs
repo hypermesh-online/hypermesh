@@ -19,7 +19,7 @@ use tokio::sync::Semaphore;
 
 /// Initialize crypto provider for Rustls
 fn init_crypto() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 }
 
 /// Real-world throughput measurement with actual network operations

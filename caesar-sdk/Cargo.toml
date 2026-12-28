@@ -5,6 +5,7 @@ edition = "2021"
 authors = ["Hypermesh Foundation"]
 description = "Caesar Universal Payment Interface SDK — adapter traits for external payment rail integration"
 license = "BSL-1.1"
+publish = false
 
 [dependencies]
 hypermesh-lib = { path = "../lib" }

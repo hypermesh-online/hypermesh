@@ -92,9 +92,9 @@ x509-parser = "0.16"
 der-parser = "9.0"
 pem = "3.0"
 
-# DNS (trust-dns only — hickory is the renamed project, removed duplicate)
-trust-dns-client = "0.23"
-trust-dns-proto = "0.23"
+# DNS messages, and TrustChain's queries to resolvers outside
+hickory-net = { version = "0.26.2", default-features = false, features = ["tokio"] }
+hickory-proto = { version = "0.26.2", default-features = false }
 
 # Data structures
 dashmap = "6.0"
@@ -175,6 +175,7 @@ authors = ["HyperMesh Team"]
 description = "Web3 Ecosystem - Unified STOQ/HyperMesh/TrustChain/Caesar/Catalog Stack"
 license = "MIT OR Apache-2.0"
 keywords = ["hypermesh", "protocol", "stoq", "trustchain", "proof-of-state"]
+publish = false
 
 [dependencies]
 # Use workspace dependencies
@@ -206,9 +207,6 @@ pqcrypto-kyber = { workspace = true }
 pqcrypto-traits = { workspace = true }
 aes-gcm = { workspace = true }
 
-# DNS resolution: trustchain uses trust-dns-client/proto directly
-# hickory-client = ... # REMOVED: hickory IS trust-dns renamed, zero usage in root
-# hickory-proto = ... # REMOVED: same
 
 # HyperMesh Assets (embedded) - Proof of State and asset management
 sha2 = { workspace = true }

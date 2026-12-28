@@ -38,7 +38,7 @@ async fn verify_transfer(t: &StoqTransport, payload: &[u8]) -> Result<()> {
 #[tokio::test]
 async fn test_ebpf_capability_detection() -> Result<()> {
     // Initialize crypto provider
-    if rustls::crypto::ring::default_provider()
+    if rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .is_err()
     {
@@ -77,7 +77,7 @@ async fn test_ebpf_capability_detection() -> Result<()> {
 #[tokio::test]
 async fn test_ebpf_metrics_collection() -> Result<()> {
     // Initialize crypto provider
-    if rustls::crypto::ring::default_provider()
+    if rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .is_err()
     {
@@ -118,7 +118,7 @@ async fn test_ebpf_metrics_collection() -> Result<()> {
 #[ignore] // Requires root or CAP_NET_ADMIN
 async fn test_xdp_attachment() -> Result<()> {
     // Initialize crypto provider
-    if rustls::crypto::ring::default_provider()
+    if rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .is_err()
     {
@@ -144,7 +144,7 @@ async fn test_xdp_attachment() -> Result<()> {
 #[ignore] // Requires root or CAP_NET_ADMIN
 async fn test_af_xdp_socket_creation() -> Result<()> {
     // Initialize crypto provider
-    if rustls::crypto::ring::default_provider()
+    if rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .is_err()
     {
@@ -172,7 +172,7 @@ async fn test_af_xdp_socket_creation() -> Result<()> {
 #[tokio::test]
 async fn test_fallback_without_ebpf() -> Result<()> {
     // Initialize crypto provider
-    if rustls::crypto::ring::default_provider()
+    if rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .is_err()
     {
@@ -195,7 +195,7 @@ async fn test_fallback_without_ebpf() -> Result<()> {
 #[tokio::test]
 async fn test_performance_with_ebpf() -> Result<()> {
     // Initialize crypto provider
-    if rustls::crypto::ring::default_provider()
+    if rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .is_err()
     {

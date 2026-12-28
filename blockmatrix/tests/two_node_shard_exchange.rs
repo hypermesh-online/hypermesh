@@ -75,7 +75,7 @@ fn spawn_shard_acceptor(
 #[tokio::test]
 async fn two_node_send_shard() {
     // Ensure crypto provider is installed (idempotent)
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
     // Create two STOQ transports (skip if unavailable)
     let transport_a = match try_create_transport().await {
@@ -157,7 +157,7 @@ async fn two_node_send_shard() {
 #[tokio::test]
 async fn two_node_fetch_shard() {
     // Ensure crypto provider is installed
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
     // Create two STOQ transports
     let transport_a = match try_create_transport().await {

@@ -309,12 +309,12 @@ impl ApiHandler for ResolveDnsHandler {
 
         // Parse record type from string
         let record_type = match dns_request.record_type.as_str() {
-            "A" => trust_dns_proto::rr::RecordType::A,
-            "AAAA" => trust_dns_proto::rr::RecordType::AAAA,
-            "CNAME" => trust_dns_proto::rr::RecordType::CNAME,
-            "MX" => trust_dns_proto::rr::RecordType::MX,
-            "TXT" => trust_dns_proto::rr::RecordType::TXT,
-            "SRV" => trust_dns_proto::rr::RecordType::SRV,
+            "A" => hickory_proto::rr::RecordType::A,
+            "AAAA" => hickory_proto::rr::RecordType::AAAA,
+            "CNAME" => hickory_proto::rr::RecordType::CNAME,
+            "MX" => hickory_proto::rr::RecordType::MX,
+            "TXT" => hickory_proto::rr::RecordType::TXT,
+            "SRV" => hickory_proto::rr::RecordType::SRV,
             _ => {
                 return Err(ApiError::InvalidRequest(format!(
                     "Unsupported record type: {}",
@@ -325,7 +325,7 @@ impl ApiHandler for ResolveDnsHandler {
 
         // Build DnsQuery for resolver
         use crate::dns::DnsQuery;
-        use trust_dns_proto::rr::DNSClass;
+        use hickory_proto::rr::DNSClass;
 
         // Parse request.id (String) to u16, use 0 if parsing fails
         let query_id = request.id.parse::<u64>().unwrap_or(0) as u16;

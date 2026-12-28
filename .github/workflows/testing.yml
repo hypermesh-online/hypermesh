@@ -111,15 +111,14 @@ jobs:
 
       - name: Install security tools
         run: |
-          cargo install cargo-audit
-          cargo install cargo-deny || true
+          cargo install cargo-audit --locked
+          cargo install cargo-deny --locked
 
       - name: Run security audit
-        continue-on-error: true
-        run: cargo audit --ignore RUSTSEC-2024-0421 --ignore RUSTSEC-2025-0009
+        run: cargo audit  # What it passes over, and why: .cargo/audit.toml
 
-      - name: Check dependencies
-        run: cargo deny check || true
+      - name: Check licences and sources of dependencies
+        run: cargo deny --all-features check licenses bans sources
 
   # Phase 5: Performance testing
   performance-tests:

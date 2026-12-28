@@ -5,6 +5,7 @@ edition = "2021"
 authors = ["HyperMesh Team"]
 description = "Substrate layer — sovereign addressing, link/carrier management beneath the kernel"
 license = "MIT OR Apache-2.0"
+publish = false
 
 [dependencies]
 # Shared canonical types (single source of truth). NodeId lives here.

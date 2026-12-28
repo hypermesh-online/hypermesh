@@ -6,6 +6,7 @@ authors = ["HyperMesh Team"]
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/hypermesh-online/core"
 description = "The hypermesh binary: a node put together from BlockMatrix, Catalog, STOQ and TrustChain"
+publish = false
 
 [lints]
 workspace = true

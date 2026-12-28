@@ -26,7 +26,7 @@ async fn main() -> Result<()> {
     println!("=== STOQ Protocol Functional Testing ===\n");
 
     // Initialize crypto
-    if let Err(_) = rustls::crypto::ring::default_provider().install_default() {
+    if let Err(_) = rustls::crypto::aws_lc_rs::default_provider().install_default() {
         // Already installed
     }
 

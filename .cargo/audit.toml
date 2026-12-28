@@ -1,0 +1,35 @@
+# Advisories that `cargo audit` passes over, each with the reason. Any other one fails CI.
+[advisories]
+ignore = [
+    # Shipped, but not reached:
+    # curve25519-dalek 4.1.3 has the AVX-512 code only when built with nightly Rust. We build with stable.
+    "RUSTSEC-2026-0620",
+    # pqcrypto-falcon: reading a DetachedSignature with serde. We build them with from_bytes, which
+    # checks the length. No fixed version will come: the crate is no longer maintained.
+    "RUSTSEC-2026-0651",
+
+    # rkyv 0.7: in Cargo.lock as an option of rust_decimal that no crate switches on.
+    "RUSTSEC-2026-0235",
+
+    # Only in caesar, which the beta does not ship, through ethers 2.0 (no later version exists).
+    # crypto-bigint 0.5, h2 0.3, ring 0.16
+    "RUSTSEC-2026-0387",
+    "RUSTSEC-2026-0258",
+    "RUSTSEC-2025-0009",
+    # rustls 0.21, rustls-webpki 0.101, webpki-roots 0.25
+    "RUSTSEC-2026-0346",
+    "RUSTSEC-2026-0349",
+    "RUSTSEC-2026-0098",
+    "RUSTSEC-2026-0099",
+    "RUSTSEC-2026-0104",
+    "RUSTSEC-2026-0382",
+    "RUSTSEC-2026-0381",
+    # zip 0.6, zstd-safe 5.0
+    "RUSTSEC-2026-0367",
+    "RUSTSEC-2026-0368",
+    "RUSTSEC-2026-0369",
+    "RUSTSEC-2026-0429",
+    "RUSTSEC-2026-0545",
+    "RUSTSEC-2026-0548",
+    "RUSTSEC-2026-0403",
+]

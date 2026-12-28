@@ -109,16 +109,13 @@ jobs:
       - name: Install security tools
         run: |
           cargo install cargo-audit --locked
-          cargo install cargo-deny --locked || true
 
       - name: Run workspace dependency audit
         id: audit
         run: |
           echo "::group::Running cargo-audit on workspace"
-          CRITICAL_COUNT=0
-          if ! cargo audit --json > audit-workspace.json; then
-            CRITICAL_COUNT=$(jq '.vulnerabilities.list | map(select(.advisory.severity == "critical")) | length' audit-workspace.json || echo "0")
-          fi
+          cargo audit --json > audit-workspace.json || true
+          CRITICAL_COUNT=$(jq -e '.vulnerabilities.list | length' audit-workspace.json)
           echo "critical_count=$CRITICAL_COUNT" >> $GITHUB_OUTPUT
           echo "::endgroup::"
 

@@ -157,7 +157,7 @@ async fn test_transport_creation_failure() {
     println!("\n=== Testing Transport Creation ===");
 
     // Initialize crypto
-    if rustls::crypto::ring::default_provider()
+    if rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .is_err()
     {
