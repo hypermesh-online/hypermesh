@@ -267,13 +267,15 @@ jobs:
   coverage-gate:
     name: Test Coverage Gate
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 60 # builds the tool and all crates, then runs every test
     needs: compilation-gate
     steps:
       - uses: actions/checkout@v4
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools
 
       - name: Install coverage tools
         run: |
@@ -283,13 +285,10 @@ jobs:
         id: coverage
         run: |
           echo "::group::Measuring test coverage"
-          if cargo tarpaulin --workspace --out Json --skip-clean --timeout 300 > coverage.json 2>/dev/null; then
-            COVERAGE=$(jq '.files[].covered_percent' coverage.json 2>/dev/null | awk '{s+=$1; c++} END {if(c>0) print s/c; else print 0}')
-            echo "Workspace coverage: ${COVERAGE}%"
-            echo "average_coverage=$COVERAGE" >> $GITHUB_OUTPUT
-          else
-            echo "average_coverage=0" >> $GITHUB_OUTPUT
-          fi
+          cargo tarpaulin --workspace --engine llvm --out Json --output-dir . --skip-clean --timeout 300
+          COVERAGE=$(jq -e '.coverage' tarpaulin-report.json) # lines run by a test, of all lines that can run
+          echo "Workspace coverage: ${COVERAGE}%"
+          echo "average_coverage=$COVERAGE" >> $GITHUB_OUTPUT
           echo "::endgroup::"
 
       - name: Check coverage threshold
@@ -299,7 +298,7 @@ jobs:
 
           if (( $(echo "$AVG_COVERAGE < $MIN_COVERAGE" | bc -l) )); then
             echo "COVERAGE GATE FAILED"
-            echo "Average coverage: ${AVG_COVERAGE}%"
+            echo "Coverage: ${AVG_COVERAGE}%"
             echo "Required minimum: ${MIN_COVERAGE}%"
             exit 1
           fi
@@ -311,7 +310,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: coverage-report
-          path: coverage.json
+          path: tarpaulin-report.json
 
   # ========== DOCUMENTATION GATE ==========
   documentation-gate:
