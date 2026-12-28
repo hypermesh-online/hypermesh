@@ -22,12 +22,6 @@ items = [
     "Raw JSON-RPC call (hypermesh_call — any IPC method accessible from C) — wraps the SDK raw_call; only the NULL-handle case is tested, no test sends a call through it",
     "Thread-local error state (hypermesh_last_error, set on failure) — passes its own unit tests through the exported symbol; no language loader, app or C program loads the library in a run on this branch",
     "Memory management (hypermesh_free_string for caller-owned strings; accepts NULL) — passes its own unit tests through the exported symbol; no language loader, app or C program loads the library in a run on this branch",
-    "Node API (hypermesh_status) — exported, but it calls the SDK node().status(), which sends IPC method node.status; the daemon registers status and no node.status, so the call returns method not found",
-    "DNS API (hypermesh_dns_resolve, dns_list, dns_register) — exported, but all three fail against the shipped daemon: dns.resolve returns an object where the SDK expects a string, dns.list returns {records, count} where the SDK expects an array, and dns.register is not a registered IPC method",
-    "Network API (hypermesh_peers) — exported, but network.peers returns {count, peers} and the SDK typed peers() expects a bare array of entries carrying last_seen_secs, so the call fails to deserialize",
-    "Blockchain API (hypermesh_blockchain_height, blockchain_block) — exported, but blockchain.height returns {height} where the SDK expects a bare integer, and blockchain.block returns index/hash/previous_hash/asset_count where the SDK BlockInfo requires timestamp and transaction_count; both fail to deserialize",
-    "Topology API (hypermesh_topology_info) — exported, but topology.info returns {node_id, coordinate} and the SDK TopologyInfo requires top-level x, y, z and neighbor_count, so the call fails to deserialize",
-    "Asset API (hypermesh_asset_list, asset_store, asset_fetch) — exported, but asset.store and asset.fetch are not registered IPC methods (the daemon registers store and shard.fetch) and asset.list returns {count, assets} where the SDK expects an array of AssetInfo",
     "Domain API (hypermesh_domain_list, domain_register) — both send registered methods with the parameters their handlers read and return the daemon JSON unchanged; no test calls a daemon through them, only NULL-handle behaviour is tested",
     "Dashboard API (hypermesh_dashboard_list, dashboard_deploy) — dashboard_list reaches the registered dashboard.list; dashboard_deploy sends only {path}, and the daemon dashboard.deploy requires name, manifest_toml and files, so it is rejected as invalid params",
     "Config API (hypermesh_config_show, config_get) — both send registered methods with the parameters their handlers read and return the daemon JSON unchanged; no test calls a daemon through them, only NULL-handle behaviour is tested",
@@ -41,12 +35,15 @@ items = [
     "Caesar API (hypermesh_caesar_wallet, balance, transactions, rewards, route_packet, governor_params) — balance, transactions and rewards reach registered IPC methods; caesar.wallet, caesar.route_packet and caesar.governor_params are not registered by the daemon (it registers caesar.overview and caesar.staking instead)",
     "TrustChain API (hypermesh_trustchain_certificates, issue, validate, revoke, dns_zones) — none of the five IPC methods it calls is registered: the daemon registers trustchain.status, certs, identity, federation and request_cert",
     "NGauge API (hypermesh_ngauge_capacity, traffic, marketplace, node_metrics, leases) — capacity and traffic reach registered IPC methods; ngauge.marketplace, ngauge.node_metrics and ngauge.leases are not registered by the daemon",
-    "Catalog API (hypermesh_catalog_browse, search, package_info, registry_stats) — search reaches the registered catalog.search, which answers registry not wired because the daemon attaches no registry; catalog.browse, catalog.package_info and catalog.registry_stats are not registered",
+    "Catalog API (hypermesh_catalog_browse, search, package_info, registry_stats) — search answers from the node's registry; catalog.browse, catalog.package_info and catalog.registry_stats are not registered",
     "TypeScript FFI loader (ffi-napi + ref-napi, optional dependency) — sdk/typescript/src/ffi_bindings.ts and ffi.ts bind the exported functions; no test or recorded run loads the library through it",
-    "Python FFI loader (ctypes wrapper with library discovery) — sdk/python/hypermesh/ffi.py binds the exported functions; no test or recorded run loads the library through it",
     "C# FFI loader (P/Invoke with cross-platform NativeLibrary resolver) — sdk/csharp/Ffi binds the exported functions; no test or recorded run loads the library through it",
     "Go FFI loader (cgo wrapper with build tag) — sdk/go/ffi.go binds the exported functions behind the cgo build tag; no test or recorded run loads the library through it",
     "C++ FFI loader (direct linking via FfiClient class + CMake target) — sdk/cpp/src/ffi_client.cpp and the hypermesh_ffi_client CMake target; no test or recorded run builds or links it",
+    # Changed 2026-12-27: beta gate tests/e2e/run.sh on the uncommitted tree over d12a44f2
+    "Node, DNS, topology and asset calls (hypermesh_status, dns_register, dns_resolve, topology_info, asset_list, asset_store, asset_fetch) — answer correctly through sdk/python/hypermesh/ffi.py against a running node (run by hand 2026-12-27); no recorded test does it",
+    "Network and blockchain calls (hypermesh_peers, blockchain_height, blockchain_block) — use the SDK calls that the beta gate drives; not run through the C boundary against a node",
+    "Python FFI loader (ctypes) — loads the library and drives a running node for the calls above (run by hand 2026-12-27); no recorded test does it",
 ]
 
 [features.planned]

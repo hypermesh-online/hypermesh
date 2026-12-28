@@ -27,7 +27,11 @@ pub unsafe extern "C" fn hypermesh_dns_resolve(
         None => return std::ptr::null_mut(),
     };
     match h.runtime.block_on(h.client.dns().resolve(name_str)) {
-        Ok(addr) => str_to_cstring(&addr),
+        Ok(Some(addr)) => str_to_cstring(&addr),
+        Ok(None) => {
+            error_state::set_last_error(format!("{name_str} is not a known name"));
+            std::ptr::null_mut()
+        }
         Err(e) => {
             error_state::set_last_error(e.to_string());
             std::ptr::null_mut()
@@ -79,9 +83,16 @@ pub unsafe extern "C" fn hypermesh_dns_register(
         Some(s) => s,
         None => return std::ptr::null_mut(),
     };
+    let address = match addr_str.parse() {
+        Ok(address) => address,
+        Err(_) => {
+            error_state::set_last_error(format!("{addr_str} is not an IPv6 address"));
+            return std::ptr::null_mut();
+        }
+    };
     match h
         .runtime
-        .block_on(h.client.dns().register(name_str, addr_str))
+        .block_on(h.client.dns().register(name_str, address))
     {
         Ok(entry) => to_json_ptr(&entry),
         Err(e) => {

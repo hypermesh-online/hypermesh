@@ -2,6 +2,12 @@
 
 **DRAFT — proposed work only; not a ratified protocol, native backlog, implementation authorization or user acceptance.** Parent: [core plan](../PLAN.md). Scope evidence: No root README/SPEC/DESIGN/ARCHITECTURE was found in the bounded source census. Native roadmap identity `94b356327c40e31b0dce0cb73ede9db6aedcc4f9b4f7dd2fb427072aa3c0b615` is a reference, not a populated backlog. Actual provider-team Coordinator `/root/coordinator_hypermesh_sdk` is ACKed handoff-only, not a native controller assignment.
 
+## State on 2026-12-27
+
+The request side of the SDK is built and run by `tests/e2e/run.sh` (scenario `sdk`) against two
+nodes; the guide is [docs/guides/SDK.md](../docs/guides/SDK.md). The sprint below, events, is not
+started.
+
 ## Scope and current gap
 
 Sources: crate-status.toml:29. Event subscription and daemon IPC need a supported lifecycle and error contract.

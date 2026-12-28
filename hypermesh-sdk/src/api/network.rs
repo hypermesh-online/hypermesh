@@ -1,61 +1,62 @@
 // Copyright 2026 Hypermesh Foundation. All rights reserved.
 // Licensed under the Business Source License 1.1.
 
-//! Network peer management API.
+//! Peers: whom this node is connected to, and whom it keeps out.
 
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use super::topology::Coordinate;
 use crate::client::HyperMeshClient;
 use crate::error::SdkError;
 
-/// Zero-cost wrapper providing network operations.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Peer {
+    pub node_id: String,
+    pub address: String,
+    pub coordinate: Coordinate,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Peers {
+    /// Connected now.
+    pub peers: Vec<Peer>,
+    /// Node ids of those kept disconnected.
+    pub dropped: Vec<String>,
+}
+
+/// See [`HyperMeshClient::network`].
+#[derive(Debug, Clone, Copy)]
 pub struct NetworkApi<'a> {
     pub(crate) client: &'a HyperMeshClient,
 }
 
-/// Information about a connected peer.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct PeerInfo {
-    /// The peer's node ID.
-    pub node_id: String,
-    /// The peer's STOQ address.
-    pub address: String,
-    /// Seconds since the peer was last seen.
-    pub last_seen_secs: u64,
-}
-
-impl<'a> NetworkApi<'a> {
-    /// List all connected peers.
-    pub async fn peers(&self) -> Result<Vec<PeerInfo>, SdkError> {
-        let val = self
-            .client
-            .raw_call("network.peers", serde_json::json!({}))
-            .await?;
-        serde_json::from_value(val).map_err(|e| SdkError::Serialization(e.to_string()))
+impl NetworkApi<'_> {
+    pub async fn peers(self) -> Result<Peers, SdkError> {
+        self.client.call("network.peers", json!({})).await
     }
 
-    /// Initiate a connection to a peer at the given STOQ address.
-    pub async fn connect_peer(&self, address: &str) -> Result<PeerInfo, SdkError> {
-        let val = self
-            .client
-            .raw_call("network.connect", serde_json::json!({"address": address}))
-            .await?;
-        serde_json::from_value(val).map_err(|e| SdkError::Serialization(e.to_string()))
+    /// Connect to the node at `address` (`[ipv6]:port`) and keep the link.
+    /// With a `node_id` no other node is accepted there. Returns the node id.
+    pub async fn connect(self, address: &str, node_id: Option<&str>) -> Result<String, SdkError> {
+        #[derive(Deserialize)]
+        struct Connected {
+            node_id: String,
+        }
+        let params = json!({ "address": address, "node_id": node_id });
+        let peer: Connected = self.client.call("network.connect", params).await?;
+        Ok(peer.node_id)
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn deserialize_peer_info() {
-        let json = serde_json::json!({
-            "node_id": "peer-42",
-            "address": "[fd00::2]:8444",
-            "last_seen_secs": 10
-        });
-        let peer: PeerInfo = serde_json::from_value(json).expect("test: deserialize PeerInfo");
-        assert_eq!(peer.node_id, "peer-42");
-        assert_eq!(peer.last_seen_secs, 10);
+    /// Disconnect from a peer and stay disconnected, also after a restart,
+    /// until [`Self::connect`]. Returns whether it was connected.
+    pub async fn disconnect(self, node_id: &str) -> Result<bool, SdkError> {
+        #[derive(Deserialize)]
+        struct Disconnected {
+            was_connected: bool,
+        }
+        let params = json!({ "node_id": node_id });
+        let peer: Disconnected = self.client.call("network.disconnect", params).await?;
+        Ok(peer.was_connected)
     }
 }
