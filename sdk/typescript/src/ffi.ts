@@ -39,10 +39,8 @@ import type {
   NodeStatus,
   PeersResponse,
   TopologyInfo,
-  TrustChainCertificateList,
-  TrustChainDnsZoneList,
-  TrustChainRevokeResult,
-  TrustChainValidationResult,
+  TrustChainHeldCertificate,
+  TrustChainVerdict,
 } from "./types.js";
 
 import {
@@ -327,23 +325,26 @@ export class HyperMeshFFI {
 
   // ── TrustChain ─────────────────────────────────────────────────────────
 
-  trustchainCertificates(): TrustChainCertificateList {
+  /** The certificates this node issued (`issued`) and those it holds (`held`). */
+  trustchainCertificates(): { held: TrustChainHeldCertificate[] } & Record<
+    string,
+    unknown
+  > {
     return this.parse(
       this.lib["hypermesh_trustchain_certificates"](this.requireConnected()),
     );
   }
 
-  trustchainIssue(
-    subject: string,
-    scope: string,
-  ): TrustChainValidationResult {
+  /** Get a certificate for an asset; without `owner` the node looks it up. */
+  trustchainIssue(assetId: string, owner = ""): TrustChainHeldCertificate {
     const c = this.requireConnected();
     return this.parse(
-      this.lib["hypermesh_trustchain_issue"](c, subject, scope),
+      this.lib["hypermesh_trustchain_issue"](c, assetId, owner),
     );
   }
 
-  trustchainValidate(certPem: string): TrustChainValidationResult {
+  /** Ask the issuer of a certificate (PEM) whether it stands. */
+  trustchainValidate(certPem: string): TrustChainVerdict {
     return this.parse(
       this.lib["hypermesh_trustchain_validate"](
         this.requireConnected(),
@@ -352,13 +353,15 @@ export class HyperMeshFFI {
     );
   }
 
-  trustchainRevoke(certId: string): TrustChainRevokeResult {
+  /** Revoke a certificate this node issued. */
+  trustchainRevoke(serial: string): Record<string, unknown> {
     return this.parse(
-      this.lib["hypermesh_trustchain_revoke"](this.requireConnected(), certId),
+      this.lib["hypermesh_trustchain_revoke"](this.requireConnected(), serial),
     );
   }
 
-  trustchainDnsZones(): TrustChainDnsZoneList {
+  /** The names registered on this node. */
+  trustchainDnsZones(): Record<string, unknown> {
     return this.parse(
       this.lib["hypermesh_trustchain_dns_zones"](this.requireConnected()),
     );

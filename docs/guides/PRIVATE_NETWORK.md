@@ -129,7 +129,17 @@ There is no central certificate authority in a private network, and certificates
 
 ### Inspecting certificates
 
-There is no command that lists peer certificates. `hypermesh trustchain certs` calls `trustchain.certificates`, which the daemon does not register (`node/src/dispatch.rs`).
+The certificates above only encrypt the links between nodes. For a service of your own, get one for the asset behind it. Every node is the authority of its own assets:
+
+```bash
+# on the owner
+hypermesh dns register shop.cedarlane --addr fd00::2 --asset <asset-id>
+hypermesh share send <asset-id> --with <node-id>
+# on the node that runs the service
+hypermesh trustchain issue <asset-id> --from <owner's node-id> --name shop.cedarlane --address fd00::2
+```
+
+The last command prints where the certificate, its key and the owner's root lie; a TLS server reads the first two, its clients trust the third. The certificate is good as long as the share (24 hours unless `--valid-for` says otherwise). `hypermesh trustchain certs` lists what this node issued and holds, `validate <file>` asks the issuer whether a certificate stands, and `log [node]` shows what a node issued and revoked.
 
 ### Dropping a peer
 
@@ -139,7 +149,7 @@ hypermesh peer disconnect <node-id>
 
 The node ends the connection, dials that peer no more and refuses it when it calls, also after a restart, until you `hypermesh peer connect '[address]:9292'` again. It holds for the node you run it on, so run it on every node. What the peer already has, it keeps: shards, the list of assets it learned of, and keys until they expire. End what you shared with it as well: `hypermesh share revoke <asset-id> --with <node-id>`.
 
-A node's identity cannot be revoked: `hypermesh trustchain revoke <cert_id>` calls `trustchain.revoke`, which the daemon does not register, and nothing broadcasts revocations.
+That also revokes its certificates for the asset; `hypermesh trustchain revoke <serial>` revokes a single one. A TLS client that does not ask the issuer accepts a revoked certificate until it ends. A node's identity cannot be revoked.
 
 ## No Clearnet Required
 

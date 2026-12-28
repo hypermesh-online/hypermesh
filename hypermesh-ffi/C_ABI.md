@@ -8,7 +8,7 @@ Stable C ABI over the SAME validated Rust paths, for non-Rust consumers (mobile 
 1. **Direct (in-process, no daemon)** — local, self-contained operations:
    - Identity/certs: `hypermesh_identity_generate/load/free`, `_node_id`, `_public_key`, `_kyber_public_key`, `_sign`; `hypermesh_verify_signature`; `hypermesh_signed_proof_verify` (the PoS gate).
    - Assets: `hypermesh_asset_address_new/to_ipv6/from_ipv6/fingerprint/coords/shard_index/is_hypermesh`; `hypermesh_compute_content_hash`; `hypermesh_verify_content_hash` (mirror invariant).
-2. **Daemon IPC (pre-existing)** — 42 functions that proxy JSON-RPC to a running node (`hypermesh_connect`, `hypermesh_call`, `hypermesh_domain_register`, etc.). `hypermesh_asset_store/fetch` and `hypermesh_trustchain_issue/validate` send `asset.store`/`asset.fetch` and `trustchain.issue`/`trustchain.validate`, which the daemon does not register (`blockmatrix/src/ipc/handlers` registers `store`, `shard.fetch` and `trustchain.request_cert`), so those four return an error.
+2. **Daemon IPC (pre-existing)** — 42 functions that proxy JSON-RPC to a running node (`hypermesh_connect`, `hypermesh_call`, `hypermesh_domain_register`, etc.). `hypermesh_trustchain_issue` takes an asset id and its owner (or an empty string).
 
 ## Return codes
 `HM_OK=0`; checks return `HM_VERIFY_OK=1`/`HM_VERIFY_FAIL=0`; errors `HM_ERR_NULL=-1`, `HM_ERR_INVALID=-2`, `HM_ERR_BUFFER_TOO_SMALL=-3`, `HM_ERR_INTERNAL=-4`. Details in the thread-local `hypermesh_last_error`. Byte/string outputs use the two-call length pattern (NULL out → learn `*out_len`, retry sized).

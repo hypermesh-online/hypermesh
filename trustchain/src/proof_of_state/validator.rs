@@ -640,16 +640,18 @@ impl ProofOfTimeValidator {
             return Ok(false);
         }
 
-        // Verify proof timestamp is recent
-        if let Ok(elapsed) = proof.time_verification_timestamp.elapsed() {
-            if elapsed > Duration::from_secs(300) {
-                // 5 minutes max age
-                error!("Time proof: Timestamp too old: {}s", elapsed.as_secs());
+        // Verify proof timestamp is recent. Two machines' clocks never agree
+        // entirely, so one from the near future is as good.
+        match proof.time_verification_timestamp.elapsed() {
+            Ok(age) if age > Duration::from_secs(300) => {
+                error!("Time proof: Timestamp too old: {}s", age.as_secs());
                 return Ok(false);
             }
-        } else {
-            error!("Time proof: Invalid timestamp (future timestamp)");
-            return Ok(false);
+            Err(ahead) if ahead.duration() > config.maximum_time_variance => {
+                error!("Time proof: Invalid timestamp (future timestamp)");
+                return Ok(false);
+            }
+            _ => {}
         }
 
         // Verify proof hash is correct

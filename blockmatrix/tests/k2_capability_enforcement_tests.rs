@@ -89,6 +89,7 @@ async fn build_state(
         catalog_registry: None,
         inbox_store: None,
         message_store: None,
+        certificates: None,
     })
 }
 
@@ -139,7 +140,8 @@ fn test_method_to_capability_registry() {
         ("auth.create_session", Capability::Admin),
         ("auth.revoke_session", Capability::Admin),
         ("system.apply_update", Capability::Admin),
-        ("trustchain.request_cert", Capability::Admin),
+        ("trustchain.issue", Capability::AssetWrite),
+        ("trustchain.revoke", Capability::AssetWrite),
         ("gateway.initiate_transfer", Capability::Admin),
     ];
     for (method, expected) in cases {

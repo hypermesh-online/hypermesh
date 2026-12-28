@@ -386,11 +386,16 @@ pub enum DnsAction {
         /// IPv6 address to point to (default: this node's address)
         #[clap(short, long)]
         addr: Option<String>,
+        /// The asset the name stands for: a certificate for it may carry the name
+        #[clap(long)]
+        asset: Option<String>,
     },
-    /// Resolve a DNS name
+    /// Resolve a name: this node's, or one a connected node has for an asset
     Resolve {
-        /// Domain name to resolve
         name: String,
+        /// The only node whose word counts, if several have the name
+        #[clap(long)]
+        owner: Option<String>,
     },
     /// List all registered DNS names
     List,
@@ -423,27 +428,41 @@ pub enum CaesarAction {
 
 #[derive(Subcommand, Debug)]
 pub enum TrustchainAction {
-    /// List certificates
+    /// List the certificates this node issued, and those it holds
     Certs,
-    /// Issue a new certificate
+    /// Get a certificate for an asset from its owner
     Issue {
-        /// Certificate subject
-        subject: String,
-        /// Scope (anonymous, private, public)
-        #[clap(long, default_value = "private")]
-        scope: String,
+        /// The asset's id
+        asset: String,
+        /// Node ID of the owner, if this node does not know it
+        #[clap(long)]
+        from: Option<String>,
+        /// A name registered for the asset (repeatable)
+        #[clap(long = "name")]
+        names: Vec<String>,
+        /// An address of this node (repeatable)
+        #[clap(long = "address")]
+        addresses: Vec<String>,
     },
-    /// Validate a certificate
+    /// Ask the issuer of a certificate whether it stands, and check the answer
     Validate {
-        /// Path to PEM certificate file
-        cert_path: String,
+        /// Path to the certificate, in PEM form
+        file: std::path::PathBuf,
     },
-    /// Revoke a certificate
+    /// Revoke a certificate this node issued
     Revoke {
-        /// Certificate ID
-        cert_id: String,
+        /// The certificate's serial number
+        serial: String,
+        /// Why, for whoever asks
+        #[clap(long)]
+        reason: Option<String>,
     },
-    /// List DNS zones
+    /// Read and check a node's certificate log
+    Log {
+        /// Node ID (default: this node)
+        node: Option<String>,
+    },
+    /// List the names registered on this node
     Zones,
 }
 

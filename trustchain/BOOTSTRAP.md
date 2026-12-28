@@ -50,8 +50,8 @@ let bootstrap = TrustChainBootstrap::bootstrap_with_persistence(
 let trustchain = TrustChainBootstrap::bootstrap_standalone().await?;
 
 // 2. BlockMatrix can now start. There is no `BlockMatrix::start_with_trustchain` API and
-// no network connection to this process: BlockMatrix links the trustchain crate and builds
-// a `TrustChainCA` in-process (blockmatrix/src/network/ca_enrollment.rs)
+// no network connection to this process: BlockMatrix links the trustchain crate and is the
+// authority of its own assets (trustchain/src/ca/asset, blockmatrix/src/certificates)
 
 // 3. Optional: Upgrade TrustChain to use BlockMatrix for DNS
 // trustchain.upgrade_to_blockmatrix().await?; // Future feature
@@ -118,7 +118,7 @@ Default seed records loaded during bootstrap:
 
 ### BlockMatrix Integration Points
 - `/blockmatrix/src/dns/trustchain.rs` - TrustChain client (stub for now)
-- `/blockmatrix/src/network/ca_enrollment.rs` - In-process `TrustChainCA` certificate enrollment after the bilateral handshake
+- `/blockmatrix/src/certificates/` - Certificates and names of assets, between nodes
 
 ## Running the System
 

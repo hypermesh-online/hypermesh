@@ -12,6 +12,10 @@ current state of each feature is in the `crate-status.toml` files and PLAN.md.
 
 ### Added
 
+- Certificates per asset: every node is the authority of its own assets. `trustchain issue`,
+  `validate`, `revoke`, `log`; an append-only RFC 6962 log with signed heads, revocations in it;
+  names of assets with `dns register --asset`, asked of connected peers; the gateway answers public
+  lookups from the node beside it; typed calls in the Rust SDK (2026-12-27)
 - `tests/e2e/two_host.py`: the beta gate's scenarios with every node on a machine of its own, over
   SSH; without hosts it boots three throwaway VMs, without root (2026-12-27)
 - `tests/e2e/run.sh`: the beta gate. Drives real `hypermesh` daemons through starting together,
@@ -160,6 +164,10 @@ Earlier:
 - 42,310 lines that nothing used, after a file-by-file review, and about 4,500 lines of module files
   that only held them together; all are kept on the branch
   `archive/unused-2026-12`, with the tests and examples that covered nothing else (2026-12-27)
+- `trustchain.request_cert`, which signed any bytes with the node's identity key; the older name
+  messages, which told any caller every name, those of private assets too; the certificate
+  enrollment nothing called; the table of invented addresses for `*.hypermesh.online`; Google and
+  Cloudflare as default name servers (2026-12-27)
 - Exchange of whole blocks between nodes, which would have shown peers the messages, invites and
   names a node recorded for itself (2026-12-27)
 - HTTP listener in the node; IPC handlers bridge to the STOQ API (March)
@@ -230,6 +238,9 @@ Earlier:
 
 ### Security
 
+- TrustChain's web server issued on a proof it made for the caller, answered lookups with invented or
+  empty values, read bodies of any size and went on with half a body after an error; it now refuses
+  what it cannot answer (2026-12-27)
 - Any linked peer could fill a node's disk and memory with shards. A node now lends 10 % of its disk,
   or what `lend.storage` says, to its peers or those `lend.peers` names, and never the last 5 % or
   10 GB (2026-12-27)

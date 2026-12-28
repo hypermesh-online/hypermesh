@@ -38,22 +38,22 @@
 
 ### **GitHub Organization**: [hypermesh-online](https://github.com/hypermesh-online)
 
-Working / total tracked features per `crate-status.toml` (2026-12-27; 61 working entries marked [integrated] come from the beta gate `tests/e2e/run.sh`, the rest are component level; regenerate with `./scripts/sync-status.sh`):
+Working / total tracked features per `crate-status.toml` (2026-12-27; 67 working entries marked [integrated] come from the beta gate `tests/e2e/run.sh`, the rest are component level; regenerate with `./scripts/sync-status.sh`):
 
 | Component | Repository | Status | Critical Gap |
 |-----------|------------|--------|--------------|
-| **BlockMatrix** | `/blockmatrix` | ⚡ **45% (100/223)** | Sync not run between two machines; cross-network transfers not end to end; 11 CLI service methods unregistered (Caesar, TrustChain, NGauge) |
+| **BlockMatrix** | `/blockmatrix` | ⚡ **46% (102/222)** | Sync not run between two machines; cross-network transfers not end to end; 6 CLI service methods unregistered (Caesar, NGauge) |
 | **Caesar** | `/caesar` | ⚡ **8% (3/39)** | Shipped binary only reads protocol state; mint, route and settle run only in tests; transmission-only bridge unfinished |
 | **Caesar-SDK** | `/caesar-sdk` | ⚡ **0% (0/7)** | No adapter implemented outside the SDK except Catalog's EgressAdapter |
 | **Catalog** | `/catalog` | ⚡ **14% (5/36)** | Types live in every node; packages, install and the separate `catalog-server` (no registry attached) are not |
 | **NGauge** | `/ngauge` | ⚡ **28% (8/29)** | Metrics feed into BlockMatrix starved (W2-31); analytics and marketplace unreachable |
-| **Gateway** | `/gateway` | ⚡ **24% (11/45)** | Lets nodes in and passes lookups to TrustChain; nothing behind it authenticates a caller, so writes get 403; SNI, load balancing and federation not wired into the binary |
+| **Gateway** | `/gateway` | ⚡ **26% (12/46)** | Lets nodes in and answers TrustChain lookups from the node beside it; nothing behind it authenticates a caller, so writes get 403; SNI, load balancing and federation not wired into the binary |
 | **Hypermesh-eBPF** | `/hypermesh-ebpf` | ⚡ **3% (1/31)** | AF_XDP redirect never fires, not zero-copy; two disconnected orchestrators; optional at runtime; the Step 03/04 kernel binding gate and admission lifecycle (guest-qualified only) are called by nothing in stoq or blockmatrix |
 | **Node** | `/node` | ⚡ **55% (6/11)** | Builds the `hypermesh` program; not run between two machines |
 | **Lib** | `/lib` | ⚡ **41% (17/41)** | Several canonical types have no consumer outside lib |
 | **STOQ** | `/stoq` | ⚡ **30% (16/53)** | PoS gate, extensions, adaptive tiers and multipath not called on a live path; sends no binding claim, so the 9292 gate drops its handshake (both guest qualifications FAILED) |
-| **TrustChain** | `/trustchain` | ⚡ **24% (17/72)** | X.509 is ECDSA; federation, threshold signing, CT and CRL/OCSP propagation not called by the daemon |
-| **HyperMesh SDK** | `/hypermesh-sdk` | ⚡ **80% (8/10)** | No event subscription; joining a domain is not offered, because the daemon does not check the invitation |
+| **TrustChain** | `/trustchain` | ⚡ **26% (19/72)** | Certificates, log and names per asset work between nodes; X.509 is ECDSA; the older CA, federation, threshold signing and CRL/OCSP propagation are not called by the daemon |
+| **HyperMesh SDK** | `/hypermesh-sdk` | ⚡ **82% (9/11)** | No event subscription; joining a domain is not offered, because the daemon does not check the invitation |
 | **HyperMesh FFI** | `/hypermesh-ffi` | ⚡ **22% (7/32)** | No test loads the library against a daemon (done once by hand, 2026-12-27); `dashboard_deploy` lacks fields the daemon requires |
 | **Base** | `/base` | ⚡ **25% (3/12)** | Address derivation called only by the substrate |
 | **UI** | `/ui` | ⚠️ **0% (0/65)** | Behind the gateway only TrustChain lookups are answered; no UI screen was run against it |
@@ -206,7 +206,7 @@ pub struct ContainerAssetAdapter;
 - ✅ Real Proof of State validation — WireSignedProof envelope with FALCON-1024 sign/verify
 - ✅ Asset system with blockchain registration
 - ⚡ Network scope sync — presented asset chains (default on); gossip has never sent anything; no shared genesis and no block exchange
-- ⚡ Gateway crate — `GET /api/v1/bootstrap` (joining), lookups passed on to TrustChain, onboarding page, `/health` and limits per caller work on one host; scope routing, federation, load balancing and SNI are library code the binary never calls
+- ⚡ Gateway crate — `GET /api/v1/bootstrap` (joining), TrustChain lookups answered by the node, onboarding page, `/health` and limits per caller work on one host; scope routing, federation, load balancing and SNI are library code the binary never calls
 - ⚡ Cross-network asset transfers — infrastructure present (ScopeBridge, TAG_TRANSFER, Lock/Registration/Release block entries), Lock→Transfer→Unlock lifecycle not e2e integrated
 - ✅ IPC daemon (JSON-RPC 2.0, Unix socket), DNS-as-asset, dashboard deploy/list/info as chain assets (nothing serves deployed bundles yet; the gateway serves only its built-in onboarding page)
 - ⚡ Domain naming — domains are recorded as assets; no Network-scope chain is created or joined
@@ -306,11 +306,11 @@ A circular dependency exists: STOQ connection → TLS cert → TrustChain CA →
 
 **Phase 1 — Connected (IMPLEMENTED):**
 - Nodes that pass PoS handshake are trusted peers
-- DNS records registered as blockchain assets on the node's own chain (not presented to peers)
+- DNS records registered as blockchain assets on the node's own chain; a peer that may know of the asset is told its name when it asks
 - Asset chains are presented to peers, shards distribute to matrix neighbors
 
 **Phase 2 — Full PKI (FUTURE):**
-- TrustChain-issued certs replace self-signed after PoS trust is established
+- TrustChain-issued certs replace self-signed after PoS trust is established (each node already issues certificates for its own assets, `trustchain/src/ca/asset/`)
 - Reflector/gateway nodes become distributed CAs
 - DNS resolution via blockchain instead of local HashMap
 
@@ -362,7 +362,7 @@ Every node carries a Catalog on its own chain (`node/src/types.rs`): it writes t
 - ❌ **Syntax Validation**: the scripting module was removed (`0e327efd`)
 - ⚡ **HyperMesh Integration**: Resource allocation through Asset Adapters — not on a live path
 - ⚡ **State Proof Validation**: Integration in progress
-- ⚡ **Network Address**: catalog.hypermesh.online — the production zone maps the name to a documentation-prefix address (`trustchain/src/dns/production_zones.rs:45`)
+- ❌ **Network Address**: catalog.hypermesh.online — not deployed
 
 **Execution Model**:
 - Catalog packages assets with metadata and resource requirements
@@ -504,7 +504,8 @@ Every node carries a Catalog on its own chain (`node/src/types.rs`): it writes t
 - `/blockmatrix/src/assets/adapters/` - Asset adapters (CPU/GPU/Memory/Storage/Network/Container)
 - `/blockmatrix/src/assets/proxy/` - Remote proxy/NAT system
 - `/stoq/src/transport/mod.rs` - QUIC transport with eBPF
-- `/trustchain/` - Certificate authority (alpha): X.509 signed with ECDSA via rcgen; FALCON-1024 for identity and proofs
+- `/trustchain/` - Certificate authority of a node's own assets (`ca/asset/`), certificate log (`ct/log.rs`); X.509 signed with ECDSA via rcgen; FALCON-1024 for identity, roots, log heads and proofs
+- `/blockmatrix/src/certificates/` - Certificates and names between nodes
 - `/node/` - The `hypermesh` program: start-up, command line, Catalog and gateway joined to the node
 - `/catalog/` - Types (live in the node) and the asset package manager
 - `/gateway/` - HTTP/3 + STOQ gateway (alpha; see `gateway/crate-status.toml`)
@@ -567,7 +568,7 @@ Every node carries a Catalog on its own chain (`node/src/types.rs`): it writes t
 - ❌ **HTTP/REST APIs**: REMOVED from the node - node-to-node traffic runs through STOQ; the gateway and `trustchain-http3-server` still serve HTTP/3 for browsers and SDK clients
 - ❌ **Lua VM Integration**: REMOVED - Remote execution on HyperMesh nodes only
 
-**Current Phase**: Alpha development; 216 of 817 tracked features working (2026-12-27), 4,355 Rust test functions in the 14 workspace crates (counted, not a pass result; 8 known to fail as of 2026-12-27, PLAN.md)
+**Current Phase**: Alpha development; 222 of 818 tracked features working (2026-12-27), 4,344 Rust test functions in the 14 workspace crates (counted, not a pass result)
 **Next Milestone**: Harden network sync, cross-network asset transfers, multi-host deployment
 
 **Critical Understanding**:

@@ -554,35 +554,35 @@ class HyperMeshFFI:
     # -----------------------------------------------------------------
 
     def trustchain_certs(self) -> Any:
-        """List all TrustChain certificates."""
+        """The certificates this node issued and those it holds."""
         self._require_handle()
         return self._call_json(self._lib.hypermesh_trustchain_certificates)
 
-    def trustchain_issue(self, subject: str, scope: str) -> dict:
-        """Issue a new certificate for a subject and scope."""
+    def trustchain_issue(self, asset_id: str, owner: str = "") -> dict:
+        """Get a certificate for an asset from its owner."""
         self._require_handle()
         return self._call_json(
             self._lib.hypermesh_trustchain_issue,
-            _encode(subject),
-            _encode(scope),
+            _encode(asset_id),
+            _encode(owner),
         )
 
     def trustchain_validate(self, cert_pem: str) -> dict:
-        """Validate a PEM-encoded certificate."""
+        """Ask the issuer of a PEM certificate whether it stands."""
         self._require_handle()
         return self._call_json(
             self._lib.hypermesh_trustchain_validate, _encode(cert_pem),
         )
 
-    def trustchain_revoke(self, cert_id: str) -> dict:
-        """Revoke a certificate by ID."""
+    def trustchain_revoke(self, serial: str) -> dict:
+        """Revoke a certificate this node issued."""
         self._require_handle()
         return self._call_json(
-            self._lib.hypermesh_trustchain_revoke, _encode(cert_id),
+            self._lib.hypermesh_trustchain_revoke, _encode(serial),
         )
 
     def trustchain_dns_zones(self) -> Any:
-        """List TrustChain DNS zones."""
+        """The names registered on this node."""
         self._require_handle()
         return self._call_json(self._lib.hypermesh_trustchain_dns_zones)
 

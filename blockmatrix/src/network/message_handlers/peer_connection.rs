@@ -23,17 +23,17 @@ use super::distributed_ca::{
 };
 use super::message_utils::{ingest_gossip, ingest_metrics};
 use super::protocol::{
-    TAG_ASSET_CHAIN, TAG_CA_KEY_SHARE, TAG_CA_SIGN_REQUEST, TAG_CA_SIGN_RESPONSE, TAG_CRL_REQUEST,
-    TAG_CRL_RESPONSE, TAG_DIRECT_MESSAGE, TAG_DNS_QUERY, TAG_DNS_RESOLVE, TAG_GOSSIP,
-    TAG_KEY_REQUEST, TAG_KEY_ROTATION, TAG_METRICS, TAG_MIRROR_ATTEST, TAG_SHARD_ANNOUNCE,
-    TAG_SHARD_FETCH, TAG_SHARD_LOCATE, TAG_SHARD_SEND, TAG_SHARE_INVITE, TAG_SYNC_MESSAGE,
-    TAG_TRANSFER, TAG_TRANSFER_LOCK, TAG_TRANSFER_REGISTER_ACK, TAG_TRANSFER_REGISTER_REQ,
-    TAG_TRANSFER_RELEASE, TAG_TRANSFER_ROLLBACK,
+    TAG_ASSET_CHAIN, TAG_CA_KEY_SHARE, TAG_CA_SIGN_REQUEST, TAG_CA_SIGN_RESPONSE, TAG_CERTIFICATE,
+    TAG_CRL_REQUEST, TAG_CRL_RESPONSE, TAG_DIRECT_MESSAGE, TAG_GOSSIP, TAG_KEY_REQUEST,
+    TAG_KEY_ROTATION, TAG_METRICS, TAG_MIRROR_ATTEST, TAG_SHARD_ANNOUNCE, TAG_SHARD_FETCH,
+    TAG_SHARD_LOCATE, TAG_SHARD_SEND, TAG_SHARE_INVITE, TAG_SYNC_MESSAGE, TAG_TRANSFER,
+    TAG_TRANSFER_LOCK, TAG_TRANSFER_REGISTER_ACK, TAG_TRANSFER_REGISTER_REQ, TAG_TRANSFER_RELEASE,
+    TAG_TRANSFER_ROLLBACK,
 };
 use super::sync_and_reflection::{
-    handle_direct_message, handle_dns_query, handle_dns_resolve_request, handle_key_rotation,
-    handle_shard_announce, handle_shard_dispatch, handle_shard_locate, handle_share_invite,
-    handle_sync_message, handle_transfer_message, register_peer_as_reflector,
+    handle_direct_message, handle_key_rotation, handle_shard_announce, handle_shard_dispatch,
+    handle_shard_locate, handle_share_invite, handle_sync_message, handle_transfer_message,
+    register_peer_as_reflector,
 };
 use super::transfer_handlers::{
     handle_transfer_lock, handle_transfer_register_ack, handle_transfer_register_req,

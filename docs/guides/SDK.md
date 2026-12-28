@@ -106,6 +106,8 @@ The network is controlled with `node.network()`: `peers()`, `connect(address, ex
 
 Sharing is `node.share()`: `send`, `inbox`, `accept`, `reject`, `revoke`. How the keys are handed over, expire and are renewed is in [Post-Quantum Key Distribution](../PQKD.md).
 
+A node that an asset is shared with can get a TLS certificate for it from the owner: `node.certificate()` has `issue`, `validate`, `revoke` and `held`. Names for assets are `node.dns().register_for(asset, name, address)`; `find(name, owner)` asks the connected nodes too.
+
 ## Errors
 
 Every call returns `SdkError`. `Rpc` is the node's own refusal, with its reason in words. `Connection` means that no node is listening at the socket. `Timeout` means no answer in time, 30 seconds unless set with `with_timeout`.

@@ -40,10 +40,8 @@ pub(crate) const TAG_CRL_REQUEST: u8 = 0x33;
 pub(crate) const TAG_CRL_RESPONSE: u8 = 0x34;
 /// Key rotation announcement (informational, not auth-gated).
 pub(crate) const TAG_KEY_ROTATION: u8 = 0x08;
-/// DNS resolution request (network fallback when local DNS misses).
-pub(crate) const TAG_DNS_RESOLVE: u8 = 0x09;
-/// DNS resolution response (reply with address or empty).
-pub(crate) const TAG_DNS_RESOLVE_RESPONSE: u8 = 0x0A;
+
+// 0x09, 0x0A, 0x50 and 0x51 asked for names; `TAG_CERTIFICATE` does that now.
 
 // ── Phase G.1: cross-network transfer choreography ───────────────────
 //
@@ -68,26 +66,6 @@ pub(crate) const TAG_TRANSFER_RELEASE: u8 = 0x43;
 /// Cross-network transfer: rollback notification (timeout or rejection)
 /// — both sides should restore pre-transfer state.
 pub(crate) const TAG_TRANSFER_ROLLBACK: u8 = 0x44;
-
-// ── Phase H.1: distributed DNS query/response ─────────────────────────
-//
-// The legacy `TAG_DNS_RESOLVE` (0x09) / `TAG_DNS_RESOLVE_RESPONSE`
-// (0x0A) carry only `name → IPv6 string`, which is enough for the
-// flat bootstrap resolver but NOT enough for cross-node conflict
-// resolution. Phase H.1 adds richer query/response types in the
-// 0x50/0x51 slot — slots 0x45-0x4F are reserved for any further
-// transfer-protocol extensions, keeping H.1 cleanly separated.
-//
-// Wire payloads are JSON-serialized [`DistributedDnsQuery`] and
-// [`DistributedDnsResponse`] from `dns_protocol.rs`.
-
-/// DNS query (rich): correlation ID + domain name. Carries enough
-/// metadata in the matching response for canonical-winner selection
-/// across multiple peers.
-pub(crate) const TAG_DNS_QUERY: u8 = 0x50;
-/// DNS response (rich): records + chain metadata + foundation-grant
-/// flag for cross-node conflict resolution.
-pub(crate) const TAG_DNS_RESPONSE: u8 = 0x51;
 
 // ── Phase A2: shard-locate (upstream tracker fallback) ────────────────
 //
@@ -156,3 +134,4 @@ pub(crate) const TAG_ASSET_CHAIN: u8 = crate::network::asset_chain_wire::ASSET_C
 
 /// A request for the key of a shared asset, answered on the same stream.
 pub(crate) const TAG_KEY_REQUEST: u8 = crate::network::asset_keys::KEY_REQUEST_TAG;
+pub(crate) const TAG_CERTIFICATE: u8 = crate::network::certificates::CERTIFICATE_TAG;

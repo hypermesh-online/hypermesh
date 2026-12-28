@@ -60,6 +60,7 @@ fn dns_entry_with_grant(name: &str, signature: Vec<u8>) -> DnsBlockEntry {
         record_data: blockmatrix::dns::DnsRecordData::AAAA("::1".parse().unwrap()),
         ttl: 300,
         owner: format!("owner-of-{name}"),
+        asset: None,
         grant_signature: Some(signature),
     }
 }
@@ -71,6 +72,7 @@ fn dns_entry_no_grant(name: &str) -> DnsBlockEntry {
         record_data: blockmatrix::dns::DnsRecordData::AAAA("::1".parse().unwrap()),
         ttl: 300,
         owner: format!("owner-of-{name}"),
+        asset: None,
         grant_signature: None,
     }
 }

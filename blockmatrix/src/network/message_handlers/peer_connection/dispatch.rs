@@ -98,6 +98,10 @@ async fn dispatch_to_handler(
         Handler::KeyRequest => {
             crate::network::asset_keys::handle_key_request(data, stream, peer_node_id, ctx).await;
         }
+        Handler::Certificate => {
+            use crate::network::certificates::handle_certificate_question;
+            handle_certificate_question(data, stream, peer_node_id, ctx).await;
+        }
         Handler::DirectMessage => {
             handle_direct_message(data, stream, peer_node_id, ctx).await;
         }
@@ -176,12 +180,6 @@ async fn dispatch_auxiliary(
     ctx: &PeerContext,
 ) {
     match handler {
-        Handler::DnsResolve => {
-            handle_dns_resolve_request(data, stream, peer_node_id, ctx).await;
-        }
-        Handler::DnsQuery => {
-            handle_dns_query(&data[1..], stream, peer_node_id, ctx).await;
-        }
         Handler::TransferLock => {
             handle_transfer_lock(&data[1..], peer_node_id, ctx).await;
         }

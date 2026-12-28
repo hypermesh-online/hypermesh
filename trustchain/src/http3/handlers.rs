@@ -12,15 +12,14 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
-use tracing::{info, warn};
+use tracing::info;
 
 use crate::ca::certificate_store::CertificateStore;
 use crate::ca::federation::FederationManager;
 use crate::ca::ocsp::{OcspCertStatus, OcspRequest, OcspResponder};
-use crate::ca::{CertificateRequest, CertificateStatus, IssuedCertificate, TrustChainCA};
-use crate::errors::{Result as TrustChainResult, TrustChainError};
+use crate::ca::{CertificateStatus, IssuedCertificate, TrustChainCA};
+use crate::errors::{DnsError, Result as TrustChainResult, TrustChainError};
 use crate::proof_of_state::StateProof;
-use crate::proof_of_state::StateProofOps;
 use crate::security::SecurityMonitor;
 
 // ---------------------------------------------------------------------------
@@ -162,45 +161,18 @@ pub struct OcspHttpResponse {
 // Handler implementations
 // ---------------------------------------------------------------------------
 
-/// Issue a new certificate via the real CA pipeline.
+/// Refuse to issue a certificate, and say who does.
 pub async fn handle_issue_certificate(
-    ctx: &HttpHandlerContext,
+    _ctx: &HttpHandlerContext,
     req: IssueCertificateRequest,
 ) -> TrustChainResult<IssueCertificateResponse> {
-    info!("Handler: issue certificate for {}", req.common_name);
-
-    let state_proof = StateProof::generate_from_network("http3-handler")
-        .await
-        .map_err(|e| TrustChainError::StateProofValidationFailed {
-            reason: format!("Failed to generate state proof: {e}"),
-        })?;
-
-    let cert_request = CertificateRequest {
-        common_name: req.common_name.clone(),
-        san_entries: req.san_names,
-        node_id: "http3-client".to_string(),
-        ipv6_addresses: vec![std::net::Ipv6Addr::LOCALHOST],
-        state_proof,
-        timestamp: SystemTime::now(),
-        identity_scope: None,
-        subject_type: None,
-    };
-
-    let issued =
-        ctx.ca
-            .issue_certificate(cert_request)
-            .await
-            .map_err(|e| TrustChainError::Internal {
-                message: format!("Certificate issuance failed: {e}"),
-            })?;
-
-    Ok(IssueCertificateResponse {
-        serial_number: issued.serial_number,
-        certificate_pem: issued.certificate_pem,
-        chain_pem: issued.chain_pem,
-        fingerprint: hex::encode(issued.fingerprint),
-        issued_at: format_system_time(issued.issued_at),
-        expires_at: format_system_time(issued.expires_at),
+    // Nobody is authenticated here, so there is no telling what the caller may have.
+    Err(TrustChainError::StateProofValidationFailed {
+        reason: format!(
+            "{} gets no certificate here: ask the node that owns the asset \
+             (hypermesh trustchain issue)",
+            req.common_name
+        ),
     })
 }
 
@@ -308,26 +280,16 @@ pub async fn handle_metrics(ctx: &HttpHandlerContext) -> TrustChainResult<Metric
     })
 }
 
-/// Resolve a DNS name.
-///
-/// DNS resolution requires an active STOQ transport session. This handler
-/// validates the request structure but cannot perform resolution without the
-/// transport layer.
+/// Say that names are not looked up here.
 pub async fn handle_dns_resolve(
     _ctx: &HttpHandlerContext,
     req: DnsResolveRequest,
 ) -> TrustChainResult<DnsResolveResponse> {
-    info!("Handler: DNS resolve {} ({})", req.domain, req.record_type);
-
-    // TODO: requires STOQ transport setup — DnsOverStoq needs an active
-    // STOQ connection to forward queries. Return empty result for now.
-    warn!("DNS resolution not yet wired: STOQ transport required");
-
-    Ok(DnsResolveResponse {
-        domain: req.domain,
-        addresses: Vec::new(),
-        ttl: 0,
-    })
+    Err(DnsError::QueryFailed {
+        query: req.domain,
+        reason: "each node keeps the names of its own assets: ask one".to_string(),
+    }
+    .into())
 }
 
 // ---------------------------------------------------------------------------

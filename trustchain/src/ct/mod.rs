@@ -29,8 +29,10 @@ pub mod sct_manager;
 // pub mod storage; // Temporarily disabled due to SQLx compile-time check issues
 pub mod certificate_transparency;
 pub mod federation_sync;
+pub mod log;
 pub mod simple_storage;
 pub mod stoq_ct_client;
+pub mod tree;
 
 pub use certificate_transparency::*;
 pub use federation_sync::{

@@ -5,9 +5,10 @@
 //! Connect/disconnect subcommand handler -- starts the node daemon.
 
 use anyhow::Result;
-use tracing::{info, warn};
+use tracing::{error, info, warn};
 
 use blockmatrix::bootstrap::{NodeBootstrap, PrivacyMode};
+use blockmatrix::certificates::CertificateDesk;
 use blockmatrix::dns::local_names::LocalNames;
 use blockmatrix::ipc;
 use blockmatrix::matrix::coordinate::MatrixCoordinate;
@@ -68,6 +69,34 @@ pub async fn service_ipc_call(
     Ok(())
 }
 
+/// The authority for this node's assets. Without it the node still does all
+/// else, so a damaged log does not keep it from starting.
+fn open_certificates(
+    cli: &Cli,
+    data_dir: &std::path::Path,
+    bootstrap: &NodeBootstrap,
+) -> Option<std::sync::Arc<CertificateDesk>> {
+    let identity_dir = blockmatrix::bootstrap::identity_dir(data_dir);
+    let opened = blockmatrix::identity::FalconIdentity::load_or_create(&identity_dir)
+        .and_then(|identity| {
+            let chain = bootstrap.blockchain().clone();
+            CertificateDesk::open(
+                data_dir,
+                &cli.network_id,
+                chain,
+                std::sync::Arc::new(identity),
+            )
+        })
+        .map(std::sync::Arc::new);
+    match opened {
+        Ok(desk) => Some(desk),
+        Err(e) => {
+            error!("This node issues and checks no certificates: {e:#}");
+            None
+        }
+    }
+}
+
 /// Run the connect/start flow: initialize STOQ, network, sync loops, IPC server,
 /// then wait for Ctrl+C or IPC shutdown.
 pub async fn run_connect(
@@ -113,6 +142,7 @@ pub async fn run_connect(
     // read before anything arrives.
     share_inbox_store.load().await?;
     message_store.load().await?;
+    let certificates = open_certificates(cli, data_dir, bootstrap);
 
     if privacy_mode != PrivacyMode::PRIVATE || has_bootstrap_peers {
         let result = super::node_bringup::start_network(
@@ -125,6 +155,7 @@ pub async fn run_connect(
             has_bootstrap_peers,
             share_inbox_store.clone(),
             message_store.clone(),
+            certificates.clone(),
             // Alpha default: no federation CA wired yet (self-signing only),
             // matching `DaemonState.federation_manager: None` below. The
             // CA-discovery loop stays inert until federation opt-in.
@@ -201,8 +232,7 @@ pub async fn run_connect(
             ))
         }),
         // Phase F.1: not yet wired — these become Some(...) when the
-        // node actually joins a federation.  Until then,
-        // `trustchain.request_cert` falls through to local self-signing.
+        // node actually joins a federation.
         federation_manager: None,
         threshold_coordinator: None,
 
@@ -224,6 +254,7 @@ pub async fn run_connect(
         // TAG_SHARE_INVITE deliveries are visible to `share.inbox`/`accept`.
         inbox_store: Some(share_inbox_store.clone()),
         message_store: Some(message_store),
+        certificates,
     });
 
     // Phase I.1: rebuild the cross-chain receipt index from any
@@ -377,7 +408,13 @@ async fn register_node_dns_name(
 
     let state_proof = crate::hardware::build_hardware_state_proof(node_id, coord);
     let block = LocalNames::new(bootstrap.dns(), data_dir, node_id)
-        .register(&bootstrap.blockchain(), &state_proof, name, target_addr)
+        .register(
+            &bootstrap.blockchain(),
+            &state_proof,
+            name,
+            target_addr,
+            None,
+        )
         .await?;
 
     info!(

@@ -109,7 +109,7 @@ releasing and deleting unused code each wait for a yes of their own.
 | 3. Kernel packet filter off by default | done; needs a reviewer other than me |
 | 4. Unused code | reviewed case by case, 144,600 lines; 42,310 of the 50,220 for the archive have moved, 7,910 follow with the step that reworks the files still using them; the rest is integrated, finished or kept (owner, below) |
 | Build order for item 4 | A (gateway limits) and B (storage you lend) done; C to G open |
-| 7. Failing tests | 20 of 28 resolved; the other 8 wait for an answer from the owner, below |
+| 7. Failing tests | done; the last 8 tested a client nothing answered and are replaced by those of step C |
 | 8. CI honest | done but for the lint gate, which waits for item 4; no run on GitHub yet |
 | 9. Identity gaps | done, with one more found on the way; needs a reviewer other than me |
 | 10. Format number | done; needs a reviewer other than me |
@@ -166,10 +166,9 @@ by nothing; a closed connection was never released; a caller that never said who
 connected; a refused one too; and gossip and metrics were taken from callers without a handshake. The
 scenario `silent` (50 silent callers) fails on the build before. TrustChain's server and client still
 turned the packet filter on, which item 3 had missed. One test was removed: it was named after replay
-attacks and tested none. **For the owner:** 8 tests in `trustchain/tests/hypermesh_integration_tests.rs`
-test, against a mock, a client that asks HyperMesh to approve certificates. No program answers that
-request, so `TrustChainCA::issue_certificate` always refuses. Making it work would let anyone who
-reaches that server get a certificate, because it authenticates nobody.
+attacks and tested none. The last 8, in
+`trustchain/tests/hypermesh_integration_tests.rs`, tested against a mock a client that asks HyperMesh to
+approve certificates; no program answers that request. Step C replaced both.
 
 **Step A, gateway limits (2026-12-27):** the gateway took any number of requests, connections and bytes
 from anybody. It now holds each caller (an IPv4 address or an IPv6 /64) and all together to the
@@ -193,6 +192,22 @@ before it calls a shard sent. That showed that the gate had been passing on a fa
 (scenario `gone`, fails on the build before), and a peer that answers nothing for 5 s counts as gone. Shards are read from disk instead of held in memory. New scenario
 `lend`, fails on the build before. Open: lent space is never given back, and the chain names the peer
 chosen first, even if another took the shard (step D).
+
+**Step C, TrustChain (2026-12-27):** a node could not get a certificate for an asset from anybody, the log
+was no tree, and names stayed on the node. Now every node is the authority of its own assets: whoever an
+asset is shared with orders a certificate for its own key, with an answer to the owner's challenge and
+all four proofs; the owner enters it in an append-only log with signed heads; the asset's names are told
+to peers who may know of the asset. The asset is named by a URI, so no object identifier has to be
+registered. Found by the new scenario `certificate` (fails on the build before): the signed head did not
+cover revocations, so one could be taken out unnoticed; they are entries of the log now. The gateway
+reads the public lookups from the node: the separate TrustChain server had answered them with a random
+node id, zeros and empty lists. Taken out, kept on the archive branch: `trustchain.request_cert`, which
+signed any bytes with the node's identity key; the older name messages, which told any caller every
+name, those of private assets too; `ca_enrollment.rs`; the table of invented addresses. Gate 44 of 44,
+debug build, one host; 2,773 tests of the seven crates touched pass. The C library was tried by hand
+through Python. Open: a name moved to another asset leaves earlier certificates valid until they end; a
+TLS client that does not ask the issuer accepts a revoked one; whether the beta still ships the two
+TrustChain servers, which issue nothing. The certificates are ECDSA, as TLS clients require.
 
 **Open, seen on the way:** `PosTokenValidator` (called by no program) keeps its answer by token id
 only, so a forged token with a known id would pass; to be fixed or removed before it is used.

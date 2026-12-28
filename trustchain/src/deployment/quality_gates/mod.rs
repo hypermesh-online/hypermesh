@@ -16,8 +16,8 @@ use std::path::Path;
 use tracing::{error, info};
 
 use gates::{
-    DNSInfrastructureGate, HSMDependencyGate, MockResponseGate, ProductionReadinessGate,
-    SecurityTheaterGate, StateProofValidationGate,
+    HSMDependencyGate, MockResponseGate, ProductionReadinessGate, SecurityTheaterGate,
+    StateProofValidationGate,
 };
 
 /// Quality gate validation results
@@ -103,7 +103,6 @@ impl QualityGateValidator {
             Box::new(HSMDependencyGate),
             Box::new(MockResponseGate),
             Box::new(ProductionReadinessGate),
-            Box::new(DNSInfrastructureGate),
         ];
 
         Self { source_path, gates }

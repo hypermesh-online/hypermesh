@@ -63,6 +63,9 @@ pub fn required_capability(method: &str) -> Capability {
         | "trustchain.identity"
         | "trustchain.status"
         | "trustchain.certs"
+        | "trustchain.validate"
+        | "trustchain.log"
+        | "trustchain.public"
         | "trustchain.federation"
         // Identity (read-only views of pubkey)
         | "identity.pubkey"
@@ -118,6 +121,8 @@ pub fn required_capability(method: &str) -> Capability {
         | "message.read"
         | "dashboard.deploy"
         | "dns.register"
+        | "trustchain.issue"
+        | "trustchain.revoke"
         | "domain.register"
         | "domain.join"
         | "domain.create"
@@ -131,7 +136,6 @@ pub fn required_capability(method: &str) -> Capability {
         | "auth.create_session"
         | "auth.revoke_session"
         | "system.apply_update"
-        | "trustchain.request_cert"
         | "gateway.initiate_transfer"
         | "identity.rotate"
             => Capability::Admin,

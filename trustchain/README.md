@@ -1,6 +1,6 @@
 # TrustChain
 
-Certificate Authority (rcgen X.509 issuance, FALCON-1024 identities and proof signing) with Proof of State validation, binary authentication, and cross-network CA federation for the HyperMesh ecosystem.
+The certificate authority, certificate transparency log and proofs behind each asset: every node is the authority of its own assets. Also FALCON-1024 identities, Proof of State signing and validation.
 
 **Status**: alpha, 17 of 72 status items working (24%) | 101 files | ~42,800 lines | 453 test functions
 
@@ -23,15 +23,21 @@ HyperMesh does NOT implement consensus (no quorums, no PBFT, no voting). The sta
 Merkle trees in HyperMesh exist exclusively to enable:
 1. **Branching and Merging of Sovereign Namespaces**: Allowing domain hierarchies and DNS asset trees to fork, branch, delegate, and merge independently across local chains. No namespace Merkle code exists in this crate.
 2. **Mirror and Reflector Attestation Sets**: Providing a 32-byte BLAKE3 Merkle root and O(log n) membership proofs for individual asset mirrors (`MirrorSeal` / `MembershipProof` / `MerkleStep`) across the mesh without full-chain synchronization. These types live in `lib/src/attestation.rs` and are applied by blockmatrix, not by this crate.
-3. **Certificate Transparency**: Inclusion and consistency proofs for certificate logs across federated CAs without a central consensus ledger. The log in `src/ct/` is a simplified SHA-256 implementation: its root is one hash over all leaf hashes, and its inclusion proof returns only that root.
+3. **Certificate Transparency**: Inclusion and consistency proofs for certificate logs across federated CAs without a central consensus ledger. `src/ct/log.rs` is an RFC 6962 tree with signed heads, on every node; the older `src/ct/mod.rs` hashes all leaf hashes into one and is used by no program.
+
+### Certificates for assets
+
+`src/ca/asset/`: whoever an asset is shared with orders a certificate from its owner, for a key of its own. The owner checks the order (its fresh challenge, all four proofs, the signature, the share, names and addresses), signs it with a root that its FALCON-1024 key vouches for, and enters it in its log, revocations too. A node that saw an earlier head notices an entry that was taken out. The node carries this between nodes (`blockmatrix/src/certificates/`); commands are in [PRIVATE_NETWORK.md](../docs/guides/PRIVATE_NETWORK.md#inspecting-certificates).
+
+The older CA (`TrustChainCA`, the two servers, federation, threshold, CRL, OCSP) stays in the tree and issues nothing.
 
 ### Modules
 
 | Module | Purpose |
 |--------|---------|
-| **CA** | Certificate Authority with issuance, revocation, `SecurityIntegratedCA` |
-| **CT** | Certificate Transparency (simplified SHA-256 log, not an RFC 6962 Merkle tree; SCTs, SignedTreeHead) |
-| **DNS** | Resolver with STOQ transport (DNS-as-Asset backend not implemented in this crate) |
+| **CA** | `asset/`: the authority of a node's own assets. The rest: the older CA with revocation, `SecurityIntegratedCA` |
+| **CT** | `log.rs`, `tree.rs`: append-only RFC 6962 log. The rest: the older flat log and SCTs |
+| **DNS** | Resolver with STOQ transport; asks outside servers only if some are configured. Names of assets are kept by the nodes (`blockmatrix/src/dns/local_names.rs`) |
 | **Proof of State** | Four-proof validation (PoSpace/PoStake/PoWork/PoTime), BLAKE3 content hashing |
 | **Security** | Binary authentication, Byzantine detection, monitoring |
 | **Rotation** | Certificate rotation scheduler with background task |

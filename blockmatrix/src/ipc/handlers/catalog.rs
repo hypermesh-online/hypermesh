@@ -444,6 +444,7 @@ mod tests {
             catalog_registry: Some(provider),
             inbox_store: None,
             message_store: None,
+            certificates: None,
         })
     }
 

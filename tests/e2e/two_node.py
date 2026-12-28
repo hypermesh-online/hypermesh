@@ -25,6 +25,7 @@ backends the gateway passes lookups on to TrustChain, and nothing that changes s
 limits   a gateway among callers that ask for too much, and what it tells and keeps to itself
 lend     a node keeps for others as much as it lends, for those it lends to, and tells the rest
 gone     shards that a crashed or unwilling peer does not take go to another, without delay
+certificate  a node gets, checks and loses a certificate for another's asset; the log, the names
 sdk      the examples of hypermesh-sdk, built next to the binary, against two nodes
 
 Run through run.sh, which supplies the namespace. Only the shipped binary is driven. In every
@@ -42,6 +43,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # -I leaves it
 from abuse_scenarios import anonymous, hostile, silent  # noqa: E402
 from asset_scenarios import peers, sdk, types, write  # noqa: E402
 from gateway_limits import limits  # noqa: E402
+from certificate_scenario import certificate  # noqa: E402
 from gateway_scenario import backends, gateway  # noqa: E402
 from harness import ADDR, ALPN, PORT, T0, Gate, check, results, sha, wait  # noqa: E402
 from lend_scenario import gone, lend  # noqa: E402
@@ -302,7 +304,7 @@ def offline(gate):
 
 
 SCENARIOS = {scenario.__name__: scenario for scenario in (
-    startup, transport, silent, hostile, anonymous, share, keys, sync, absent, restart, crash, offline, types, write, peers, sdk, gateway, backends, limits, lend, gone)}
+    startup, transport, silent, hostile, anonymous, share, keys, sync, absent, restart, crash, offline, types, write, peers, sdk, gateway, backends, limits, lend, gone, certificate)}
 
 
 def main():

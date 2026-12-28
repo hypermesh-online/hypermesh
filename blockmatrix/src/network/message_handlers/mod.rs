@@ -8,14 +8,13 @@
 //! - `protocol`: wire-protocol tag bytes
 //! - `peer_connection`: incoming connection routing, handshake, message loop, dispatch
 //! - `attestation_handlers`: S3.4 mirror-attestation submission (send + receive)
-//! - `sync_and_reflection`: sync messages, reflector registration, shard/transfer/DNS/invite/etc.
+//! - `sync_and_reflection`: sync messages, reflector registration, shard/transfer/invite/etc.
 //! - `distributed_ca`: distributed CA key share + threshold signing
-//! - `message_utils`: sync reply, DNS peer resolution, metrics, gossip
+//! - `message_utils`: sync reply, metrics, gossip
 
 mod asset_chain_handlers;
 mod attestation_handlers;
 mod distributed_ca;
-mod dns_protocol;
 mod message_utils;
 mod peer_connection;
 mod protocol;
@@ -26,17 +25,13 @@ mod transfer_handlers;
 #[allow(unused_imports)]
 pub(crate) use protocol::{
     TAG_BLOCK_FETCH_REQUEST, TAG_CA_KEY_SHARE, TAG_CA_SIGN_REQUEST, TAG_CA_SIGN_RESPONSE,
-    TAG_DIRECT_MESSAGE, TAG_DNS_QUERY, TAG_DNS_RESOLVE, TAG_DNS_RESOLVE_RESPONSE, TAG_DNS_RESPONSE,
-    TAG_KEY_ROTATION, TAG_METRICS, TAG_MIRROR_ATTEST, TAG_SHARD_ANNOUNCE, TAG_SHARD_FETCH,
-    TAG_SHARD_SEND, TAG_SHARE_INVITE, TAG_SYNC_MESSAGE, TAG_TRANSFER, TAG_TRANSFER_LOCK,
-    TAG_TRANSFER_REGISTER_ACK, TAG_TRANSFER_REGISTER_REQ, TAG_TRANSFER_RELEASE,
+    TAG_DIRECT_MESSAGE, TAG_KEY_ROTATION, TAG_METRICS, TAG_MIRROR_ATTEST, TAG_SHARD_ANNOUNCE,
+    TAG_SHARD_FETCH, TAG_SHARD_SEND, TAG_SHARE_INVITE, TAG_SYNC_MESSAGE, TAG_TRANSFER,
+    TAG_TRANSFER_LOCK, TAG_TRANSFER_REGISTER_ACK, TAG_TRANSFER_REGISTER_REQ, TAG_TRANSFER_RELEASE,
     TAG_TRANSFER_ROLLBACK,
 };
 
 pub use protocol::TAG_GOSSIP;
-
-// Distributed DNS wire types — used by the resolver and the H.1 query handler.
-pub use dns_protocol::{select_canonical, DistributedDnsQuery, DistributedDnsResponse};
 
 // Public entry points used by the network module.
 #[allow(unused_imports)]
@@ -55,6 +50,3 @@ pub use attestation_handlers::send_mirror_attestation;
 
 // D3 presented-asset-chain send path — used by `asset_presenter`.
 pub(super) use asset_chain_handlers::present_asset_chain;
-
-// DNS network fallback used by the DNS resolver.
-pub use message_utils::{distributed_dns_resolve, resolve_from_network};

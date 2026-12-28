@@ -51,6 +51,9 @@ pub struct DnsBlockEntry {
     pub ttl: u32,
     /// Owner node ID
     pub owner: String,
+    /// The asset the name stands for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
     /// Phase I.1: foundation FALCON-1024 grant signature, present only
     /// when this entry was registered via a foundation grant. Absent for
     /// regular self-registrations and for entries written before the
@@ -524,6 +527,7 @@ impl DnsRegistrar {
                     record_data: record.data.clone(),
                     ttl: record.ttl,
                     owner: record.owner.clone(),
+                    asset: None,
                     grant_signature,
                 };
                 let dns_bytes = serde_json::to_vec(&dns_entry)

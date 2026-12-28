@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use bytes::{Buf, Bytes};
 use h3::server::Connection as H3Connection;
 use h3_quinn::quinn;
-use http::{Request, Response};
+use http::{Request, Response, StatusCode};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
@@ -118,6 +118,27 @@ impl Http3StoqServer {
     }
 }
 
+/// No request here needs more.
+const MAX_BODY: usize = 64 * 1024;
+
+/// The whole body, or `None` if it is larger than [`MAX_BODY`].
+async fn read_body<S>(
+    stream: &mut h3::server::RequestStream<S, Bytes>,
+) -> Result<Option<Vec<u8>>, h3::error::StreamError>
+where
+    S: h3::quic::RecvStream,
+{
+    let mut body = Vec::new();
+    while let Some(mut data) = stream.recv_data().await? {
+        if body.len() + data.remaining() > MAX_BODY {
+            return Ok(None);
+        }
+        let more = data.copy_to_bytes(data.remaining());
+        body.extend_from_slice(&more);
+    }
+    Ok(Some(body))
+}
+
 async fn handle_connection(quic_conn: quinn::Connection, router: Arc<Router>) -> Result<()> {
     // Create h3 connection using h3_quinn adapter
     let quinn_conn = h3_quinn::Connection::new(quic_conn);
@@ -143,26 +164,20 @@ async fn handle_connection(quic_conn: quinn::Connection, router: Arc<Router>) ->
                     let start_time = std::time::Instant::now();
                     let request_id = RequestLogger::generate_request_id();
 
-                    // Read request body
-                    let mut body = Vec::new();
-                    loop {
-                        match stream.recv_data().await {
-                            Ok(Some(mut data)) => {
-                                // data is impl Buf, so we need to extract bytes from it
-                                while data.has_remaining() {
-                                    let chunk = data.chunk();
-                                    body.extend_from_slice(chunk);
-                                    let len = chunk.len();
-                                    data.advance(len);
-                                }
-                            }
-                            Ok(None) => break, // End of stream
-                            Err(e) => {
-                                error!("Error reading body: {}", e);
-                                break;
-                            }
+                    let body = match read_body(&mut stream).await {
+                        Ok(Some(body)) => body,
+                        Ok(None) => {
+                            let mut refusal = Response::new(());
+                            *refusal.status_mut() = StatusCode::PAYLOAD_TOO_LARGE;
+                            let _ = stream.send_response(refusal).await;
+                            let _ = stream.finish().await;
+                            return;
                         }
-                    }
+                        Err(e) => {
+                            error!("Error reading body: {}", e);
+                            return;
+                        }
+                    };
 
                     // Create full request
                     let (parts, _) = req.into_parts();

@@ -45,7 +45,7 @@ quinn = "0.11"
 # STOQ negotiates X25519MLKEM768 only (stoq/src/transport/pq_tls.rs). The HTTP/3
 # servers prefer it and still accept browsers that offer a classical group.
 rustls = { version = "0.23", features = ["aws_lc_rs", "prefer-post-quantum"] }
-rcgen = "0.13"
+rcgen = { version = "0.13", features = ["x509-parser"] }
 webpki-roots = "0.26"
 
 # Networking
@@ -88,7 +88,7 @@ pqcrypto-traits = "0.3"
 aws-lc-rs = { version = "1.16", default-features = false, features = ["aws-lc-sys"] }
 
 # Certificate handling
-x509-parser = "0.16"
+x509-parser = { version = "0.16", features = ["verify"] }
 der-parser = "9.0"
 pem = "3.0"
 

@@ -80,6 +80,7 @@ async fn test_state_at(data_dir: PathBuf, inbox: Option<Arc<InboxStore>>) -> Arc
         catalog_registry: None,
         inbox_store: inbox,
         message_store: None,
+        certificates: None,
     })
 }
 
@@ -232,7 +233,7 @@ impl Node {
 }
 
 #[tokio::test]
-async fn sending_an_encrypted_asset_lets_the_recipient_ask_for_its_key() {
+async fn sending_an_asset_lets_the_recipient_ask_for_its_key_and_a_certificate() {
     let (sender, recipient) = (node().await, "peer");
     let secret = &sender.stored("secret", "private", "network").await;
     let open = &sender.stored("open", "public", "network").await;
@@ -249,7 +250,8 @@ async fn sending_an_encrypted_asset_lets_the_recipient_ask_for_its_key() {
 
     let sent = sender.call("share.send", params(open)).await;
     assert_eq!(sent.expect("test: send")["encrypted"], false);
-    assert_eq!(grants.valid_secs(open, recipient), None);
+    let granted = grants.valid_secs(open, recipient);
+    assert_eq!(granted, Some(DEFAULT_VALID_SECS));
 
     let mut never = params(secret);
     never["valid_secs"] = 0.into();

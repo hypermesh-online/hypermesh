@@ -89,6 +89,7 @@ x509-parser = { workspace = true }
 blake3 = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
+pem = { workspace = true }
 ed25519-dalek = { workspace = true }
 aes-gcm = { workspace = true }
 pqcrypto-falcon = { workspace = true }

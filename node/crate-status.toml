@@ -18,7 +18,7 @@ items = [
 [features.in_development]
 items = [
     # Moved here from blockmatrix 2026-12-27 with the code
-    "Service commands (hypermesh caesar, trustchain, ngauge) — 11 of them call methods the daemon does not register (caesar wallet, route-packet, governor-params; five trustchain; ngauge marketplace, node-metrics, leases), as does set-privacy; the registered caesar ones answer feature_unavailable unless built with the caesar feature",
+    "Service commands (hypermesh caesar, trustchain, ngauge) — 6 of 17 call methods the daemon does not register (caesar wallet, route-packet, governor-params; ngauge marketplace, node-metrics, leases), as does set-privacy; the trustchain ones work (tests/e2e/run.sh certificate); the registered caesar ones answer feature_unavailable unless built with the caesar feature",
     "Other commands — domain create, nodes, invite and config do not go through the daemon; offline dns, domain and dashboard print text even with --json",
     "Start-up services left inert — the CA discovery loop has no federation manager; the older block-sync loops run and carry no blocks",
     # Changed 2026-12-27: beta gate tests/e2e/run.sh on the uncommitted tree over d12a44f2

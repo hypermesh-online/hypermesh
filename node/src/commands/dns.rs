@@ -44,7 +44,7 @@ pub async fn run_dns(
     node_id: &str,
 ) -> Result<()> {
     match action {
-        DnsAction::Register { name, addr } => {
+        DnsAction::Register { name, addr, asset } => {
             let target_addr: std::net::IpAddr = if let Some(ref a) = addr {
                 a.parse()
                     .with_context(|| format!("invalid IPv6 address: {a}"))?
@@ -57,7 +57,7 @@ pub async fn run_dns(
                 .await
                 .context("PoS proof generation failed for DNS registration")?;
             let block = LocalNames::new(bootstrap.dns(), data_dir, node_id)
-                .register(&bc, &state_proof, &name, target_addr)
+                .register(&bc, &state_proof, &name, target_addr, asset.as_deref())
                 .await?;
 
             info!(
@@ -74,7 +74,7 @@ pub async fn run_dns(
             println!("  chain: height {}", bc.get_height().await);
             println!();
         }
-        DnsAction::Resolve { name } => match bootstrap.dns().resolve(&name).await {
+        DnsAction::Resolve { name, .. } => match bootstrap.dns().resolve(&name).await {
             Some(addr) => println!("{name} -> {addr}"),
             None => println!("{name}: not found"),
         },

@@ -158,15 +158,13 @@ async fn handle_share_send(
         ));
     }
 
-    // An asset stored in the clear has no key to hand over. For the others the
-    // recipient may ask as soon as it has the invite.
+    // From here on the recipient may ask for the key, which an asset stored in
+    // the clear does not have, and for a certificate.
     let encrypted = !map.is_cleartext();
     let valid_secs = valid_secs(&params)?;
-    if encrypted {
-        let desk = state.key_desk();
-        desk.allow(asset_id, recipient, valid_secs)
-            .map_err(internal)?;
-    }
+    let desk = state.key_desk();
+    desk.allow(asset_id, recipient, valid_secs)
+        .map_err(internal)?;
     let asset_name = params["asset_name"].as_str().unwrap_or(asset_id);
     let invite = signed_invite(state, &map, recipient, asset_name).map_err(internal)?;
     let wire = serde_json::to_vec(&invite).map_err(internal)?;
@@ -253,7 +251,8 @@ fn signed_invite(
 
 /// Handle `share.revoke` -- stop giving a peer the key to an asset.
 ///
-/// The key it holds now stays usable until it expires; it gets no other.
+/// The key it holds now stays usable until it expires; it gets no other. Its
+/// certificates for the asset are revoked at once.
 ///
 /// Params:
 ///   - `asset_id` (string, required)
@@ -268,10 +267,18 @@ async fn handle_share_revoke(
         .key_desk()
         .revoke(asset_id, recipient)
         .map_err(internal)?;
+    let certificates = match &state.certificates {
+        Some(desk) => desk
+            .authority
+            .revoke_all(asset_id, recipient, "the asset is no longer shared")
+            .map_err(internal)?,
+        None => 0,
+    };
     Ok(serde_json::json!({
         "asset_id": asset_id,
         "recipient": recipient,
         "revoked": revoked,
+        "certificates_revoked": certificates,
     }))
 }
 

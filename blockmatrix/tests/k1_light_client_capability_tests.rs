@@ -94,6 +94,7 @@ async fn build_state_with_issuer(issuer: Option<Arc<CapabilityTokenIssuer>>) -> 
         catalog_registry: None,
         inbox_store: None,
         message_store: None,
+        certificates: None,
     })
 }
 

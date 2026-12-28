@@ -14,14 +14,10 @@ use crate::network::sync_dispatch;
 use hypermesh_lib::{ContentHash, NetworkId};
 
 use super::super::PeerContext;
-use super::dns_protocol::{DistributedDnsQuery, DistributedDnsResponse};
 use super::message_utils::send_sync_reply;
-use super::protocol::{TAG_DNS_RESOLVE_RESPONSE, TAG_DNS_RESPONSE};
 
 mod shard;
 pub(super) use shard::{handle_shard_announce, handle_shard_dispatch, handle_shard_locate};
-mod dns;
-pub(super) use dns::{handle_dns_query, handle_dns_resolve_request};
 mod sync;
 pub(super) use sync::{handle_sync_message, register_peer_as_reflector};
 mod messaging;

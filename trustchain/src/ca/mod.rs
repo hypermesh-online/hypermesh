@@ -12,6 +12,7 @@
 //! - `types`: certificate request / issued / status / metadata types
 //! - `trustchain_ca`: legacy `TrustChainCA` struct + `impl`
 
+pub mod asset;
 pub mod certificate_authority;
 pub mod certificate_store;
 pub mod config;

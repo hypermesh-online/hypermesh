@@ -17,14 +17,17 @@ use std::time::{Duration, SystemTime};
 
 pub mod asset_integration;
 pub mod contextual_authority;
+pub mod contextual_verifier;
 pub mod hypermesh_client;
 pub mod proof;
 pub mod replay_table;
 pub mod validation;
 pub mod validator;
+mod wire;
 
 pub use asset_integration::*;
 pub use contextual_authority::*;
+pub use contextual_verifier::{prove, ProofGate};
 pub use proof::*;
 pub use replay_table::*;
 pub use validation::*;
@@ -233,28 +236,7 @@ impl hypermesh_lib::StateProofProvider for TrustChainProofProvider {
         let proof_bytes = serde_json::to_vec(&proof)
             .map_err(|e| anyhow!("Failed to serialize state proof: {e}"))?;
 
-        // Generate random nonce for replay prevention
-        let mut nonce = [0u8; 32];
-        rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut nonce);
-
-        // Compute BLAKE3(proof_bytes || nonce) and sign with FALCON-1024
-        let mut hasher = blake3::Hasher::new();
-        hasher.update(&proof_bytes);
-        hasher.update(&nonce);
-        let digest = hasher.finalize();
-
-        let signature = self
-            .signer
-            .sign(digest.as_bytes())
-            .map_err(|e| anyhow!("FALCON signing failed: {e}"))?;
-
-        let wire = WireSignedProof {
-            proof_bytes,
-            signature,
-            signer_pubkey: self.signer.public_key_bytes().to_vec(),
-            nonce,
-        };
-
+        let wire = wire::seal(proof_bytes, self.signer.as_ref())?;
         serde_json::to_vec(&wire).map_err(|e| anyhow!("Failed to serialize WireSignedProof: {e}"))
     }
 
@@ -262,19 +244,7 @@ impl hypermesh_lib::StateProofProvider for TrustChainProofProvider {
         // Try to deserialize as WireSignedProof (new signed format)
         match serde_json::from_slice::<WireSignedProof>(incoming) {
             Ok(wire) => {
-                // Recompute BLAKE3(proof_bytes || nonce)
-                let mut hasher = blake3::Hasher::new();
-                hasher.update(&wire.proof_bytes);
-                hasher.update(&wire.nonce);
-                let digest = hasher.finalize();
-
-                // Verify FALCON-1024 signature using pqcrypto directly
-                let pk = falcon1024::PublicKey::from_bytes(&wire.signer_pubkey)
-                    .map_err(|e| anyhow!("Invalid FALCON public key in proof: {e}"))?;
-                let sig = falcon1024::DetachedSignature::from_bytes(&wire.signature)
-                    .map_err(|e| anyhow!("Invalid FALCON signature in proof: {e}"))?;
-
-                if falcon1024::verify_detached_signature(&sig, digest.as_bytes(), &pk).is_err() {
+                if !wire::is_sealed(&wire)? {
                     tracing::warn!("FALCON signature verification failed on WireSignedProof");
                     return Ok(false);
                 }

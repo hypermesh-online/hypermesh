@@ -659,27 +659,26 @@ char *hypermesh_status(hypermesh_client_t *client);
 // `client` must be a valid pointer returned by `hypermesh_connect`.
 char *hypermesh_topology_info(hypermesh_client_t *client);
 
-// List all TrustChain certificates. Returns JSON array.
+// The certificates this node issued and those it holds. Returns JSON.
 //
 // # Safety
 //
 // `client` must be a valid pointer returned by `hypermesh_connect`.
 char *hypermesh_trustchain_certificates(hypermesh_client_t *client);
 
-// Issue a new certificate for the given subject and scope. Returns JSON.
+// Get a certificate for an asset from its owner. Returns JSON.
 //
-// `subject` is the entity name (e.g. node ID or domain).
-// `scope` is the certificate scope (e.g. "device", "network").
+// `owner` is the owner's node ID; if it is empty, the node looks it up.
 //
 // # Safety
 //
 // `client` must be a valid pointer returned by `hypermesh_connect`.
-// `subject` and `scope` must be valid null-terminated UTF-8 strings.
+// `asset_id` and `owner` must be valid null-terminated UTF-8 strings.
 char *hypermesh_trustchain_issue(hypermesh_client_t *client,
-                                 const char *subject,
-                                 const char *scope);
+                                 const char *asset_id,
+                                 const char *owner);
 
-// Validate a PEM-encoded certificate. Returns JSON validation result.
+// Ask the issuer of a certificate (PEM) whether it stands. Returns JSON.
 //
 // # Safety
 //
@@ -687,7 +686,7 @@ char *hypermesh_trustchain_issue(hypermesh_client_t *client,
 // `cert_pem` must be a valid null-terminated UTF-8 string.
 char *hypermesh_trustchain_validate(hypermesh_client_t *client, const char *cert_pem);
 
-// Revoke a certificate by its ID. Returns JSON result.
+// Revoke a certificate this node issued, by its serial number. Returns JSON.
 //
 // # Safety
 //
@@ -695,7 +694,7 @@ char *hypermesh_trustchain_validate(hypermesh_client_t *client, const char *cert
 // `cert_id` must be a valid null-terminated UTF-8 string.
 char *hypermesh_trustchain_revoke(hypermesh_client_t *client, const char *cert_id);
 
-// List TrustChain DNS zones. Returns JSON array.
+// The names registered on this node. Returns JSON.
 //
 // # Safety
 //

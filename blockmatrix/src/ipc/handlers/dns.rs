@@ -6,7 +6,8 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::dns::local_names::LocalNames;
+use crate::certificates::enquiry::who_has;
+use crate::dns::local_names::{LocalNames, NameFile};
 use crate::dns::FoundationGrant;
 use crate::ipc::handler::RequestHandler;
 use crate::ipc::protocol::{RpcError, INTERNAL_ERROR, INVALID_PARAMS};
@@ -23,27 +24,7 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
             "dns.resolve",
             Arc::new(move |params| {
                 let s = s.clone();
-                Box::pin(async move {
-                    let name = params.get("name").and_then(|v| v.as_str()).ok_or_else(|| {
-                        crate::ipc::protocol::RpcError {
-                            code: INVALID_PARAMS,
-                            message: "missing 'name' parameter".into(),
-                            data: None,
-                        }
-                    })?;
-
-                    match s.dns_resolver.resolve(name).await {
-                        Some(addr) => Ok(serde_json::json!({
-                            "name": name,
-                            "address": addr.to_string(),
-                        })),
-                        None => Ok(serde_json::json!({
-                            "name": name,
-                            "address": null,
-                            "error": "not found",
-                        })),
-                    }
-                })
+                Box::pin(async move { handle_resolve(params, &s).await })
             }),
         );
     }
@@ -228,18 +209,76 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
     let _ = SystemTime::now;
 }
 
+/// What a name stands for: on this node, or else on the peers' word.
+///
+/// Params:
+///   - `name` (string, required)
+///   - `owner` (string): the only node whose word counts
+async fn handle_resolve(
+    params: serde_json::Value,
+    state: &DaemonState,
+) -> Result<serde_json::Value, RpcError> {
+    let name = params["name"]
+        .as_str()
+        .ok_or_else(|| invalid("missing 'name' parameter".into()))?;
+    let owner = params["owner"].as_str();
+    let counts = |node: &str| owner.is_none_or(|owner| owner == node);
+    let own = state.dns_resolver.resolve(name).await;
+    if let Some(addr) = own.filter(|_| counts(&state.node_id)) {
+        let names = NameFile::of_node(&state.data_dir, &state.node_id);
+        let asset = names
+            .read()
+            .ok()
+            .and_then(|mut all| all.remove(name)?.asset);
+        return Ok(serde_json::json!({
+            "name": name,
+            "address": addr.to_string(),
+            "asset": asset,
+            "owner": state.node_id,
+        }));
+    }
+    let mut found = match &state.network {
+        // Nobody has been given one of the foundation's names yet.
+        Some(network) if !crate::dns::is_reserved(name) => who_has(network, name).await,
+        _ => Vec::new(),
+    };
+    found.retain(|(node, _)| counts(node));
+    // Two nodes can give the same name; choosing is up to the user.
+    if found.len() > 1 {
+        let nodes: Vec<_> = found.into_iter().map(|(node, _)| node).collect();
+        let nodes = nodes.join(", ");
+        return Err(invalid(format!(
+            "several nodes have a {name}: say which of {nodes}"
+        )));
+    }
+    Ok(match found.pop() {
+        Some((node, named)) => serde_json::json!({
+            "name": name,
+            "address": named.address,
+            "asset": named.asset,
+            "owner": node,
+        }),
+        None => serde_json::json!({"name": name, "address": null, "error": "not found"}),
+    })
+}
+
+fn invalid(message: String) -> RpcError {
+    RpcError {
+        code: INVALID_PARAMS,
+        message,
+        data: None,
+    }
+}
+
 /// Params:
 ///   - `name` (string, required)
 ///   - `addr` (string, optional): IP address, default `::1`
+///   - `asset` (string, optional): the asset it stands for. Whoever may know
+///     of the asset can ask this node for its names; other names stay here
 async fn handle_register(
     params: serde_json::Value,
     state: &DaemonState,
 ) -> Result<serde_json::Value, RpcError> {
-    let invalid = |message: String| RpcError {
-        code: INVALID_PARAMS,
-        message,
-        data: None,
-    };
     let name = params["name"]
         .as_str()
         .ok_or_else(|| invalid("missing 'name' parameter".into()))?;
@@ -247,11 +286,12 @@ async fn handle_register(
     let addr = addr
         .parse()
         .map_err(|e| invalid(format!("invalid address {addr}: {e}")))?;
+    let asset = params["asset"].as_str();
 
     let registered = async {
         let proof = StateProof::generate_from_network(&state.node_id).await?;
         LocalNames::new(&state.dns_resolver, &state.data_dir, &state.node_id)
-            .register(&state.blockchain, &proof, name, addr)
+            .register(&state.blockchain, &proof, name, addr, asset)
             .await
     };
     let block = registered.await.map_err(|e| RpcError {
@@ -262,6 +302,7 @@ async fn handle_register(
     Ok(serde_json::json!({
         "name": name,
         "address": addr.to_string(),
+        "asset": asset,
         "block": block.index,
         "block_hash": block.hash,
     }))
@@ -331,6 +372,7 @@ mod tests {
             catalog_registry: None,
             inbox_store: None,
             message_store: None,
+            certificates: None,
         })
     }
 

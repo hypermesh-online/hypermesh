@@ -6,7 +6,7 @@ HyperMesh is a sovereign distributed computing platform. Each node runs as a sys
 
 The workspace holds 14 Rust crates, layered bottom-up across 9 layers. A React dashboard (`ui/`), a Tauri desktop shell (`desktop/`) and a React Native mobile shell (`mobile/`) sit outside the workspace.
 
-**14 workspace members** | **936 Rust source files** | **290,258 lines** | **4,355 test functions** (counted in the tree, not a pass result) | **216 of 817 tracked features working** (the `crate-status.toml` files, 2026-12-27)
+**14 workspace members** | **949 Rust source files** | **291,828 lines** | **4,344 test functions** (counted in the tree, not a pass result) | **222 of 818 tracked features working** (the `crate-status.toml` files, 2026-12-27)
 
 ## Design Philosophy
 
@@ -47,7 +47,7 @@ A minimal node runs layers 1-4. Caesar, ngauge, Catalog, and Gateway are optiona
 
 ## Layer 1 -- hypermesh-lib (Foundation)
 
-**Crate**: `lib/` | **7,869 lines** | **188 test functions** | **Status**: alpha, 17 of 41 tracked features working
+**Crate**: `lib/` | **7,916 lines** | **189 test functions** | **Status**: alpha, 17 of 41 tracked features working
 
 The single source of truth for canonical types shared across its 11 dependent crates:
 
@@ -98,7 +98,7 @@ Today only pass and drop occur: no userspace code inserts a socket into `xsk_map
 
 ## Layer 3 -- TrustChain (Trust)
 
-**Crate**: `trustchain/` | **41,712 lines** | **442 test functions** | **Status**: alpha, 17 of 72 tracked features working
+**Crate**: `trustchain/` | **42,987 lines** | **443 test functions** | **Status**: alpha, 19 of 72 tracked features working
 
 Manages decentralized identity through a Certificate Authority. X.509 certificates are signed with ECDSA P-256 through rcgen; FALCON-1024 signs identities, the STOQ handshake and Proof of State.
 
@@ -115,7 +115,7 @@ Manages decentralized identity through a Certificate Authority. X.509 certificat
 
 ## Layer 4 -- BlockMatrix (Matrix)
 
-**Crate**: `blockmatrix/` | **134,261 lines** | **2,089 test functions** | **Status**: alpha, 100 of 223 tracked features working
+**Crate**: `blockmatrix/` | **134,245 lines** | **2,076 test functions** | **Status**: alpha, 102 of 222 tracked features working
 
 The largest crate. Assigns every node a position in a 3D coordinate space (the Block-MATRIX) and manages the entire asset lifecycle.
 
@@ -231,7 +231,7 @@ The types that assets are of. Every node carries a Catalog on its own chain: it 
 
 ## Layer 8 -- Gateway (Entry Point)
 
-**Crate**: `gateway/` | **8,430 lines** | **207 test functions** | **Status**: alpha, 11 of 45 tracked features working
+**Crate**: `gateway/` | **8,497 lines** | **207 test functions** | **Status**: alpha, 12 of 46 tracked features working
 
 HTTP/3 + STOQ dual-listener for `trust.hypermesh.online`. 4 operational roles:
 

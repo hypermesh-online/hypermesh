@@ -84,7 +84,7 @@ impl ShardFiles {
 
 /// Asset ids and shard hashes arrive from peers and become file names, so
 /// anything that could name another directory is refused.
-pub(super) fn file_name(id: &str) -> Result<&str> {
+pub(crate) fn file_name(id: &str) -> Result<&str> {
     let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
     if id.is_empty() || id.len() > 128 || !id.chars().all(plain) {
         bail!("not a valid id: {id:?}");

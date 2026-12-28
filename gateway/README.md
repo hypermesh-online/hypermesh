@@ -85,7 +85,8 @@ A caller's own share is counted first, so one that asks for too much takes nothi
 
 | Domain/Path | Backend |
 |-------------|---------|
-| `/api/v1/trustchain` | TrustChain |
+| `/api/v1/trustchain/{status,certificates,dns/resolve}` | Gateway internal: read from the node beside it |
+| `/api/v1/trustchain`, the rest | `trustchain-http3-server` |
 | `/api/v1/blockmatrix`, `/api/v1/hypermesh`, `/api/v1/stoq` | BlockMatrix |
 | `/api/v1/caesar` | Caesar |
 | `/api/v1/catalog` | Catalog |
@@ -114,6 +115,7 @@ hypermesh --gateway <host>:8443 connect public
 It checks the gateway's certificate, takes the network and node id from the answer, and connects to no other node than the one named. Details: [docs/guides/PUBLIC_ENDPOINTS.md](../docs/guides/PUBLIC_ENDPOINTS.md#joining-through-the-gateway). `tests/e2e/run.sh` runs this and the forwarding (scenarios `gateway`, `backends`, `limits`).
 
 ## Recent Changes
+- **TrustChain lookups** (2026-12-27): the root, the certificate log, single certificates and names come from the node beside the gateway; before, they came from a server that made them up or had none
 - **Limits** (2026-12-27): see above; an orderly stop on SIGTERM; lookups work again after TrustChain was restarted; the invented measurements of `/api/v1/ngauge/stream` are gone (`503`)
 - **Way in** (2026-12-27): `GET /api/v1/bootstrap` replaces the unused token handler; forwarding no longer panics and passes on lookups only
 - **STOQ bridge wired into main.rs**: optional STOQ accept loop next to HTTP/3 (connections are accepted and logged; nothing is forwarded yet)

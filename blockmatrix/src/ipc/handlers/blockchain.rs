@@ -193,6 +193,7 @@ mod tests {
             catalog_registry: None,
             inbox_store: None,
             message_store: None,
+            certificates: None,
         })
     }
 

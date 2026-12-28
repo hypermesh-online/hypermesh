@@ -148,7 +148,9 @@ export const crateStatuses: CrateStatus[] = [
         "[integrated] Public assets without an invite — the shard layout is derived from the asset's chain, so a peer that learned of a public asset rebuilds it, also while its owner is away (tests/e2e/run.sh write, sync; sharing/tests/retrieve.rs)",
         "[integrated] Peer controls — network.connect links to an address and checks the node id if one is expected, network.disconnect drops a peer, which stays out on both sides' attempts and across a restart until connected to again (tests/e2e/run.sh peers; network/tests/dropped_peers.rs)",
         "[integrated] Pinned bootstrap peers — node id@address accepts only that node there; the gateway's answer is used this way (tests/e2e/run.sh gateway)",
-        "[integrated] Storage lent to peers — lend.storage (10% of the disk by default, up to 100%, or a size) and lend.peers bound what peers may store, also across a restart; the last 5% or 10 GB of the disk stay free; a refused peer is told why; the node's own assets do not count (tests/e2e/run.sh lend)"
+        "[integrated] Storage lent to peers — lend.storage (10% of the disk by default, up to 100%, or a size) and lend.peers bound what peers may store, also across a restart; the last 5% or 10 GB of the disk stay free; a refused peer is told why; the node's own assets do not count (tests/e2e/run.sh lend)",
+        "[integrated] Certificates between nodes — whoever an asset is shared with orders one from its owner over STOQ (trustchain issue), keeps certificate, key and root as files a TLS server reads, and asks the issuer whether one stands (validate); revoking the share or the certificate ends it, and an issuer that shows a shorter or different log than before is caught (tests/e2e/run.sh certificate)",
+        "[integrated] Names of assets — dns register --asset records a name on the node's chain; dns resolve asks the connected peers for a name it does not have, and each tells only those who may know of the asset; two nodes with one name are listed, not chosen between; reserved names are refused (tests/e2e/run.sh certificate)"
       ],
       "inDevelopment": [
         "Block-fetch / reflector sync-pull — archived 2026-12-27: its loop dialled connections no peer accepts; nodes learn of assets from presented asset chains instead",
@@ -199,7 +201,6 @@ export const crateStatuses: CrateStatus[] = [
         "SDK examples and GUIDE.md for all five languages — basic, blockchain, dns and domain examples in all five and a dashboard example in TypeScript and Python only; every example drives the HTTP client against https://localhost:8443, so none can run against this checkout until the gateway serves the node paths",
         "Config [services] section — ServicesConfig { mode, gateway_url } is loaded and saved with config.toml, but connection_mode(), the only caller of ConnectionMode::from_str, is called only by the config unit tests, so the section selects nothing; the per-service URL fields no longer exist",
         "DNS propagation via blockchain — DnsBlockEntry rides in a BlockAssetEntry and is re-populated from the local chain on restart, but extraction on receive runs only after insert_received_block accepts the block, and a block from a node with a different genesis is rejected or orphan-buffered, so independently bootstrapped nodes do not exchange DNS records",
-        "CA certificate enrollment — not called since 2026-12-27: the certificate it stored fitted no key of the node, and at the next start stoq threw it away together with the one that did; returns once the CA signs a request made with the node's own key",
         "Stream type discrimination — the first stream of each connection carries CONN_TYPE_HANDSHAKE (0x00) or CONN_TYPE_PEER_MESSAGE (0x01) and handle_incoming_connection dispatches on it; no test drives that dispatch (the sync tests re-frame the bytes by hand)",
         "Recovery secret — each node makes 256 random bits on its first start (identity/recovery_secret) and its Identity asset carries the commitment to them; until 2026-12-27 every node committed to the same published phrase; nothing asks for the secret yet, so no identity can be recovered with it",
         "Block sync wire protocol — whole blocks are no longer announced, requested or served, because a block also holds the messages, invites and names a node recorded for itself; TAG 0x03 is reserved and insert_received_block has only test callers",
@@ -220,18 +221,16 @@ export const crateStatuses: CrateStatus[] = [
         "Built-in type definitions — CatalogRegistry::with_builtin_types() defines Message, Invitation and Document JSON schemas, but only a unit test calls it, so no shipped registry is built with it",
         "Message CLI — hypermesh message send/inbox/history/read dispatch to message.* IPC handlers that are stubs: send returns created without encrypting, storing or sending; inbox and history return empty",
         "Identity distribution — add_key_rotation_block, the TAG_KEY_ROTATION (0x08) receive handler with split-brain warning and validate_key_continuity() exist, but nothing rotates a key and no code sends TAG_KEY_ROTATION; identity.rotate, which only claimed to, is removed",
-        "Network DNS resolution — the TAG_DNS_RESOLVE/RESPONSE handler answers peer queries, but resolve_from_network() and distributed_dns_resolve() have no caller, so a node never asks its peers when local resolution fails",
-        "DaemonState federation_manager + threshold_coordinator fields — the trustchain.request_cert IPC handler checks both, but the shipped daemon always sets them to None and offers no opt-in, so the threshold-signing branch is unreachable",
+        "DaemonState federation_manager and threshold_coordinator fields — always None in the shipped daemon; nothing reads the coordinator since trustchain.request_cert, which signed any bytes with the node's key, was removed",
         "Cross-network transfer wire protocol — TAG_TRANSFER_LOCK/REGISTER_REQ/REGISTER_ACK/RELEASE/ROLLBACK (0x40-0x44) are routed and auth-gated, but the shipped daemon never constructs a TransferCoordinator, so every receive handler logs and drops and nothing sends these tags",
         "TransferCoordinator orchestrator — Initiated→Locked→ShardsHandedOff→Registered→Released path with TargetRejected / RegisterTimeout rollback and FederationGate short-circuit is built and unit-tested, but TransferCoordinator::new has no caller outside tests",
         "TransferReceipt cross-chain block entry — written to both chains (source in initiate, target in handle_register_request) linking source_block_hash and target_block_hash; only TransferCoordinator writes it and no shipped daemon constructs one, so no receipt is produced outside tests",
         "Cross-network transfer chain-scan recovery — TransferCoordinator::resume_in_flight scans NodeBlockchain for TransferLockEntry without a matching TransferReleaseEntry and rebuilds the in-memory map; built and tested, but nothing outside tests calls it (no coordinator exists on the shipped daemon)",
         "Transfer wire dispatch via PeerContext.transfer_coordinator — handle_transfer_register_req and handle_transfer_register_ack route through the coordinator, but the shipped node builds PeerContext with transfer_coordinator: None, so both handlers take the log-and-drop branch",
         "Transfer choreography in-process e2e test — tests/g2_transfer_e2e_tests.rs runs a source and a target TransferCoordinator inside one process bridged in memory with JSON round-trips (no second host, no STOQ), including a crash-recovery case; not the two-host test the earlier text implied",
-        "Reserved-domain enforcement — dns_reserved.toml lists 168 reserved names (not the top 1000 + Fortune 1000 claimed before); the reserved check runs only inside DnsRegistrar::register_domain, which the daemon never constructs, and the live DNS write paths do not call it",
+        "Reserved-domain enforcement — dns_reserved.toml lists 168 names; checked when a name is registered for an asset and when a certificate is ordered; names without an asset, which stay on the node, are not checked; DnsRegistrar::register_domain is still not constructed by the daemon",
         "Foundation DNS grant flow — FoundationGrant (FALCON-1024 signed) and the dns.foundation_grant IPC exist, but the shipped daemon sets foundation_signing_key: None so the IPC always answers foundation root key not configured; with a key the grant is returned to the caller as JSON only and is not recorded as a foundation.dns_grant/v1 catalog asset",
-        "Network-wide DNS resolution with conflict resolution — the TAG_DNS_QUERY responder is live and select_canonical orders answers by (foundation_grant_present, registration_timestamp, chain_height), but the querying side distributed_dns_resolve has no caller: dns.resolve and hypermesh dns resolve read the local resolver only",
-        "DnsBlockEntry.grant_signature field — Option<Vec<u8>> with serde default; the live TAG_DNS_QUERY responder reads grant_signature.is_some() into foundation_grant_present, but the only writer of a signature is DnsRegistrar::register_domain_with_grant, which the daemon never constructs",
+        "DnsBlockEntry.grant_signature field — Option<Vec<u8>> with serde default; the only writer of a signature is DnsRegistrar::register_domain_with_grant, which the daemon never constructs, and nothing reads it",
         "Cross-chain receipt linking — CrossChainReceiptValidator indexes TransferReceipt entries by both source and target anchors and validate_cross_chain checks a claimed link against the index; validate_cross_chain has no caller outside tests, and the index stays empty on a shipped node because nothing writes receipts",
         "CrossChainReceiptValidator::validate_cross_chain (written before as CrossChainValidator, a type that does not exist) — looks up the receipt by (source_chain_id, source_block_hash) and returns ReceiptNotFound / TargetChainMismatch / TargetBlockMismatch; no caller outside tests",
         "chain.lookup_cross_receipt IPC — registered and reachable; returns source and target block hashes for a transfer_id when the receipt index holds one, but the index is filled only by TransferCoordinator (never constructed) and a startup rebuild that scans for receipts that nothing writes, so every lookup answers not found on a shipped node",
@@ -278,7 +277,7 @@ export const crateStatuses: CrateStatus[] = [
         "gateway.transfer IPC (W2-77) — constructs a per-request GatewayManager; transfers evaporate, status/list permanently empty, reports false 'pending'"
       ]
     },
-    "completion": 45
+    "completion": 46
   },
   {
     "id": "caesar",
@@ -456,13 +455,14 @@ export const crateStatuses: CrateStatus[] = [
         "[component] FullStoqPos: when stoq_listen_addr is set, StoqListener runs StoqBridge::perform_pos_handshake on each accepted connection and runs the handler only after a completed bilateral handshake; a connection that never handshakes is dropped; StoqBridge::new refuses FullStoqPos without a signer (new_with_pos builds it); loopback tests only",
         "[component] StoqBridge::new_with_pos takes a FALCON-1024 NodeSigner (trustchain FalconIdentity) and a TrustChainProofProvider, and a peer with its own identity completes the bilateral handshake against it; main.rs builds both in FullStoqPos mode (the persisted-identity load is untested)",
         "[integrated] Way into a network — GET /api/v1/bootstrap names the network, the node beside the gateway and its public STOQ address, read from that node each time (gateway.toml node_socket, stoq_public_endpoint); a node given only the gateway joins, and connects to no other node than the one named (tests/e2e/run.sh gateway)",
-        "[integrated] Forwarding to TrustChain — lookups and their bodies reach trustchain-http3-server and its answers come back; every request that would change something is refused with 403, because neither side can tell who is asking (tests/e2e/run.sh backends)",
+        "[integrated] Forwarding to a backend — lookups and their bodies reach trustchain-http3-server and its answers come back; every request that would change something is refused with 403, because neither side can tell who is asking (tests/e2e/run.sh backends)",
         "[integrated] HTTP/3 server — accepts, answers and, told to stop, finishes what was begun and exits (tests/e2e/run.sh gateway, backends, limits)",
         "[integrated] Limits — per caller (an IPv4 address or an IPv6 /64) and for all together: requests, connections, body and head size, time to finish a request, idle connections; from the [limits] section of gateway.toml, where a misspelt limit stops the start (tests/e2e/run.sh limits)",
         "[integrated] Connection to a backend — one, kept alive, made anew when the backend has gone away and come back; accepts any backend certificate (AlphaAcceptAllVerifier) (tests/e2e/run.sh backends)",
         "[integrated] /health — greets every backend anew and asks the node on its own socket, at most every 2 s; says degraded when the node that lets others in is gone (tests/e2e/run.sh backends, limits)",
         "[integrated] Answers to the public — no inner error text, 404 for what is not there, and only websites named in [cors] may read them, none by default (tests/e2e/run.sh limits)",
-        "[component] TLS certificate and key from files — a missing file, or one without a certificate or key, is named and stops the start"
+        "[component] TLS certificate and key from files — a missing file, or one without a certificate or key, is named and stops the start",
+        "[integrated] TrustChain lookups from the node beside it — root and size of the log, the log, one certificate and whether it was revoked, and names of public assets under /api/v1/trustchain; 503 while the node is away, never a made-up answer (tests/e2e/run.sh certificate, backends)"
       ],
       "inDevelopment": [
         "NGauge SSE stream — GET /api/v1/ngauge/stream and /api/v1/blockmatrix/ngauge/stream answer 503 until something publishes real measurements; the invented figures are gone (2026-12-27)",
@@ -486,7 +486,7 @@ export const crateStatuses: CrateStatus[] = [
         "trust.hypermesh.online onboarding dashboard (public landing, private topology, owner controls) — only the public landing page is served (at /, /index.html and /dashboard*); its script fetches /api/status, which the router does not serve, so its live numbers stay empty; the private and owner pages are never served; public deployment is unverified",
         "STOQ protocol bridge — stoq_bridge.rs and stoq_listener.rs are wired into main.rs and accept STOQ connections next to HTTP/3 (built-in default [::]:8444, HTTP/3-only if the bind fails), but the per-connection handler only logs: nothing is forwarded to a backend and StoqBridge::connect_backend has no caller",
         "Production config loader — GatewayConfig::load() (GATEWAY_CONFIG env, then ~/.hypermesh/gateway.toml, then defaults, with per-field env overrides) is unit-tested but main.rs never calls it: the binary reads --config <path> through from_file (no env overrides) or falls back to from_env (defaults plus env)",
-        "DNS-over-HTTPS (DoH) endpoint — not built; name lookups are passed on to TrustChain",
+        "DNS-over-HTTPS (DoH) endpoint — not built; names of public assets are answered as JSON at /api/v1/trustchain/dns/resolve",
         "Host-to-DNS resolution — extract_subdomain() returns the first label of the Host header; its only caller is DomainRouter::resolve_from_dns, which itself has no caller",
         "DomainRouter.resolve_from_dns() — looks up the Host subdomain in a caller-supplied map of records (unit-tested); it queries no DNS registry and has no caller",
         "RemoteDashboardProxy — forwards a JSON envelope (capability token + HTTP request) through the StoqStreamForwarder trait; only MockStreamForwarder implements it and nothing in the gateway binary constructs the proxy (tests only)",
@@ -503,7 +503,7 @@ export const crateStatuses: CrateStatus[] = [
         "Backend service discovery (resolve by address or service registry) — not started: nothing in gateway/src discovers a backend or queries a service registry; the five backends are fixed socket addresses in GatewayConfig"
       ]
     },
-    "completion": 24
+    "completion": 26
   },
   {
     "id": "hypermesh",
@@ -540,11 +540,11 @@ export const crateStatuses: CrateStatus[] = [
         "Benchmarks — Criterion benchmark sources exist for blockmatrix (basic, phase1, tensor, transfer), stoq (throughput, real_throughput, ebpf_throughput) and trustchain (certificate_bench); no benchmark run is recorded on this branch",
         "Contribution documents — CONTRIBUTING.md, SECURITY.md and CHANGELOG.md are committed and CONTRIBUTING.md describes the workflow and a pre-commit hook; no tracked script installs the hooks, so a new clone has none",
         "Bug reporting templates — GitHub issue templates for bug reports (with a severity field, not severity labels) and feature requests, and security disclosure through SECURITY.md; committed, not exercised by a test",
-        "Scope-aware identity system — IdentityScope, ScopedIdentity, the certificate scope extension and per-strategy scopes exist and are unit-tested, but every live certificate request passes identity_scope None (blockmatrix/src/network/ca_enrollment.rs:134, trustchain/src/api/stoq_api.rs:256, trustchain/src/http3/handlers.rs:185), so no issued certificate carries a scope",
+        "Scope-aware identity system — IdentityScope, ScopedIdentity, the certificate scope extension and per-strategy scopes exist and are unit-tested, but every live certificate request passes identity_scope None (trustchain/src/api/stoq_api.rs:256), so no issued certificate carries a scope",
         "Certificate lifecycle per scope — TrustChainCA sets validity by scope (untracked 15 minutes, tracked Device 7 days, tracked Network 90 days; trustchain/src/ca/trustchain_ca.rs:405-436), but no live request passes a scope, so live certificates get the configured default validity",
         "5 language SDKs (TypeScript, Python, C#, C++, Go) — clients, examples and guides exist; the HTTP clients request /api/v1 paths such as /api/v1/status that the gateway does not route; through hypermesh-ffi the Python one has driven a running node for status, topology, DNS and assets (by hand, 2026-12-27), the others are not run",
-        "C ABI (hypermesh-ffi) — the direct functions in include/hypermesh.h (identity, signatures, PoS proof verification, AssetAddress, content hash) are exercised by tests/smoke.c; most daemon-IPC service wrappers (caesar, catalog, ngauge, trustchain) send method names the daemon does not register, for example caesar.wallet and trustchain.issue",
-        "CLI service subcommands (hypermesh caesar/trustchain/ngauge/catalog) — catalog browse, search, info and publish work through the node; of the other 16, 5 reach a registered method (caesar balance, transactions, rewards; ngauge capacity, traffic) and 11 call unregistered ones; the caesar three answer feature_unavailable in a default build",
+        "C ABI (hypermesh-ffi) — the direct functions in include/hypermesh.h (identity, signatures, PoS proof verification, AssetAddress, content hash) are exercised by tests/smoke.c; the trustchain wrappers drove two running nodes by hand (2026-12-27); most of the caesar, catalog and ngauge ones send method names the daemon does not register, for example caesar.wallet",
+        "CLI service subcommands (hypermesh caesar/trustchain/ngauge/catalog) — catalog browse, search, info and publish work through the node; so do the six of trustchain; of the other 11, 5 reach a registered method (caesar balance, transactions, rewards; ngauge capacity, traffic) and 6 call unregistered ones; the caesar three answer feature_unavailable in a default build",
         "Workspace version unification — [workspace.package] version = 1.0.0 and all 14 member crates inherit it with version.workspace (the ngauge and caesar skew was fixed in P7); a manifest invariant that no test asserts",
         "Private offline installer — scripts/install/hypermesh-install.sh installs a local prebuilt binary after a SHA-256 integrity check, with no network and no service start (01017579); the digest proves integrity, not publisher identity; its shell and python test runners are outside the recorded cargo run and the 2026-11-19 reproduction is not repeated on this branch",
         "S1 fixed the --features multi-node build (E0072 recursive type on main); the feature is not in blockmatrix default features, so no recorded default-feature run builds it",
@@ -652,7 +652,7 @@ export const crateStatuses: CrateStatus[] = [
         "C smoke test (tests/smoke.c + run_smoke.sh) links the staticlib and calls 18 direct-ABI functions; it passes when run by hand on this branch (32 checks, recorded); it is a script outside the cargo test run and no workflow runs it",
         "FALCON key seam — the secret key stays inside the opaque hypermesh_identity_t handle: no exported function accepts or returns secret key bytes, signing and publishing need the handle, and verification is keyless — passes its own unit tests through the exported symbol; no language loader, app or C program loads the library in a run on this branch",
         "Caesar API (hypermesh_caesar_wallet, balance, transactions, rewards, route_packet, governor_params) — balance, transactions and rewards reach registered IPC methods; caesar.wallet, caesar.route_packet and caesar.governor_params are not registered by the daemon (it registers caesar.overview and caesar.staking instead)",
-        "TrustChain API (hypermesh_trustchain_certificates, issue, validate, revoke, dns_zones) — none of the five IPC methods it calls is registered: the daemon registers trustchain.status, certs, identity, federation and request_cert",
+        "TrustChain API (hypermesh_trustchain_certificates, issue, validate, revoke, dns_zones) — answer correctly through sdk/python/hypermesh/ffi.py between two running nodes (run by hand 2026-12-27); no recorded test does it",
         "NGauge API (hypermesh_ngauge_capacity, traffic, marketplace, node_metrics, leases) — capacity and traffic reach registered IPC methods; ngauge.marketplace, ngauge.node_metrics and ngauge.leases are not registered by the daemon",
         "Catalog API (hypermesh_catalog_browse, search, package_info, registry_stats) — search answers from the node's registry; catalog.browse, catalog.package_info and catalog.registry_stats are not registered",
         "TypeScript FFI loader (ffi-napi + ref-napi, optional dependency) — sdk/typescript/src/ffi_bindings.ts and ffi.ts bind the exported functions; no test or recorded run loads the library through it",
@@ -737,7 +737,8 @@ export const crateStatuses: CrateStatus[] = [
         "[integrated] Network controls — list peers, drop one, connect to an address and refuse any node but the one expected (tests/e2e/run.sh sdk, examples/vehicle.rs)",
         "[integrated] Matrix — this node's cell, neighbors, route and path (tests/e2e/run.sh sdk, examples/tour.rs)",
         "[integrated] Messages, names, domains, dashboards, chain and configuration — every typed call against its real reply (tests/e2e/run.sh sdk, examples/tour.rs)",
-        "[integrated] Guide — docs/guides/SDK.md; its commands were run as written on 2026-12-27"
+        "[integrated] Guide — docs/guides/SDK.md; its commands were run as written on 2026-12-27",
+        "[integrated] Certificates and names of assets — issue, validate, revoke and held; register_for and find (tests/e2e/run.sh sdk, examples/tour.rs)"
       ],
       "inDevelopment": [],
       "planned": [
@@ -745,7 +746,7 @@ export const crateStatuses: CrateStatus[] = [
         "Domain networks — joining one is not offered, because the daemon does not check the invitation"
       ]
     },
-    "completion": 80
+    "completion": 82
   },
   {
     "id": "mobile",
@@ -851,7 +852,7 @@ export const crateStatuses: CrateStatus[] = [
         "[integrated] Stop and restart — SIGTERM ends the node cleanly; chain, assets, messages, invites, names, keys and dropped peers are still there afterwards; a stored asset also survives a kill right after the reply (tests/e2e/run.sh restart, crash, keys, peers)"
       ],
       "inDevelopment": [
-        "Service commands (hypermesh caesar, trustchain, ngauge) — 11 of them call methods the daemon does not register (caesar wallet, route-packet, governor-params; five trustchain; ngauge marketplace, node-metrics, leases), as does set-privacy; the registered caesar ones answer feature_unavailable unless built with the caesar feature",
+        "Service commands (hypermesh caesar, trustchain, ngauge) — 6 of 17 call methods the daemon does not register (caesar wallet, route-packet, governor-params; ngauge marketplace, node-metrics, leases), as does set-privacy; the trustchain ones work (tests/e2e/run.sh certificate); the registered caesar ones answer feature_unavailable unless built with the caesar feature",
         "Other commands — domain create, nodes, invite and config do not go through the daemon; offline dns, domain and dashboard print text even with --json",
         "Start-up services left inert — the CA discovery loop has no federation manager; the older block-sync loops run and carry no blocks",
         "3-node subprocess mirror E2E (gated) — tests/a6_mirror_e2e.rs is #[ignore] and returns early unless HM_RUN_SUBPROCESS_HARNESS=1, so it never runs in CI and no run is recorded on this branch; distributed retrieval between installations is not demonstrated"
@@ -953,10 +954,12 @@ export const crateStatuses: CrateStatus[] = [
         "[component] Peer connections run a bilateral handshake: BLAKE3(pubkey) must equal the node id, a FALCON-1024 challenge response over fresh nonces and the peer's signed state proof are verified, and the proof signer must equal the handshake key; inner proofs are checked structurally with no freshness bound",
         "[component] Unsigned-proof fallback removed: TrustChainProofProvider::validate_proof rejects any proof that is not a FALCON-signed WireSignedProof, with no structural-only accept",
         "[component] The bilateral handshake rejects a proof whose WireSignedProof signer key differs from the key that authenticated the peer (BLAKE3(pubkey) equals node id), via check_proof_signer in stoq bilateral.rs:181 and :246; the lib helpers signer_matches and signer_pubkey_bytes have test callers only",
-        "[component] Device fingerprint (BLAKE3 over machine-id, DMI, disk serial and MAC read through OsAbstraction) is folded into all four genesis proof builders in blockmatrix genesis_proof.rs; it is read from the host, not attested, and falls back to empty identifiers if the OS abstraction is unavailable"
+        "[component] Device fingerprint (BLAKE3 over machine-id, DMI, disk serial and MAC read through OsAbstraction) is folded into all four genesis proof builders in blockmatrix genesis_proof.rs; it is read from the host, not attested, and falls back to empty identifiers if the OS abstraction is unavailable",
+        "[integrated] Certificate authority of a node's own assets (ca::asset) — an X.509 certificate (ECDSA P-256) for the asker's own key, naming the asset by the URI hypermesh://owner/asset, under a root that the owner's FALCON-1024 key signs; given only to a node the asset is shared with, on an order that answers the owner's fresh challenge and carries all four proofs; names and addresses must belong to it; at most 32 valid ones per node and asset (tests/e2e/run.sh certificate, tests/asset_certificate_tests.rs)",
+        "[integrated] Certificate transparency log (ct::log) — an append-only RFC 6962 tree on disk whose head the owner signs with FALCON-1024; revocations are entries too, so neither a certificate nor a revocation can be taken out unnoticed by a node that saw an earlier head; entries about assets that are not public show only their hash (tests/e2e/run.sh certificate)"
       ],
       "inDevelopment": [
-        "PoS-gated CA certificate issuance — TrustChainCA::issue_certificate cannot validate: its client has no DNS binding and fails closed, and it calls state_proof/validate_certificate, which blockmatrix serves only as an always-valid echo at /api/proof-of-state/validate-certificate that no shipped caller mounts",
+        "Older CA (TrustChainCA::issue_certificate) — superseded by ca::asset; it cannot validate, because it asks HyperMesh for an approval that no program gives, and must not be switched to issue_certificate_local, which would hand certificates to anybody who asks",
         "ngauge-gated TrustLevel demotion — FederationManager::add_peer_with_proof can demote, but nothing feeds it: measurements do not decide trust (2026-12-27)",
         "Post-quantum TLS certificates — FALCON cannot sign X.509 in rustls, so certificates are ECDSA P-256 via rcgen; the key exchange is post-quantum: X25519MLKEM768 only on STOQ, preferred on the HTTP/3 server with classical groups still accepted for browsers",
         "Kyber-1024 KEM in certificate operations — PQCertificateManager can embed a Kyber-1024 public key in a custom X.509 extension, but nothing outside its tests constructs it and TrustChainCA issuance does not use Kyber",
@@ -964,13 +967,13 @@ export const crateStatuses: CrateStatus[] = [
         "Scope-aware certificates — TrustChainCA embeds IdentityScopeExtension as a custom X.509 extension when a request carries identity_scope; no request in the tree does, so no issued certificate contains it",
         "Peer discovery (mDNS) — PeerAnnouncement and the multicast announcer live in blockmatrix/src/network/discovery.rs, not in trustchain; nothing constructs MdnsDiscovery and it has not been tested multi-node",
         "STOQ-based API server — trustchain-stoq-server binds [::1]:<api.port> and mounts health, validate_certificate, issue_certificate, resolve_dns and crl/lookup; issue_certificate fails at the PoS step, validate_certificate passes PEM text to the DER parser (TODO in api/stoq_api.rs) and crl/lookup reads a separate CertificateStore",
-        "HTTP/3 handlers — trustchain-http3-server routes 9 endpoints to handler functions and answers 8 more with inline stubs; issue fails at the PoS step, list, get, revoke and OCSP use a CertificateStore separate from the CA's own, and dns/resolve returns an empty answer; it authenticates nobody and therefore refuses to listen on any address but ::1 (tests/e2e/run.sh backends, 2026-12-27); no end-to-end certificate flow test",
+        "HTTP/3 handlers — trustchain-http3-server is no longer asked for certificates or names: the gateway reads those from the node, and the server refuses to issue or resolve and says who does; list, get, revoke and OCSP read a CertificateStore nothing fills; bodies above 64 KB get 413; it authenticates nobody and therefore listens on ::1 only (tests/e2e/run.sh backends); left to decide: whether the beta ships it",
         "Byzantine detection — ByzantineDetector is fed only through SecurityMonitor::validate_certificate_operation, which no shipped binary calls (its callers, the integrated CA wrapper and the TrustChain facade, are built only by tests and an example); it keeps a per-node float confidence against a threshold",
         "Inner four-proof depth — SpaceProof, StakeProof, WorkProof and TimeProof validity is field presence plus self-consistency (S1 deleted every magnitude gate), not per-proof signature verification; authenticity is only the FALCON-1024 WireSignedProof envelope over the serialized StateProof, so a key holder can sign any inner claim",
         "Device-continuity enforcement is opt-in — verify_device_continuity rejects a copied identity on a different machine only under --require-hardware-auth (default off)",
         "Certificate PEM encoding (rcgen pem() output for the leaf and for leaf plus root chain, trustchain_ca.rs:520-524) — implemented on the issue path; no test checks the PEM an issued certificate carries beyond non-empty",
         "KeyUsage/EKU in issued certs — set at issuance by subject type (Node: digital signature, key encipherment, server and client auth); every CertificateRequest in the tree sets subject_type None so only the Node profile is issued, and no test parses an issued certificate",
-        "Certificate Transparency log — SCT manager, fingerprint tracker and a SHA-256 log whose root is one flat hash over leaf hashes, not a Merkle tree; inclusion proof returns only that root and ConsistencyChecker is an empty placeholder; only the TrustChain facade constructs it and only tests build the facade",
+        "Older certificate log (ct/mod.rs, merkle_log, storage, federation_sync, fingerprint_tracker, sct_manager) — a flat hash over leaf hashes, not a Merkle tree; superseded by ct::log; only the TrustChain facade constructs it and only tests build the facade",
         "Certificate rotation — CertificateRotationManager marks certificates inside a 6-hour renewal window revoked (Rotated) without issuing a replacement and is built only by the unused certificate_authority::TrustChainCA; ca/rotation_scheduler.rs is not declared in ca/mod.rs, so the scheduler is not compiled",
         "CRL generator and distributor structure — CrlGenerator and CrlDistributor are implemented and unit-tested, but no shipped caller constructs either",
         "Workload identity types (NodeIdentity, ServiceIdentity, AgentIdentity) — defined in trust/hypermesh_integration/types.rs and used only by that module's own tests",
@@ -979,7 +982,6 @@ export const crateStatuses: CrateStatus[] = [
         "TrustAssetKind with the Transmission variant (R10) — the enum and its conversions to and from lib SystemAssetKind exist; only the module's own tests call them",
         "Key rotation entries — KeyRotationEntry with a FALCON-1024 transition signature from the old key and chain verification from genesis are implemented and tested; no shipped caller rotates a key or verifies a chain (rotate_keys, add_key_rotation_block and verify_peer_rotation have test callers only)",
         "Recovery secret — recovery.rs makes one per node and commits the node to it (HKDF-SHA512 then BLAKE3, bound to the node id); no recovery step exists, so nothing checks a secret against the commitment",
-        "Production DNS zone config for catalog.hypermesh.online and ngauge.hypermesh.online — both are ProductionDomainResolver entries mapped to RFC 3849 documentation addresses (2001:db8:9::1 and 2001:db8:a::1), not deployed hosts",
         "Certificate operation metrics — CAMetrics (ca/config.rs:94) is defined but held and updated by no CA; the shipped metrics handler returns certificates_issued as the constant 0",
         "CA federation with PoS-validated peers — FederationManager::add_peer_with_proof grants Full or Conditional trust only after a four-proof check, but no shipped caller adds a peer: the HTTP/3 server builds an empty manager and the node daemon passes None",
         "FALCON-1024 detached signature on STOQ node certificates — stoq's local TrustChain client signs the rcgen certificate DER with a key generated at issuance and carries signature and public key in the certificate metadata; the X.509 signature itself is ECDSA, and no live path verifies a peer certificate's metadata signature",
@@ -989,14 +991,13 @@ export const crateStatuses: CrateStatus[] = [
         "OCSP federated check — federated_check queries the local store, then polls Full and Conditional peers through a FederationOcspTransport; the HTTP/3 handler calls it, but no transport implementation exists outside tests and the server's federation has no peers, so the peer path never runs",
         "ThresholdSignCoordinator — broadcasts a share request through FederationTransport, awaits t-of-n responses with a deadline and reconstructs a FALCON-1024 signature; the only transport is the in-process MockFederationTransport and no shipped caller constructs the coordinator",
         "TrustSignalProvider trait — implemented and tested in FederationManager::add_peer_with_proof, with test callers only",
-        "trustchain.request_cert IPC handler (admin capability) — signs the submitted base64 bytes with the node FALCON-1024 key without parsing them as a CSR (path local); the threshold path never runs because the node sets threshold_coordinator and federation_manager to None; no test exercises the local path",
         "OCSP HTTP/3 endpoint — POST /api/v1/trustchain/ocsp calls a real OcspResponder, but it reads a CertificateStore that issuance never writes to, so every serial answers unknown including revoked ones; the body carries no FALCON signature and the federation fallback has no transport or peers",
         "CRL revocation auto-propagation — CertificateStore::revoke_certificate calls propagate_to_federation once set_federation has attached a context; only tests call set_federation, so shipped binaries revoke locally and nothing more",
         "Cross-CA certificate verification — FederationManager::is_federation_signed verifies a FALCON-1024 certificate blob against Full and Conditional peer keys and rejects unknown signers and Untrusted peers; tested, with no caller outside tests",
         "CRL lookup over STOQ — trustchain/crl/lookup is mounted by trustchain-stoq-server and answers is_revoked from a revocation list read once at start, with reason never filled because that store holds no certificates; no client in the tree calls it, and the node routes tags 0x33 and 0x34 to handlers that only log",
         "localhost-testing is not a default feature of trustchain and is enabled by dependents only through dev-dependencies, so StateProof::new_for_testing is absent from a normal build; no test or recorded build check demonstrates the exclusion",
         "trustchain_ca (the self-signed auto-issue dev CA that uses StateProof::new_for_testing) is declared with required-features localhost-testing so a default build skips it; no test or recorded build check demonstrates the exclusion",
-        "Dual-CA split — trustchain-http3-server and trustchain-stoq-server exist as two binaries without test proofs, each with a config and systemd unit; each creates a fresh in-memory root at start and both issue only through TrustChainCA::issue_certificate, whose PoS step cannot succeed; no deployed run on this branch",
+        "Dual-CA split — trustchain-http3-server and trustchain-stoq-server are the older central design: each makes a new root in memory at every start and neither can issue; the authority of an asset is now its owner's node",
         "PoTime clock witness — perform_ntp_sync makes no NTP query and measures no drift: it rejects a wall clock outside 2024..2035 and returns the call's elapsed time plus the wall clock's sub-second fraction (capped at 1 s) as network_time_offset, which is not a clock offset",
         "CRL distribution via blockchain (hash-linked blocks, delta CRLs) — BlockchainCrl keeps full and delta CrlBlocks hash-linked in an in-memory list with verify_chain and is unit-tested; nothing writes the blocks to a BlockMatrix index and nothing outside tests constructs it",
         "Cascading revocation across federated CAs — CascadingRevocation revokes down a parent and child certificate tree in memory and RevocationPropagator queues notices for peer CAs without network I/O; both are unit-tested and neither has a caller outside tests",
@@ -1015,7 +1016,7 @@ export const crateStatuses: CrateStatus[] = [
         "Let's Encrypt / ACME cert bootstrap for trust.hypermesh.online gateway TLS — no ACME code exists in trustchain, gateway or blockmatrix"
       ]
     },
-    "completion": 24
+    "completion": 26
   },
   {
     "id": "ui",

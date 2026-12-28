@@ -6,6 +6,7 @@
 pub mod asset;
 pub mod blockchain;
 pub mod catalog;
+pub mod certificate;
 pub mod config;
 pub mod dashboard;
 pub mod dns;

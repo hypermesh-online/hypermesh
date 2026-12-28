@@ -7,7 +7,7 @@ use super::swarm_provider;
 use crate::blockchain::node_chain::NodeBlockchain;
 use crate::blockchain::propagation::BlockPropagator;
 use crate::blockchain::sync_manager::SyncManager;
-use crate::bootstrap::{DnsResolver, PrivacyMode};
+use crate::bootstrap::PrivacyMode;
 use crate::matrix::coordinate::MatrixCoordinate;
 use crate::network::gossip::GossipProtocol;
 use crate::network::hash_bucket::SpatialBucketAssigner;
@@ -85,8 +85,6 @@ pub struct PeerContext {
     pub connected_routes: super::connected_peer_routes::ConnectedPeerRoutes,
     /// Shared source metadata, guarded before routes during lifecycle changes.
     pub connected_nodes: super::connected_peer_routes::NetworkNodes,
-    /// DNS resolver for populating DNS entries extracted from received blocks.
-    pub dns_resolver: Option<DnsResolver>,
     /// Authenticated peers map — only peers in this map can send us data.
     pub authenticated_peers: AuthenticatedPeers,
     /// Gossip protocol instance for mesh coordination.
@@ -101,6 +99,8 @@ pub struct PeerContext {
     pub inbox_store: Option<Arc<crate::sharing::inbox::InboxStore>>,
     /// Answers peers that ask for the key of an asset shared with them.
     pub key_desk: Arc<crate::sharing::key_desk::KeyDesk>,
+    /// Answers peers that ask for certificates for our assets.
+    pub certificates: Option<Arc<crate::certificates::CertificateDesk>>,
     /// Store for received direct messages (P2P encrypted messaging).
     pub message_store: Option<Arc<crate::messaging::store::MessageStore>>,
     /// Key rotation chains per node (node_id -> list of rotation entries).

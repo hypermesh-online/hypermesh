@@ -138,16 +138,18 @@ def backends(gate):
         up = {name for name, backend in health["backends"].items() if backend["status"] == "up"}
         check("/health says who is up", code == "200" and up == {"trustchain"}, up)
         check("and is not held up by who is down", time.time() - asked < 4, f"{time.time() - asked:.1f}s")
-        code, status = ask("/api/v1/trustchain/status")
-        check("a lookup reaches TrustChain", code == "200" and "node_id" in status["data"], status)
-        code, found = ask("/api/v1/trustchain/dns/resolve", "-d", '{"domain": "trust", "record_type": "AAAA"}')
-        check("with its body", code == "200" and found["data"]["domain"] == "trust", found)
+        code, status = ask("/api/v1/trustchain/health")
+        check("a lookup reaches TrustChain", code == "200" and status["data"]["status"] == "healthy", status)
+        code, found = ask("/api/v1/trustchain/ocsp", "-d", '{"serial_number": "77"}')
+        check("with its body", code == "200" and found["data"]["serial_number"] == "77", found)
+        code, said = ask("/api/v1/trustchain/dns/resolve", "-d", '{"domain": "trust"}')
+        check("nobody answers for the node while it is away", code == "503" and "node" in said["error"], said)
         trustchain.kill()
         trustchain.wait(10)
         trustchain = serve()
         came_back = time.time()
         check("TrustChain crashes and comes back: lookups work again",
-              wait(lambda: ask("/api/v1/trustchain/status")[0] == "200", 15), f"after {time.time() - came_back:.1f}s")
+              wait(lambda: ask("/api/v1/trustchain/health")[0] == "200", 15), f"after {time.time() - came_back:.1f}s")
         for path in ("certificates/issue", "certificates/revoke", "dns/register"):
             code, said = ask(f"/api/v1/trustchain/{path}", "-d", "{}")
             check(f"nobody reaches {path} from outside", code == "403", said)

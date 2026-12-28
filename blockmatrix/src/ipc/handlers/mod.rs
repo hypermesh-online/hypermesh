@@ -13,6 +13,7 @@ pub mod caesar;
 pub mod capability_registry;
 pub mod catalog;
 pub mod catalog_types;
+pub mod certificates;
 pub mod config;
 pub mod dashboard;
 pub mod dns;
@@ -116,6 +117,7 @@ pub fn register_all(handler: &mut RequestHandler, state: Arc<DaemonState>) {
     caesar::register(handler, &state);
     ngauge::register(handler, &state);
     trustchain::register(handler, &state);
+    certificates::register(handler, &state);
     stoq::register(handler, &state);
     system::register(handler, &state);
     auth::register(handler, &state);
@@ -216,6 +218,7 @@ pub(crate) mod tests {
             catalog_registry: None,
             inbox_store: None,
             message_store: None,
+            certificates: None,
         })
     }
 
@@ -307,7 +310,11 @@ pub(crate) mod tests {
             "trustchain.certs",
             "trustchain.identity",
             "trustchain.federation",
-            "trustchain.request_cert",
+            "trustchain.issue",
+            "trustchain.validate",
+            "trustchain.revoke",
+            "trustchain.log",
+            "trustchain.public",
             "stoq.stats",
             "stoq.connections",
             "stoq.performance",

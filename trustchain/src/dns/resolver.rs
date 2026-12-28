@@ -117,7 +117,7 @@ impl TrustChainResolver {
         Err(last_error.unwrap_or_else(|| {
             DnsError::QueryFailed {
                 query: query.name.clone(),
-                reason: "All upstream resolvers failed".to_string(),
+                reason: "no outside name server answered, or none is configured".to_string(),
             }
             .into()
         }))
@@ -140,7 +140,7 @@ impl TrustChainResolver {
             }
         }
 
-        if client_pool.is_empty() {
+        if client_pool.is_empty() && !self.upstream_resolvers.is_empty() {
             return Err(DnsError::UpstreamResolver {
                 resolver: "all".to_string(),
                 reason: "Failed to create any upstream clients".to_string(),

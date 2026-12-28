@@ -7,9 +7,8 @@
 //! Spins up an in-process `FederationManager` with a 2-of-3 threshold
 //! configuration backed by a `MockFederationTransport`.  The test
 //! reconstructs and signs over the federation, then verifies the
-//! signature with the original FALCON-1024 public key.  This is the
-//! end-to-end path that `trustchain.request_cert` will follow when
-//! threshold mode is enabled — minus the IPC layer.
+//! signature with the original FALCON-1024 public key.  No IPC method
+//! reaches it yet: a node signs for its own assets alone.
 
 #![cfg(feature = "intelligence")]
 
@@ -106,15 +105,13 @@ async fn end_to_end_2_of_3_federation_signs_csr() {
     transport.set_share(fp_a, shares[1].clone());
     transport.set_share(fp_b, shares[2].clone());
 
-    // Enable threshold mode (so the IPC handler would route here).
+    // Enable threshold mode (what a caller would have to ask for first).
     fed.set_threshold_mode(true).await;
     assert!(fed.threshold_mode_enabled().await);
 
     let coordinator = ThresholdSignCoordinator::new(fed.clone(), transport.clone() as Arc<_>);
 
-    // C requests a certificate signed over a CSR blob.  We sign
-    // directly here; in production the IPC handler `trustchain.request_cert`
-    // does the same dispatch.
+    // C requests a signature over a CSR blob.
     let csr_bytes = b"-----BEGIN CSR-----test phase F1 csr blob-----END CSR-----";
     let signature = coordinator
         .sign(ca_fp, csr_bytes, 2, Duration::from_secs(2))

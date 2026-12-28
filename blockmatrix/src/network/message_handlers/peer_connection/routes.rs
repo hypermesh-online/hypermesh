@@ -30,6 +30,7 @@ pub fn message_requires_auth(tag: u8) -> bool {
             | TAG_SHARE_INVITE | TAG_DIRECT_MESSAGE
             // Answered only for the node the handshake proved the peer to be.
             | TAG_KEY_REQUEST
+            | TAG_CERTIFICATE
             // S3.4: an attestation is a third party's statement about an asset
             // we hold, cached in a BOUNDED pool and eventually sealed on-chain
             // by the owner. Same standing as an asset chain: each one is
@@ -74,6 +75,8 @@ pub(crate) enum Handler {
     ShareInvite,
     /// Asset key request. `TAG_KEY_REQUEST`.
     KeyRequest,
+    /// Question about certificates and names of our assets. `TAG_CERTIFICATE`.
+    Certificate,
     /// Direct message. `TAG_DIRECT_MESSAGE`.
     DirectMessage,
     /// Cross-network transfer message. `TAG_TRANSFER`.
@@ -90,10 +93,6 @@ pub(crate) enum Handler {
     CrlResponse,
     /// Key rotation announcement. `TAG_KEY_ROTATION`.
     KeyRotation,
-    /// DNS resolution request. `TAG_DNS_RESOLVE`.
-    DnsResolve,
-    /// Phase H.1 rich DNS query. `TAG_DNS_QUERY`.
-    DnsQuery,
     /// Cross-network transfer lock. `TAG_TRANSFER_LOCK`.
     TransferLock,
     /// Cross-network transfer register request. `TAG_TRANSFER_REGISTER_REQ`.
@@ -157,6 +156,7 @@ pub(crate) fn route_message(tag: u8, is_authenticated: bool) -> Route {
         TAG_SHARD_LOCATE => Route::Handler(Handler::ShardLocate),
         TAG_SHARE_INVITE => Route::Handler(Handler::ShareInvite),
         TAG_KEY_REQUEST => Route::Handler(Handler::KeyRequest),
+        TAG_CERTIFICATE => Route::Handler(Handler::Certificate),
         TAG_DIRECT_MESSAGE => Route::Handler(Handler::DirectMessage),
         TAG_TRANSFER => Route::Handler(Handler::Transfer),
         TAG_CA_KEY_SHARE => Route::Handler(Handler::CaKeyShare),
@@ -165,8 +165,6 @@ pub(crate) fn route_message(tag: u8, is_authenticated: bool) -> Route {
         TAG_CRL_REQUEST => Route::Handler(Handler::CrlRequest),
         TAG_CRL_RESPONSE => Route::Handler(Handler::CrlResponse),
         TAG_KEY_ROTATION => Route::Handler(Handler::KeyRotation),
-        TAG_DNS_RESOLVE => Route::Handler(Handler::DnsResolve),
-        TAG_DNS_QUERY => Route::Handler(Handler::DnsQuery),
         TAG_TRANSFER_LOCK => Route::Handler(Handler::TransferLock),
         TAG_TRANSFER_REGISTER_REQ => Route::Handler(Handler::TransferRegisterReq),
         TAG_TRANSFER_REGISTER_ACK => Route::Handler(Handler::TransferRegisterAck),

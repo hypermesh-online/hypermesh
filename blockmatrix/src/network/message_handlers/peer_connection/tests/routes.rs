@@ -15,6 +15,7 @@ const ROUTES: &[(u8, Handler, bool)] = &[
     (TAG_SHARD_LOCATE, Handler::ShardLocate, false),
     (TAG_SHARE_INVITE, Handler::ShareInvite, true),
     (TAG_KEY_REQUEST, Handler::KeyRequest, true),
+    (TAG_CERTIFICATE, Handler::Certificate, true),
     (TAG_DIRECT_MESSAGE, Handler::DirectMessage, true),
     (TAG_TRANSFER, Handler::Transfer, false),
     (TAG_CA_KEY_SHARE, Handler::CaKeyShare, true),
@@ -23,8 +24,6 @@ const ROUTES: &[(u8, Handler, bool)] = &[
     (TAG_CRL_REQUEST, Handler::CrlRequest, true),
     (TAG_CRL_RESPONSE, Handler::CrlResponse, true),
     (TAG_KEY_ROTATION, Handler::KeyRotation, false),
-    (TAG_DNS_RESOLVE, Handler::DnsResolve, false),
-    (TAG_DNS_QUERY, Handler::DnsQuery, false),
     (TAG_TRANSFER_LOCK, Handler::TransferLock, true),
     (
         TAG_TRANSFER_REGISTER_REQ,

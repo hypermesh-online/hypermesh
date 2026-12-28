@@ -15,6 +15,7 @@ items = [
     "[integrated] Matrix — this node's cell, neighbors, route and path (tests/e2e/run.sh sdk, examples/tour.rs)",
     "[integrated] Messages, names, domains, dashboards, chain and configuration — every typed call against its real reply (tests/e2e/run.sh sdk, examples/tour.rs)",
     "[integrated] Guide — docs/guides/SDK.md; its commands were run as written on 2026-12-27",
+    "[integrated] Certificates and names of assets — issue, validate, revoke and held; register_for and find (tests/e2e/run.sh sdk, examples/tour.rs)",
 ]
 
 [features.in_development]

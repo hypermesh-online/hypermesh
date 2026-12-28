@@ -82,11 +82,7 @@ const HEALTH_TIMEOUT: Duration = Duration::from_secs(2);
 const HEALTH_KEPT: Duration = Duration::from_secs(2);
 
 /// Lookups that carry what they look up in a body.
-const LOOKUPS: [&str; 3] = [
-    "/api/v1/trustchain/dns/resolve",
-    "/api/v1/trustchain/certificates/validate",
-    "/api/v1/trustchain/ocsp",
-];
+const LOOKUPS: [&str; 2] = ["/api/v1/trustchain/dns/resolve", "/api/v1/trustchain/ocsp"];
 
 /// Whether the body of such a request is of any use here.
 pub fn takes_body(method: &Method, path: &str) -> bool {
@@ -235,6 +231,12 @@ impl GatewayRouter {
             Ok(preflight)
         } else if path == GatewayEntry::PATH {
             self.entry.answer().await
+        } else if let Some(answer) = self
+            .entry
+            .trust(req.method(), req.uri(), body.as_ref())
+            .await
+        {
+            answer
         } else if path == "/health" {
             Ok(self.health().await)
         } else if path == "/" || path == "/index.html" || path.starts_with("/dashboard") {

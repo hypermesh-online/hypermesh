@@ -201,6 +201,51 @@ async fn names(a: &HyperMeshClient) -> Result<()> {
     )
 }
 
+async fn certificates(
+    a: &HyperMeshClient,
+    b: &HyperMeshClient,
+    folder: &std::path::Path,
+) -> Result<()> {
+    println!("it is the authority of its assets");
+    let path = folder.join("site.txt");
+    std::fs::write(&path, "a site")?;
+    let site = a.asset().store(&path, Controls::public()).await?.asset_id;
+    let name = "site.tour-of-a";
+    a.dns()
+        .register_for(&site, name, Ipv6Addr::LOCALHOST)
+        .await?;
+    let found = b.dns().find(name, None).await?.ok_or("no such name")?;
+    show(
+        "the peer finds its name",
+        found.asset.as_ref() == Some(&site),
+    )?;
+
+    let peer = b.node().status().await?.node_id;
+    let ask = || async {
+        let names = [name];
+        b.certificate()
+            .issue(&site, Some(&found.owner), &names, &[])
+            .await
+    };
+    show("it gets no certificate yet", ask().await.is_err())?;
+    a.share().send(&site, &peer, None).await?;
+    let held = ask().await?;
+    show(
+        "once it is shared, it does",
+        b.certificate().held().await? == [held.clone()],
+    )?;
+    let pem = std::fs::read_to_string(&held.certificate_file)?;
+    show(
+        "the certificate stands",
+        b.certificate().validate(&pem).await?.valid,
+    )?;
+    a.certificate()
+        .revoke(&held.certificate.serial, "the tour is over")
+        .await?;
+    let verdict = b.certificate().validate(&pem).await?;
+    show("until it is revoked", !verdict.valid)
+}
+
 async fn config(a: &HyperMeshClient) -> Result<()> {
     println!("it reads the user's configuration");
     let port = a.config().get("network.stoq_port").await?;
@@ -231,5 +276,6 @@ async fn main() -> Result<()> {
     messages(&a, &b).await?;
     invites(&a, &b, folder.path()).await?;
     names(&a).await?;
+    certificates(&a, &b, folder.path()).await?;
     config(&a).await
 }

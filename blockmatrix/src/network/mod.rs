@@ -21,7 +21,7 @@ mod asset_keys;
 pub mod asset_presenter;
 pub mod attestation_wire;
 pub mod blockchain_integration;
-pub mod ca_enrollment;
+pub(crate) mod certificates;
 pub mod chunk;
 pub mod cluster;
 pub mod connected_peer_routes;

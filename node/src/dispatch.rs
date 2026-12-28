@@ -328,17 +328,17 @@ async fn dispatch_dns(
     let client = ipc::IpcClient::new();
     if client.is_daemon_running().await {
         let result = match &action {
-            DnsAction::Register { name, addr } => {
+            DnsAction::Register { name, addr, asset } => {
                 client
                     .call_ok(
                         "dns.register",
-                        serde_json::json!({"name": name, "addr": addr}),
+                        serde_json::json!({"name": name, "addr": addr, "asset": asset}),
                     )
                     .await
             }
-            DnsAction::Resolve { name } => {
+            DnsAction::Resolve { name, owner } => {
                 client
-                    .call_ok("dns.resolve", serde_json::json!({"name": name}))
+                    .call_ok("dns.resolve", serde_json::json!({"name": name, "owner": owner}))
                     .await
             }
             DnsAction::List => client.call_ok("dns.list", serde_json::json!({})).await,

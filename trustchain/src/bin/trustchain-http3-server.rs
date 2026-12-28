@@ -53,7 +53,12 @@ fn build_error_response(code: &str, message: String, request_id: String) -> Resp
     let api_resp: ApiResponse<()> = ApiResponse::error(code.to_string(), message, request_id);
     match serde_json::to_vec(&api_resp) {
         Ok(body) => Response::builder()
-            .status(StatusCode::INTERNAL_SERVER_ERROR)
+            .status(match code {
+                "NOT_IMPLEMENTED" => StatusCode::NOT_IMPLEMENTED,
+                "BAD_REQUEST" => StatusCode::BAD_REQUEST,
+                "NOT_FOUND" => StatusCode::NOT_FOUND,
+                _ => StatusCode::INTERNAL_SERVER_ERROR,
+            })
             .header("content-type", "application/json")
             .body(body)
             .unwrap_or_else(|e| {
@@ -195,18 +200,13 @@ fn build_router(ctx: Arc<HttpHandlerContext>) -> Router {
         }
     });
 
-    // Status endpoint (no real handler — keep as stub)
-    let router = router.get("/api/v1/trustchain/status", |_req| async move {
-        // TODO: Implement handle_status() in handlers.rs — needs node-level
-        // blockchain height, peer count, and zone count from BlockMatrix integration.
+    let ctx_status = Arc::clone(&ctx);
+    let router = router.get("/api/v1/trustchain/status", move |_req| {
         let response = serde_json::json!({
-            "node_id": uuid::Uuid::new_v4().to_string(),
-            "blockchain_height": 0,
-            "peers_connected": 0,
-            "certificates_issued": 0,
-            "dns_zones": 0,
+            "uptime_seconds": ctx_status.start_time.elapsed().as_secs(),
+            "certificates": ctx_status.certificate_store.iter_certificates().count(),
         });
-        build_json_response(response, uuid::Uuid::new_v4().to_string())
+        async move { build_json_response(response, uuid::Uuid::new_v4().to_string()) }
     });
 
     // Metrics endpoint
@@ -330,10 +330,11 @@ fn build_router(ctx: Arc<HttpHandlerContext>) -> Router {
 
     // DNS zones (stub)
     let router = router.get("/api/v1/trustchain/dns/zones", |_req| async move {
-        // TODO: Implement handle_dns_zones() in handlers.rs — needs DNS zone
-        // enumeration from DnsResolver, which requires STOQ transport integration.
-        let zones: Vec<serde_json::Value> = Vec::new();
-        build_json_response(zones, uuid::Uuid::new_v4().to_string())
+        build_error_response(
+            "NOT_IMPLEMENTED",
+            "Each node keeps the names of its own assets: ask one".to_string(),
+            uuid::Uuid::new_v4().to_string(),
+        )
     });
 
     // DNS register (stub)
@@ -361,19 +362,6 @@ fn build_router(ctx: Arc<HttpHandlerContext>) -> Router {
             )
         },
     );
-
-    // State proof status (stub)
-    let router = router.get("/api/v1/trustchain/state_proof/status", |_req| async move {
-        // TODO: Implement handle_state_proof_status() in handlers.rs — needs
-        // FourProofValidator round/validator state exposure.
-        let response = serde_json::json!({
-            "state_proof_active": false,
-            "current_round": 0,
-            "validators": 0,
-            "finality_threshold": 0.67,
-        });
-        build_json_response(response, uuid::Uuid::new_v4().to_string())
-    });
 
     // State proof validate (stub)
     let router = router.post(

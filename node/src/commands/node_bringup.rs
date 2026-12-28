@@ -64,6 +64,7 @@ pub(crate) async fn start_network(
     has_bootstrap_peers: bool,
     share_inbox_store: std::sync::Arc<blockmatrix::sharing::inbox::InboxStore>,
     message_store: std::sync::Arc<blockmatrix::messaging::store::MessageStore>,
+    certificates: Option<std::sync::Arc<blockmatrix::certificates::CertificateDesk>>,
     // Federation CA handle for the intelligence-gated CA-discovery loop. The
     // daemon passes `None` in the alpha default (self-signing only); it becomes
     // `Some(..)` once the node opts into a federation, at which point the
@@ -80,6 +81,7 @@ pub(crate) async fn start_network(
         has_bootstrap_peers,
         share_inbox_store,
         message_store,
+        certificates,
         federation_manager,
     })
     .await
@@ -95,6 +97,7 @@ struct NetworkStartInput<'a> {
     has_bootstrap_peers: bool,
     share_inbox_store: std::sync::Arc<blockmatrix::sharing::inbox::InboxStore>,
     message_store: std::sync::Arc<blockmatrix::messaging::store::MessageStore>,
+    certificates: Option<std::sync::Arc<blockmatrix::certificates::CertificateDesk>>,
     federation_manager: Option<std::sync::Arc<trustchain::ca::FederationManager>>,
 }
 
@@ -190,6 +193,7 @@ async fn make_peer_context(
         has_bootstrap_peers: input.has_bootstrap_peers,
         inbox: input.share_inbox_store.clone(),
         messages: input.message_store.clone(),
+        certificates: input.certificates.clone(),
         received_files,
         manager,
         blocks,
@@ -254,6 +258,7 @@ struct PeerContextBuild<'a> {
     has_bootstrap_peers: bool,
     inbox: std::sync::Arc<blockmatrix::sharing::inbox::InboxStore>,
     messages: std::sync::Arc<blockmatrix::messaging::store::MessageStore>,
+    certificates: Option<std::sync::Arc<blockmatrix::certificates::CertificateDesk>>,
     received_files: ReceivedChainFiles,
     manager: &'a NetworkManager,
     blocks: &'a BlockSyncSetup,
@@ -282,7 +287,6 @@ impl PeerContextBuild<'_> {
             spatial_bucket_assigner: None,
             connected_routes: self.core.connected_coords.clone(),
             connected_nodes: self.manager.connected_nodes(),
-            dns_resolver: Some(self.bootstrap.dns().clone()),
             authenticated_peers: self.manager.authenticated_peers(),
             gossip_protocol: Some(self.core.gossip.clone()),
             swarm_demand_tracker: self.core.demand_tracker.clone(),
@@ -293,6 +297,7 @@ impl PeerContextBuild<'_> {
                 self.nid,
             )),
             message_store: Some(self.messages),
+            certificates: self.certificates,
             rotation_chains: Some(std::sync::Arc::new(tokio::sync::RwLock::new(
                 std::collections::HashMap::new(),
             ))),

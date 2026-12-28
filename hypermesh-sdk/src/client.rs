@@ -179,6 +179,11 @@ impl HyperMeshClient {
         api::blockchain::BlockchainApi { client: self }
     }
 
+    /// TLS certificates for assets.
+    pub fn certificate(&self) -> api::certificate::CertificateApi<'_> {
+        api::certificate::CertificateApi { client: self }
+    }
+
     /// The names this node resolves.
     pub fn dns(&self) -> api::dns::DnsApi<'_> {
         api::dns::DnsApi { client: self }
@@ -204,7 +209,7 @@ pub(crate) fn to_json(value: &impl Serialize) -> Result<Value, SdkError> {
     serde_json::to_value(value).map_err(|e| SdkError::Serialization(e.to_string()))
 }
 
-fn parse<T: DeserializeOwned>(reply: Value) -> Result<T, SdkError> {
+pub(crate) fn parse<T: DeserializeOwned>(reply: Value) -> Result<T, SdkError> {
     serde_json::from_value(reply).map_err(|e| SdkError::Serialization(e.to_string()))
 }
 

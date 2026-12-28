@@ -21,12 +21,20 @@ The gateway does not route by SNI. It serves one certificate and selects a backe
 
 ```
 Client requests https://trust.hypermesh.online:8443/api/v1/trustchain/status over HTTP/3
-  -> Gateway selects TrustChain by the /api/v1/trustchain prefix
-  -> Forwards over HTTP/3 (not STOQ) to trustchain-http3 at [::1]:8444
-  -> Passes the answer back
+  -> Gateway asks the node beside it (`node_socket`), which is the authority of its own assets
+  -> Passes the answer back; 503 if the node does not answer
 ```
 
-Neither the gateway nor TrustChain can tell who is asking, so the gateway passes on `GET` requests and three lookups sent as `POST` (`dns/resolve`, `certificates/validate`, `ocsp`). Anything else gets `403`: certificates cannot be issued or revoked from outside. The routes `/api/v1/blockmatrix`, `/api/v1/hypermesh`, `/api/v1/stoq`, `/api/v1/caesar`, `/api/v1/catalog` and `/api/v1/ngauge` exist, but the services behind ports 9292, 9294, 9295 and 9296 do not speak HTTP/3, so they get no answer. Only the SSE paths `/api/v1/ngauge/stream` and `/api/v1/blockmatrix/ngauge/stream` are answered by the gateway itself, with stub frames (`gateway/src/sse_ngauge.rs`). Of the hostnames below, only `trust.hypermesh.online` was observed resolving (to 35.208.78.211, on 2026-11-09). The gateway terminates TLS and forwards over HTTP/3; it does not translate HTTP/3 to STOQ.
+What the node answers to anybody, under `/api/v1/trustchain`:
+
+| Request | Answer |
+|---|---|
+| `GET status` | The node's id, its root certificate and the size of its log |
+| `GET certificates?from=<n>` | The certificate log from entry `n` on, one page, with the signed head. An entry about an asset that is not public shows only its hash |
+| `GET certificates/<serial>` | That certificate, and whether it was revoked |
+| `POST dns/resolve` with `{"domain": "<name>"}` | Address, asset and owner of a public asset's name; `404` for any other |
+
+Other paths under the prefix go to `trustchain-http3` at `[::1]:8444`. The gateway cannot tell who is asking, so it passes on `GET` requests and one lookup sent as `POST` (`ocsp`). Anything else gets `403`: certificates cannot be issued or revoked from outside. The routes `/api/v1/blockmatrix`, `/api/v1/hypermesh`, `/api/v1/stoq`, `/api/v1/caesar`, `/api/v1/catalog` and `/api/v1/ngauge` exist, but the services behind ports 9292, 9294, 9295 and 9296 do not speak HTTP/3, so they get no answer. Only the SSE paths `/api/v1/ngauge/stream` and `/api/v1/blockmatrix/ngauge/stream` are the gateway's own; they give `503` until real measurements feed them. Of the hostnames below, only `trust.hypermesh.online` was observed resolving (to 35.208.78.211, on 2026-11-09). The gateway terminates TLS and forwards over HTTP/3; it does not translate HTTP/3 to STOQ.
 
 ## Available Public Endpoints
 

@@ -130,10 +130,7 @@ impl Default for DnsConfig {
             quic_port: 8853, // DNS-over-QUIC port (use testing() method for port 0)
             port: 53, // Traditional DNS port for compatibility (use testing() method for port 0)
             dns_port: None, // IPv6-only, no traditional DNS
-            upstream_resolvers: vec![
-                Ipv6Addr::new(0x2001, 0x4860, 0x4860, 0, 0, 0, 0, 0x8888), // Google IPv6
-                Ipv6Addr::new(0x2606, 0x4700, 0x4700, 0, 0, 0, 0, 0x1111), // Cloudflare IPv6
-            ],
+            upstream_resolvers: Vec::new(),
             cache_ttl: Duration::from_secs(300),
             enable_cert_validation: true,
             trustchain_domains: vec![
@@ -158,10 +155,7 @@ impl DnsConfig {
             quic_port: 0, // OS-assigned random port to avoid conflicts
             port: 0,      // OS-assigned random port to avoid conflicts
             dns_port: None,
-            upstream_resolvers: vec![
-                Ipv6Addr::new(0x2001, 0x4860, 0x4860, 0, 0, 0, 0, 0x8888), // Google IPv6
-                Ipv6Addr::new(0x2606, 0x4700, 0x4700, 0, 0, 0, 0, 0x1111), // Cloudflare IPv6
-            ],
+            upstream_resolvers: Vec::new(),
             cache_ttl: Duration::from_secs(300),
             enable_cert_validation: false, // Disabled for testing
             trustchain_domains: vec![
@@ -184,10 +178,7 @@ impl DnsConfig {
             quic_port: 8853,
             port: 53,
             dns_port: None,
-            upstream_resolvers: vec![
-                Ipv6Addr::new(0x2001, 0x4860, 0x4860, 0, 0, 0, 0, 0x8888), // Google IPv6
-                Ipv6Addr::new(0x2606, 0x4700, 0x4700, 0, 0, 0, 0, 0x1111), // Cloudflare IPv6
-            ],
+            upstream_resolvers: Vec::new(),
             cache_ttl: Duration::from_secs(600),
             enable_cert_validation: true,
             trustchain_domains: vec![

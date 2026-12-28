@@ -4,7 +4,7 @@ The types that HyperMesh assets are of, and the start of a package manager. In e
 
 **Status**: Alpha, 5 of 36 tracked features working
 
-**Network Address**: `catalog.hypermesh.online` is not deployed: TrustChain's zone table maps it to the documentation address `2001:db8:9::1`, and `catalog-server` binds `[::1]:9295` by default
+**Network Address**: `catalog.hypermesh.online` is not deployed, and `catalog-server` binds `[::1]:9295` by default
 
 ## What Catalog Does
 

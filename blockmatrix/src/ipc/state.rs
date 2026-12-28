@@ -165,6 +165,10 @@ pub struct DaemonState {
     /// [`PeerContext`](crate::network::PeerContext) delivers into. `None` when
     /// the node runs without a network.
     pub message_store: Option<Arc<crate::messaging::store::MessageStore>>,
+
+    /// This node's certificate authority, and the certificates it holds. The
+    /// same one the network's [`PeerContext`](crate::network::PeerContext) asks.
+    pub certificates: Option<Arc<crate::certificates::CertificateDesk>>,
 }
 
 impl DaemonState {

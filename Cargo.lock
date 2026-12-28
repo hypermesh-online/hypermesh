@@ -621,6 +621,7 @@ dependencies = [
  "nix 0.29.0",
  "num_cpus",
  "parking_lot 0.12.5",
+ "pem 3.0.6",
  "pqcrypto-falcon",
  "pqcrypto-kyber",
  "pqcrypto-traits",
@@ -4855,6 +4856,7 @@ dependencies = [
  "ring 0.17.14",
  "rustls-pki-types",
  "time",
+ "x509-parser",
  "yasna",
 ]
 
@@ -7531,6 +7533,7 @@ dependencies = [
  "lazy_static",
  "nom",
  "oid-registry",
+ "ring 0.17.14",
  "rusticata-macros",
  "thiserror 1.0.69",
  "time",

@@ -31,7 +31,6 @@ pub mod resolver;
 pub mod stoq_transport;
 // DEPRECATED: Legacy modules to be removed after full STOQ migration
 pub mod authoritative_server;
-pub mod production_zones;
 
 pub use bootstrap::*;
 pub use cache::*;
@@ -41,7 +40,6 @@ pub use resolver::*;
 pub use stoq_transport::*;
 // DEPRECATED: Legacy exports to be removed after full STOQ migration
 pub use authoritative_server::*;
-pub use production_zones::*;
 
 /// TrustChain DNS resolver with STOQ transport (architectural compliance)
 #[derive(Clone)]
@@ -345,61 +343,16 @@ impl DnsResolver {
         Ok(response)
     }
 
-    /// Resolve TrustChain-specific domain using production addresses
+    /// Resolve a name of the network. The nodes keep those, each for its own assets
+    /// (`trustchain::ca::asset`, `hypermesh dns resolve`); this server has none.
     pub async fn resolve_trustchain_domain(
         &self,
         query: &DnsQuery,
     ) -> TrustChainResult<DnsResponse> {
-        debug!("Resolving TrustChain domain: {}", query.name);
-
-        // Use production domain resolver instead of localhost stubs
-        let production_resolver = ProductionDomainResolver::new();
-        let mut answers = Vec::new();
-
-        if query.record_type == RecordType::AAAA {
-            if let Some(ipv6_addr) = production_resolver.resolve_domain(&query.name) {
-                info!(
-                    "✅ Resolved {} to production address: [{}]",
-                    query.name, ipv6_addr
-                );
-                answers.push(DnsRecord {
-                    name: query.name.clone(),
-                    record_type: RecordType::AAAA,
-                    class: DNSClass::IN,
-                    ttl: 300, // 5 minutes TTL
-                    data: DnsRecordData::AAAA(ipv6_addr),
-                });
-            } else {
-                // Fall back to localhost only for development/testing
-                if self.config.bind_address == Ipv6Addr::LOCALHOST {
-                    warn!("⚠️ Domain {} not found in production resolver, using localhost (development mode)", query.name);
-                    answers.push(DnsRecord {
-                        name: query.name.clone(),
-                        record_type: RecordType::AAAA,
-                        class: DNSClass::IN,
-                        ttl: 60, // Short TTL for development
-                        data: DnsRecordData::AAAA(Ipv6Addr::LOCALHOST),
-                    });
-                } else {
-                    // Production mode - domain not found
-                    warn!("❌ Domain {} not found in production DNS zones", query.name);
-                    return Err(DnsError::DomainNotFound {
-                        domain: query.name.clone(),
-                    }
-                    .into());
-                }
-            }
+        Err(DnsError::DomainNotFound {
+            domain: query.name.clone(),
         }
-
-        Ok(DnsResponse {
-            id: query.id,
-            response_code: ResponseCode::NoError,
-            answers,
-            authorities: vec![],
-            additionals: vec![],
-            timestamp: SystemTime::now(),
-            ttl: 300,
-        })
+        .into())
     }
 
     /// Get DNS resolver statistics
@@ -577,70 +530,20 @@ mod tests {
         assert!(!resolver.is_trustchain_domain("google.com"));
     }
 
+    /// Not `::1`, and no address that only looks like one.
     #[tokio::test]
-    async fn test_trustchain_domain_resolution() {
+    async fn a_name_it_does_not_have_is_not_found() {
         let resolver = create_test_resolver().await;
-
-        let query = DnsQuery {
-            id: 1234,
-            name: "hypermesh".to_string(),
-            record_type: RecordType::AAAA,
-            class: DNSClass::IN,
-            client_addr: Ipv6Addr::LOCALHOST,
-            timestamp: SystemTime::now(),
-        };
-
-        let response = resolver
-            .resolve_trustchain_domain(&query)
-            .await
-            .expect("Failed to resolve trustchain domain");
-        assert_eq!(response.response_code, ResponseCode::NoError);
-        assert!(!response.answers.is_empty(), "Expected at least one answer");
-
-        if let DnsRecordData::AAAA(addr) = &response.answers[0].data {
-            // Test resolver is bound to localhost, should return localhost fallback
-            // OR production address from ProductionDomainResolver
-            assert!(
-                *addr == Ipv6Addr::LOCALHOST
-                    || *addr
-                        == crate::dns::production_zones::ProductionAddresses::HYPERMESH_DASHBOARD,
-                "Expected localhost or production address, got {addr}"
-            );
-        } else {
-            panic!("Expected AAAA record");
-        }
-    }
-
-    #[tokio::test]
-    async fn test_unknown_trustchain_domain() {
-        let resolver = create_test_resolver().await;
-
-        let query = DnsQuery {
-            id: 1234,
-            name: "unknown".to_string(),
-            record_type: RecordType::AAAA,
-            class: DNSClass::IN,
-            client_addr: Ipv6Addr::LOCALHOST,
-            timestamp: SystemTime::now(),
-        };
-
-        let response = resolver
-            .resolve_trustchain_domain(&query)
-            .await
-            .expect("Failed to resolve unknown domain");
-        // Test resolver is bound to localhost, so unknown domains get localhost fallback
-        assert_eq!(response.response_code, ResponseCode::NoError);
-        assert!(
-            !response.answers.is_empty(),
-            "Localhost fallback should provide an answer"
-        );
-
-        if let DnsRecordData::AAAA(addr) = &response.answers[0].data {
-            assert_eq!(
-                *addr,
-                Ipv6Addr::LOCALHOST,
-                "Unknown domain should resolve to localhost in test mode"
-            );
+        for name in ["hypermesh", "unknown.trust", "example.com"] {
+            let query = DnsQuery {
+                id: 1234,
+                name: name.to_string(),
+                record_type: RecordType::AAAA,
+                class: DNSClass::IN,
+                client_addr: Ipv6Addr::LOCALHOST,
+                timestamp: SystemTime::now(),
+            };
+            assert!(resolver.resolve_query(&query).await.is_err(), "{name}");
         }
     }
 
