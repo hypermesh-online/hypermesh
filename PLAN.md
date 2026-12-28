@@ -108,6 +108,7 @@ releasing and deleting unused code each wait for a yes of their own.
 | 2. Pin dependencies | done, `Cargo.lock` tracked (`6b17aa40`) |
 | 3. Kernel packet filter off by default | done; needs a reviewer other than me |
 | 4. Unused code | measured, list to the owner, nothing deleted |
+| 8. CI honest | done but for the lint gate, which waits for item 4; no run on GitHub yet |
 | 9. Identity gaps | done, with one more found on the way; needs a reviewer other than me |
 | 10. Format number | done; needs a reviewer other than me |
 | 12. Scenarios between machines | between three VMs done; a second physical machine is open |
@@ -125,6 +126,16 @@ made with the default permissions; they are now closed on every start. **Item 10
 had a format byte, but an unknown one was read as if it were raw data, and a placeholder accepted
 format 2; the data folder as a whole had no number. Data without a number is refused, not converted:
 nobody has shown that this version reads alpha data correctly.
+
+**Item 8:** the gate runs in `ci.yml`, in a container; audit, licence and source checks fail the build
+instead of being ignored. Today's advisory list named 44 holes; 28 were closed by updates, 16 are
+listed with reasons in `.cargo/audit.toml`: 13 only in Caesar, one not compiled, two not reached. Trying the job in its container
+made the gate fail now and then, for faults of the product, all fixed: an asset acknowledged
+before it was on disk was lost if the node stopped within two seconds; a stopping node exited before
+telling its peers, which kept the dead connection for up to two minutes; a node refused as the wrong
+one counted the caller as a peer for a moment. A fourth came up in a container without a disk of its
+own: the node registered no storage. The new scenario `crash` fails on the build before and
+passed 12 of 12 after; `absent`, which failed 1 of 72 under load before, passed 72 of 72 after.
 
 This closes the way "Step 05" below could break a deployed node. STOQ still sends no binding claim,
 so the filter protects nothing yet.

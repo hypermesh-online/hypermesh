@@ -33,6 +33,8 @@ current state of each feature is in the `crate-status.toml` files and PLAN.md.
 - Joining through a gateway: `hypermesh --gateway host:port`, answered by `GET /api/v1/bootstrap`;
   the node connects only to the node the gateway named. `--bootstrap <node id>@[address]:port` does
   the same by hand (2026-12-27)
+- CI runs the beta gate (job `gate` in `ci.yml`), with a new scenario, `crash`, in which nodes are
+  killed (2026-12-27)
 - `hypermesh-sdk` works against the daemon: every typed call is run by the beta gate through its two
   examples; `docs/guides/SDK.md` (2026-12-27)
 - `fetch` and `dns.register` IPC methods; `message.send`, `inbox`, `history` and `read` on real
@@ -165,6 +167,13 @@ Earlier:
 
 2026-12-27, each shown by the beta gate unless noted:
 
+- An asset learned of from a peer could be lost if the node stopped within two seconds: it was
+  acknowledged before it was on disk, and the peer did not present it again
+- A node that stops tells its peers before it exits, and one that is killed is noticed within about
+  40 s. Before, peers could keep the dead connection for two minutes and wait on it
+- A node registers the storage its own data is on; in a container it registered none, or the wrong
+  one. A disk that is mounted in several places is registered once
+- A node that dials an address and finds another node there leaves before that node counts it as a peer
 - The chain's index and metadata are replaced as a whole: a crash while they were written could
   leave a node that does not start (not shown by a test)
 - Two nodes that dial each other no longer deadlock at startup; a restarted node is reconnected to
@@ -199,6 +208,10 @@ Earlier:
 
 ### Security
 
+- Dependencies with known holes updated, among them `quinn-proto` (a remote peer could exhaust a
+  node's memory without authenticating), `rustls`, `rustls-webpki`, `serde_json` and the DNS library,
+  which moved from `trust-dns` 0.23 to `hickory` 0.26. The CI checks had found holes and passed all
+  the same; now they fail. Exceptions and their reasons: `.cargo/audit.toml` (2026-12-27)
 - The folders with a node's secret keys, private data and certificates are closed to other users of
   the machine; they were readable by all of them (2026-12-27)
 - Every node commits to a recovery secret of its own, `identity/recovery_secret`. Before, all nodes

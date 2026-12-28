@@ -20,11 +20,13 @@ items = [
     "[component] Bilateral FALCON-1024 handshake — two STOQ transports in one process on one host over loopback QUIC complete the handshake and the peer rejects a forged identity and a mismatched proof signer; not run between separate processes, installations or hosts",
     "[component] Received-block insertion over loopback QUIC — a block carried between two STOQ transports in one process on one host is hash-verified and inserted through NodeBlockchain::insert_received_block, also after a bilateral handshake; the wire framing is the test's own copy and no run spans processes, installations or hosts",
     # Added 2026-12-27: beta gate tests/e2e/run.sh on the uncommitted tree over d12a44f2
-    "[integrated] Beta gate — tests/e2e/run.sh drives the shipped programs (debug build) as separate processes in unprivileged network namespaces on one host, private and public: startup, transport, share, keys, sync, absent, restart, offline, types, write, peers, sdk, gateway and backends all pass (2026-12-27); about 35 s, no workflow runs it",
+    "[integrated] Beta gate — tests/e2e/run.sh drives the shipped programs (debug build) as separate processes in unprivileged network namespaces on one host, private and public: startup, transport, share, keys, sync, absent, restart, crash, offline, types, write, peers, sdk, gateway and backends all pass (2026-12-27); about 45 s. ci.yml runs it in an Arch Linux container (job gate); tried in that container by hand, not yet on GitHub",
+    "[component] Dependency check — cargo audit (exceptions with reasons in .cargo/audit.toml) and cargo deny (licences, sources; deny.toml) pass on the advisories of 2026-12-27 and fail ci.yml, security.yml and testing.yml when they do not; before, every workflow ignored the result",
 ]
 
 [features.in_development]
 items = [
+    "Reproducible locked builds — Cargo.lock is tracked since 2026-12-27 and the gate job builds with --locked; the toolchain is still whatever stable is on the day",
     "Public alpha at trust.hypermesh.online — gateway, trustchain CA/DNS/CT and a blockmatrix reflector with the dual-CA split (http3:8444, stoq:8445) were recorded as deployed earlier in 2026 (F9); nothing deployed is recorded on this branch and the earlier result is not reproduced; requalification needs signed artifact identity, independent health and rollback evidence",
     "Network sync between installations — on one host, separate daemons learn of each other's assets by presenting asset chains and serve them while the owner is away (beta gate, 2026-12-27); not run between two machines, and the local-to-GCP runs recorded earlier in 2026 are not reproduced on this branch",
     "First-Class Sovereign Asset-Chain Unification — AssetLineage, AssetChainIndex and HyperMeshAssetRecord exist with in-process tests, but per-asset chain sync between installations and HyperMeshAssetRecord unification are not demonstrated",
@@ -61,7 +63,6 @@ items = [
     "eBPF kernel gate on shard fetch — not on the live path: kernel acceleration is off unless hypermesh --kernel-filter asks for it, a failed eBPF or XDP attach logs a warning and continues on the standard transport (stoq kernel_acceleration.rs:103,113), no production caller sets require_kernel_acceleration, and STOQ sends no binding claim to the gate",
     "Workspace test run — FAILED: 30 tests fail, the same 30 by name before (d12a44f2) and after the uncommitted 2026-12-27 changes (stoq 16, trustchain 9, gateway 2, catalog 2, caesar 1); two of those targets (stoq phase5_integration_tests, trustchain stoq_integration_tests) also exceed 300 s when run alone with one thread; every other default-feature test passes, including all 1,688 blockmatrix unit tests. Second run the same day, with Catalog, gateway and SDK in: the same 30 but for one swap in stoq (test_connection_pooling, which passes alone, instead of test_falcon_signature_verification); the two in gateway are fixed since, so 28 remain",
     "Status generator (scripts/sync-status.ts) — reads comments and string escapes in feature lists and writes no output when a status file cannot be read (the earlier parser dropped the TrustChain in-development list); 13 regression tests pass when run by hand on this branch; no workflow runs them, and the roadmap check reads scripts/output/roadmap.ts, which does not exist",
-    "Licence and advisory check (deny.toml) — cargo-deny no longer reads the file (unmaintained = warn is refused) and CI ignores the failure (cargo deny check followed by || true). Compared by hand on 2026-12-27: of 30 packages added with jsonschema, 29 carry an allowed licence; borrow-or-share is MIT-0, which the list does not name",
 ]
 
 [features.planned]
@@ -72,6 +73,5 @@ items = [
     "Usability testing — real-user testing of CLI, dashboard, and asset workflows with feedback collection and iteration",
     "Multi-Scale Adversarial Simulation Harness (Tier 2 & 3: 100 to 10,000 nodes)",
     # Added 2026-12-17: recorded from branch code at 15f1dabc
-    "Reproducible locked builds — Cargo.lock is git-ignored (.gitignore *.lock) and CI uses the moving stable toolchain (dtolnay/rust-toolchain@stable); a clean clone is not a locked or offline build; lockfile and toolchain policy is open",
     "Tracked hook installation — pre-commit and pre-push hooks are not tracked and no tracked script installs them for a new clone (CONTRIBUTING.md describes a pre-commit hook)",
 ]

@@ -23,6 +23,7 @@ items = [
     "[component] UTF-8-safe identity diagnostics (e767abad) — verify_identity_binding cuts a mismatching declared node_id on a character boundary before formatting the error, so a non-ASCII id from a peer cannot panic the handshake",
     # Added 2026-12-27: beta gate tests/e2e/run.sh on the uncommitted tree over d12a44f2
     "[integrated] Messages over 64KB (W2-97) — receive_limited reads up to a limit the caller sets (16 MiB in blockmatrix) and shards of a 3 MB asset cross between two daemons (tests/e2e/run.sh share); Stream::receive keeps its 64KB cap for other callers",
+    "[integrated] Dead connections end — a live peer is asked for a sign of life every 10 s and dropped after 30 s of silence, and shutdown waits up to 2 s until peers have been told; before, a peer could keep a dead connection for 120 s (tests/e2e/run.sh absent, crash)",
 ]
 
 [features.in_development]

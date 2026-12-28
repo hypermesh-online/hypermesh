@@ -6,7 +6,7 @@ HyperMesh is a sovereign distributed computing platform. Each node runs as a sys
 
 The workspace holds 14 Rust crates, layered bottom-up across 9 layers. A React dashboard (`ui/`), a Tauri desktop shell (`desktop/`) and a React Native mobile shell (`mobile/`) sit outside the workspace.
 
-**14 workspace members** | **1,060 Rust source files** | **336,836 lines** | **4,778 test functions** (counted in the tree, not a pass result) | **206 of 810 tracked features working** (the `crate-status.toml` files, 2026-12-27)
+**14 workspace members** | **1,063 Rust source files** | **336,926 lines** | **4,778 test functions** (counted in the tree, not a pass result) | **209 of 812 tracked features working** (the `crate-status.toml` files, 2026-12-27)
 
 ## Design Philosophy
 
@@ -47,7 +47,7 @@ A minimal node runs layers 1-4. Caesar, ngauge, Catalog, and Gateway are optiona
 
 ## Layer 1 -- hypermesh-lib (Foundation)
 
-**Crate**: `lib/` | **8,339 lines** | **204 test functions** | **Status**: alpha, 17 of 41 tracked features working
+**Crate**: `lib/` | **8,447 lines** | **206 test functions** | **Status**: alpha, 17 of 41 tracked features working
 
 The single source of truth for canonical types shared across its 11 dependent crates:
 
@@ -69,7 +69,7 @@ No circular dependencies. All other crates depend on hypermesh-lib.
 
 ### STOQ
 
-**Crate**: `stoq/` | **21,766 lines** | **390 test functions** | **Status**: alpha, 13 of 51 tracked features working
+**Crate**: `stoq/` | **21,962 lines** | **390 test functions** | **Status**: alpha, 15 of 52 tracked features working
 
 STOQ is the OS-level transport protocol. It runs QUIC over IPv6, with optional eBPF/XDP packet classification.
 
@@ -98,7 +98,7 @@ Today only pass and drop occur: no userspace code inserts a socket into `xsk_map
 
 ## Layer 3 -- TrustChain (Trust)
 
-**Crate**: `trustchain/` | **42,796 lines** | **453 test functions** | **Status**: alpha, 17 of 72 tracked features working
+**Crate**: `trustchain/` | **42,838 lines** | **454 test functions** | **Status**: alpha, 17 of 72 tracked features working
 
 Manages decentralized identity through a Certificate Authority. X.509 certificates are signed with ECDSA P-256 through rcgen; FALCON-1024 signs identities, the STOQ handshake and Proof of State.
 
@@ -115,7 +115,7 @@ Manages decentralized identity through a Certificate Authority. X.509 certificat
 
 ## Layer 4 -- BlockMatrix (Matrix)
 
-**Crate**: `blockmatrix/` | **168,493 lines** | **2,306 test functions** | **Status**: alpha, 97 of 219 tracked features working
+**Crate**: `blockmatrix/` | **168,432 lines** | **2,304 test functions** | **Status**: alpha, 97 of 219 tracked features working
 
 The largest crate. Assigns every node a position in a 3D coordinate space (the Block-MATRIX) and manages the entire asset lifecycle.
 
@@ -192,7 +192,7 @@ Extracted SDK traits with zero Caesar-internal dependencies:
 
 ## Layer 6 -- ngauge (Analytics)
 
-**Crate**: `ngauge/` | **13,824 lines** | **268 test functions** | **Status**: alpha, 8 of 29 tracked features working
+**Crate**: `ngauge/` | **13,826 lines** | **268 test functions** | **Status**: alpha, 8 of 29 tracked features working
 
 Resource dispatch is NGauge's mandate (VISION.md §3). It owns Reed-Solomon sharding (`Sharder`, used by the BlockMatrix store path; reconstruction returns padded data when the last data shard is missing, `ngauge/src/sharding.rs:224-229`) and the DMS placement decisions BlockMatrix executes. Live metrics surface: MetricsFrame ingestion over UDP `[::1]:9297` with differential privacy, and the `ngauge-server` QUIC API on `[::1]:9296`. Detail: `ngauge/crate-status.toml`.
 

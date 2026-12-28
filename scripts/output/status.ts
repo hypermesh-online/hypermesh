@@ -135,12 +135,12 @@ export const crateStatuses: CrateStatus[] = [
         "[integrated] Share CLI — hypermesh share send with --valid-for, and share revoke (tests/e2e/run.sh share, keys); inbox, accept and reject call the same IPC methods and are not driven by the gate",
         "[integrated] DirectMessage — Kyber-1024 encrypted body and FALCON-1024 signature between two daemons; the receiver checks sender, recipient, signature and id reuse (tests/e2e/run.sh share, sync_and_reflection/tests/messaging.rs); reply_to threading is covered by unit tests only",
         "[integrated] Asset key exchange — the recipient asks the owner with a one-time ML-KEM-1024 key, the owner answers only a node it shared with, both sides sign with FALCON-1024; lent keys are used while valid, also with the owner away, deleted at expiry, renewed on the next fetch and refused after share revoke (tests/e2e/run.sh keys; sharing/tests/key_exchange.rs, key_desk.rs, grants.rs, lent_keys.rs; docs/PQKD.md)",
-        "[integrated] Network sync by presented asset chains — each node presents the chains of the assets it stored to every connected peer of the same network every 2 s until acknowledged, and nothing else it recorded; peers and late joiners list them with their owner, keep them across a restart and serve their shards while the owner is away (tests/e2e/run.sh sync, absent; blockchain/tests/present.rs, network/tests/asset_presenter.rs, received_files.rs); one host only",
+        "[integrated] Network sync by presented asset chains — each node presents the chains of the assets it stored to every connected peer of the same network every 2 s until acknowledged, and nothing else it recorded; peers and late joiners list them with their owner, keep them across a restart and serve their shards while the owner is away; a chain is on disk before it is acknowledged, so a killed node still has it (tests/e2e/run.sh sync, absent, crash; blockchain/tests/present.rs, network/tests/asset_presenter.rs, received_files.rs); one host only",
         "[integrated] InboxStore — share invites shared by the TAG_SHARE_INVITE handler and share.* IPC, loaded at startup and written atomically (invites.yaml); an invite survives a restart (tests/e2e/run.sh restart)",
         "[integrated] MessageStore — one store shared by the receive handler and message.* IPC, loaded at startup and written atomically; a received message survives a restart (tests/e2e/run.sh restart)",
         "[integrated] TAG_DIRECT_MESSAGE (0x06) — sent by message.send on the authenticated connection and answered with a receipt (tests/e2e/run.sh share)",
         "[integrated] Peer messages up to 16 MiB (W2-97) — shards of a 3 MB asset and their invites cross between two daemons (tests/e2e/run.sh share); blocks over 64KB use the same reader but are not driven by the gate",
-        "[integrated] Bootstrap links — two nodes that name each other start together, and a node that restarts is connected to again within 15 s (tests/e2e/run.sh startup, restart); before this, starting together deadlocked",
+        "[integrated] Bootstrap links — two nodes that name each other start together, and a node that restarts is connected to again within 15 s, or within about 40 s if it was killed (tests/e2e/run.sh startup, restart, crash); before this, starting together deadlocked",
         "[integrated] Typed assets — asset.write checks a value against its type and stores it like a file, asset.read rebuilds it and says whether it fits; storing the same content again changes nothing (tests/e2e/run.sh write)",
         "[integrated] Controls per asset — private or public, network or this device only, independent of each other; a device-only asset is not presented, distributed, served or shareable, whatever its shards have in common with another asset (tests/e2e/run.sh write; ipc/handlers/tests/put.rs, share.rs)",
         "[integrated] Public assets without an invite — the shard layout is derived from the asset's chain, so a peer that learned of a public asset rebuilds it, also while its owner is away (tests/e2e/run.sh write, sync; sharing/tests/retrieve.rs)",
@@ -520,9 +520,11 @@ export const crateStatuses: CrateStatus[] = [
         "[component] Step 01 TLS declarations — unused TLS dependency declarations removed from the root package, blockmatrix, stoq and trustchain, and rustls-pemfile is declared only by gateway; TLS is not gateway-only: stoq, trustchain, blockmatrix, catalog and the ngauge server feature still use quinn, rustls and rcgen",
         "[component] Bilateral FALCON-1024 handshake — two STOQ transports in one process on one host over loopback QUIC complete the handshake and the peer rejects a forged identity and a mismatched proof signer; not run between separate processes, installations or hosts",
         "[component] Received-block insertion over loopback QUIC — a block carried between two STOQ transports in one process on one host is hash-verified and inserted through NodeBlockchain::insert_received_block, also after a bilateral handshake; the wire framing is the test's own copy and no run spans processes, installations or hosts",
-        "[integrated] Beta gate — tests/e2e/run.sh drives the shipped programs (debug build) as separate processes in unprivileged network namespaces on one host, private and public: startup, transport, share, keys, sync, absent, restart, offline, types, write, peers, sdk, gateway and backends all pass (2026-12-27); about 35 s, no workflow runs it"
+        "[integrated] Beta gate — tests/e2e/run.sh drives the shipped programs (debug build) as separate processes in unprivileged network namespaces on one host, private and public: startup, transport, share, keys, sync, absent, restart, crash, offline, types, write, peers, sdk, gateway and backends all pass (2026-12-27); about 45 s. ci.yml runs it in an Arch Linux container (job gate); tried in that container by hand, not yet on GitHub",
+        "[component] Dependency check — cargo audit (exceptions with reasons in .cargo/audit.toml) and cargo deny (licences, sources; deny.toml) pass on the advisories of 2026-12-27 and fail ci.yml, security.yml and testing.yml when they do not; before, every workflow ignored the result"
       ],
       "inDevelopment": [
+        "Reproducible locked builds — Cargo.lock is tracked since 2026-12-27 and the gate job builds with --locked; the toolchain is still whatever stable is on the day",
         "Public alpha at trust.hypermesh.online — gateway, trustchain CA/DNS/CT and a blockmatrix reflector with the dual-CA split (http3:8444, stoq:8445) were recorded as deployed earlier in 2026 (F9); nothing deployed is recorded on this branch and the earlier result is not reproduced; requalification needs signed artifact identity, independent health and rollback evidence",
         "Network sync between installations — on one host, separate daemons learn of each other's assets by presenting asset chains and serve them while the owner is away (beta gate, 2026-12-27); not run between two machines, and the local-to-GCP runs recorded earlier in 2026 are not reproduced on this branch",
         "First-Class Sovereign Asset-Chain Unification — AssetLineage, AssetChainIndex and HyperMeshAssetRecord exist with in-process tests, but per-asset chain sync between installations and HyperMeshAssetRecord unification are not demonstrated",
@@ -556,8 +558,7 @@ export const crateStatuses: CrateStatus[] = [
         "Online installer and release artifacts — scripts/install.sh, scripts/install.ps1 and the release workflow exist; what the published release carries cannot be established from this tree (PLAN.md recorded one legacy x86_64-linux archive and no manifest on 2026-11-19), so verified online installation is not established",
         "eBPF kernel gate on shard fetch — not on the live path: kernel acceleration is off unless hypermesh --kernel-filter asks for it, a failed eBPF or XDP attach logs a warning and continues on the standard transport (stoq kernel_acceleration.rs:103,113), no production caller sets require_kernel_acceleration, and STOQ sends no binding claim to the gate",
         "Workspace test run — FAILED: 30 tests fail, the same 30 by name before (d12a44f2) and after the uncommitted 2026-12-27 changes (stoq 16, trustchain 9, gateway 2, catalog 2, caesar 1); two of those targets (stoq phase5_integration_tests, trustchain stoq_integration_tests) also exceed 300 s when run alone with one thread; every other default-feature test passes, including all 1,688 blockmatrix unit tests. Second run the same day, with Catalog, gateway and SDK in: the same 30 but for one swap in stoq (test_connection_pooling, which passes alone, instead of test_falcon_signature_verification); the two in gateway are fixed since, so 28 remain",
-        "Status generator (scripts/sync-status.ts) — reads comments and string escapes in feature lists and writes no output when a status file cannot be read (the earlier parser dropped the TrustChain in-development list); 13 regression tests pass when run by hand on this branch; no workflow runs them, and the roadmap check reads scripts/output/roadmap.ts, which does not exist",
-        "Licence and advisory check (deny.toml) — cargo-deny no longer reads the file (unmaintained = warn is refused) and CI ignores the failure (cargo deny check followed by || true). Compared by hand on 2026-12-27: of 30 packages added with jsonschema, 29 carry an allowed licence; borrow-or-share is MIT-0, which the list does not name"
+        "Status generator (scripts/sync-status.ts) — reads comments and string escapes in feature lists and writes no output when a status file cannot be read (the earlier parser dropped the TrustChain in-development list); 13 regression tests pass when run by hand on this branch; no workflow runs them, and the roadmap check reads scripts/output/roadmap.ts, which does not exist"
       ],
       "planned": [
         "Modular restructure for polyrepo/microservice — extract crates into independent repos with CI, versioned APIs, and publish pipeline",
@@ -565,11 +566,10 @@ export const crateStatuses: CrateStatus[] = [
         "Website linking restructure to polyrepo and live docs — update hypermesh.online to link per-repo docs, changelogs, and dashboards",
         "Usability testing — real-user testing of CLI, dashboard, and asset workflows with feedback collection and iteration",
         "Multi-Scale Adversarial Simulation Harness (Tier 2 & 3: 100 to 10,000 nodes)",
-        "Reproducible locked builds — Cargo.lock is git-ignored (.gitignore *.lock) and CI uses the moving stable toolchain (dtolnay/rust-toolchain@stable); a clean clone is not a locked or offline build; lockfile and toolchain policy is open",
         "Tracked hook installation — pre-commit and pre-push hooks are not tracked and no tracked script installs them for a new clone (CONTRIBUTING.md describes a pre-commit hook)"
       ]
     },
-    "completion": 24
+    "completion": 25
   },
   {
     "id": "hypermesh-ebpf",
@@ -844,7 +844,7 @@ export const crateStatuses: CrateStatus[] = [
         "[integrated] Commands for assets, types, sharing and peers — store, fetch, asset write/read/list, catalog publish/browse/info/search, share, message, peer list/connect/disconnect through the daemon; answers go to standard output and the log to standard error (tests/e2e/run.sh write, peers, share, types)",
         "[integrated] store and fetch without a daemon — for this device only; asking for the network is refused (tests/e2e/run.sh offline)",
         "[integrated] Key folders closed to other users of the machine — the data folder, the identity folder and the certificate cache are set to owner-only on every start; until 2026-12-27 any local user could read the node's secret keys (tests/e2e/run.sh startup)",
-        "[integrated] Stop and restart — SIGTERM ends the node cleanly; chain, assets, messages, invites, names, keys and dropped peers are still there afterwards (tests/e2e/run.sh restart, keys, peers)"
+        "[integrated] Stop and restart — SIGTERM ends the node cleanly; chain, assets, messages, invites, names, keys and dropped peers are still there afterwards; a stored asset also survives a kill right after the reply (tests/e2e/run.sh restart, crash, keys, peers)"
       ],
       "inDevelopment": [
         "Service commands (hypermesh caesar, trustchain, ngauge) — 11 of them call methods the daemon does not register (caesar wallet, route-packet, governor-params; five trustchain; ngauge marketplace, node-metrics, leases), as does set-privacy; the registered caesar ones answer feature_unavailable unless built with the caesar feature",
@@ -878,7 +878,8 @@ export const crateStatuses: CrateStatus[] = [
         "[component] accept_next — returns Ok(None) once the endpoint is closed and an error for a failed peer handshake without ending the endpoint; the blockmatrix accept loop uses it and accept() keeps the older contract on top of it",
         "[component] Attach-before-socket ordering (75bf5949) — no AF_XDP socket is created after attach_xdp returns an error and a socket is kept only when it is kernel-backed; checked with fake operations, not the kernel, and an attach that finds no BPF object still returns Ok in userspace mode",
         "[component] UTF-8-safe identity diagnostics (e767abad) — verify_identity_binding cuts a mismatching declared node_id on a character boundary before formatting the error, so a non-ASCII id from a peer cannot panic the handshake",
-        "[integrated] Messages over 64KB (W2-97) — receive_limited reads up to a limit the caller sets (16 MiB in blockmatrix) and shards of a 3 MB asset cross between two daemons (tests/e2e/run.sh share); Stream::receive keeps its 64KB cap for other callers"
+        "[integrated] Messages over 64KB (W2-97) — receive_limited reads up to a limit the caller sets (16 MiB in blockmatrix) and shards of a 3 MB asset cross between two daemons (tests/e2e/run.sh share); Stream::receive keeps its 64KB cap for other callers",
+        "[integrated] Dead connections end — a live peer is asked for a sign of life every 10 s and dropped after 30 s of silence, and shutdown waits up to 2 s until peers have been told; before, a peer could keep a dead connection for 120 s (tests/e2e/run.sh absent, crash)"
       ],
       "inDevelopment": [
         "Matrix-aware positioning — types exist from hypermesh_lib but are not used in routing decisions; missing: a routing consumer",
@@ -922,7 +923,7 @@ export const crateStatuses: CrateStatus[] = [
         "Single eBPF orchestrator — stoq attaches XDP on its own HyperMeshEbpf and never receives the peer validations that blockmatrix's mirror_peer_auth_to_kernel writes to a second instance that never attaches (W2-93)"
       ]
     },
-    "completion": 27
+    "completion": 29
   },
   {
     "id": "trustchain",
