@@ -107,6 +107,8 @@ current state of each feature is in the `crate-status.toml` files and PLAN.md.
 - STOQ handshake 2.0.0: the FALCON-1024 signatures cover the TLS session, so a relayed handshake is
   refused
 - STOQ no longer accepts a classical key exchange
+- A data folder carries a format number. Data of an alpha version, which has none, is refused: move
+  the folder away to begin anew
 - The kernel packet filter is off by default, in the node and in every other STOQ server; `hypermesh
   --kernel-filter` turns it on. Switched on it keeps other nodes out, because STOQ sends no binding
   claim. The deploy script no longer installs it and `systemd/blockmatrix.service` grants no
@@ -163,6 +165,8 @@ Earlier:
 
 2026-12-27, each shown by the beta gate unless noted:
 
+- The chain's index and metadata are replaced as a whole: a crash while they were written could
+  leave a node that does not start (not shown by a test)
 - Two nodes that dial each other no longer deadlock at startup; a restarted node is reconnected to
 - Shards, invites and other peer messages over 64 KB arrive (cap now 16 MiB)
 - One node identity on disk instead of two; keys wrapped for the former one still open (unit test)
@@ -195,6 +199,13 @@ Earlier:
 
 ### Security
 
+- The folders with a node's secret keys, private data and certificates are closed to other users of
+  the machine; they were readable by all of them (2026-12-27)
+- Every node commits to a recovery secret of its own, `identity/recovery_secret`. Before, all nodes
+  used the same published phrase. No command recovers an identity yet (2026-12-27)
+- `trustchain-http3-server` authenticates nobody and can issue and revoke certificates, so it
+  refuses to listen on any address but `::1`; the shipped configuration listened on all
+  (2026-12-27)
 - Share invites, direct messages, gossip and metrics are taken only from authenticated peers; an
   invite or message must come from the sender it names, be addressed to this node, carry a valid
   signature and not reuse an id (2026-12-27)

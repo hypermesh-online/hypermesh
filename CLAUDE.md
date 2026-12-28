@@ -528,7 +528,7 @@ Every node carries a Catalog on its own chain (`node/src/types.rs`): it writes t
 - **Unverified (PLAN.md, 2026-12-17)**: the host, project, zone and key above are documented, not verified; no binding has been established since 2026-11-09. The kernel packet filter is off by default since 2026-12-27 and the deploy script no longer installs it: STOQ sends no binding claim, so the filter keeps every other node out (`tests/e2e/two_host.py`, `packet_filter`).
 - **GCP firewall**: STOQ uses UDP (QUIC), NOT TCP. Must have firewall rule allowing UDP ingress on port 9292 for tag `hypermesh-node`. Rule name: `hypermesh-stoq-udp`. The instance service account lacks compute admin scope — create rules from GCP Console or authenticated local gcloud.
 - **STOQ is UDP-only**: `nc -z` (TCP) will always fail for STOQ ports. Use `nc -zu` for UDP check, but QUIC won't respond to raw UDP probes anyway. The real test is connecting a node.
-- **Old data wipe on block format change**: When the Block struct changes (e.g., adding BlockAssetEntry), old persisted data won't deserialize. Wipe with `rm -rf /var/lib/hypermesh/blockmatrix/node_*` on the remote before starting.
+- **Data format**: a change that an earlier version would misread (the Block struct, shard maps, grants) raises `DATA_FORMAT` (`blockmatrix/src/persistence/blockchain_storage/metadata.rs`) and converts or refuses the format before it. A node refuses data of the alpha versions, which carry no number: move the data folder away on the remote before starting.
 - **Local multi-node test**: Use `HYPERMESH_SOCK=/tmp/hypermesh-e2e-test/node-X/ctl.sock` to isolate IPC sockets per node.
 
 ### **Architecture Decisions Made**

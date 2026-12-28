@@ -108,6 +108,8 @@ releasing and deleting unused code each wait for a yes of their own.
 | 2. Pin dependencies | done, `Cargo.lock` tracked (`6b17aa40`) |
 | 3. Kernel packet filter off by default | done; needs a reviewer other than me |
 | 4. Unused code | measured, list to the owner, nothing deleted |
+| 9. Identity gaps | done, with one more found on the way; needs a reviewer other than me |
+| 10. Format number | done; needs a reviewer other than me |
 | 12. Scenarios between machines | between three VMs done; a second physical machine is open |
 
 **Evidence for item 3 and 12:** `tests/e2e/two_host.py` boots three VMs on one host, each with its own
@@ -116,6 +118,13 @@ kernel, network card, disk and root user, and runs twelve scenarios in private a
 reached; with `--kernel-filter` the filter is on the card and the other node stays out; without it
 the other node is back. Logs: `/usr/lib/hypermesh/verification/beta_baseline-d12a44f2/vm1/`. This is
 evidence between kernels, not between physical machines, and nothing here is deployed.
+
+**Item 9:** each node has a recovery secret of its own and TrustChain's web server refuses an outside
+address. Found on the way: every local user could read a node's secret keys, because folders were
+made with the default permissions; they are now closed on every start. **Item 10:** blocks already
+had a format byte, but an unknown one was read as if it were raw data, and a placeholder accepted
+format 2; the data folder as a whole had no number. Data without a number is refused, not converted:
+nobody has shown that this version reads alpha data correctly.
 
 This closes the way "Step 05" below could break a deployed node. STOQ still sends no binding claim,
 so the filter protects nothing yet.

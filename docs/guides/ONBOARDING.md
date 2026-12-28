@@ -431,7 +431,9 @@ TLS provides encryption. Proof of State provides authentication. No certificate 
 | Shard data | `<data-dir>/<node-id>/shards/` and `<asset_id>/` beside each shard map | Yes |
 | Config | `~/.hypermesh/config.toml` | Yes |
 
-`<node-id>` is the device identity in hex; the identity keys are in `<data-dir>/identity/`. A `node_<x>_<y>_<z>` directory from an older install is adopted on the next start made with the same coordinate flags.
+`<node-id>` is the device identity in hex; the identity keys are in `<data-dir>/identity/`. Other users of the machine cannot open the data folder.
+
+`<data-dir>/identity/recovery_secret` is made on the first start. Keep a copy away from this machine: your node's chain carries a commitment to it, so that a later version can let you prove the node was yours after its keys are lost. No command does that yet.
 
 ### Network architecture
 
@@ -479,9 +481,13 @@ ping6 2600:1900:4001:cf7::
 
 If behind a firewall, ensure outbound UDP to port 9292 is allowed.
 
+### "was written by an alpha version" or "by a newer version" on start
+
+The data folder has a format that this version does not read. Nothing in it was changed. Start the version that wrote it, or move the data folder away to begin anew.
+
 ### "Chain integrity violation" on restart
 
-This happens when persisted blockchain data is incompatible with the current binary (e.g., after a breaking update). Clear the node state (this also removes the node identity, and asks for confirmation):
+A stored block does not match its hash: the data was damaged or changed. To begin anew, clear the node state (this also removes the node identity, and asks for confirmation):
 
 ```bash
 hypermesh destroy
