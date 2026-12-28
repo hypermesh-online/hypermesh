@@ -112,12 +112,12 @@ releasing and deleting unused code each wait for a yes of their own.
 | 5. Lints | done 2026-12-28: the exact command of `ci.yml` passes |
 | 6. Tests that do not compile | done 2026-12-28 (`316e9f37`) |
 | 11. Oversized files | done 2026-12-28 for all that ships; what no program ships stays as it is |
-| 14. Release | prepared: archives for x86_64 and ARM, installer and its test, a first candidate that passes both; second machine, workflow run, tag and publishing open and wait for the owner |
+| 14. Release | prepared: archives for x86_64 and ARM, installer and its test, a second candidate that passes both and ran between two real machines; workflow run, tag and publishing open and wait for the owner |
 | 7. Failing tests | done; the last 8 tested a client nothing answered and are replaced by those of step C |
 | 8. CI honest | done, the lint gate too; no run on GitHub yet |
 | 9. Identity gaps | done, with one more found on the way; needs a reviewer other than me |
 | 10. Format number | done; needs a reviewer other than me |
-| 12. Scenarios between machines | between three VMs done; a second physical machine is open |
+| 12. Scenarios between machines | between three VMs, and between this machine and the cloud machine, done |
 | 13. 24-hour run | `tests/e2e/long_run.py`; the first run, on an earlier build, began 2026-12-27; the one on the second candidate 2026-12-28 |
 
 **Owner's answers, 2026-12-27:**
@@ -376,6 +376,14 @@ test job cancelled the others; the compilation gate had 10 minutes for a build t
 a cache. With the fixes, here: the gate 1,121 of 1,121, the four changed crates 2,604 tests, Clippy
 1.101 clean. These changes came after the second candidate, so the release will not be that build byte
 for byte.
+
+**Second CI run (`0cec4d1a`):** the CI pipeline is green: lint, 15 test suites, doc tests, audit, 14
+release builds and the beta gate. Of the quality gates, compilation, security, performance and
+documentation pass; coverage was cut off after 15 minutes, and could not have passed, because it looked
+for its figure in the wrong file and took none for 0 %. Repaired and measured here: 57.9 % (38,842 of
+67,096 lines) of the 60 % it asks for. That counts unit and integration tests, not `tests/e2e`, so
+`node` shows 2 % and `hypermesh-sdk` 4 %. Whether the gate's runs should count too, or the threshold
+change, is the owner's decision; until then this one check is red.
 
 **Open, seen on the way:** `PosTokenValidator` (called by no program) keeps its answer by token id
 only, so a forged token with a known id would pass; to be fixed or removed before it is used.

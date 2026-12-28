@@ -8,7 +8,8 @@ usage: two_host.py <hypermesh-binary> <workdir> [--mode private|public] [--only 
 
 Without hosts, three throwaway VMs are booted here (vms.py). A host is <ssh target>=<its IPv6 address>,
 given for nodes a, b and c in that order; two are enough for the scenarios that need no third node. The
-target `here` is this machine. The folder /var/tmp/hypermesh-gate on each other one is emptied. The gateway program is taken from beside the binary.
+target `here` is this machine. The folder /var/tmp/hypermesh-gate on each other one is emptied. The
+gateway program is taken from beside the binary.
 UDP port 9292 and, for `gateway`, 8443 must be open between the hosts; a node that only dials (b, c) may
 sit behind a router that lets nothing in.
 

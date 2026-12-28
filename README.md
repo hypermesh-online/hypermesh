@@ -243,7 +243,7 @@ Evidence level is component unless stated. Items the status record keeps in deve
 - **PoS magnitude guard** (`scripts/check-no-pos-magnitude.sh`): passes when run by hand; no workflow runs it (root crate-status.toml)
 - **Asset transfer between two installations**: one asset resolved through network-scoped Catalog, authorized with contextual four-proof PoS and reconstructed byte-identical over STOQ between two independently installed IPv6 nodes. This is the next demonstration gate ([PLAN.md](PLAN.md))
 - **Contextual authorization**: the authenticated authority producer from Catalog creator and delegation binding; the S2.2 scoped-grant and replay-table slices (947d9882, 7f504cb3, 6c52870d, 4e9d0d3b, 93a8b53a, d316f73d, b3a1e0cf) are merged on this branch; nothing outside tests constructs the authority or the replay table (PLAN.md Step 02)
-- **Network sync between installations**: nodes present their asset chains to each other by default (integrated on one host, `tests/e2e/run.sh`, and between three VMs with their own kernels, `tests/e2e/two_host.py`); not yet run between two physical machines
+- **Network sync between installations**: nodes present their asset chains to each other by default (integrated on one host, `tests/e2e/run.sh`, between three VMs with their own kernels, and between a home machine and a cloud machine over the public internet, all 12 scenarios in both modes, 2026-12-28, `tests/e2e/two_host.py`)
 - **STOQ**: eBPF/AF_XDP acceleration
 - **Cross-network transfers, TrustChain federation and threshold signing**: built and unit-tested, not called by the shipped binaries
 - **UI and language SDK data path**: nothing behind the gateway answers `/api/v1/*` except TrustChain
