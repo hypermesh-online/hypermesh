@@ -50,7 +50,6 @@ const value = await client.config.get("privacy_mode");
 // Domains
 const domains = await client.domain.list();
 await client.domain.register("my-domain", "Public");
-await client.domain.join("other-domain", "optional-token");
 ```
 
 ## Error Handling

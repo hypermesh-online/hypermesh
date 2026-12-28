@@ -153,9 +153,9 @@ No REST endpoint for these operations is reachable today. The node's `/api/v1/*`
 | `config.get` | `key` | Config value |
 | `domain.list` | none | Domain registrations |
 | `domain.register` | `name`, `privacy` | Register domain |
-| `domain.join` | `domain` | Join domain network |
+| `dns.register` | `name`, `addr`, `asset` | Give this node, or an asset, a name |
 
-There is no `dns.register` IPC method: DNS names are registered with the CLI while the daemon is stopped.
+`domain.join` answers with an error: a domain has no network of its own yet.
 
 ## Default System Dashboard
 

@@ -10,7 +10,7 @@ use crate::cli::{
     CatalogAction, GatewayAction, MessageAction, NGaugeAction, PeerAction, ShareAction,
     TrustchainAction,
 };
-use crate::commands::connect::service_ipc_call;
+use crate::commands::ask::service_ipc_call;
 
 pub(crate) async fn dispatch_trustchain(action: TrustchainAction, json: bool) -> Result<()> {
     let (method, params) = match action {

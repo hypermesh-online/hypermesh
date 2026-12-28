@@ -9,6 +9,7 @@ use anyhow::{Context, Result};
 use blockmatrix::ipc;
 
 use crate::cli::{Cli, ConfigCommand};
+use crate::local_node::{data_dir, FolderLock};
 
 /// Load config from `--config` path or the default location.
 pub(crate) fn load_config(cli: &Cli) -> Result<ipc::HypermeshConfig> {
@@ -99,25 +100,14 @@ pub(crate) fn handle_config(action: &ConfigCommand, cli: &Cli) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn handle_destroy(chaotic: bool, cli: &Cli) -> Result<()> {
-    let config = load_config(cli)?;
-    let data_dir_str = if config.node.data_dir != "~/.blockmatrix" {
-        config.node.data_dir.clone()
-    } else {
-        cli.data_dir.clone()
-    };
-    let data_dir = if data_dir_str.starts_with('~') {
-        dirs::home_dir()
-            .context("could not determine home directory")?
-            .join(&data_dir_str[2..])
-    } else {
-        std::path::PathBuf::from(&data_dir_str)
-    };
-
+pub(crate) async fn handle_destroy(chaotic: bool, cli: &Cli) -> Result<()> {
+    let data_dir = data_dir(cli)?;
     if !data_dir.exists() {
         eprintln!("Nothing to destroy: {} does not exist", data_dir.display());
         return Ok(());
     }
+
+    let _lock = FolderLock::take(&data_dir, std::time::Duration::ZERO).await?;
 
     // D5: node state may live under a legacy coordinate key (`node_{x}_{y}_{z}`)
     // OR the identity key (device-id hex, a dir carrying a `blockchain/`

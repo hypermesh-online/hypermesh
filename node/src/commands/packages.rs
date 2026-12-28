@@ -9,7 +9,7 @@ use anyhow::Result;
 use clap::Subcommand;
 use serde_json::json;
 
-use super::connect::service_ipc_call;
+use super::ask::service_ipc_call;
 
 #[derive(Subcommand, Debug)]
 pub enum PackageAction {

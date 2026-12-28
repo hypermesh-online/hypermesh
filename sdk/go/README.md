@@ -68,11 +68,6 @@ func main() {
     if err != nil {
         log.Fatal(err)
     }
-
-    err = client.Domain.Join(ctx, "other-domain", "invite-token")
-    if err != nil {
-        log.Fatal(err)
-    }
 }
 ```
 

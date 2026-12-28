@@ -11,12 +11,13 @@ use std::path::{Path, PathBuf};
 use anyhow::{ensure, Context, Result};
 use base64::Engine;
 
-use blockmatrix::bootstrap::NodeBootstrap;
 use blockmatrix::ipc::IpcClient;
 
-use super::connect::service_ipc_call;
+use super::ask::service_ipc_call;
+use super::print_json;
 use super::store::{run_fetch, run_store};
-use crate::cli::{AssetAction, AssetControls, AssetPrivacy, AssetScope};
+use crate::cli::{AssetAction, AssetControls, AssetPrivacy, AssetScope, Cli};
+use crate::local_node::{daemon_answers, LocalNode};
 
 pub(crate) async fn dispatch(action: AssetAction, json: bool) -> Result<()> {
     let (method, params) = match action {
@@ -52,63 +53,40 @@ fn read_json(path: &Path) -> Result<serde_json::Value> {
     serde_json::from_str(&text).with_context(|| format!("{} is not JSON", path.display()))
 }
 
-pub(crate) async fn store(
-    path: PathBuf,
-    controls: &AssetControls,
-    bootstrap: &NodeBootstrap,
-    data_dir: &Path,
-    nid: &str,
-) -> Result<()> {
-    let client = IpcClient::new();
-    if !client.is_daemon_running().await {
+pub(crate) async fn store(path: PathBuf, controls: &AssetControls, cli: &Cli) -> Result<()> {
+    if !daemon_answers(cli).await? {
         ensure!(
             controls.scope != Some(AssetScope::Network),
             "only a running node can store for the network; start one with `hypermesh connect`"
         );
+        let node = LocalNode::open(cli).await?;
         let privacy = match controls.privacy {
             Some(AssetPrivacy::Private) => hypermesh_lib::PrivacyMode::PRIVATE,
             Some(AssetPrivacy::Public) => hypermesh_lib::PrivacyMode::PUBLIC,
-            None => bootstrap.privacy_mode().await,
+            None => node.boot.privacy_mode().await,
         };
-        return run_store(path, data_dir, nid, privacy).await;
+        return run_store(path, &node.data_dir, &node.id, privacy).await;
     }
     let mut params = serde_json::to_value(controls)?;
     // The daemon has its own working directory.
     params["path"] = serde_json::to_value(std::path::absolute(path)?)?;
     // An error is final: storing here instead would leave an asset that the
     // running node does not know about.
-    let stored = client.call_ok("store", params).await?;
-    println!("{}", serde_json::to_string_pretty(&stored)?);
-    Ok(())
+    print_json(&IpcClient::new().call_ok("store", params).await?)
 }
 
 /// Write the asset to `output`, or its bytes to standard output.
-pub(crate) async fn fetch(
-    asset_id: String,
-    output: Option<PathBuf>,
-    data_dir: &Path,
-    nid: &str,
-) -> Result<()> {
-    let client = IpcClient::new();
-    if !client.is_daemon_running().await {
-        return run_fetch(&asset_id, output.as_deref(), data_dir, nid).await;
+pub(crate) async fn fetch(asset_id: String, output: Option<PathBuf>, cli: &Cli) -> Result<()> {
+    if !daemon_answers(cli).await? {
+        let node = LocalNode::open(cli).await?;
+        return run_fetch(&asset_id, output.as_deref(), &node.data_dir, &node.id).await;
     }
     let output = output.map(std::path::absolute).transpose()?;
     let request = serde_json::json!({ "asset_id": asset_id, "output": output });
-    match client.call_ok("fetch", request).await {
-        Ok(fetched) => match fetched["data"].as_str() {
-            Some(data) => {
-                let bytes = base64::engine::general_purpose::STANDARD.decode(data)?;
-                std::io::stdout().write_all(&bytes)?;
-            }
-            None => println!("{}", serde_json::to_string_pretty(&fetched)?),
-        },
-        Err(daemon_error) => {
-            // Only this process looks in the directory older versions used.
-            run_fetch(&asset_id, output.as_deref(), data_dir, nid)
-                .await
-                .map_err(|_| daemon_error)?;
-        }
-    }
-    Ok(())
+    let fetched = IpcClient::new().call_ok("fetch", request).await?;
+    let Some(data) = fetched["data"].as_str() else {
+        return print_json(&fetched);
+    };
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data)?;
+    Ok(std::io::stdout().write_all(&bytes)?)
 }

@@ -40,7 +40,7 @@ Node Boot
 - **BLAKE3** content hashing throughout, FALCON-1024 for protocol signing
 - **IPC daemon** with JSON-RPC 2.0 over Unix domain sockets
 - **TOML configuration system** with CLI overrides
-- **Domain-as-network** with hierarchical DNS and invitation tokens; `domain.register` records the domain but creates and joins no network chain, and `domain.join` ignores its invitation
+- **Domain-as-network** with hierarchical DNS and invitation tokens; `domain.register` records the domain but creates no network chain, and `domain.join` refuses
 - **Dashboard manifest system** with scope-aware serving
 
 ## Modules

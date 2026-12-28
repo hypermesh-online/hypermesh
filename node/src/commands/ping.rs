@@ -24,7 +24,7 @@ pub async fn run_ping(target: &str, count: u32, cli: &Cli) -> Result<()> {
     // D5: identity lives at the coordinate-independent `data_dir/identity`;
     // adopt a legacy coord-keyed copy so an un-migrated install still signs
     // with its own keypair rather than an ephemeral one.
-    let data_dir = resolve_data_dir(&cli.data_dir)?;
+    let data_dir = crate::local_node::data_dir(cli)?;
     let legacy_key = blockmatrix::bootstrap::node_id(
         &blockmatrix::matrix::coordinate::MatrixCoordinate::new(coord.0, coord.1, coord.2)?,
     );
@@ -293,15 +293,5 @@ async fn resolve_via_ipc(name: &str, explicit_port: Option<u16>) -> Option<Socke
             Some(SocketAddr::new(ip, port))
         }
         Err(_) => None,
-    }
-}
-
-/// Expand `~` and resolve the data directory path.
-fn resolve_data_dir(data_dir: &str) -> Result<std::path::PathBuf> {
-    if data_dir.starts_with('~') {
-        let home = dirs::home_dir().context("could not determine home directory")?;
-        Ok(home.join(&data_dir[2..]))
-    } else {
-        Ok(std::path::PathBuf::from(data_dir))
     }
 }

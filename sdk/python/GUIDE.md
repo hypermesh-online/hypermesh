@@ -107,10 +107,7 @@ domains = client.domain.list()
 resp = client.domain.register("myapp", "Private")
 # Returns: dict
 
-# Join an existing domain
-resp = client.domain.join("myapp")
-# With invitation token:
-resp = client.domain.join("myapp", token="invitation-token-here")
+# client.domain.join: refused, because a domain has no network of its own yet
 ```
 
 ### Dashboard

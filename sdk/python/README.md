@@ -52,7 +52,6 @@ value = client.config.get("privacy_mode")
 # Domains
 domains = client.domain.list()
 client.domain.register("my-domain", "Public")
-client.domain.join("other-domain", token="invite-token")
 ```
 
 ## Async usage

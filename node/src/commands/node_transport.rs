@@ -192,7 +192,7 @@ pub(super) struct ShardBase {
 }
 
 /// The shards on this node's disk, and as much room for those of others as it lends.
-pub(super) fn open_shard_store(cli: &Cli, data_dir: &Path, nid: &str) -> Result<Arc<ShardStore>> {
+pub(crate) fn open_shard_store(cli: &Cli, data_dir: &Path, nid: &str) -> Result<Arc<ShardStore>> {
     let lend = crate::config::load_config(cli)?.lend;
     let dir = data_dir.join(nid).join("shards");
     let store = ShardStore::new_with_dir(dir.clone());

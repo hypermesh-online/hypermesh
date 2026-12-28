@@ -12,63 +12,14 @@ use blockmatrix::certificates::CertificateDesk;
 use blockmatrix::dns::local_names::LocalNames;
 use blockmatrix::ipc;
 use blockmatrix::matrix::coordinate::MatrixCoordinate;
-use blockmatrix::network::shard_store::ShardStore;
 use blockmatrix::network::shard_transport::StoqShardTransport;
 use blockmatrix::network::NetworkManager;
 use blockmatrix::payments::PaymentDesk;
-use blockmatrix::persistence::PersistenceManager;
 
 use crate::cli::Cli;
+use crate::local_node::LocalNode;
 
-use super::node_transport::open_shard_store;
 use super::services::register_default_dashboard;
-
-/// Call a service method via IPC and print the result.
-pub async fn service_ipc_call(
-    method: &str,
-    params: serde_json::Value,
-    json_output: bool,
-) -> Result<()> {
-    let client = ipc::IpcClient::new();
-    if !client.is_daemon_running().await {
-        if json_output {
-            let err = serde_json::json!({
-                "error": "daemon_offline",
-                "message": format!("Service method '{}' requires a running daemon", method),
-                "hint": "Start with: hypermesh connect public",
-            });
-            println!("{}", serde_json::to_string_pretty(&err).unwrap_or_default());
-        } else {
-            eprintln!(
-                "Service '{}' requires a running daemon.\nStart with: hypermesh connect public",
-                method.split('.').next().unwrap_or(method),
-            );
-        }
-        std::process::exit(1);
-    }
-    match client.call_ok(method, params).await {
-        Ok(resp) => {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&resp).unwrap_or_default()
-            );
-        }
-        Err(e) => {
-            if json_output {
-                let err = serde_json::json!({
-                    "error": "service_error",
-                    "method": method,
-                    "message": format!("{e}"),
-                });
-                println!("{}", serde_json::to_string_pretty(&err).unwrap_or_default());
-            } else {
-                eprintln!("Error calling {method}: {e}");
-            }
-            std::process::exit(1);
-        }
-    }
-    Ok(())
-}
 
 /// The authority for this node's assets. Without it the node still does all
 /// else, so a damaged log does not keep it from starting.
@@ -128,15 +79,11 @@ async fn open_payments(
 
 /// Run the connect/start flow: initialize STOQ, network, sync loops, IPC server,
 /// then wait for Ctrl+C or IPC shutdown.
-pub async fn run_connect(
-    cli: &Cli,
-    coord: MatrixCoordinate,
-    nid: &str,
-    data_dir: &std::path::Path,
-    bootstrap: &NodeBootstrap,
-    persistence: std::sync::Arc<PersistenceManager>,
-) -> Result<()> {
+pub(crate) async fn run_connect(cli: &Cli, node: LocalNode) -> Result<()> {
     info!("Starting node services...");
+    let (coord, bootstrap) = (node.coord, &node.boot);
+    let (nid, data_dir) = (node.id.as_str(), node.data_dir.as_path());
+    let state = node.state(cli)?;
 
     let target_mode = cli.privacy.into();
     if bootstrap.privacy_mode().await != target_mode {
@@ -144,7 +91,6 @@ pub async fn run_connect(
     }
 
     let mut network_ref: Option<std::sync::Arc<NetworkManager>> = None;
-    let mut shard_store_ref: Option<std::sync::Arc<ShardStore>> = None;
     let mut shard_transport_ref: Option<std::sync::Arc<StoqShardTransport>> = None;
     let mut shard_location_index_ref: Option<
         std::sync::Arc<blockmatrix::network::swarm_provider::ShardLocationIndex>,
@@ -183,6 +129,7 @@ pub async fn run_connect(
             bootstrap,
             privacy_mode,
             has_bootstrap_peers,
+            state.shard_store.clone(),
             share_inbox_store.clone(),
             message_store.clone(),
             certificates.clone(),
@@ -194,7 +141,6 @@ pub async fn run_connect(
         )
         .await?;
         network_ref = Some(result.network);
-        shard_store_ref = Some(result.shard_store);
         shard_transport_ref = Some(result.shard_transport);
         shard_location_index_ref = Some(result.shard_location_index);
         consumer_provider_manager_ref = Some(result.consumer_provider_manager);
@@ -209,30 +155,16 @@ pub async fn run_connect(
     // --- IPC Server Setup ---
     let (shutdown_tx, mut shutdown_rx) = tokio::sync::watch::channel(false);
 
-    let daemon_shard_store = match shard_store_ref {
-        Some(store) => store,
-        None => open_shard_store(cli, data_dir, nid)?,
-    };
-
     let packages = crate::config::load_config(cli)?.packages;
     // A node from before Catalog gets its system types here.
     let proof = crate::hardware::build_hardware_state_proof(nid, coord);
     let types = crate::types::open(bootstrap.blockchain(), &proof, packages).await?;
 
     let daemon_state = std::sync::Arc::new(ipc::DaemonState {
-        blockchain: bootstrap.blockchain().clone(),
-        persistence: persistence.clone(),
         network: network_ref,
-        shard_store: daemon_shard_store,
         shard_transport: shard_transport_ref,
-        coordinate: coord,
-        node_id: nid.to_string(),
-        network_id: cli.network_id.clone(),
-        data_dir: data_dir.to_path_buf(),
         privacy_mode: bootstrap.privacy_mode().await,
-        started_at: std::time::Instant::now(),
         shutdown_tx: shutdown_tx.clone(),
-        dns_resolver: bootstrap.dns().clone(),
         shard_location_index: shard_location_index_ref,
         consumer_provider_manager: consumer_provider_manager_ref,
         ngauge_bridge: ngauge_bits.map(|eb| {
@@ -242,24 +174,6 @@ pub async fn run_connect(
                 hypermesh_lib::NetworkId::from_wire_str(&cli.network_id),
             ))
         }),
-        // Phase F.1: not yet wired — these become Some(...) when the
-        // node actually joins a federation.
-        federation_manager: None,
-        threshold_coordinator: None,
-
-        transfer_coordinator: None,
-        foundation_signing_key: None,
-        dns_registrar: None,
-        release_feed_subscriber: None,
-        receipt_validator: std::sync::Arc::new(
-            blockmatrix::assets::cross_chain::CrossChainReceiptValidator::new(),
-        ),
-        // Phase K.1: alpha-default inert — operators opt in by setting
-        // these fields after constructing the daemon state when they
-        // want capability-token auth or light-mode header sync.
-        capability_token_issuer: None,
-        revocation_registry: std::sync::Arc::new(blockmatrix::auth::RevocationRegistry::new()),
-        light_sync_manager: None,
         catalog_registry: Some(catalog::wire_catalog_registry(types)),
         // P3 (F5): share the SAME inbox Arc the network PeerContext uses so
         // TAG_SHARE_INVITE deliveries are visible to `share.inbox`/`accept`.
@@ -267,6 +181,7 @@ pub async fn run_connect(
         message_store: Some(message_store),
         certificates,
         payments,
+        ..state
     });
 
     // Phase I.1: rebuild the cross-chain receipt index from any
@@ -384,10 +299,10 @@ pub async fn run_connect(
     }
 
     info!("Shutting down -- flushing persistence...");
-    if let Err(e) = persistence.flush().await {
+    if let Err(e) = node.persistence.flush().await {
         warn!("Persistence flush error: {}", e);
     }
-    if let Err(e) = persistence.shutdown().await {
+    if let Err(e) = node.persistence.shutdown().await {
         warn!("Persistence shutdown error: {}", e);
     }
     info!("Persistence flushed, shutdown complete.");

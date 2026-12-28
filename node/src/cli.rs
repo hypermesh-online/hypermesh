@@ -24,8 +24,8 @@ mod cli_bind_tests;
 pub const DEFAULT_NETWORK_ID: &str = "trustnet-test";
 
 #[derive(Parser, Debug)]
-#[clap(name = "blockmatrix-node")]
-#[clap(about = "BlockMatrix node with unified TrustChain bootstrap")]
+#[clap(name = "hypermesh")]
+#[clap(about = "A HyperMesh node, and the commands for it")]
 #[clap(version)]
 pub struct Cli {
     /// Enable debug logging
@@ -205,12 +205,6 @@ pub enum Commands {
     /// Show node status
     Status,
 
-    /// Transition to different privacy mode
-    SetPrivacy {
-        #[clap(value_enum)]
-        mode: PrivacyModeArg,
-    },
-
     /// Store a file as a distributed asset
     Store {
         /// Path to the file to store
@@ -252,7 +246,7 @@ pub enum Commands {
         action: DomainAction,
     },
 
-    /// Join a domain's network
+    /// Not available yet: join a domain's network
     Join {
         /// Domain name (e.g., "home.persist.hypermesh")
         network: String,
@@ -365,12 +359,12 @@ pub enum DomainAction {
     },
     /// List all registered domains
     List,
-    /// Show nodes in a domain's network
+    /// Not available yet: show nodes in a domain's network
     Nodes {
         /// Domain name to query
         domain: String,
     },
-    /// Create an invitation token for a domain
+    /// Not available yet: invite a peer to a domain
     Invite {
         /// Domain name to invite to
         domain: String,

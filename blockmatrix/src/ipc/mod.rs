@@ -19,4 +19,4 @@ pub use handler::{HandlerFn, RequestHandler};
 pub use handlers::register_all;
 pub use protocol::{RpcError, RpcRequest, RpcResponse};
 pub use server::IpcServer;
-pub use state::DaemonState;
+pub use state::{DaemonState, LocalParts};

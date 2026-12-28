@@ -17,6 +17,7 @@ absent   an asset outlives its owner's presence: a peer serves it, even after it
 restart  a node keeps its chain, assets, messages, invites and names across a restart and is reconnected to
 crash    killed nodes lose nothing they had accepted, and their peers notice and find them again
 offline  store and fetch without a daemon, on the files the daemon uses
+clients  many commands beside a node that writes; none opens a folder that a node has open
 types    a node starts with the system types, holds its hardware to them, and publishes types to peers
 write    typed assets, private or public, for the network or this device; b reads what it may
 peers    a peer is dropped, stays out across a restart, and is connected to again
@@ -48,6 +49,7 @@ import time
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # -I leaves it out.
 from abuse_scenarios import anonymous, hostile, silent  # noqa: E402
 from asset_scenarios import peers, sdk, types, write  # noqa: E402
+from client_scenario import clients  # noqa: E402
 from gateway_limits import limits  # noqa: E402
 from certificate_scenario import certificate  # noqa: E402
 from gateway_scenario import backends, gateway  # noqa: E402
@@ -314,7 +316,7 @@ def offline(gate):
 
 
 SCENARIOS = {scenario.__name__: scenario for scenario in (
-    startup, transport, silent, hostile, anonymous, share, keys, sync, absent, restart, crash, offline, types, write, peers, sdk, gateway, backends, limits, lend, gone, departed, parted, crowd, secret, load, certificate, package, payment)}
+    startup, transport, silent, hostile, anonymous, share, keys, sync, absent, restart, crash, offline, clients, types, write, peers, sdk, gateway, backends, limits, lend, gone, departed, parted, crowd, secret, load, certificate, package, payment)}
 
 
 def main():

@@ -87,14 +87,11 @@ const domains = await client.domain.list();
 // Returns: DomainListResponse { count, domains: Domain[] }
 // Domain: { domain, network_id, owner, privacy }
 
-// Register a new domain (creates a network-scope blockchain)
+// Register a new domain
 const reg = await client.domain.register("myapp", "Private");
 // Returns: DomainRegisterResponse { domain, network_id, privacy, owner, block, status }
 
-// Join an existing domain
-const join = await client.domain.join("myapp");
-// With invitation token:
-const joinPrivate = await client.domain.join("myapp", "invitation-token-here");
+// client.domain.join: refused, because a domain has no network of its own yet
 ```
 
 ### Dashboard

@@ -52,7 +52,6 @@ var value = await client.Config.GetAsync("privacy_mode");
 // Domains
 var domains = await client.Domain.ListAsync();
 await client.Domain.RegisterAsync("my-domain", "Public");
-await client.Domain.JoinAsync("other-domain", token: "invite-token");
 ```
 
 ## Error Handling

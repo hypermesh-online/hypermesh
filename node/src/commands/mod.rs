@@ -4,15 +4,20 @@
 
 //! Command handlers for the BlockMatrix node CLI.
 
+pub(crate) mod ask;
 pub mod assets;
 mod background;
 pub mod connect;
-pub mod dns;
-pub mod domain;
 mod node_bringup;
-mod node_transport;
+pub(crate) mod node_transport;
 pub mod packages;
 pub mod payments;
 pub mod ping;
 mod services;
 pub mod store;
+
+/// Print what a command answers.
+pub(crate) fn print_json(answer: &serde_json::Value) -> anyhow::Result<()> {
+    println!("{}", serde_json::to_string_pretty(answer)?);
+    Ok(())
+}

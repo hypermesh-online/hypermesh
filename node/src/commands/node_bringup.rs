@@ -24,8 +24,8 @@ use blockmatrix::network::NetworkManager;
 
 use super::node_transport::{
     bootstrap_nodes, create_network, create_transport, initialize_block_sync,
-    node_kernel_acceleration_allowed, open_shard_store, Acceleration, BlockSyncSetup, PeerCore,
-    ShardBase, ShardServices,
+    node_kernel_acceleration_allowed, Acceleration, BlockSyncSetup, PeerCore, ShardBase,
+    ShardServices,
 };
 #[cfg(test)]
 use super::node_transport::{stoq_listener_config, uses_physical_interface};
@@ -37,7 +37,6 @@ use super::background::{spawn_gossip_loop, spawn_peer_report_loop, spawn_peer_up
 /// Result bundle returned from `start_network`.
 pub(crate) struct NetworkStartResult {
     pub(crate) network: std::sync::Arc<NetworkManager>,
-    pub(crate) shard_store: std::sync::Arc<ShardStore>,
     pub(crate) shard_transport: std::sync::Arc<StoqShardTransport>,
     /// Shared shard location index — same instance used by PeerContext and
     /// the IPC daemon, so TAG_SHARD_ANNOUNCE updates and local provider
@@ -64,6 +63,7 @@ pub(crate) async fn start_network(
     bootstrap: &NodeBootstrap,
     privacy_mode: PrivacyMode,
     has_bootstrap_peers: bool,
+    shard_store: std::sync::Arc<ShardStore>,
     share_inbox_store: std::sync::Arc<blockmatrix::sharing::inbox::InboxStore>,
     message_store: std::sync::Arc<blockmatrix::messaging::store::MessageStore>,
     certificates: Option<std::sync::Arc<blockmatrix::certificates::CertificateDesk>>,
@@ -82,6 +82,7 @@ pub(crate) async fn start_network(
         bootstrap,
         privacy_mode,
         has_bootstrap_peers,
+        shard_store,
         share_inbox_store,
         message_store,
         certificates,
@@ -99,6 +100,7 @@ struct NetworkStartInput<'a> {
     bootstrap: &'a NodeBootstrap,
     privacy_mode: PrivacyMode,
     has_bootstrap_peers: bool,
+    shard_store: std::sync::Arc<ShardStore>,
     share_inbox_store: std::sync::Arc<blockmatrix::sharing::inbox::InboxStore>,
     message_store: std::sync::Arc<blockmatrix::messaging::store::MessageStore>,
     certificates: Option<std::sync::Arc<blockmatrix::certificates::CertificateDesk>>,
@@ -125,12 +127,7 @@ async fn prepare_base(input: &NetworkStartInput<'_>) -> Result<BaseNetwork> {
     )
     .await?;
     let peers = manager.connected_nodes();
-    let shard_base = ShardBase::new(
-        open_shard_store(input.cli, input.data_dir, input.nid)?,
-        &transport,
-        peers.clone(),
-    )
-    .await;
+    let shard_base = ShardBase::new(input.shard_store.clone(), &transport, peers.clone()).await;
     let blocks = initialize_block_sync(
         input.coord,
         input.bootstrap,
@@ -250,7 +247,6 @@ fn network_result(
 ) -> NetworkStartResult {
     NetworkStartResult {
         network,
-        shard_store: shards.store,
         shard_transport: shards.transport,
         shard_location_index: shards.location_index,
         consumer_provider_manager: shards.consumer_provider,

@@ -183,7 +183,7 @@ Private assets are encrypted with Kyber-1024; public ones are stored as cleartex
 
 ## 6. Register a Domain
 
-Create a domain that maps to a Network-scope blockchain:
+Register a domain on your node's chain:
 
 ```bash
 # Register a top-level domain
@@ -194,15 +194,9 @@ hypermesh domain create dev.my-org --privacy private
 
 # List your domains
 hypermesh domain list
-
-# Invite a peer to join your domain
-hypermesh domain invite my-org --peer <node_id>
-
-# Join a domain (with invitation token)
-hypermesh join my-org --invite <token>
 ```
 
-A domain is recorded as an asset on your node's chain. The network it is meant to stand for is not built yet: registering creates no shared chain, and joining does not check the invitation.
+A domain is recorded as an asset on your node's chain. The network it is meant to stand for is not built yet, so `hypermesh domain nodes`, `domain invite` and `join` say so and do nothing. To join a node's network, see section 2 for `--gateway` and `--bootstrap`.
 
 ---
 
@@ -226,7 +220,7 @@ hypermesh connect anonymous
 hypermesh connect private
 ```
 
-`hypermesh set-privacy <mode>` does not change a running node: the daemon registers no `set_privacy` IPC method, so the command returns an RPC error, and without a daemon the mode it sets is not persisted. Stop the node and start it again with `hypermesh connect <mode>`.
+To change the mode, stop the node and start it again with `hypermesh connect <mode>`.
 
 ---
 
@@ -379,7 +373,6 @@ Only expose the STOQ port if you want other nodes to connect to you. Outbound co
 | `hypermesh connect` | Connect to the mesh (starts daemon) |
 | `hypermesh disconnect` | Disconnect from the mesh (stops daemon) |
 | `hypermesh status` | Show node status (blockchain height, connected peers) |
-| `hypermesh set-privacy <mode>` | Request a privacy mode change (no lasting effect: the daemon has no `set_privacy` IPC handler and the mode is not persisted) |
 | `hypermesh store <path>` | Store a file as a sharded asset; `--privacy`, `--scope` |
 | `hypermesh fetch <id> [-o path]` | Fetch and reconstruct an asset; without `-o`, print it |
 | `hypermesh asset write <type> <file>` | Write a value of a type from the catalog |
@@ -397,9 +390,6 @@ Only expose the STOQ port if you want other nodes to connect to you. Outbound co
 | `hypermesh domain register <name>` | Register a domain on this node's chain |
 | `hypermesh domain create <name>` | Create a sub-domain |
 | `hypermesh domain list` | List registered domains |
-| `hypermesh domain nodes <name>` | Show nodes in a domain |
-| `hypermesh domain invite <name>` | Generate an invitation token |
-| `hypermesh join <network>` | Join a domain network |
 | `hypermesh config show` | Show current configuration |
 | `hypermesh config get <key>` | Get a config value |
 | `hypermesh config set <key> <val>` | Set a config value |

@@ -43,6 +43,11 @@ impl IpcClient {
         Self { socket_path }
     }
 
+    /// Where the daemon is looked for.
+    pub fn socket_path(&self) -> &std::path::Path {
+        &self.socket_path
+    }
+
     /// Quick check: does the socket file exist on disk?
     pub fn daemon_running(&self) -> bool {
         self.socket_path.exists()

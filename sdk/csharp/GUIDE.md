@@ -99,10 +99,7 @@ DomainList domains = await client.Domain.ListAsync();
 // Register a new domain
 DomainRegisterResponse reg = await client.Domain.RegisterAsync("myapp", "Private");
 
-// Join an existing domain
-DomainJoinResponse join = await client.Domain.JoinAsync("myapp");
-// With invitation token:
-DomainJoinResponse joinPrivate = await client.Domain.JoinAsync("myapp", "token-here");
+// client.Domain.JoinAsync: refused, because a domain has no network of its own yet
 ```
 
 ### Dashboard

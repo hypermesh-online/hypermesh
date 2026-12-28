@@ -171,7 +171,61 @@ pub struct DaemonState {
     pub payments: Option<Arc<crate::payments::PaymentDesk>>,
 }
 
+/// What every node has, with or without a network.
+pub struct LocalParts {
+    pub blockchain: Arc<NodeBlockchain>,
+    pub persistence: Arc<PersistenceManager>,
+    pub shard_store: Arc<ShardStore>,
+    pub coordinate: MatrixCoordinate,
+    pub node_id: String,
+    pub network_id: String,
+    pub data_dir: PathBuf,
+    pub dns_resolver: DnsResolver,
+}
+
 impl DaemonState {
+    /// A node nobody can reach: private, without peers, and without whatever has to be switched on.
+    pub fn local(parts: LocalParts) -> Self {
+        Self {
+            blockchain: parts.blockchain,
+            persistence: parts.persistence,
+            network: None,
+            shard_store: parts.shard_store,
+            shard_transport: None,
+            coordinate: parts.coordinate,
+            node_id: parts.node_id,
+            network_id: parts.network_id,
+            data_dir: parts.data_dir,
+            privacy_mode: hypermesh_lib::PrivacyMode::PRIVATE,
+            started_at: Instant::now(),
+            shutdown_tx: tokio::sync::watch::channel(false).0,
+            dns_resolver: parts.dns_resolver,
+            shard_location_index: None,
+            consumer_provider_manager: None,
+            #[cfg(feature = "intelligence")]
+            ngauge_bridge: None,
+            #[cfg(feature = "intelligence")]
+            federation_manager: None,
+            #[cfg(feature = "intelligence")]
+            threshold_coordinator: None,
+            transfer_coordinator: None,
+            receipt_validator: Arc::new(
+                crate::assets::cross_chain::CrossChainReceiptValidator::new(),
+            ),
+            foundation_signing_key: None,
+            dns_registrar: None,
+            release_feed_subscriber: None,
+            capability_token_issuer: None,
+            revocation_registry: Arc::new(crate::auth::RevocationRegistry::new()),
+            light_sync_manager: None,
+            catalog_registry: None,
+            inbox_store: None,
+            message_store: None,
+            certificates: None,
+            payments: None,
+        }
+    }
+
     /// This node's keys, and the asset keys wrapped for them.
     pub fn keys(&self) -> crate::sharing::key_custody::KeyCustody {
         crate::sharing::key_custody::KeyCustody::new(&self.data_dir, &self.node_id)

@@ -20,11 +20,6 @@ def main() -> None:
     resp = client.domain.register("testapp", "Private")
     print(f"Register result: {resp}")
 
-    # Join a domain
-    print("\nJoining domain 'testapp'...")
-    join = client.domain.join("testapp")
-    print(f"Join result: {join}")
-
 
 if __name__ == "__main__":
     main()

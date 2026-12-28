@@ -30,7 +30,7 @@ Each node is a cell in a 3D geospatial matrix (x,y,z). Shard placement uses meas
 - Cross-platform OS abstraction (Linux/Windows/macOS/BSD)
 - IPC daemon (JSON-RPC 2.0 over Unix sockets, handler dispatch, DaemonState)
 - TOML config system (load/save/merge, CLI overrides, dotpath get/set)
-- Domain-as-network (hierarchical DNS, invitation tokens) -- `domain.register` creates and joins no network chain (`src/ipc/handlers/domain.rs:58`) and `domain.join` ignores its invitation (`:164`)
+- Domain-as-network (hierarchical DNS, invitation tokens) -- `domain.register` records the domain (`dns/domain.rs`, `OwnDomains`) and creates no network chain, and `domain.join` refuses
 - Dashboard manifest (dashboard.toml parse/validate, scope-aware access, scaffold)
 
 ## Architectural Truths

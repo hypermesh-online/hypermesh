@@ -7,16 +7,29 @@
 //! Domains are first-class blockchain assets. Registering a domain derives
 //! a Network-scope chain ID (BLAKE3 hash) and a corresponding DNS pool.
 
+use crate::assets::core::{
+    AssetCategory, AssetData, AssetRegistration, BaseSystemType, NetworkScope,
+};
+use crate::blockchain::block::Block;
+use crate::blockchain::node_chain::NodeBlockchain;
 use crate::blockchain::sync_manager::SyncManager;
 use crate::bootstrap::PrivacyMode;
+use crate::StateProof;
+use anyhow::{anyhow, ensure, Context};
 use hypermesh_lib::NetworkId;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 use tokio::sync::RwLock;
 use tracing::info;
+use trustchain::proof_of_state::StateProofOps;
+
+/// Why nobody is invited to a domain, and nobody joins one.
+pub const NO_JOINING: &str = "a domain has no network of its own yet, so nobody can be invited to it \
+     or join it. To join a node's network, use `hypermesh --gateway <host:port> connect public`, or \
+     `--bootstrap` with the node's address";
 
 /// A domain registered as a blockchain asset that creates a Network-scope chain.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -100,7 +113,7 @@ fn extract_parent_domain(domain_name: &str) -> Option<String> {
 /// Persist domain registrations to a JSON file.
 pub fn save_domains(domains: &[DomainRegistration], path: &Path) -> anyhow::Result<()> {
     let json = serde_json::to_string_pretty(domains)?;
-    std::fs::write(path, json)?;
+    crate::persistence::replace_file(path, json.as_bytes())?;
     Ok(())
 }
 
@@ -109,6 +122,61 @@ pub fn load_domains(path: &Path) -> anyhow::Result<Vec<DomainRegistration>> {
     let data = std::fs::read_to_string(path)?;
     let domains: Vec<DomainRegistration> = serde_json::from_str(&data)?;
     Ok(domains)
+}
+
+/// The domains one node has registered: on its chain, and in a file beside it.
+pub struct OwnDomains<'a> {
+    file: PathBuf,
+    node_id: &'a str,
+}
+
+impl<'a> OwnDomains<'a> {
+    pub fn new(data_dir: &Path, node_id: &'a str) -> Self {
+        Self {
+            file: data_dir.join(node_id).join("domain_registrations.json"),
+            node_id,
+        }
+    }
+
+    pub fn all(&self) -> anyhow::Result<Vec<DomainRegistration>> {
+        if !self.file.exists() {
+            return Ok(Vec::new());
+        }
+        load_domains(&self.file).with_context(|| format!("read {}", self.file.display()))
+    }
+
+    /// Register `name`, a domain or one below a domain. The chain comes first: if it refuses the
+    /// block, nothing is written.
+    pub async fn register(
+        &self,
+        chain: &NodeBlockchain,
+        name: &str,
+        privacy: PrivacyMode,
+    ) -> anyhow::Result<(DomainRegistration, Block)> {
+        let mut domains = self.all()?;
+        ensure!(!name.trim().is_empty(), "a domain needs a name");
+        ensure!(
+            !domains.iter().any(|domain| domain.domain_name == name),
+            "domain {name} is already registered"
+        );
+        let domain = DomainRegistration::new(name, privacy, self.node_id.to_string());
+        let data = AssetData {
+            config: format!("DOMAIN:REGISTER:{name}").into_bytes(),
+            definition: format!("domain-registration:{name}").into_bytes(),
+            metadata: format!("network_id={},privacy={privacy:?}", domain.network_id).into_bytes(),
+        };
+        let registration = AssetRegistration::from_asset_data(
+            &data,
+            NetworkScope::Global,
+            AssetCategory::BaseSystem(BaseSystemType::Dns),
+        );
+        let proof = StateProof::generate_from_network(self.node_id).await?;
+        let block = chain.register_asset_record(registration, &proof).await;
+        let block = block.map_err(|e| anyhow!("blockchain write failed: {e}"))?;
+        domains.push(domain.clone());
+        save_domains(&domains, &self.file)?;
+        Ok((domain, block))
+    }
 }
 
 /// Manages the relationship between domain registrations and network membership.

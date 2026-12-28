@@ -178,10 +178,6 @@ cargo run -p hypermesh-node --bin hypermesh -- connect public --foreground
 
 # Check node status
 cargo run -p hypermesh-node --bin hypermesh -- status
-
-# Transition privacy mode (in-process only: a running daemon does not register
-# the set_privacy IPC method this command calls)
-cargo run -p hypermesh-node --bin hypermesh -- set-privacy anonymous
 ```
 
 ### Example Output (from the original 2026-01-24 write-up; current log wording differs)

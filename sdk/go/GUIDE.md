@@ -126,10 +126,7 @@ domains, err := client.Domain.List(ctx)
 // Register a new domain
 err = client.Domain.Register(ctx, "myapp", "Private")
 
-// Join an existing domain with invitation token
-err = client.Domain.Join(ctx, "myapp", "invitation-token")
-// Without token:
-err = client.Domain.Join(ctx, "myapp", "")
+// client.Domain.Join: refused, because a domain has no network of its own yet
 ```
 
 ### Dashboard

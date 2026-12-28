@@ -2,9 +2,11 @@
 name = "hypermesh-node"
 version.workspace = true
 edition = "2021"
+# File::try_lock
+rust-version = "1.89"
 authors = ["HyperMesh Team"]
 license.workspace = true
-repository = "https://github.com/hypermesh-online/core"
+repository = "https://github.com/hypermesh-online/hypermesh"
 description = "The hypermesh binary: a node put together from BlockMatrix, Catalog, STOQ and TrustChain"
 publish = false
 

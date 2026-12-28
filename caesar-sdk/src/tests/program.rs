@@ -7,6 +7,10 @@ use std::os::unix::fs::PermissionsExt;
 const DESCRIBE: &str = r#"describe) echo '{"name":"Test bank","money":true}';;"#;
 const MOVED: &str = r#"{"amount":{"value":"901.5","currency":"EUR"},"reference":"r-1","at":"2026-12-28T10:00:00Z"}"#;
 
+/// A script that is still open for writing cannot be started, and a test that starts one at that
+/// moment hands the open file on to its child. So the tests here take turns.
+static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// A program that answers as `cases` of a shell's `case` say.
 fn program(folder: &Path, cases: &str) -> PathBuf {
     let path = folder.join("bank");
@@ -28,6 +32,7 @@ fn payment() -> Payment {
 
 #[tokio::test]
 async fn a_program_pays_and_says_what_moved() {
+    let _turn = TURN.lock().await;
     let folder = tempfile::tempdir().expect("test: folder");
     let seen = folder.path().join("seen");
     let cases = format!(
@@ -49,6 +54,7 @@ async fn a_program_pays_and_says_what_moved() {
 /// Only a refusal says that no money moved.
 #[tokio::test]
 async fn a_failure_is_not_a_refusal() {
+    let _turn = TURN.lock().await;
     let folder = tempfile::tempdir().expect("test: folder");
     for (answer, refused) in [
         (r#"echo '{"refused":"no money"}'"#, true),
@@ -69,6 +75,7 @@ async fn a_failure_is_not_a_refusal() {
 
 #[tokio::test]
 async fn a_program_that_is_not_one_is_not_opened() {
+    let _turn = TURN.lock().await;
     let folder = tempfile::tempdir().expect("test: folder");
     assert!(Program::open(&folder.path().join("none")).await.is_err());
     let unnamed = program(folder.path(), r#"*) echo '{"name":"","money":true}';;"#);
