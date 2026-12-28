@@ -330,8 +330,7 @@ impl StoqPosIntegration {
         let mut positions = Vec::new();
 
         // Use golden ratio sphere packing algorithm
-        let golden_ratio = 1.618033988749895;
-        let angle_increment = 2.0 * std::f64::consts::PI / golden_ratio;
+        let angle_increment = 2.0 * std::f64::consts::PI / std::f64::consts::GOLDEN_RATIO;
 
         for i in 0..num_shards {
             let t = i as f64 / num_shards as f64;

@@ -3,7 +3,7 @@ name = "hypermesh-node"
 version.workspace = true
 edition = "2021"
 # File::try_lock
-rust-version = "1.89"
+rust-version = "1.94"
 authors = ["HyperMesh Team"]
 license.workspace = true
 repository = "https://github.com/hypermesh-online/hypermesh"

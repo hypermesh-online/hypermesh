@@ -168,16 +168,16 @@ impl MerkleTree {
         let mut index = chunk_index;
 
         // Traverse up the tree
-        for level in 0..self.nodes.len() - 1 {
+        for level in self.nodes.iter().take(self.nodes.len() - 1) {
             let sibling_index = if index.is_multiple_of(2) {
                 index + 1
             } else {
                 index - 1
             };
 
-            if sibling_index < self.nodes[level].len() {
+            if let Some(sibling) = level.get(sibling_index) {
                 proof.push(ProofNode {
-                    hash: self.nodes[level][sibling_index].clone(),
+                    hash: sibling.clone(),
                     is_left: index % 2 == 1,
                 });
             }

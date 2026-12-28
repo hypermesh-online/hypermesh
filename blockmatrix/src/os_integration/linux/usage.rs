@@ -66,7 +66,7 @@ impl Reading {
         let secs = self.at.duration_since(before.at).as_secs_f64();
         let rate = |now: u64, then: u64| {
             let more = now.checked_sub(then)? as f64;
-            (secs > 0.0).then(|| (more / secs) as u64)
+            (secs > 0.0).then_some((more / secs) as u64)
         };
         let cpu = self.cpu.zip(before.cpu);
         let network = self.network.zip(before.network);
@@ -109,7 +109,7 @@ impl CpuTimes {
         let busy = self.busy.checked_sub(before.busy)? as f64;
         // The kernel's count of waiting may go back a little.
         let idle = self.idle.saturating_sub(before.idle) as f64;
-        (busy + idle > 0.0).then(|| busy / (busy + idle) * 100.0)
+        (busy + idle > 0.0).then_some(busy / (busy + idle) * 100.0)
     }
 }
 

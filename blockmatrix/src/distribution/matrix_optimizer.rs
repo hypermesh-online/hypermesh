@@ -12,9 +12,7 @@ use crate::assets::pipeline::sharding::Shard;
 use crate::distribution::{DistributionResult, NodeInfo, ShardPlacement};
 use crate::matrix::coordinate::MatrixCoordinate;
 use serde::{Deserialize, Serialize};
-
-/// Golden ratio constant for optimal spacing
-const GOLDEN_RATIO: f64 = 1.618033988749895;
+use std::f64::consts::GOLDEN_RATIO;
 
 /// Octant identifier (0-7)
 ///
