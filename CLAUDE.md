@@ -28,8 +28,8 @@
 
 ## 🎯 **Current Status: Alpha — Single-Node Services, Network Paths Unverified**
 
-**Development Status**: ⚡ **ALPHA** - Services run individually. Network sync between installations was recorded working earlier in 2026 and has not been reproduced since; no integrated or deployed evidence is recorded on this branch (PLAN.md, 2026-12-17). The 2026-11-20 single-guest STOQ/QUIC echo is not reproduced here: both STOQ guest qualifications FAILED because the Step 03 kernel gate drops STOQ's claimless handshake. The local 36,000-byte reconstruction from 4 data + 2 parity shards is an earlier record, also not reproduced here
-**Repository Status**: ✅ **MONOREPO** - 13 crates in the core workspace plus `ui/`, `desktop/` and `mobile/`; the public alpha at trust.hypermesh.online is unverified since 2026-11-09 (health probes timed out, GCP project and instance binding not established)
+**Development Status**: ⚡ **ALPHA** - Services run individually. Network sync between installations was recorded working earlier in 2026 and has not been reproduced since; on one host, separate daemons connect, store, fetch, share, message, learn of each other's assets, exchange keys, publish types, write and fetch typed assets, join through a gateway and survive a restart (`tests/e2e/run.sh`, 2026-12-27); nothing deployed and nothing between two machines is recorded. The 2026-11-20 single-guest STOQ/QUIC echo is not reproduced here: both STOQ guest qualifications FAILED because the Step 03 kernel gate drops STOQ's claimless handshake. The local 36,000-byte reconstruction from 4 data + 2 parity shards is an earlier record, also not reproduced here
+**Repository Status**: ✅ **MONOREPO** - 14 crates in the core workspace plus `ui/`, `desktop/` and `mobile/`; the public alpha at trust.hypermesh.online is unverified since 2026-11-09 (health probes timed out, GCP project and instance binding not established)
 **Implementation Status**: ⚡ Per-crate feature status lives in each `crate-status.toml` and is generated into `scripts/output/status.ts` (see "Crate Status Tracking" below). PoS signing is real (FALCON-1024 WireSignedProof); contextual authorization, two-installation asset transfer and public alpha are open gates. CI is not shown green: the 012e30bd failures are fixed in code on this branch (47698752, 888d0503) but no CI run on it is recorded
 
 ---
@@ -38,24 +38,25 @@
 
 ### **GitHub Organization**: [hypermesh-online](https://github.com/hypermesh-online)
 
-Working / total tracked features per `crate-status.toml` (2026-12-18, scripts/output/status.ts at 02c7e53b, component-level evidence only; regenerate with `./scripts/sync-status.sh`):
+Working / total tracked features per `crate-status.toml` (2026-12-27; 49 working entries marked [integrated] come from the beta gate `tests/e2e/run.sh`, the rest are component level; regenerate with `./scripts/sync-status.sh`):
 
 | Component | Repository | Status | Critical Gap |
 |-----------|------------|--------|--------------|
-| **BlockMatrix** | `/blockmatrix` | ⚡ **34% (75/219)** | Two-installation sync not reproduced since early 2026; transfers, messaging and sharing not end to end; 64 KB STOQ message cap |
+| **BlockMatrix** | `/blockmatrix` | ⚡ **44% (97/219)** | Sync not run between two machines; cross-network transfers not end to end; 11 CLI service methods unregistered (Caesar, TrustChain, NGauge) |
 | **Caesar** | `/caesar` | ⚡ **8% (3/39)** | Shipped binary only reads protocol state; mint, route and settle run only in tests; transmission-only bridge unfinished |
 | **Caesar-SDK** | `/caesar-sdk` | ⚡ **0% (0/7)** | No adapter implemented outside the SDK except Catalog's EgressAdapter |
-| **Catalog** | `/catalog` | ⚡ **3% (1/37)** | `catalog-server` runs with no registry attached; nothing in the daemon calls Catalog |
-| **NGauge** | `/ngauge` | ⚡ **24% (7/29)** | Metrics feed into BlockMatrix starved (W2-31); analytics and marketplace unreachable; reconstruction pads when the last data shard is missing |
-| **Gateway** | `/gateway` | ⚡ **8% (4/49)** | Backend forwarding panics (`proxy.rs:47`); SNI, rate limiting, load balancing and federation not wired into the binary |
+| **Catalog** | `/catalog` | ⚡ **14% (5/36)** | Types live in every node; packages, install and the separate `catalog-server` (no registry attached) are not |
+| **NGauge** | `/ngauge` | ⚡ **28% (8/29)** | Metrics feed into BlockMatrix starved (W2-31); analytics and marketplace unreachable |
+| **Gateway** | `/gateway` | ⚡ **18% (8/45)** | Lets nodes in and passes lookups to TrustChain; nothing behind it authenticates a caller, so writes get 403; SNI, rate limiting, load balancing and federation not wired into the binary |
 | **Hypermesh-eBPF** | `/hypermesh-ebpf` | ⚡ **3% (1/31)** | AF_XDP redirect never fires, not zero-copy; two disconnected orchestrators; optional at runtime; the Step 03/04 kernel binding gate and admission lifecycle (guest-qualified only) are called by nothing in stoq or blockmatrix |
+| **Node** | `/node` | ⚡ **50% (5/10)** | Builds the `hypermesh` program; not run between two machines |
 | **Lib** | `/lib` | ⚡ **41% (17/41)** | Several canonical types have no consumer outside lib |
-| **STOQ** | `/stoq` | ⚡ **24% (12/51)** | Ring provider (no X25519MLKEM768); PoS gate, extensions, adaptive tiers and multipath not called on a live path; sends no binding claim, so the 9292 gate drops its handshake (both guest qualifications FAILED) |
+| **STOQ** | `/stoq` | ⚡ **27% (14/51)** | PoS gate, extensions, adaptive tiers and multipath not called on a live path; sends no binding claim, so the 9292 gate drops its handshake (both guest qualifications FAILED) |
 | **TrustChain** | `/trustchain` | ⚡ **24% (17/72)** | X.509 is ECDSA; federation, threshold signing, CT and CRL/OCSP propagation not called by the daemon |
-| **HyperMesh SDK** | `/hypermesh-sdk` | ⚡ **0% (0/13)** | Sends IPC method names the daemon does not register |
-| **HyperMesh FFI** | `/hypermesh-ffi` | ⚡ **19% (7/36)** | 42 daemon-IPC wrappers mostly call unregistered methods |
+| **HyperMesh SDK** | `/hypermesh-sdk` | ⚡ **80% (8/10)** | No event subscription; joining a domain is not offered, because the daemon does not check the invitation |
+| **HyperMesh FFI** | `/hypermesh-ffi` | ⚡ **22% (7/32)** | No test loads the library against a daemon (done once by hand, 2026-12-27); `dashboard_deploy` lacks fields the daemon requires |
 | **Base** | `/base` | ⚡ **25% (3/12)** | Address derivation called only by the substrate |
-| **UI** | `/ui` | ⚠️ **0% (0/65)** | No `/api/v1/*` request is answered end to end in this checkout |
+| **UI** | `/ui` | ⚠️ **0% (0/65)** | Behind the gateway only TrustChain lookups are answered; no UI screen was run against it |
 | **Desktop / Mobile** | `/desktop`, `/mobile` | ⚠️ **0% (0/25) / 0% (0/31)** | Shells exist; daemon status and session paths incomplete |
 
 ### Critical Architectural Note: Block-MATRIX Topology
@@ -65,7 +66,7 @@ All components operate within a Block-MATRIX network where each node is a cell i
 - **Matrix-Aware Coordination**: Intelligent shard distribution based on topology
 - **Network Independence**: Local blockchain runs regardless of network connectivity
 
-**CURRENT STATE**: Per-asset chains (`AssetLineage`) with local node indices (`AssetChainIndex`, `ReceivedAssetStore`); block propagation and gossip over QUIC exist in code, but sync between two installations has not been reproduced since early 2026. Shard placement uses measured QUIC round-trip time across connected peers, not tensor operations (`blockmatrix/src/network/placement.rs`; the PoS eligibility check currently admits every peer)
+**CURRENT STATE**: Per-asset chains (`AssetLineage`) with local node indices (`AssetChainIndex`, `ReceivedAssetStore`). Each node presents its assets' chains to its connected peers by default (`blockmatrix/src/network/asset_presenter.rs`); whole blocks are not exchanged. Proven between daemons on one host, not between two machines. Shard placement uses measured QUIC round-trip time across connected peers, not tensor operations (`blockmatrix/src/network/placement.rs`; the PoS eligibility check currently admits every peer)
 **TARGET STATE**: Device + Network blockchain scopes (see "Blockchain Architecture" section below)
 
 ### **Repository Sync Commands**
@@ -81,10 +82,10 @@ scripts/deploy/deploy-all.sh              # One-command deployment
 ## 🔧 **Critical Gaps (Next Priority)**
 
 ### **1. Network Scope Blockchain Implementation**
-- ⚡ Network scope sync (reflector/swarm mode) — MVP recorded earlier in 2026 (block propagation 5s poll, gossip 15s fanout=3, cross-genesis insertion), not reproduced between two installations since
+- ⚡ Network scope sync — nodes present asset chains to connected peers every 2 s until acknowledged (`tests/e2e/run.sh` sync, absent; one host); a reflector passes on the chains it received; not run between two machines
 - ⚡ Gateway architecture for Device-to-Network bridging (ScopeRouter and the federation bridge exist in `/gateway/` but the binary does not call them)
 - ⚡ Cross-network asset transfers — infrastructure present (ScopeBridge, TAG_TRANSFER, Lock/Registration/Release block entries), Lock→Transfer→Unlock lifecycle not e2e integrated
-- ⚡ Reflector pooling for Network chain synchronization — SyncManager + ReflectorPool + SyncDispatcher implemented
+- ⚡ The older block-sync code (SyncManager, ReflectorPool, SyncDispatcher, BlockPropagator) is still in the tree and carries no blocks; remove or park it
 
 ### **2. Integration and Testing**
 - ⚡ Component integration tests needed (components work individually)
@@ -99,7 +100,7 @@ scripts/deploy/deploy-all.sh              # One-command deployment
 - ⚡ eBPF metrics collection built in hypermesh-ebpf and STOQ; nothing on a shipped path records into it
 
 ### **4. Performance Optimization**
-- ⚡ STOQ transport optimization (adaptive tiers are built; no shipped caller starts the adaptation loop; stream messages cap at 64 KB)
+- ⚡ STOQ transport optimization (adaptive tiers are built; no shipped caller starts the adaptation loop)
 - ⚡ Multi-node Proof of State verification testing
 - ⚡ Real-world stress testing and profiling
 - ⚡ Production deployment hardening
@@ -207,16 +208,16 @@ pub struct ContainerAssetAdapter;
 - ✅ Multi-network participation (Anonymous/Private/Public networks via STOQ)
 - ✅ Real Proof of State validation — WireSignedProof envelope with FALCON-1024 sign/verify
 - ✅ Asset system with blockchain registration
-- ⚡ Network scope sync MVP — block propagation (5s poll), gossip (15s, fanout=3), cross-genesis insertion, E2E two-node over QUIC
-- ⚡ Gateway crate — HTTP/3 listener, router, onboarding page and `/health` run; scope routing, federation, rate limiting, load balancing and SNI are library code the binary never calls, and backend forwarding panics
+- ⚡ Network scope sync — presented asset chains (default on), gossip (15s, fanout=3); no shared genesis and no block exchange
+- ⚡ Gateway crate — `GET /api/v1/bootstrap` (joining), lookups passed on to TrustChain, onboarding page and `/health` work on one host; scope routing, federation, rate limiting, load balancing and SNI are library code the binary never calls
 - ⚡ Cross-network asset transfers — infrastructure present (ScopeBridge, TAG_TRANSFER, Lock/Registration/Release block entries), Lock→Transfer→Unlock lifecycle not e2e integrated
-- ✅ IPC daemon (JSON-RPC 2.0, Unix socket), DNS-as-asset, dashboard deploy/list/info as chain assets (nothing serves deployed bundles yet; the gateway serves only its built-in onboarding page, `gateway/src/router.rs:137-146`)
+- ✅ IPC daemon (JSON-RPC 2.0, Unix socket), DNS-as-asset, dashboard deploy/list/info as chain assets (nothing serves deployed bundles yet; the gateway serves only its built-in onboarding page)
 - ⚡ Domain naming — domains are recorded as assets; no Network-scope chain is created or joined
 
 **Key File Status**:
-- `/blockmatrix/src/blockchain/` - Blockchain implementation with network sync MVP
+- `/blockmatrix/src/blockchain/` - Blockchain implementation; `present.rs` decides what a node shows its peers
 - `/blockmatrix/src/proof_of_state/` - PoS validation with WireSignedProof (FALCON-1024)
-- `/blockmatrix/src/network/` - Block propagation, gossip, peer management
+- `/blockmatrix/src/network/` - Asset chain presentation, key requests, gossip, peer management
 - `/blockmatrix/src/ipc/` - JSON-RPC 2.0 daemon, client, protocol, config, handlers
 - `/blockmatrix/src/dns/` - Domain-as-network registration, BLAKE3-HMAC invitations
 
@@ -262,16 +263,17 @@ pub struct ContainerAssetAdapter;
 #### Gateway Architecture (partly implemented — `/gateway/` crate; detail in `gateway/crate-status.toml`)
 
 **trust.hypermesh.online as Network Gateway** (4 roles):
-1. **Clearnet Bootstrap**: HTTP/3 at trust.hypermesh.online for initial STOQ connection info + bootstrap tokens
+1. **Clearnet Bootstrap**: HTTP/3 at trust.hypermesh.online tells a node which network this is and which node to connect to
 2. **Clearnet Inbound Proxy**: HTTP/3 access to HyperMesh dashboards (resource dashboard, ngauge panel)
 3. **Outbound Proxy**: Bridge HyperMesh resources to non-HyperMesh clearnet endpoints
 4. **Inter-Network Gateway**: Bridge between federated/private/public HyperMesh networks (STOQ-to-STOQ)
 
 **Implementation** (the binary wires the first three; the rest are library code that `gateway/src/main.rs` never calls):
 - HTTP/3 listener on port 8443; the gateway's own STOQ listener is disabled in the shipped config, which leaves port 8444 to `trustchain-http3`
-- Path-based router with circuit breaker and retry; it serves the built-in onboarding page and `/health`. Forwarding `/api/v1/*` to a backend panics (`gateway/src/proxy.rs:47` inserts the `:method` pseudo-header into an `http::HeaderMap`), and release builds abort on panic
+- Path-based router with circuit breaker and retry; it serves the built-in onboarding page and `/health` and passes requests on to backends. Only requests that change nothing are passed on, the rest get 403: TrustChain's HTTP/3 server authenticates nobody. Of the backends only TrustChain speaks HTTP/3
+- `GET /api/v1/bootstrap` (`hypermesh_lib::GatewayEntry`), read from the node beside it: `hypermesh --gateway host:port` checks the gateway's certificate and then connects only to the node named in the answer
 - `StoqAuthMode` (HttpProxy default, FullStoqPos) with the FALCON-1024 PoS handshake on accept
-- Not wired: TLS via TlsProvider, bootstrap token flow, cross-scope routing via ScopeRouter, federation bridge (Full/Conditional/Untrusted), rate limiting, load balancing, multi-domain SNI routing, privacy-mode-aware forwarding
+- Not wired: TLS via TlsProvider, cross-scope routing via ScopeRouter, federation bridge (Full/Conditional/Untrusted), rate limiting, load balancing, multi-domain SNI routing, privacy-mode-aware forwarding
 
 **Gateway Nodes**:
 - Bridge between Device and Network chains
@@ -299,15 +301,15 @@ A circular dependency exists: STOQ connection → TLS cert → TrustChain CA →
 
 **Phase 0 — Bootstrap (IMPLEMENTED):**
 - Node generates self-signed cert via local TrustChain (`NetworkType::P2P` → `local://trustchain`)
-- QUIC/TLS provides encryption only (`AcceptAllVerifier` for non-Public strategies)
-- After QUIC connects, nodes exchange flat JSON handshake with `pos_token` field
+- QUIC/TLS provides encryption only (`AcceptAllVerifier` for non-Public strategies), keyed by X25519MLKEM768 and nothing else
+- After QUIC connects, nodes exchange a flat JSON handshake whose FALCON-1024 signatures cover the TLS session (`docs/PQKD.md`)
 - Bilateral PoS validation is the trust mechanism (not TLS certificates)
 - **Key**: PoS IS authentication. TLS IS encryption. They are independent.
 
 **Phase 1 — Connected (IMPLEMENTED):**
 - Nodes that pass PoS handshake are trusted peers
-- DNS records registered as blockchain assets, propagated via block sync
-- Blocks propagate to peers, shards distribute to matrix neighbors
+- DNS records registered as blockchain assets on the node's own chain (not presented to peers)
+- Asset chains are presented to peers, shards distribute to matrix neighbors
 
 **Phase 2 — Full PKI (FUTURE):**
 - TrustChain-issued certs replace self-signed after PoS trust is established
@@ -352,13 +354,14 @@ DNS names are blockchain assets earning CAESAR rewards.
 
 **Domain-as-Network (partly implemented)**: Domain registration records the domain as a blockchain asset with a derived `network_id`, but creates and joins no Network-scope chain (`blockmatrix/src/ipc/handlers/domain.rs:58`), and `domain.join` ignores its invitation. Hierarchical DNS resolution (walks parent chains) and BLAKE3-HMAC invitation tokens are built and unit-tested but not on the daemon path.
 
-### **Catalog: Asset Package Manager with Execution Delegation (⚡ built; server shell only is live)**
-The shipped `catalog-server` builds its app state with no registry attached, and the daemon sets `catalog_registry` to `None`; detail in `catalog/crate-status.toml`.
+### **Catalog: Types, and an Asset Package Manager with Execution Delegation (⚡ types live in the node)**
+Every node carries a Catalog on its own chain (`node/src/types.rs`): it writes twelve system types before the hardware is registered, publishes the user's types to connected peers and holds written values to their JSON Schema. The rest below is not live, and the separate `catalog-server` runs with no registry attached; detail in `catalog/crate-status.toml`.
 **Catalog Architecture**:
 - ⚡ **Pure Asset Package Manager**: Manages asset packages (definitions, versioning, distribution) — built and unit-tested
 - ⚡ **Execution Delegation Framework**: Delegates execution to HyperMesh infrastructure (no local VM) — design; the Asset Adapters it relies on are constructed only by tests
 - ⚡ **Asset SDK**: Plugin development and asset creation tools — built, no shipped caller
-- ❌ **Syntax Validation**: the scripting module was removed (`0e327efd`); no `TypeValidator` implementation exists
+- ✅ **Payload Validation**: JSON Schema 2020-12, on every typed write (`catalog/src/registry/`)
+- ❌ **Syntax Validation**: the scripting module was removed (`0e327efd`)
 - ⚡ **HyperMesh Integration**: Resource allocation through Asset Adapters — not on a live path
 - ⚡ **State Proof Validation**: Integration in progress
 - ⚡ **Network Address**: catalog.hypermesh.online — the production zone maps the name to a documentation-prefix address (`trustchain/src/dns/production_zones.rs:45`)
@@ -458,7 +461,7 @@ The shipped `catalog-server` builds its app state with no registry attached, and
 3. **Sharding Third**: Reed-Solomon erasure coding, parameters scaled by asset size (4+2 under 1 MB, 10+4 under 100 MB, up to 80+32; `lib/src/protocol.rs:80-96`)
 4. **Distribution Fourth**: Placement on connected peers by measured QUIC round-trip time (`blockmatrix/src/network/placement.rs`; the PoS eligibility check currently admits every peer, `blockmatrix/src/distribution/pos_validator.rs:266`); tensor-based placement is the design target
 
-**Implementation Status**: The daemon's store path runs the whole-blob `AssetPipeline` (`blockmatrix/src/ipc/handlers/store.rs:105`). The streaming-first segment-oriented pipeline (`assets/pipeline/streaming_pipeline.rs`) is built and tested but has no caller on the daemon or CLI path: it splits assets into fixed-size segments, each independently compressed, encrypted (BLAKE3-HKDF per-segment key from one Kyber-1024 KEM shared secret) and Reed-Solomon sharded, and supports torrent, streaming (bounded memory per R13) and random-access byte-range consumption.
+**Implementation Status**: The daemon's store path runs the whole-blob `AssetPipeline` (`blockmatrix/src/ipc/handlers/store.rs`). The streaming-first segment-oriented pipeline (`assets/pipeline/streaming_pipeline.rs`) is built and tested but has no caller on the daemon or CLI path: it splits assets into fixed-size segments, each independently compressed, encrypted (BLAKE3-HKDF per-segment key from one Kyber-1024 KEM shared secret) and Reed-Solomon sharded, and supports torrent, streaming (bounded memory per R13) and random-access byte-range consumption.
 
 **Bucket Deduplication**: Hash buckets mapped to matrix positions prevent duplicate storage while maintaining redundancy through matrix topology.
 
@@ -477,7 +480,7 @@ The shipped `catalog-server` builds its app state with no registry attached, and
 
 ### **Immediate Priority (Network Hardening + Cross-Network)**
 1. ⚡ **BlockchainScope Abstraction**: Device | Network scope — binary model defined, full routing in progress
-2. ⚡ **Network Sync MVP**: Block propagation (5s poll), gossip (15s, fanout=3) — recorded working earlier in 2026, E2E two-node not reproduced since
+2. ⚡ **Network Sync**: presented asset chains, on by default — works between daemons on one host; run it between two machines
 3. **Cross-Network Asset Transfers**: Dual proof-of-state validation across scopes
 4. **Integration Testing**: End-to-end workflow validation across components
 5. **Performance Optimization**: STOQ transport tuning (2.95 Gbps → adaptive tiers)
@@ -495,27 +498,29 @@ The shipped `catalog-server` builds its app state with no registry attached, and
 - `/blockmatrix/src/gateway/scope_bridge.rs` - Device-to-Network bridging
 
 **Existing Implementation**:
-- `/blockmatrix/src/blockchain/` - Blockchain with network sync MVP (block propagation + gossip)
+- `/blockmatrix/src/blockchain/` - The node's chain and index, and the received asset chains
 - `/blockmatrix/src/proof_of_state/` - State proof orchestration with WireSignedProof (FALCON-1024)
-- `/blockmatrix/src/network/` - SyncManager, ReflectorPool, SyncDispatcher, block propagation
+- `/blockmatrix/src/network/` - AssetPresenter, key requests, peer links; SyncManager, ReflectorPool, SyncDispatcher (old block sync)
+- `/blockmatrix/src/sharing/` - Invites, one-time key exchange, grants, lent keys (`docs/PQKD.md`)
 - `/trustchain/src/proof_of_state/` - Core Proof of State implementation (primary)
 - `/blockmatrix/src/assets/adapters/` - Asset adapters (CPU/GPU/Memory/Storage/Network/Container)
 - `/blockmatrix/src/assets/proxy/` - Remote proxy/NAT system
 - `/stoq/src/transport/mod.rs` - QUIC transport with eBPF
 - `/trustchain/` - Certificate authority (alpha): X.509 signed with ECDSA via rcgen; FALCON-1024 for identity and proofs
-- `/catalog/` - Asset package manager (compiles with warnings)
+- `/node/` - The `hypermesh` program: start-up, command line, Catalog and gateway joined to the node
+- `/catalog/` - Types (live in the node) and the asset package manager
 - `/gateway/` - HTTP/3 + STOQ gateway (alpha; see `gateway/crate-status.toml`)
 - `/blockmatrix/src/ipc/` - IPC daemon, client, protocol, config, handler modules
 - `/blockmatrix/src/dashboard/` - Dashboard manifest, default content, scaffold
 - `/blockmatrix/src/dns/domain.rs` - Domain-as-network registration
 - `/blockmatrix/src/dns/invitation.rs` - BLAKE3-HMAC invitation tokens
-- `/hypermesh-sdk/` - Typed Rust SDK for daemon IPC API
+- `/hypermesh-sdk/` - Typed Rust SDK for daemon IPC API (`docs/guides/SDK.md`; examples run by the gate)
 - `/gateway/src/dashboard_server.rs` - Scope-aware dashboard serving
 
 ### **Build & Deployment**
 
 - **Remote target (trust.hypermesh.online)**: Debian 12 with glibc 2.36. Local dev runs glibc 2.42.
-- **ALWAYS build with musl for deployment**: `cargo build --release --target x86_64-unknown-linux-musl -p blockmatrix --bin hypermesh`
+- **ALWAYS build with musl for deployment**: `cargo build --release --target x86_64-unknown-linux-musl -p hypermesh-node --bin hypermesh`
 - **Binary**: ~9.5 MB static-pie ELF (no glibc dependency). NEVER deploy glibc builds — they need GLIBC_2.39+ symbols missing on the remote.
 - **Deploy key**: `~/.ssh/hypermesh_deploy` → `persist@35.208.78.211` (trust.hypermesh.online)
 - **Deploy script**: `scripts/deploy/deploy-to-gcp.sh trust.hypermesh.online`
@@ -540,13 +545,13 @@ The shipped `catalog-server` builds its app state with no registry attached, and
 - ✅ Everything is a BlockMatrix Asset with remote NAT-like addressing
 - ✅ IPv6-only networking throughout ecosystem
 - ✅ Four-proof Proof of State (PoSpace, PoStake, PoWork, PoTime) for all operations
-- ⚡ Quantum-resistant cryptography (FALCON-1024 signing and Kyber-1024 asset encryption are live; the X25519MLKEM768 QUIC key exchange is not configured: STOQ and the gateway install the rustls `ring` provider)
+- ✅ Quantum-resistant cryptography: FALCON-1024 signing, Kyber-1024 asset encryption, X25519MLKEM768 as STOQ's only key exchange, one-time ML-KEM-1024 for handing over asset keys (`docs/PQKD.md`). X.509 signatures are still ECDSA
 
 **Blockchain Architecture** (Clarified):
-- ✅ **Current State**: Per-asset chains with local node indices; block propagation and gossip over QUIC in code, two-installation sync not reproduced since early 2026
+- ✅ **Current State**: Per-asset chains with local node indices, presented to connected peers by default; not run between two machines
 - ✅ **Target State**: Device (local) + Network (synced) dual-scope model
 - ✅ **Layer Separation**: PrivacyMode (transport) ≠ BlockchainScope (state replication)
-- ⚡ **Network Scope Sync**: MVP recorded earlier in 2026 — SyncManager, ReflectorPool, SyncDispatcher; E2E two-node not reproduced since
+- ✅ **Sync by default** (owner, 2026-12-27): nodes present their asset chains to peers; there is no shared network genesis
 - ⚡ **BlockchainScope Abstraction**: Device | Network — binary model defined, full scope routing in progress
 
 **Privacy Architecture** (Clarified):
@@ -560,15 +565,15 @@ The shipped `catalog-server` builds its app state with no registry attached, and
 ### **Removed Components & Features**
 - ❌ **Julia Language Support**: REMOVED - Execution delegation replaces local VM need
 - ❌ **Traditional Databases**: REMOVED - All storage is asset-based through BlockMatrix
-- ❌ **RSA Cryptography**: REMOVED - FALCON-1024 for signing, Kyber-1024 for asset encryption; QUIC key exchange is classical ECDHE until X25519MLKEM768 is configured
+- ❌ **RSA Cryptography**: REMOVED - FALCON-1024 for signing, Kyber-1024 for asset encryption; X25519MLKEM768 for QUIC key exchange
 - ❌ **HTTP/REST APIs**: REMOVED from the node - node-to-node traffic runs through STOQ; the gateway and `trustchain-http3-server` still serve HTTP/3 for browsers and SDK clients
 - ❌ **Lua VM Integration**: REMOVED - Remote execution on HyperMesh nodes only
 
-**Current Phase**: Alpha development; 159 of 810 tracked features working (2026-12-18, `scripts/output/status.ts` at `02c7e53b`), 4,762 Rust test functions in the 13 workspace crates (counted, not a pass result; 32 tests failed in the recorded run at `15f1dabc`, PLAN.md)
+**Current Phase**: Alpha development; 206 of 810 tracked features working (2026-12-27), 4,778 Rust test functions in the 14 workspace crates (counted, not a pass result; 28 fail as of 2026-12-27, PLAN.md)
 **Next Milestone**: Harden network sync, cross-network asset transfers, multi-host deployment
 
 **Critical Understanding**:
-- **Current State**: Per-asset chains with local node indices; block propagation, gossip and cross-genesis insertion over QUIC exist in code, two-installation sync not reproduced since early 2026
+- **Current State**: Per-asset chains with local node indices, presented to connected peers by default; proven on one host, not between two machines
 - **PrivacyMode vs BlockchainScope**: PrivacyMode (Anonymous/Private/Public) is TRANSPORT layer, BlockchainScope (Device/Network) is STATE REPLICATION layer
 - **Layer Independence**: PrivacyMode and BlockchainScope are independent dimensions
 - **Target Architecture**: Nodes run Device chain always + optionally join Network chains via reflector pooling
@@ -585,7 +590,7 @@ The shipped `catalog-server` builds its app state with no registry attached, and
 Each Rust crate has a `crate-status.toml` file that is the **single source of truth** for feature status. A sync script reads these files and generates TypeScript data files for the website.
 
 ### Files
-- `crate-status.toml` at the root (repository-wide milestones) and in each of 16 project directories: the 13 workspace crates plus `ui/`, `desktop/` and `mobile/` (17 files)
+- `crate-status.toml` at the root (repository-wide milestones) and in each of 17 project directories: the 14 workspace crates plus `ui/`, `desktop/` and `mobile/` (18 files)
 - `scripts/sync-status.ts` - Reads toml files, counts code metrics, generates output
 - `scripts/sync-status.sh` - Shell wrapper for the sync script
 - `scripts/output/status.ts` - Auto-generated: feature status per crate

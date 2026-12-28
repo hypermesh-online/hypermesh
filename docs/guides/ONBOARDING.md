@@ -43,10 +43,20 @@ C_INCLUDE_PATH=/usr/include cargo build --release --target x86_64-unknown-linux-
 hypermesh --privacy public --bootstrap "[2600:1900:4001:cf7::]:9292" connect
 ```
 
+If you know only a network's gateway, name that instead; the node asks it which network this is and
+which node to connect to, and accepts no other node there:
+
+```bash
+hypermesh --gateway trust.hypermesh.online:8443 connect public
+```
+
+(See [Joining through the gateway](PUBLIC_ENDPOINTS.md#joining-through-the-gateway). It is tested on
+one machine; the public gateway itself is unverified since 2026-11-09.)
+
 That's it. Your node will:
 
 1. Create a genesis block (your sovereign blockchain starts immediately)
-2. Assess your hardware and register CPU/memory/storage/GPU as blockchain assets
+2. Write the system types, then assess your hardware and register CPU/memory/storage/GPU as assets of those types
 3. Generate a self-signed TLS certificate (no CA dependency needed)
 4. Connect to `trust.hypermesh.online` via STOQ (QUIC/IPv6)
 5. Complete a bilateral Proof of State handshake with the bootstrap node
@@ -131,7 +141,7 @@ Register a name for your node on the blockchain:
 hypermesh dns register my-node --addr fd00::1
 ```
 
-This creates a blockchain asset with full Proof of State; the block propagates to peers at the next node start. Run it while the daemon is stopped: the running daemon registers no `dns.register` IPC method, so the command returns an RPC error while the node is connected. To name a node at start-up, pass `--name my-node` before `connect`.
+This records the name on your node's own chain, with or without a running daemon. Peers do not learn of it. To name a node at start-up, pass `--name my-node` before `connect`.
 
 ```bash
 # List your registered names
@@ -151,11 +161,10 @@ Store a file through the asset pipeline (Compress -> Encrypt -> Shard -> Distrib
 # Store a file — creates shards (a running daemon also distributes them to connected peers)
 hypermesh store /path/to/file.txt
 
-# Without a running daemon the log ends with:
-#   Asset <asset_id> stored (6 shards, encrypted=true)
-# and the shard map is ~/.hypermesh/shard_maps/<asset_id>.json
-# With the daemon running the command prints JSON (asset_id, shard_count, ...)
-# and the shard map is <data-dir>/shard_maps/<asset_id>.json
+# It prints JSON (asset_id, privacy, scope, shard_count, ...); the log goes to
+# standard error. --privacy private|public and --scope network|device decide who
+# can read the asset and whether peers hear of it. Without a running daemon it
+# is stored for this device only.
 ```
 
 Fetch it back:
@@ -164,9 +173,11 @@ Fetch it back:
 hypermesh fetch <asset_id> --output /path/to/recovered.txt
 ```
 
-`fetch` reads the shard map from `~/.hypermesh/shard_maps/`, so it reconstructs assets stored without a running daemon. The daemon registers no `fetch` IPC method, and an asset stored through the daemon (shard map under `<data-dir>/shard_maps/`) is not found by this command.
+`fetch` works with or without a running daemon and finds what either of them stored. Without one there is no network, so enough shards must be on this device. Assets stored without a daemon before 2026-12-27 are in `~/.hypermesh/shard_maps/` and are still found there.
 
-Private-mode assets are encrypted with Kyber-1024; Public and Anonymous assets are stored as cleartext shards. Reed-Solomon parameters scale with asset size: 4+2 below 1 MB, 10+4 from 1 MB up to 100 MB, and larger sets above that. The erasure code needs any `k` of the `k+m` shards (4 of 6, or 10 of 14); `hypermesh fetch` itself stops if a shard listed in the map can be neither read locally nor fetched from a peer.
+A connected peer can `fetch` a public asset right away; a private one has to be shared with it (`hypermesh share send <asset_id> --with <node-id>`).
+
+Private assets are encrypted with Kyber-1024; public ones are stored as cleartext shards. Without `--privacy`, an asset is as private as the mode the node runs in. Reed-Solomon parameters scale with asset size: 4+2 below 1 MB, 10+4 from 1 MB up to 100 MB, and larger sets above that. The erasure code needs any `k` of the `k+m` shards (4 of 6, or 10 of 14), and `hypermesh fetch` uses whichever it can get, from disk or from peers.
 
 ---
 
@@ -191,7 +202,7 @@ hypermesh domain invite my-org --peer <node_id>
 hypermesh join my-org --invite <token>
 ```
 
-Each domain creates its own Network-scope blockchain. Sub-domains derive from parent chains. Hierarchical DNS resolution walks parent domain chains right-to-left.
+A domain is recorded as an asset on your node's chain. The network it is meant to stand for is not built yet: registering creates no shared chain, and joining does not check the invitation.
 
 ---
 
@@ -285,7 +296,7 @@ Reflector nodes join the Network scope blockchain and participate in block sync 
 
 ### JSON output
 
-`--json` is accepted by every command. `status`, `update` and the service commands (`caesar`, `trustchain`, `n-gauge`, `catalog`, `gateway`, `share`, `message`) use it for machine-parseable output; replies from a running daemon are printed as JSON either way:
+`--json` is accepted by every command. `status`, `update` and the service commands (`caesar`, `trustchain`, `n-gauge`, `catalog`, `gateway`, `share`, `message`) use it for machine-parseable output; replies from a running daemon are printed as JSON either way. Answers go to standard output and the log to standard error:
 
 ```bash
 hypermesh --json status
@@ -340,12 +351,21 @@ Only expose the STOQ port if you want other nodes to connect to you. Outbound co
 | `hypermesh disconnect` | Disconnect from the mesh (stops daemon) |
 | `hypermesh status` | Show node status (blockchain height, connected peers) |
 | `hypermesh set-privacy <mode>` | Request a privacy mode change (no lasting effect: the daemon has no `set_privacy` IPC handler and the mode is not persisted) |
-| `hypermesh store <path>` | Store a file as a sharded asset (encrypted in Private mode; distributed by a running daemon) |
-| `hypermesh fetch <id> [-o path]` | Fetch and reconstruct an asset |
+| `hypermesh store <path>` | Store a file as a sharded asset; `--privacy`, `--scope` |
+| `hypermesh fetch <id> [-o path]` | Fetch and reconstruct an asset; without `-o`, print it |
+| `hypermesh asset write <type> <file>` | Write a value of a type from the catalog |
+| `hypermesh asset read <id>` | Read a value and check it against its type |
+| `hypermesh asset list` | List the assets this node has or has learned of |
+| `hypermesh catalog browse`, `search`, `info`, `publish` | List, find, show and publish types |
+| `hypermesh peer list` | List connected and dropped peers |
+| `hypermesh peer connect <address>` | Connect to a peer; `--node-id` to accept only that node |
+| `hypermesh peer disconnect <node-id>` | Drop a peer and keep it out until connected to again |
+| `hypermesh share send <id> --with <node-id>` | Share an asset; `--valid-for` sets for how long |
+| `hypermesh share inbox`, `accept`, `reject`, `revoke` | Answer invites, or end a share |
 | `hypermesh dns register <name>` | Register a DNS name on the blockchain |
 | `hypermesh dns resolve <name>` | Resolve a blockchain DNS name |
 | `hypermesh dns list` | List all registered DNS names |
-| `hypermesh domain register <name>` | Register a domain (creates Network blockchain) |
+| `hypermesh domain register <name>` | Register a domain on this node's chain |
 | `hypermesh domain create <name>` | Create a sub-domain |
 | `hypermesh domain list` | List registered domains |
 | `hypermesh domain nodes <name>` | Show nodes in a domain |
@@ -365,7 +385,10 @@ Only expose the STOQ port if you want other nodes to connect to you. Outbound co
 | Option | Default | Description |
 |--------|---------|-------------|
 | `--privacy <mode>` | `private` | Privacy mode: private, anonymous, public (replaced by the `connect` argument, which defaults to `public`) |
-| `--bootstrap <addr>` | none | Bootstrap peer address (IPv6, can repeat) |
+| `--bootstrap <addr>` | none | Peer to keep a link to: `[ipv6]:port`, or `<node id>@[ipv6]:port` to accept only that node (can repeat) |
+| `--gateway <host:port>` | none | Join the network of this gateway ([how](PUBLIC_ENDPOINTS.md#joining-through-the-gateway)) |
+| `--gateway-cert <file>` | public authorities | Certificate to trust the gateway by |
+| `--network-id <name>` | `trustnet-test` | Network to belong to; peers of another one get nothing |
 | `--stoq-port <port>` | `9292` | STOQ listener port (UDP/QUIC) |
 | `--coord-x/y/z <n>` | `0` | Matrix cell override (`0` on all three: derive the cell from the device identity) |
 | `--reflector` | off | Run as a public relay node |
@@ -381,12 +404,12 @@ Only expose the STOQ port if you want other nodes to connect to you. Outbound co
 ### Bootstrap sequence
 
 1. **Genesis**: Your node registers its sovereign Device Identity asset chain with a unique genesis block in its local BlockMatrix index — no network required
-2. **Hardware assessment**: CPU, memory, storage, GPU detected and registered as sovereign asset chains
+2. **Types and hardware**: The system types are written to the chain; then CPU, memory, storage, GPU are detected and registered as sovereign asset chains
 3. **Self-signed certificate**: Generated locally via TrustChain — no external CA needed
 4. **QUIC connection**: Encrypted tunnel to bootstrap peer using self-signed cert
 5. **PoS handshake**: Bilateral Proof of State exchange — your node proves its state, the peer proves theirs
 6. **IPC daemon**: Unix socket server starts, enabling CLI commands to talk to the running node
-7. **Mesh participation**: Asset lineages verify and index, shards distribute, DNS propagates
+7. **Mesh participation**: Asset chains are presented to peers, shards distribute
 
 TLS provides encryption. Proof of State provides authentication. No certificate authority, DNS server, or external dependency is required to bootstrap trust.
 
@@ -399,7 +422,12 @@ TLS provides encryption. Proof of State provides authentication. No certificate 
 | Certificate | `<data-dir>/<node-id>/certificate.json` | Yes |
 | DNS records | `<data-dir>/<node-id>/dns_records.json` | Yes |
 | Domain registrations | `<data-dir>/<node-id>/domain_registrations.json` | Yes |
-| Shard maps | `<data-dir>/shard_maps/` (daemon) or `~/.hypermesh/shard_maps/` (no daemon) | Yes |
+| Shard maps | `<data-dir>/shard_maps/` | Yes |
+| Share invites, messages | `<data-dir>/<node-id>/inbox/`, `<data-dir>/<node-id>/messages/` | Yes |
+| Keys: handed out, and borrowed | `<data-dir>/grants/`, `<data-dir>/lent_keys/` | Yes |
+| Assets learned of from peers | `<data-dir>/<node-id>/received/` | Yes |
+| Dropped peers | `<data-dir>/dropped_peers.json` | Yes |
+| What a gateway said last | `<data-dir>/gateway_entry.json` | Yes |
 | Shard data | `<data-dir>/<node-id>/shards/` and `<asset_id>/` beside each shard map | Yes |
 | Config | `~/.hypermesh/config.toml` | Yes |
 
@@ -417,7 +445,7 @@ Your Node                          trust.hypermesh.online
 |  port 9300       |   IPv6 only   |  port 9292       |
 |                  |               |  (reflector)     |
 | PoS Handshake    |  bilateral    | PoS Handshake    |
-| Block Sync       |<=============>| Block Sync       |
+| Asset Chains     |<=============>| Asset Chains     |
 | Shard Transport  |               | Shard Transport  |
 | IPC Daemon       |               | IPC Daemon       |
 +------------------+               +------------------+

@@ -12,13 +12,37 @@ current state of each feature is in the `crate-status.toml` files and PLAN.md.
 
 ### Added
 
+- `tests/e2e/run.sh`: the beta gate. Drives real `hypermesh` daemons through starting together,
+  store, fetch, share, message, DNS, sync, restart and offline use in private and public mode
+  (2026-12-27, uncommitted)
+- Sync by default: each node presents the chains of the assets it stored to every connected peer of
+  its network, and peers keep and serve them while the owner is away (2026-12-27, uncommitted)
+- Post-quantum key distribution, `docs/PQKD.md`: STOQ accepts X25519MLKEM768 and nothing else; the
+  key of a shared asset is handed over to a one-time ML-KEM-1024 key, expires, and is renewed;
+  `share send --valid-for` and `share revoke` (2026-12-27, uncommitted)
+- Catalog in every node, on the node's own chain: twelve system types written before the hardware,
+  `catalog publish`, `browse`, `search` and `info`, types known to connected peers, values held to
+  their JSON Schema (2026-12-27, uncommitted)
+- Typed assets: `asset write`, `read`, `list`, `info`; `--privacy` and `--scope` per asset, for
+  `store` too; the reply says which shard went to which cell of the matrix (2026-12-27, uncommitted)
+- A public asset can be fetched by any peer that learned of it, without an invite (2026-12-27,
+  uncommitted)
+- `peer list`, `connect` and `disconnect` on a running node; a dropped peer stays out until
+  connected to again (2026-12-27, uncommitted)
+- Joining through a gateway: `hypermesh --gateway host:port`, answered by `GET /api/v1/bootstrap`;
+  the node connects only to the node the gateway named. `--bootstrap <node id>@[address]:port` does
+  the same by hand (2026-12-27, uncommitted)
+- `hypermesh-sdk` works against the daemon: every typed call is run by the beta gate through its two
+  examples; `docs/guides/SDK.md` (2026-12-27, uncommitted)
+- `fetch` and `dns.register` IPC methods; `message.send`, `inbox`, `history` and `read` on real
+  delivery; receipts for share invites and messages; each node's Kyber key, signed, in the
+  handshake metadata (2026-12-27, uncommitted)
 - Real FALCON-1024 signed state proofs and a bilateral Proof of State handshake over QUIC;
   network sync between nodes (shared `network_id`, block propagation, cross-genesis sync);
   PoS-gated peer access; shard distribution to peers (March)
 - FALCON-1024 identity registered as a genesis asset, key-rotation entries, DNS propagation
   through the chain, CA enrollment after the handshake (March)
-- X25519MLKEM768 QUIC tunnel configuration through aws-lc-rs (March); not in effect: every
-  `StoqTransport` constructor installs the rustls `ring` provider
+- X25519MLKEM768 QUIC tunnel configuration through aws-lc-rs (March); in effect since 2026-12-27
 - `hypermesh ping`, WAN transport support, torrent-model block propagation (March)
 - Streaming-first asset pipeline: segments, Zstd, per-segment encryption, async streaming I/O;
   privacy-scoped deduplication (March)
@@ -77,6 +101,24 @@ current state of each feature is in the `crate-status.toml` files and PLAN.md.
 
 ### Changed
 
+2026-12-27, uncommitted. The first two mean that nodes built before and after do not connect:
+
+- STOQ handshake 2.0.0: the FALCON-1024 signatures cover the TLS session, so a relayed handshake is
+  refused
+- STOQ no longer accepts a classical key exchange
+- Share invites carry no key. Invites received before this and not yet accepted must be sent again
+- Only the owner of an encrypted asset can share it
+- The `hypermesh` program is a crate of its own, `node/`: build it with `-p hypermesh-node`
+- Commands print their answer on standard output and the log on standard error; `store` without a
+  daemon prints JSON instead of the bare id; `asset.list` and `status` have new fields
+- The gateway passes on only requests that change nothing; the rest get 403
+- `hypermesh-sdk` calls were renamed and retyped to match what the daemon answers
+- `systemd/blockmatrix.service` puts the node's socket at `/run/hypermesh/ctl.sock`
+- The gateway, TrustChain, Catalog and NGauge servers use the aws-lc-rs provider and prefer the
+  hybrid exchange; browsers without it still connect
+
+Earlier:
+
 - Proof of State is authorization, never a magnitude: stake amounts, proof-of-work difficulty
   and capacity admission gates removed across the workspace (July)
 - Engauge renamed NGauge (`025ac246`)
@@ -103,6 +145,8 @@ current state of each feature is in the `crate-status.toml` files and PLAN.md.
 
 ### Removed
 
+- Exchange of whole blocks between nodes, which would have shown peers the messages, invites and
+  names a node recorded for itself (2026-12-27, uncommitted)
 - HTTP listener in the node; IPC handlers bridge to the STOQ API (March)
 - Mock UI API client and 80 unused UI files (March)
 - Redundant Kyber-AES tunnel over STOQ (May)
@@ -111,6 +155,22 @@ current state of each feature is in the `crate-status.toml` files and PLAN.md.
   `caesar/sqlite::memory:` (`2d0fa211`)
 
 ### Fixed
+
+2026-12-27, uncommitted, each shown by the beta gate unless noted:
+
+- Two nodes that dial each other no longer deadlock at startup; a restarted node is reconnected to
+- Shards, invites and other peer messages over 64 KB arrive (cap now 16 MiB)
+- One node identity on disk instead of two; keys wrapped for the former one still open (unit test)
+- Store and fetch use the same files with and without a daemon; relative paths work through it
+- Share invites, messages and registered names survive a restart
+- An asset whose last data shard is missing is rebuilt exactly instead of padded with zeros (unit test)
+- A request passed on by the gateway no longer crashes it; its landing page no longer answers 404
+  after an hour, and `/health` answers while backends are down
+- The gateway stores an owner's dashboard under the scope that reads it (unit test)
+- STOQ sockets are IPv6-only: the option was set after bind, which Linux refuses (unit test)
+- CLI service commands exit non-zero when the daemon is offline or answers with an error (no test)
+
+Earlier:
 
 - Chain integrity violation on restart caused by a second genesis (April)
 - XDP section name and BTF emission for the aya loader (July)
@@ -130,6 +190,11 @@ current state of each feature is in the `crate-status.toml` files and PLAN.md.
 
 ### Security
 
+- Share invites, direct messages, gossip and metrics are taken only from authenticated peers; an
+  invite or message must come from the sender it names, be addressed to this node, carry a valid
+  signature and not reuse an id (2026-12-27, uncommitted)
+- A peer-supplied asset id can no longer name a file outside the shard-map directory, and a
+  peer-supplied shard index can no longer panic the decoder (2026-12-27, uncommitted)
 - Bilateral Proof of State verification enforced on peer connections (March)
 - Handshake proof signer bound to the peer identity; `localhost-testing` removed from release
   builds (July)

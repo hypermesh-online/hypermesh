@@ -4,9 +4,9 @@
 
 HyperMesh is a sovereign distributed computing platform. Each node runs as a system-level daemon (like DHCP or DNS) on bare metal or VMs. There are no containers, no orchestrators, no cloud dependencies. Nodes communicate exclusively over STOQ (QUIC + eBPF) with FALCON-1024 quantum-resistant cryptography.
 
-The workspace holds 13 Rust crates, layered bottom-up across 9 layers. A React dashboard (`ui/`), a Tauri desktop shell (`desktop/`) and a React Native mobile shell (`mobile/`) sit outside the workspace.
+The workspace holds 14 Rust crates, layered bottom-up across 9 layers. A React dashboard (`ui/`), a Tauri desktop shell (`desktop/`) and a React Native mobile shell (`mobile/`) sit outside the workspace.
 
-**13 workspace members** | **994 Rust source files** | **334,827 lines** | **4,762 test functions** (counted in the tree, not a pass result) | **159 of 810 tracked features working** (the `crate-status.toml` files, 2026-12-18)
+**14 workspace members** | **1,060 Rust source files** | **336,836 lines** | **4,778 test functions** (counted in the tree, not a pass result) | **206 of 810 tracked features working** (the `crate-status.toml` files, 2026-12-27)
 
 ## Design Philosophy
 
@@ -47,7 +47,7 @@ A minimal node runs layers 1-4. Caesar, ngauge, Catalog, and Gateway are optiona
 
 ## Layer 1 -- hypermesh-lib (Foundation)
 
-**Crate**: `lib/` | **8,337 lines** | **204 test functions** | **Status**: alpha, 17 of 41 tracked features working
+**Crate**: `lib/` | **8,339 lines** | **204 test functions** | **Status**: alpha, 17 of 41 tracked features working
 
 The single source of truth for canonical types shared across its 11 dependent crates:
 
@@ -69,16 +69,16 @@ No circular dependencies. All other crates depend on hypermesh-lib.
 
 ### STOQ
 
-**Crate**: `stoq/` | **21,765 lines** | **389 test functions** | **Status**: alpha, 12 of 51 tracked features working
+**Crate**: `stoq/` | **21,766 lines** | **390 test functions** | **Status**: alpha, 13 of 51 tracked features working
 
 STOQ is the OS-level transport protocol. It runs QUIC over IPv6, with optional eBPF/XDP packet classification.
 
 **Responsibilities** (detail and current state: `stoq/crate-status.toml`):
 - Connection establishment and stream multiplexing; a connection pool exists but is never filled
-- The bilateral Proof of State handshake with FALCON-1024 identity binding. The hybrid X25519MLKEM768 key exchange is not configured: STOQ installs the rustls `ring` provider, which negotiates classical ECDHE
+- The bilateral Proof of State handshake with FALCON-1024 identity binding, over TLS 1.3 keyed by X25519MLKEM768 only; the signatures cover the TLS session ([docs/PQKD.md](docs/PQKD.md))
 - Certificates by privacy mode: Anonymous uses ephemeral self-signed certificates, Authenticated requests them from TrustChain; client TLS accepts any certificate except under the Public strategy
 - Built but not on a shipped path: protocol-level PoS tokens and BLAKE3 hash checks, adaptive congestion control (EWMA bandwidth, MTU discovery, loss-based CC), multi-path scheduling, the reflector pool
-- Stream `receive` and `read_msg` cap a message at 64 KB, so larger shards and blocks do not transfer yet
+- Stream `receive` and `read_msg` cap a message at 64 KB; BlockMatrix peer messages use `receive_limited` with a 16 MiB cap
 
 **Does NOT do**: Chunking, sharding, compression, deduplication, identity management, certificate issuance.
 
@@ -115,7 +115,7 @@ Manages decentralized identity through a Certificate Authority. X.509 certificat
 
 ## Layer 4 -- BlockMatrix (Matrix)
 
-**Crate**: `blockmatrix/` | **171,591 lines** | **2,275 test functions** | **Status**: alpha, 75 of 219 tracked features working
+**Crate**: `blockmatrix/` | **168,493 lines** | **2,306 test functions** | **Status**: alpha, 97 of 219 tracked features working
 
 The largest crate. Assigns every node a position in a 3D coordinate space (the Block-MATRIX) and manages the entire asset lifecycle.
 
@@ -148,7 +148,7 @@ A segment-oriented streaming pipeline (Zstd, per-segment keys, byte-range reads)
 
 - **Per-Asset Sovereign Blockchains**: Every asset owns its own unbroken provenance chain (`AssetLineage`), carrying verified history (`prev_asset_entry`, `asset_seq`) signed with FALCON-1024 envelopes.
 - **Node BlockMatrix Indices**: Nodes do not run a shared consensus blockchain. Nodes maintain local indices (`AssetChainIndex`, `ReceivedAssetStore`, `HashMatrix`) that cache, validate via Bilateral Proof of State, and sign asset entries.
-- **Presented Asset Chains (`PresentedAssetChain`)**: When assets move across the network, the author presents the asset chain directly (`accept_asset_chain`). The recipient validates the internal cryptographic lineage without moving any node spine.
+- **Presented Asset Chains (`PresentedAssetChain`)**: The author of an asset presents its chain to every connected peer on the same network, by default (`network/asset_presenter.rs`). The recipient validates the cryptographic lineage and files it off-spine (`accept_asset_chain`); no node spine moves, and whole blocks are not exchanged. A reflector also passes on the chains it received. Anonymous mode presents nothing.
 - **Proof of State**: Four-proof validation (PoSpace, PoStake identity binding, PoWork payload hash, PoTime).
 - **Matrix Persistence**: Write-ahead logging (WAL), snapshots, and crash-resilient recovery for indexed entries.
 
@@ -192,7 +192,7 @@ Extracted SDK traits with zero Caesar-internal dependencies:
 
 ## Layer 6 -- ngauge (Analytics)
 
-**Crate**: `ngauge/` | **13,774 lines** | **266 test functions** | **Status**: alpha, 7 of 29 tracked features working
+**Crate**: `ngauge/` | **13,824 lines** | **268 test functions** | **Status**: alpha, 8 of 29 tracked features working
 
 Resource dispatch is NGauge's mandate (VISION.md §3). It owns Reed-Solomon sharding (`Sharder`, used by the BlockMatrix store path; reconstruction returns padded data when the last data shard is missing, `ngauge/src/sharding.rs:224-229`) and the DMS placement decisions BlockMatrix executes. Live metrics surface: MetricsFrame ingestion over UDP `[::1]:9297` with differential privacy, and the `ngauge-server` QUIC API on `[::1]:9296`. Detail: `ngauge/crate-status.toml`.
 
@@ -211,18 +211,18 @@ Built and unit-tested, but unreachable from a shipped caller:
 
 ## Layer 7 -- Catalog (Registry)
 
-**Crate**: `catalog/` | **35,031 lines** | **373 test functions** | **Status**: alpha, 1 of 37 tracked features working
+**Crate**: `catalog/` | **35,646 lines** | **383 test functions** | **Status**: alpha, 5 of 36 tracked features working
 
-Asset package registry. Defines asset specifications and provides discovery. Catalog is a **registry and package manager**, not a marketplace and not an execution environment.
+The types that assets are of. Every node carries a Catalog on its own chain: it writes the system types before it registers its hardware, holds values to their type (JSON Schema), and shows the types its user publishes to connected peers (`node/src/types.rs`). Asset packages come on top of that and are not live. Catalog is a **registry and package manager**, not a marketplace and not an execution environment.
 
-**Responsibilities** (built and unit-tested; the shipped `catalog-server` builds its app state with no registry attached, and the daemon sets `catalog_registry` to `None`, so only the server shell is live: `catalog/crate-status.toml`):
+**Live in the node** (`tests/e2e/run.sh` types, write): twelve system types (Container, Economic and Blockchain open), publishing and finding types, versions on the asset chain, checking values.
+
+**Built and unit-tested only** (the separate `catalog-server` runs with no registry attached: `catalog/crate-status.toml`):
 - Asset package types, metadata, versioning, dependency resolution
-- Registry operations: publish, install, search
+- Package operations: publish, install
 - DHT-based distributed discovery
 - STOQ transport and TrustChain security integration
 - Template generation framework
-- Versions read from and written to the asset chain (DMS phases 2-4)
-- Twelve of fifteen kind-specific system payload descriptors (Container, Economic and Blockchain open)
 - Caesar settlement adapter for contributor rewards (`settlement.rs`; no caller outside Catalog)
 
 **Does NOT do**: Store or execute assets (BlockMatrix), handle payments (Caesar), act as a marketplace.
@@ -231,16 +231,16 @@ Asset package registry. Defines asset specifications and provides discovery. Cat
 
 ## Layer 8 -- Gateway (Entry Point)
 
-**Crate**: `gateway/` | **10,766 lines** | **285 test functions** | **Status**: alpha, 4 of 49 tracked features working
+**Crate**: `gateway/` | **10,425 lines** | **276 test functions** | **Status**: alpha, 8 of 45 tracked features working
 
 HTTP/3 + STOQ dual-listener for `trust.hypermesh.online`. 4 operational roles:
 
-1. **Clearnet Bootstrap**: HTTP/3 at port 8443 for initial STOQ connection info + bootstrap tokens
+1. **Clearnet Bootstrap**: HTTP/3 at port 8443 tells a node which network this is and which node to connect to
 2. **Inbound Proxy**: HTTP/3 access to HyperMesh dashboards (resource dashboard, ngauge panel)
 3. **Outbound Proxy**: Bridge HyperMesh resources to non-HyperMesh clearnet endpoints
 4. **Inter-Network**: STOQ-to-STOQ bridge between federated/private/public networks
 
-Wired into the binary (no recorded test starts the server; gateway/crate-status.toml): the HTTP/3 listener on port 8443, a path router with circuit breaker and retry, the built-in onboarding page, `/health`, and `StoqAuthMode` with the PoS handshake on accept. Forwarding `/api/v1/*` to a backend panics (`gateway/src/proxy.rs:47`), and release builds abort on panic. Library code the binary never calls: TLS provider (File/TrustChain/SelfSigned), bootstrap tokens, cross-scope routing, federation bridge, rate limiting, load balancing, multi-domain SNI routing. Detail: `gateway/crate-status.toml`.
+Live (`tests/e2e/run.sh` gateway, backends): the HTTP/3 listener on port 8443, `GET /api/v1/bootstrap`, by which `hypermesh --gateway` joins and which names the only node it will connect to, `/health`, the onboarding page, and lookups passed on to TrustChain. Requests that would change something are refused, because nothing behind the gateway can tell who is asking. Library code the binary never calls: TLS provider (File/TrustChain/SelfSigned), cross-scope routing, federation bridge, rate limiting, load balancing, multi-domain SNI routing. Detail: `gateway/crate-status.toml`.
 
 ---
 
@@ -259,7 +259,8 @@ React 19 dashboard for node management, asset browsing, and network visualizatio
 | Identity, STOQ handshake and Proof of State signing | FALCON-1024 |
 | X.509 certificate signatures (TrustChain CA) | ECDSA P-256 through rcgen (not post-quantum) |
 | Asset encryption (Private assets, whole blob before sharding) | Kyber-1024 (KEM then AES-256-GCM) |
-| QUIC key exchange | Classical ECDHE through the rustls `ring` provider; hybrid X25519MLKEM768 planned, not configured |
+| QUIC key exchange | X25519MLKEM768 (hybrid) only on STOQ; preferred, with classical groups accepted, on the HTTP/3 servers |
+| Handing over the key of a shared asset | One-time ML-KEM-1024, signed with FALCON-1024 ([docs/PQKD.md](docs/PQKD.md)) |
 | Content hashing (all content, blockchain, verification) | BLAKE3 |
 | X.509 certificate fingerprints, OCI digests | SHA-256 (industry standard) |
 
@@ -355,8 +356,19 @@ hypermesh-lib (canonical types, 11 dependents)
     |     +-- stoq
     |     +-- caesar-sdk
     |
+    +-- node (the `hypermesh` program: start-up and command line)
+    |     |
+    |     +-- blockmatrix
+    |     +-- catalog
+    |     +-- stoq
+    |     +-- trustchain
+    |     +-- ngauge
+    |
+    +-- hypermesh-sdk (Rust SDK: talks to the node's socket only)
+    |
     +-- gateway (HTTP/3 + STOQ entry)
     |     |
+    |     +-- hypermesh-sdk
     |     +-- stoq
     |     +-- trustchain
     |     +-- ngauge

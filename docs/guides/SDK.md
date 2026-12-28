@@ -1,0 +1,120 @@
+<!-- Copyright © 2026 Hypermesh Foundation. All rights reserved. -->
+
+# Writing Assets with the Rust SDK
+
+`hypermesh-sdk` lets a Rust program publish types, write assets of those types, send them into the matrix, and control who sees them. It talks to the node running on the same machine, over the node's socket; it does no networking of its own.
+
+Everything here is run by the beta gate (`tests/e2e/run.sh`, scenario `sdk`) against real nodes. So far that is two nodes on one machine, not two machines.
+
+## Start two nodes on one machine
+
+Build the node and the examples:
+
+```bash
+cargo build -p hypermesh-node -p hypermesh-sdk --bin hypermesh --examples
+```
+
+Each node needs its own data folder, port and socket. In one terminal, node a:
+
+```bash
+export HYPERMESH_SOCK=$HOME/hm-try/a.sock
+target/debug/hypermesh --data-dir ~/hm-try/a --stoq-port 9301 --stoq-bind-address ::1 \
+    --network-id try-it --bootstrap '[::1]:9302' connect private --foreground
+```
+
+In another, node b:
+
+```bash
+export HYPERMESH_SOCK=$HOME/hm-try/b.sock
+target/debug/hypermesh --data-dir ~/hm-try/b --stoq-port 9302 --stoq-bind-address ::1 \
+    --network-id try-it --bootstrap '[::1]:9301' connect private --foreground
+```
+
+It does not matter which starts first. `hypermesh peer list`, with the same `HYPERMESH_SOCK`, shows whether they found each other.
+
+## Run the example
+
+```bash
+target/debug/examples/vehicle ~/hm-try/a.sock ~/hm-try/b.sock '[::1]:9302'
+```
+
+[`vehicle.rs`](../../hypermesh-sdk/examples/vehicle.rs) does the following, checks each step on both nodes, and stops at the first thing that is not as it should be:
+
+1. Node a publishes a type `Vehicle`, a JSON Schema. A value that does not fit is refused.
+2. Node a writes a public vehicle. The reply says which shard went to which cell of the matrix. Node b learns of the asset, reads it, and finds that it fits its type.
+3. Node a writes a private vehicle. Node b learns that it exists but cannot read it, until a shares it for an hour and b accepts. Then a revokes the share.
+4. Node a writes a vehicle for its own device. None of its shards leave, and b never hears of it.
+5. Node a drops b and writes another public vehicle. Node b learns of it only once a has connected to it again.
+
+[`tour.rs`](../../hypermesh-sdk/examples/tour.rs) calls the rest: status, topology, messages, names, domains, dashboards, the chain and the configuration.
+
+To start over, stop both nodes and delete `~/hm-try`.
+
+## Your own program
+
+```toml
+[dependencies]
+hypermesh-sdk = { path = "../core/hypermesh-sdk" }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+```
+
+```rust
+use hypermesh_sdk::api::asset::Controls;
+use hypermesh_sdk::api::catalog::TypeDraft;
+use serde_json::json;
+
+#[tokio::main]
+async fn main() -> Result<(), hypermesh_sdk::SdkError> {
+    let node = hypermesh_sdk::HyperMeshClient::connect_local().await?;
+
+    let schema = json!({ "type": "object", "required": ["vin"] });
+    node.catalog().publish(&TypeDraft::new("Vehicle", "1.0.0", schema)).await?;
+
+    let car = json!({ "vin": "WVWZZZ1JZXW000001" });
+    let stored = node.asset().write("Vehicle", &car, Controls::public()).await?;
+    for shard in &stored.placements {
+        println!("shard {} is at {}", shard.shard, shard.coordinate);
+    }
+    Ok(())
+}
+```
+
+`connect_local` looks for the socket where the `hypermesh` command does: `$HYPERMESH_SOCK`, then `$XDG_RUNTIME_DIR/hypermesh/ctl.sock`, then `~/.hypermesh/ctl.sock`.
+
+## The controls
+
+Privacy and scope are chosen per asset and do not depend on each other.
+
+| Controls | Peers learn that it exists | Peers can read it |
+|---|---|---|
+| `Controls::public()` | yes | yes |
+| `Controls::private()` | yes | those it is shared with, while their key is valid |
+| `Controls::public().on_this_device()` | no | no |
+| `Controls::private().on_this_device()` | no | no |
+| `Controls::default()` | yes | private on a private node, public on any other |
+
+Good to know:
+
+- What a peer sees of a private asset is when it was stored, where its shards are and which node recorded it. It does not see its type, name or contents.
+- The controls are fixed when the asset is written. Writing the same content again changes nothing, whatever the controls; `Stored::already_stored` says so.
+- A type you publish is visible to every connected peer.
+- A type's full name is `name@<node id of its publisher>`. The bare name means your own type, or one that every node has.
+- Without a connected peer the shards stay on this node, and `placements` is empty.
+
+The network is controlled with `node.network()`: `peers()`, `connect(address, expected_node_id)` and `disconnect(node_id)`. A dropped peer stays out, also after a restart, until you connect to it again.
+
+Sharing is `node.share()`: `send`, `inbox`, `accept`, `reject`, `revoke`. How the keys are handed over, expire and are renewed is in [Post-Quantum Key Distribution](../PQKD.md).
+
+## Errors
+
+Every call returns `SdkError`. `Rpc` is the node's own refusal, with its reason in words. `Connection` means that no node is listening at the socket. `Timeout` means no answer in time, 30 seconds unless set with `with_timeout`.
+
+A command this SDK has no typed call for can be sent with `raw_call(method, params)`.
+
+## Not there yet
+
+- Being told of events as they happen. A program has to ask.
+- Reading more than 1 MiB into memory with `fetch`. Use `fetch_to`, which writes a file.
+- Joining a domain's network: the node does not check invitations yet.
+- Running anything on another node.

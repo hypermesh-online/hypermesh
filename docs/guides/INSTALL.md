@@ -75,7 +75,7 @@ export CARGO_TARGET_DIR="$operation/target"
 export CARGO_NET_OFFLINE=true CARGO_NET_RETRY=0
 cargo +1.98.1 --config "build.target-dir=\"$CARGO_TARGET_DIR\"" \
   --config "build.build-dir=\"$operation/intermediates\"" \
-  build --offline --locked -j6 -p blockmatrix --bin hypermesh
+  build --offline --locked -j6 -p hypermesh-node --bin hypermesh
 artifact="$CARGO_TARGET_DIR/debug/hypermesh"
 EXPECTED_SHA256=$(sha256sum < "$artifact")
 EXPECTED_SHA256=${EXPECTED_SHA256%% *}
@@ -199,6 +199,10 @@ Configuration files live in `/etc/hypermesh/`:
 
 No binary reads a `hypermesh.toml`, `catalog.toml` or `ngauge.toml` from this directory: the node takes `~/.hypermesh/config.toml` or `--config <path>`, and `catalog-server` and `ngauge-server` take command-line flags only.
 
+To let nodes join through this gateway, `gateway.toml` needs `node_socket` (the node beside it, `/run/hypermesh/ctl.sock` with the units in `systemd/`) and `stoq_public_endpoint` (the address other nodes reach it at). See [Joining through the gateway](PUBLIC_ENDPOINTS.md#joining-through-the-gateway).
+
+On a service host the node's socket is `/run/hypermesh/ctl.sock`: set `HYPERMESH_SOCK` to it before using the `hypermesh` commands there.
+
 At minimum, review `gateway.toml` to confirm port bindings and the TrustChain file to set your certificate storage path.
 
 ## Starting Services
@@ -253,7 +257,7 @@ journalctl -u trustchain-stoq --no-pager -n 20
 | Port | Protocol | Service | Exposure |
 |------|----------|---------|----------|
 | 8443 | HTTP/3 (QUIC) | Gateway | Public — clearnet entry point |
-| 8444 | HTTP/3 (QUIC) | TrustChain CA | Internal — the gateway's certificate backend |
+| 8444 | HTTP/3 (QUIC) | TrustChain CA | Internal — the gateway's certificate backend. Keep it closed to the outside: it authenticates nobody, and it can issue and revoke certificates |
 | 8445 | STOQ | TrustChain CA | Internal — node-to-node certificate operations |
 | 9292 | STOQ | BlockMatrix | Internal — blockchain and asset operations |
 | 9294 | STOQ | Caesar | Internal — EVP packet routing |

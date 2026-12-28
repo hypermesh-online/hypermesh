@@ -2,6 +2,101 @@
 
 **Status: planning baseline plus bounded execution; only Richard signs off.** This document is not a blanket implementation lease. Current native records supersede dated availability/execution assertions below; dated ledgers remain historical evidence, not current instructions.
 
+## Beta gate and deep analysis — 2026-12-27 (uncommitted changes over `d12a44f2`)
+
+First **integrated** evidence on this branch: `tests/e2e/run.sh` drives the real `hypermesh`
+binary (debug build) as separate daemons, each run in its own network namespace on one host.
+Nothing here is guest, multi-host or deployed evidence, and nothing here is signed off. Logs:
+`/usr/lib/hypermesh/verification/beta_baseline-d12a44f2/` (`logs/gate.txt` before,
+`after/gate.txt` after).
+
+| Scenario (private and public) | `d12a44f2` | With the changes |
+|---|---|---|
+| startup: two nodes that name each other | FAIL | pass |
+| share: store, fetch, share, message, DNS | FAIL | pass |
+| restart: chain, assets, messages, invites, names, reconnect | FAIL | pass |
+| offline: store and fetch without a daemon | not tested | pass |
+| sync: a peer and a late joiner learn of a stored asset | FAIL | **FAIL** |
+
+- **Why sync fails:** each node starts from its own genesis and refuses any block that does not
+  extend its own chain. No fix within the current design exists; it needs decision 3 below
+  (presented asset chains or one network genesis). The receive side for presented chains is
+  built and nothing sends them.
+- **Workspace tests, default features:** 30 fail, the same 30 before and after.
+- **CI lint gate:** passes for the seven bottom crates, fails above them (root
+  `crate-status.toml`).
+- **Not looked at here:** the Step 05 gate (below) still stands, so a node with the XDP object
+  installed would still drop handshakes.
+
+Claude Opus 5.6 - f3a1ec55
+
+## Sync, key distribution and beta scope — 2026-12-27, second entry (uncommitted, over `d12a44f2`)
+
+**Owner decisions (2026-12-27)**, in answer to the questions of the entry above:
+
+- Nodes sync by default. This settles decision 3 below in favour of presented asset chains; there is
+  no shared network genesis. A connected peer of the same network therefore learns that a Private
+  asset exists, which also settles the pending discoverability question of 2026-11-10 for peers
+  inside the network. Read by me from "shouldn't they by default?"; correct it if that is too wide.
+- Post-quantum key distribution is to be tested and documented for ephemeral asset exchange. A
+  session that rolls or refuses keys is a later example.
+- The beta contains Catalog (system types must initialise), the gateway (first connection and
+  binding) and a base SDK (write assets, dispatch them, test network controls), besides the node.
+  Caesar, UI, desktop, mobile and FFI stay alpha.
+
+**Evidence, integrated:** `tests/e2e/run.sh`, debug build, one host, private and public.
+
+| Scenario | Result |
+|---|---|
+| startup, share, restart, offline | pass |
+| sync: a peer and a late joiner learn of a stored asset and of nothing private | pass (failed in the entry above) |
+| absent: a peer serves an asset while its owner is away, also after its own restart | pass (new) |
+| transport: OpenSSL connects with X25519MLKEM768 and is refused with anything else | pass (new) |
+| keys: handover, use, expiry, renewal, refusal, revocation | pass (new) |
+
+**Evidence, component:** blockmatrix, all 66 test programs pass (2,110 tests). stoq, trustchain,
+gateway and catalog fail the tests they failed before, and one more by name: stoq
+`test_connection_pooling`, in a program that used to hang before reporting. It passes alone; its
+tests compete for port 9292. Logs: `/usr/lib/hypermesh/verification/beta_baseline-d12a44f2/`
+(`sync1/`, `keys1/`).
+
+**Found on the way:** the STOQ handshake could be relayed by a third party, because TLS accepts any
+certificate and the signatures did not cover the TLS session. Fixed (handshake 2.0.0).
+
+**Next, in this order:** Catalog in the running node, the gateway, the SDK. Then CI green, the XDP
+gate against STOQ's handshake, unused code, file sizes, and a run between two machines.
+
+Claude Opus 5.6 - f3a1ec55
+
+## Catalog, writing, SDK and gateway — 2026-12-27, third entry (uncommitted, over `d12a44f2`)
+
+Line-out and state per track: [plans/beta-catalog-gateway-sdk.md](plans/beta-catalog-gateway-sdk.md).
+
+**Evidence, integrated:** `tests/e2e/run.sh`, debug build, one host: 14 scenarios, private and
+public, 28 of 28 pass. New since the entry above: types, write, peers, sdk, gateway, backends.
+Logs: `/usr/lib/hypermesh/verification/beta_baseline-d12a44f2/gateway1/`.
+
+**Evidence, component:** full suites of twelve crates. sdk, node, base, ngauge, ffi, lib and
+blockmatrix pass. 30 tests fail in the other five (stoq 16, trustchain 9, gateway 2, catalog 2,
+caesar 1), the ones named in the entries above. The two in gateway are fixed since. hypermesh-ebpf
+and caesar-sdk were not run again.
+
+**Found on the way:**
+
+- Any forwarded request crashed the gateway. Repairing that would have opened TrustChain's certificate
+  issue and revoke to the internet, since its HTTP/3 server authenticates nobody; the gateway now
+  passes on lookups only. TrustChain's own port must stay closed to the outside.
+- The node's identity registration uses the constant recovery phrase `default-recovery-phrase`
+  (`build_identity_asset_registration`). Not fixed.
+- The packaged node's socket is now `/run/hypermesh/ctl.sock`, where the gateway looks for it.
+
+**Open before a stable beta, in this order:** CI green (lints, 17 test files that do not compile,
+the remaining failing tests, the licence check, which CI skips over), the XDP gate against STOQ's handshake, unused code, file sizes, a run
+between two machines, a version number, the release itself. PDL, PRS and `.context` do not carry
+any of this: the first cannot be reached, the other two refuse without a Correspondent proof.
+
+Claude Opus 5.6 - f3a1ec55
+
 ## Branch `pdl/stoq-first-contact` — Steps 01–04 recorded (2026-12-17, `15f1dabc`)
 
 This section records what this branch demonstrates, level by level, and supersedes the
@@ -9,7 +104,7 @@ This section records what this branch demonstrates, level by level, and supersed
 (named tests or a workspace compile), **guest** (a recorded disposable-guest-kernel run
 under `/usr/lib/hypermesh/verification/`), **integrated** (shipped binaries across process
 boundaries) and **deployed** (a recorded run on a deployed host). **No integrated or
-deployed evidence is recorded on this branch.** Earlier runs, including the 2026-11-20 guest
+deployed evidence was recorded on this branch as of 2026-12-17.** Earlier runs, including the 2026-11-20 guest
 echo and the 2026-11-19 local installation, are not reproduced here and are not counted.
 Every crate stays at phase alpha; nothing here is a beta designation.
 
@@ -80,7 +175,7 @@ Every crate stays at phase alpha; nothing here is a beta designation.
 STOQ must send a binding claim, or the bootstrap budget must be set deliberately, before the
 transport can run behind the gate. Facts read at `15f1dabc`: the listener opens before
 kernel attach (`stoq/src/transport/manager/constructors.rs`); `IPV6_V6ONLY` is set after
-bind and a failure only warns (`construction.rs`); kernel acceleration falls back to the
+bind and a failure only warns (`construction.rs`; fixed 2026-12-27, uncommitted); kernel acceleration falls back to the
 standard transport unless `require_kernel_acceleration` is set, and no production caller
 sets it (`kernel_acceleration.rs`); shutdown releases no enforcement (`connections.rs`).
 Until the transport uses the admission lifecycle, nothing integrated or deployed can be

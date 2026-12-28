@@ -311,7 +311,7 @@ Recorded so the gap is explicit. Verify before acting on any of it.
 - **eBPF is optional at runtime.** When eBPF or the XDP attach is unavailable, STOQ and the node
   log a warning and continue on the standard transport, and kernel acceleration is off on a
   loopback bind (`stoq/src/transport/manager/kernel_acceleration.rs:69-99`,
-  `blockmatrix/src/bin/node/commands/node_transport.rs:294`). §6 and §7.4 require
+  `node/src/commands/node_transport.rs:294`). §6 and §7.4 require
   verified-or-dropped.
 - **Worlds (§5.5) have no runtime form.** The de-worlds change (`349b7f0f`) removed world
   formation, split and merge, and kept network-scoped placement with nested networks. Nothing

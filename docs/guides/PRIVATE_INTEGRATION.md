@@ -2,12 +2,12 @@
 
 # Private Network Integration (Federation)
 
-> **Status (2026-12-11): design target, not current behavior.**
-> Not in the code: `hypermesh certs`, `hypermesh federation`, `hypermesh catalog publish`, `tag`, `install` and `verify`, the `--federation` flag and `status --blockchain` (`blockmatrix/src/bin/node/cli.rs:157-306`); `GatewayConfig` has no `[gateway] mode` or `[[federation.peers]]` (`gateway/src/config.rs:92-158`); `trustchain.service` is now `trustchain-http3` and `trustchain-stoq`.
+> **Status (2026-12-27): design target, not current behavior.**
+> Not in the code: `hypermesh certs`, `hypermesh federation`, `hypermesh catalog tag`, `install` and `verify`, the `--federation` flag and `status --blockchain` (`node/src/cli.rs`); `GatewayConfig` has no `[gateway] mode` or `[[federation.peers]]` (`gateway/src/config.rs`); `hypermesh catalog publish` publishes a type, not a package; `trustchain.service` is now `trustchain-http3` and `trustchain-stoq`.
 >
 > Exists today (asset transfer between two installations is not demonstrated, `PLAN.md:133-135`):
 > - Federation trust-level types, with no cross-network relay: `gateway/src/federation.rs`
-> - `hypermesh share send`, `inbox`, `accept` and `reject` for one asset and one peer: `blockmatrix/src/ipc/handlers/share.rs`
+> - `hypermesh share send`, `inbox`, `accept`, `reject` and `revoke` for one asset and one peer: `blockmatrix/src/ipc/handlers/share.rs`
 > - `hypermesh gateway transfer`, `status` and `list` between Device and Network scope: `blockmatrix/src/ipc/handlers/gateway.rs`
 >
 > Source of truth: the crate-status.toml files.
