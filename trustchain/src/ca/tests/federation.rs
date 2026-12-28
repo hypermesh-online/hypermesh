@@ -1,7 +1,7 @@
-use pqcrypto_traits::sign::PublicKey;
-use pqcrypto_traits::sign::DetachedSignature;
 use super::*;
 use pqcrypto_falcon::falcon1024;
+use pqcrypto_traits::sign::DetachedSignature;
+use pqcrypto_traits::sign::PublicKey;
 
 fn test_policy() -> FederationPolicy {
     FederationPolicy {
