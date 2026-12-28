@@ -360,6 +360,23 @@ bare Ubuntu 24.04. x86_64: installer test 12 of 12, gate 60 of 60 runs, 1,121 ch
 emulation: the same gate, the same result. The two gateways are byte for byte those of the first
 candidate, built an hour earlier. Its 24-hour run began the same morning beside the first one.
 
+**Between two real machines (item 14, 2026-12-28):** node a on the cloud machine, b and c on the
+development machine, linked by the public IPv6 internet; the programs were those of the
+second candidate. All 12 scenarios of `tests/e2e/two_host.py` passed in both privacy modes, 454 checks.
+The gateway scenario needed a second run in private mode: the test had fixed the gateway's address
+before it knew node a's. b and c sit behind a router that lets nothing in, so only a could be dialled.
+The cloud machine's own old services kept its ports; the test ran in a network namespace with a second
+address of that machine. It was stopped before and is stopped again.
+
+**First CI run of the branch (PR #7, 2026-12-28):** GitHub builds with Rust 1.101, here it is 1.98.1.
+Found and fixed: four lints of the newer Clippy; a disk test that asked for 100 GB on an SSD, whatever
+the machine had; a node that answered commands just before it had written the record of its own
+dashboard, so that a slow machine counted 61 blocks for 60 assets (1 of 1,121 gate checks); one failed
+test job cancelled the others; the compilation gate had 10 minutes for a build that takes longer without
+a cache. With the fixes, here: the gate 1,121 of 1,121, the four changed crates 2,604 tests, Clippy
+1.101 clean. These changes came after the second candidate, so the release will not be that build byte
+for byte.
+
 **Open, seen on the way:** `PosTokenValidator` (called by no program) keeps its answer by token id
 only, so a forged token with a known id would pass; to be fixed or removed before it is used.
 
