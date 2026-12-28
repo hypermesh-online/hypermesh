@@ -17,7 +17,7 @@ use crate::blockchain::chain::ChainStats;
 
 use super::super::{PersistenceError, PersistenceResult};
 use super::format::{deserialize_block_verified, serialize_block_v1};
-use super::metadata::{BlockQuery, ChainMetadata};
+use super::metadata::{BlockQuery, ChainMetadata, DATA_FORMAT};
 use super::wal::{WalEntry, WalOperation, WalReader, WalWriter};
 
 /// Block file size threshold (1000 blocks per file)
@@ -51,6 +51,12 @@ where
     })?
 }
 
+/// Writes a file as a whole: a crash leaves the old contents or the new, never a part of either.
+fn replace(path: &Path, data: &[u8]) -> PersistenceResult<()> {
+    crate::persistence::replace_file(path, data)
+        .map_err(|e| PersistenceError::Io(std::io::Error::other(format!("{e:#}"))))
+}
+
 /// Manages blockchain storage for a single node
 pub struct BlockchainStorage {
     /// Storage directory
@@ -78,9 +84,12 @@ impl BlockchainStorage {
         // Load or create metadata
         let metadata_path = blockchain_dir.join("metadata.json");
         let metadata = if metadata_path.exists() {
-            Self::load_metadata(&metadata_path)?
+            let metadata = Self::load_metadata(&metadata_path)?;
+            metadata.check_format(&blockchain_dir)?;
+            metadata
         } else {
             ChainMetadata {
+                format: DATA_FORMAT,
                 genesis_hash: String::new(),
                 chain_height: 0,
                 last_block_hash: String::new(),
@@ -382,7 +391,7 @@ impl BlockchainStorage {
     /// Save metadata to disk
     ///
     /// FIX 1: the serialize happens under the read lock (cheap, in-memory);
-    /// the blocking `fs::write` runs on the blocking pool with owned data, so
+    /// the blocking write runs on the blocking pool with owned data, so
     /// the lock is not held across it.
     async fn save_metadata(&self) -> PersistenceResult<()> {
         let metadata_path = self.storage_dir.join("metadata.json");
@@ -392,11 +401,7 @@ impl BlockchainStorage {
                 .map_err(|e| PersistenceError::Serialization(e.to_string()))?
         };
 
-        blocking_io(move || {
-            std::fs::write(metadata_path, json)?;
-            Ok(())
-        })
-        .await
+        blocking_io(move || replace(&metadata_path, json.as_bytes())).await
     }
 
     /// Load metadata from disk
@@ -408,7 +413,7 @@ impl BlockchainStorage {
     /// Save block index to disk
     ///
     /// FIX 1: snapshot + serialize under the read locks, then release them and
-    /// do the blocking `fs::write` on the blocking pool.
+    /// do the blocking write on the blocking pool.
     async fn save_index(&self) -> PersistenceResult<()> {
         let index_path = self.storage_dir.join("index.db");
         let serialized = {
@@ -419,11 +424,7 @@ impl BlockchainStorage {
                 .map_err(|e| PersistenceError::Serialization(e.to_string()))?
         };
 
-        blocking_io(move || {
-            std::fs::write(index_path, serialized)?;
-            Ok(())
-        })
-        .await
+        blocking_io(move || replace(&index_path, &serialized)).await
     }
 
     /// Load block index from disk

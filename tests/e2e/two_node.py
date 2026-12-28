@@ -44,6 +44,11 @@ def startup(gate):
     up = [n.ready(max(0.5, 10 - (time.time() - T0))) for n in (a, b)]
     if check("both nodes answer within 10 s of starting together", all(up), dict(zip("ab", up))):
         check("both nodes see each other", wait(lambda: a.peers() >= 1 and b.peers() >= 1, 8))
+    folders = [str(a.home / folder) for folder in ("data", "data/identity", ".stoq/certs/stoq-node-9292")]
+    modes = a.host.run(["stat", "-c", "%a", *folders], {"PATH": os.environ["PATH"]}, 10).stdout.split()
+    check("no other user can open the folders with a's keys", modes == ["700"] * 3, modes)
+    secrets = [(n.home / "data" / "identity" / "recovery_secret").read_text().strip() for n in (a, b)]
+    check("each node has a recovery secret of its own", len(set(secrets)) == 2 and all(len(s) == 64 for s in secrets))
 
 
 def transport(gate):
@@ -217,6 +222,21 @@ def restart(gate):
         check("a keeps its invites", invited())
         check("a keeps its names", ADDR["a"] in json.dumps(a.rpc("dns.resolve", {"name": "gate-a"})))
         check("b reconnects to a", wait(lambda: a.peers() >= 1, 15), f"peers a={a.peers()}")
+    other_formats(a)
+
+
+def other_formats(node):
+    """A node does not touch data that another version wrote."""
+    height, stopped = node.height(), node.stop()
+    metadata = next(iter((node.home / "data").rglob("metadata.json")))
+    written = metadata.read_text()
+    check("the data folder says which format it has", stopped and '"format": 1,' in written, written)
+    for other, says in (('"format": 2,', "data format 2"), ("", "alpha version")):
+        metadata.write_text(written.replace('"format": 1,', other))
+        refused = not node.start(5) and says in node.log.read_text(errors="replace")
+        check(f"data of {says} is refused", refused, node.log.read_text(errors="replace")[-250:])
+    metadata.write_text(written)
+    check("and nothing was lost by it", node.start() and node.height() >= height)
 
 
 def offline(gate):

@@ -2,7 +2,7 @@
 // Licensed under the Business Source License 1.1.
 // See the LICENSE file in the repository root for full license text.
 
-//! Phase J.1 — Release feed + IPC update + block-format V2 reservation tests.
+//! Phase J.1 — Release feed + IPC update + block format tests.
 //!
 //! Eleven scenarios exercising:
 //!   1.  Release feed entry JSON round-trip stability
@@ -10,7 +10,7 @@
 //!   3.  Subscriber `latest_for_channel` selection by semver
 //!   4.  Alpha-default inert when no foundation pubkey is configured
 //!   5–6. `system.check_update` IPC behavior in both states
-//!   7.  Block format V2 magic recognized via `deserialize_block_verified`
+//!   7.  A block of a later format is refused by `deserialize_block_verified`
 //!   8.  Block format V1 still works (backward compat)
 //!   9.  Legacy raw-bincode still works (backward compat)
 //!  10. Protocol-version major-mismatch rejected by IPC server
@@ -266,25 +266,20 @@ mod system_ipc {
     }
 }
 
-// ── 7–9. Block format V1 / V2 / legacy backward-compat ────────────────
-//
-// Phase J.1 reservation: V2 magic recognized but identical schema to V1.
+// ── 7–9. Block format: V1, later ones, and raw bincode ────────────────
 
 #[test]
-fn test_block_format_v2_magic_recognized() {
+fn test_block_of_a_later_format_is_refused_as_such() {
     use blockmatrix::blockchain::block::Block;
     use blockmatrix::matrix::coordinate::MatrixCoordinate;
-    use blockmatrix::persistence::blockchain_storage::{test_deserialize, test_serialize_v2};
+    use blockmatrix::persistence::blockchain_storage::{test_deserialize, test_serialize_v1};
 
     let coord = MatrixCoordinate::new(0, 0, 0).expect("test: coord");
     let block = Block::genesis(coord);
-    let bytes = test_serialize_v2(&block).expect("test: serialize V2");
-    // V2 magic prefix
-    assert_eq!(&bytes[..4], &[b'H', b'M', b'B', 0x02]);
-
-    let back = test_deserialize(&bytes).expect("test: deserialize V2");
-    assert_eq!(back.index, block.index);
-    assert_eq!(back.hash, block.hash);
+    let mut bytes = test_serialize_v1(&block).expect("test: serialize V1");
+    bytes[3] = 2;
+    let refusal = test_deserialize(&bytes).expect_err("test: a later format");
+    assert!(refusal.to_string().contains("format 2"), "{refusal}");
 }
 
 #[test]

@@ -58,6 +58,10 @@ pub enum PersistenceError {
     #[error("Checksum validation failed: expected {expected}, got {actual}")]
     ChecksumMismatch { expected: String, actual: String },
 
+    /// Written in a format that this version does not read
+    #[error("{0}")]
+    Format(String),
+
     /// Version mismatch
     #[error("Version mismatch: expected {expected}, got {actual}")]
     VersionMismatch { expected: u32, actual: u32 },

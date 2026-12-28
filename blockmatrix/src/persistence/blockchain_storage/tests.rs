@@ -18,7 +18,7 @@ use super::format::{
     canonical_hash_bytes, deserialize_block_verified, serialize_block_v1, BLOCK_HEADER_SIZE,
     BLOCK_MAGIC_V1,
 };
-use super::metadata::BlockQuery;
+use super::metadata::{BlockQuery, DATA_FORMAT};
 use super::storage::BlockchainStorage;
 use super::wal::{WalEntry, WalOperation, WalWriter};
 
@@ -610,4 +610,34 @@ fn test_deserialize_legacy_round_trip() {
 
     assert_eq!(deserialized.hash, block.hash);
     assert_eq!(deserialized.index, block.index);
+}
+
+#[tokio::test]
+async fn data_of_another_format_is_refused_and_left_alone() {
+    let folder = TempDir::new().expect("test: folder");
+    let open = || BlockchainStorage::new(folder.path().to_path_buf(), "node".to_string());
+    let storage = open().await.expect("test: new folder");
+    let cell = MatrixCoordinate::new(0, 0, 0).expect("test: cell");
+    let block = Block::genesis(cell);
+    storage.write_block(&block).await.expect("test: write");
+    let path = folder.path().join("node/blockchain/metadata.json");
+    let written = std::fs::read_to_string(&path).expect("test: metadata");
+    let format = |to: &str| written.replace(&format!("\"format\": {DATA_FORMAT},"), to);
+    for (other, says) in [("\"format\": 2,", "data format 2"), ("", "alpha version")] {
+        std::fs::write(&path, format(other)).expect("test: change the format");
+        let refusal = open().await.err().expect("test: refused").to_string();
+        assert!(refusal.contains(says), "{refusal}");
+        let now = std::fs::read_to_string(&path).expect("test: metadata");
+        assert_eq!(now, format(other));
+    }
+    std::fs::write(&path, &written).expect("test: put it back");
+    assert_eq!(
+        open()
+            .await
+            .expect("test: opens")
+            .get_stats()
+            .await
+            .total_blocks,
+        1
+    );
 }
