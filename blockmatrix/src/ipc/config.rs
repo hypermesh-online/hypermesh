@@ -9,6 +9,7 @@
 //! the defaults instead would start another node than the one asked for.
 
 use crate::network::lending::LendConfig;
+use hypermesh_lib::Period;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -23,6 +24,9 @@ fn default_privacy() -> String {
 }
 fn default_log_level() -> String {
     "info".to_string()
+}
+fn default_gone_after() -> Period {
+    Period::hours(24)
 }
 fn default_mode() -> String {
     "auto".to_string()
@@ -130,6 +134,10 @@ pub struct NetworkConfig {
     pub privacy: String,
     #[serde(default)]
     pub reflector: bool,
+    /// After so long without an answer a peer counts as gone, and what it kept of this node's
+    /// assets is given to others. Only time in which other peers answer is counted.
+    #[serde(default = "default_gone_after")]
+    pub gone_after: Period,
 }
 
 /// Logging settings.
@@ -170,6 +178,7 @@ impl Default for NetworkConfig {
             bootstrap_nodes: Vec::new(),
             privacy: default_privacy(),
             reflector: false,
+            gone_after: default_gone_after(),
         }
     }
 }

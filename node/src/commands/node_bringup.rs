@@ -15,6 +15,7 @@ use blockmatrix::blockchain::present::Presents;
 use blockmatrix::bootstrap::{NodeBootstrap, PrivacyMode};
 use blockmatrix::matrix::coordinate::MatrixCoordinate;
 use blockmatrix::network::asset_presenter::AssetPresenter;
+use blockmatrix::network::keeping::ShardKeeper;
 use blockmatrix::network::received_files::ReceivedChainFiles;
 use blockmatrix::network::shard_store::ShardStore;
 use blockmatrix::network::shard_transport::StoqShardTransport;
@@ -216,6 +217,7 @@ async fn start_services(
     activate_peer_links(input.cli, network, ctx).await?;
     spawn_base_loops(input.cli, network, blocks, shards, core, ctx).await;
     spawn_asset_presenter(input, network, ctx);
+    spawn_shard_keeper(input, network, shards, ctx)?;
     if let Some(ref fed) = input.federation_manager {
         spawn_ca_discovery_loop(network.clone(), fed.clone());
     }
@@ -380,6 +382,26 @@ fn spawn_asset_presenter(
     };
     let presenter = AssetPresenter::new(ctx.blockchain.clone(), network.clone(), presents);
     tokio::spawn(presenter.run());
+}
+
+/// See to it that peers keep the shards of this node's assets.
+fn spawn_shard_keeper(
+    input: &NetworkStartInput<'_>,
+    network: &std::sync::Arc<NetworkManager>,
+    shards: &ShardServices,
+    ctx: &std::sync::Arc<blockmatrix::network::PeerContext>,
+) -> Result<()> {
+    let gone_after = crate::config::load_config(input.cli)?.network.gone_after;
+    let keeper = ShardKeeper::new(
+        network.clone(),
+        shards.transport.clone(),
+        shards.store.clone(),
+        ctx.blockchain.clone(),
+        input.data_dir,
+        gone_after.into(),
+    );
+    tokio::spawn(keeper.run());
+    Ok(())
 }
 
 async fn spawn_replication(

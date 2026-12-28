@@ -25,6 +25,7 @@
 
 use anyhow::{anyhow, bail, Result};
 use hypermesh_lib::protocol::ErasureCodingParams;
+use hypermesh_lib::ContentHash;
 use serde::{Deserialize, Serialize};
 
 use crate::assets::core::NetworkScope;
@@ -113,6 +114,16 @@ impl ShardMap {
             shard_count: total,
             original_size: 0,
         })
+    }
+
+    /// The hashes of its shards, as they are asked for.
+    pub fn shard_ids(&self) -> Result<Vec<ContentHash>> {
+        let id = |hash: &String| {
+            let mut id = [0u8; 32];
+            hex::decode_to_slice(hash, &mut id).map_err(|e| anyhow!("shard hash {hash:?}: {e}"))?;
+            Ok(ContentHash(id))
+        };
+        self.shard_hashes.iter().map(id).collect()
     }
 
     /// Whether this asset's shards are cleartext (no decryption key).

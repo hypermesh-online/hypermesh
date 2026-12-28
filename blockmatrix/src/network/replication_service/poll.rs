@@ -24,6 +24,7 @@ pub(super) async fn spawn(svc: &ReplicationService) -> anyhow::Result<()> {
     let rp_index = svc.shard_location_index.clone();
     let rp_transport = svc.shard_transport.clone();
     let rp_store = svc.shard_store.clone();
+    let rp_held = svc.shard_store.clone();
     let rp_network = svc.network.clone();
     let rp_sync_manager = svc.sync_manager.clone();
     let rp_local_node_id = svc.node_id.clone();
@@ -110,6 +111,10 @@ pub(super) async fn spawn(svc: &ReplicationService) -> anyhow::Result<()> {
                 // urgent shard (urgency > 0.5) from the shared location index.
                 let mut bundles: Vec<ngauge::ShardCandidates> = Vec::new();
                 for signal in signals.iter().filter(|s| s.urgency > 0.5) {
+                    // Another copy here would add none to the network.
+                    if rp_held.has(&signal.shard_id).await {
+                        continue;
+                    }
                     let providers = rp_index
                         .get_providers_in_network(*network, &signal.shard_id)
                         .await;

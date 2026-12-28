@@ -185,7 +185,7 @@ impl NetworkNode {
 }
 
 /// Frame `[tag] ++ payload` on a new stream, as `run_peer_message_loop` reads it.
-async fn send_tagged(
+pub(super) async fn send_tagged(
     connection: &stoq::Connection,
     tag: u8,
     payload: &[u8],
@@ -209,6 +209,22 @@ impl NetworkManager {
     /// Get all connected nodes
     pub async fn get_connected_nodes(&self) -> Vec<NetworkNode> {
         self.nodes.read().await.values().cloned().collect()
+    }
+
+    /// The peers with a live connection on this node's own network.
+    pub async fn linked_peers(&self) -> Vec<(NetworkNode, Arc<stoq::Connection>)> {
+        let mut linked = Vec::new();
+        for node in self.get_connected_nodes().await {
+            let connection = node.connection.clone().filter(|c| c.is_active());
+            let Some(connection) = connection else {
+                continue;
+            };
+            let peers = &self.authenticated_peers;
+            if super::peer_auth::is_same_network(peers, &node.node_id, &self.network_id).await {
+                linked.push((node, connection));
+            }
+        }
+        linked
     }
 
     /// Send `[tag] ++ payload` to a connected peer and wait for its

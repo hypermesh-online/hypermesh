@@ -102,6 +102,10 @@ async fn dispatch_to_handler(
             use crate::network::certificates::handle_certificate_question;
             handle_certificate_question(data, stream, peer_node_id, ctx).await;
         }
+        Handler::ShardQuestion => {
+            use crate::network::keeping::handle_shard_question;
+            handle_shard_question(data, stream, peer_node_id, &ctx.shard_store).await;
+        }
         Handler::DirectMessage => {
             handle_direct_message(data, stream, peer_node_id, ctx).await;
         }

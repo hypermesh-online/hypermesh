@@ -40,3 +40,15 @@ fn a_key_wrapped_for_someone_else_does_not_open() {
         "opening must not create a second identity"
     );
 }
+
+#[test]
+fn only_the_node_itself_can_tell_what_a_private_asset_is_by_its_id() {
+    let dirs = [0; 2].map(|_| tempfile::tempdir().expect("test: tempdir"));
+    let [ours, theirs] = [0, 1].map(|i: usize| KeyCustody::new(dirs[i].path(), "node"));
+    let id = |keys: &KeyCustody, private| keys.asset_id(b"content", private).expect("test: id");
+    assert_eq!(id(&ours, false), *blake3::hash(b"content").as_bytes());
+    assert_eq!(id(&ours, false), id(&theirs, false));
+    assert_eq!(id(&ours, true), id(&ours, true));
+    assert_ne!(id(&ours, true), id(&theirs, true));
+    assert_ne!(id(&ours, true), id(&ours, false));
+}

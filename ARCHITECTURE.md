@@ -6,7 +6,7 @@ HyperMesh is a sovereign distributed computing platform. Each node runs as a sys
 
 The workspace holds 14 Rust crates, layered bottom-up across 9 layers. A React dashboard (`ui/`), a Tauri desktop shell (`desktop/`) and a React Native mobile shell (`mobile/`) sit outside the workspace.
 
-**14 workspace members** | **949 Rust source files** | **291,828 lines** | **4,344 test functions** (counted in the tree, not a pass result) | **222 of 818 tracked features working** (the `crate-status.toml` files, 2026-12-27)
+**14 workspace members** | **962 Rust source files** | **293,171 lines** | **4,353 test functions** (counted in the tree, not a pass result) | **227 of 821 tracked features working** (the `crate-status.toml` files, 2026-12-28)
 
 ## Design Philosophy
 
@@ -47,7 +47,7 @@ A minimal node runs layers 1-4. Caesar, ngauge, Catalog, and Gateway are optiona
 
 ## Layer 1 -- hypermesh-lib (Foundation)
 
-**Crate**: `lib/` | **7,916 lines** | **189 test functions** | **Status**: alpha, 17 of 41 tracked features working
+**Crate**: `lib/` | **8,020 lines** | **190 test functions** | **Status**: alpha, 17 of 41 tracked features working
 
 The single source of truth for canonical types shared across its 11 dependent crates:
 
@@ -115,7 +115,7 @@ Manages decentralized identity through a Certificate Authority. X.509 certificat
 
 ## Layer 4 -- BlockMatrix (Matrix)
 
-**Crate**: `blockmatrix/` | **134,245 lines** | **2,076 test functions** | **Status**: alpha, 102 of 222 tracked features working
+**Crate**: `blockmatrix/` | **135,460 lines** | **2,083 test functions** | **Status**: alpha, 107 of 225 tracked features working
 
 The largest crate. Assigns every node a position in a 3D coordinate space (the Block-MATRIX) and manages the entire asset lifecycle.
 
@@ -211,7 +211,7 @@ Built and unit-tested, but unreachable from a shipped caller:
 
 ## Layer 7 -- Catalog (Registry)
 
-**Crate**: `catalog/` | **33,681 lines** | **366 test functions** | **Status**: alpha, 5 of 36 tracked features working
+**Crate**: `catalog/` | **33,686 lines** | **367 test functions** | **Status**: alpha, 5 of 36 tracked features working
 
 The types that assets are of. Every node carries a Catalog on its own chain: it writes the system types before it registers its hardware, holds values to their type (JSON Schema), and shows the types its user publishes to connected peers (`node/src/types.rs`). Asset packages come on top of that and are not live. Catalog is a **registry and package manager**, not a marketplace and not an execution environment.
 

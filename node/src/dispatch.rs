@@ -338,7 +338,10 @@ async fn dispatch_dns(
             }
             DnsAction::Resolve { name, owner } => {
                 client
-                    .call_ok("dns.resolve", serde_json::json!({"name": name, "owner": owner}))
+                    .call_ok(
+                        "dns.resolve",
+                        serde_json::json!({"name": name, "owner": owner}),
+                    )
                     .await
             }
             DnsAction::List => client.call_ok("dns.list", serde_json::json!({})).await,

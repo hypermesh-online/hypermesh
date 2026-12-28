@@ -229,14 +229,6 @@ pub enum MessageAction {
     },
 }
 
-/// Read a duration such as `90s`, `30m`, `24h` or `7d` as seconds.
 fn seconds(text: &str) -> Result<u64, String> {
-    let units = [("s", 1), ("m", 60), ("h", 3_600), ("d", 86_400)];
-    units
-        .iter()
-        .find_map(|(unit, factor)| {
-            let count: u64 = text.strip_suffix(unit)?.parse().ok()?;
-            count.checked_mul(*factor).filter(|total| *total > 0)
-        })
-        .ok_or_else(|| "expected a number above 0 followed by s, m, h or d".to_string())
+    text.parse().map(hypermesh_lib::Period::as_secs)
 }

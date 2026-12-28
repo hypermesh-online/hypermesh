@@ -197,4 +197,9 @@ impl DaemonState {
     pub fn shard_files(&self) -> crate::sharing::shard_files::ShardFiles {
         crate::sharing::shard_files::ShardFiles::in_data_dir(&self.data_dir)
     }
+
+    /// Which nodes keep the shards of this node's assets.
+    pub fn shard_holders(&self) -> crate::sharing::shard_holders::ShardHolders {
+        crate::sharing::shard_holders::ShardHolders::in_data_dir(&self.data_dir)
+    }
 }

@@ -12,6 +12,12 @@ current state of each feature is in the `crate-status.toml` files and PLAN.md.
 
 ### Added
 
+- A node sees to it that peers keep the shards of its assets: it asks them, lets them prove it, and
+  gives what one has lost, or kept until it was gone (`network.gone_after`, 24 h), to another. What was
+  stored without a peer goes out when one connects. `asset info` shows who keeps each shard
+  (2026-12-28)
+- Lent space comes back: the owner says what a peer need not keep any more, and what nobody has asked
+  for in `lend.keep` (30 days) is given up (2026-12-28)
 - Certificates per asset: every node is the authority of its own assets. `trustchain issue`,
   `validate`, `revoke`, `log`; an append-only RFC 6962 log with signed heads, revocations in it;
   names of assets with `dns register --asset`, asked of connected peers; the gateway answers public
@@ -111,6 +117,13 @@ current state of each feature is in the `crate-status.toml` files and PLAN.md.
 - Licence: the whole repository is under the Business Source License 1.1 and becomes Apache License 2.0
   on February 16, 2030; it named the GPL before. The crates inherit the licence from the workspace;
   most had said "MIT OR Apache-2.0" (2026-12-27)
+2026-12-28:
+
+- The id of a private asset is no longer the hash of its content but one only its owner can compute.
+  Private assets stored before keep their old id
+- `fetch` asks all connected peers at once which shards they have and gets four at a time; it had
+  tried six peers in no particular order, one shard after the other
+
 2026-12-27. The first two mean that nodes built before and after do not connect:
 
 - STOQ handshake 2.0.0: the FALCON-1024 signatures cover the TLS session, so a relayed handshake is
@@ -222,6 +235,7 @@ Earlier:
 
 - Chain integrity violation on restart caused by a second genesis (April)
 - XDP section name and BTF emission for the aya loader (July)
+- The DNS type that every node publishes names the asset a name stands for (2026-12-28)
 - UTF-8 identity mismatch diagnostics (`e767abad`)
 - Syscall-exit tracepoint context in eBPF (`49d48cf7`)
 - Verified shards retained for active mirror claims (`3490c597`)
@@ -238,6 +252,9 @@ Earlier:
 
 ### Security
 
+- Peers saw the hash of a private asset's content and could confirm a guess at what it is (2026-12-28)
+- Callers without a handshake could name themselves as having any shard, and ask who has it; both now
+  take one (2026-12-28)
 - TrustChain's web server issued on a proof it made for the caller, answered lookups with invented or
   empty values, read bodies of any size and went on with half a body after an error; it now refuses
   what it cannot answer (2026-12-27)

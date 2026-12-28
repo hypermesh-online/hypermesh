@@ -35,8 +35,10 @@ pub async fn run_store(
         || "unnamed".to_string(),
         |name| name.to_string_lossy().into_owned(),
     );
+    let private = privacy_mode.scope == AccessScope::Bounded;
+    let keys = KeyCustody::new(data_dir, node_id);
     let asset = Asset {
-        id: blake3::hash(&data).to_hex().to_string(),
+        id: hex::encode(keys.asset_id(&data, private)?),
         metadata: PipelineInputMetadata {
             name,
             content_type: "application/octet-stream".to_string(),
@@ -50,8 +52,8 @@ pub async fn run_store(
         .process_asset_with_privacy(asset, privacy_mode)
         .await
         .context("pipeline processing failed")?;
-    let envelope = (privacy_mode.scope == AccessScope::Bounded)
-        .then(|| KeyCustody::new(data_dir, node_id).seal(&processed.decryption_key))
+    let envelope = private
+        .then(|| keys.seal(&processed.decryption_key))
         .transpose()?;
     let map = ShardFiles::in_data_dir(data_dir).save(&processed, envelope)?;
     // What the daemon answers, less what it takes a network to know.

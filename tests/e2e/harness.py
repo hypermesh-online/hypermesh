@@ -14,7 +14,8 @@ import time
 
 from hosts import Here
 
-ADDR = {"a": "fd00:be7a::1", "b": "fd00:be7a::2", "c": "fd00:be7a::3"}
+ADDR = {"a": "fd00:be7a::1", "b": "fd00:be7a::2", "c": "fd00:be7a::3", "d": "fd00:be7a::4"}
+ADDR |= {name: f"fd00:be7a::1:{i}" for i, name in enumerate(["z", *(f"n{i}" for i in range(9))])}
 PORT = 9292
 ALPN = "stoq/1.0"
 T0 = time.time()

@@ -255,7 +255,7 @@ hypermesh config set network.bootstrap_nodes '["[2600:1900:4001:cf7::]:9292"]'
 hypermesh config set network.stoq_port 9300
 ```
 
-The node reads these keys from the file: `node.coord_x/y/z`, `node.data_dir`, `network.stoq_port`, `network.bootstrap_nodes`, `network.reflector`, `lend.storage` and `lend.peers`. A CLI flag set to a non-default value overrides the file. The privacy mode is not read from the file: it is the `connect` argument.
+The node reads these keys from the file: `node.coord_x/y/z`, `node.data_dir`, `network.stoq_port`, `network.bootstrap_nodes`, `network.reflector`, `network.gone_after`, `lend.storage`, `lend.peers` and `lend.keep`. A CLI flag set to a non-default value overrides the file. The privacy mode is not read from the file: it is the `connect` argument.
 
 ### Storage you lend
 
@@ -271,9 +271,20 @@ hypermesh config set lend.peers '["<node id>"]'   # only these nodes; [] is ever
 - The last 5 % of the disk, or the last 10 GB of a large one, are never lent, whatever you set.
 - Your own assets, and those you fetch, do not count.
 - `hypermesh status` shows how much is lent (`lending`). A peer that is refused learns that you lend no more, not how full your disk is.
-- What peers have already stored stays, even if you lend less. Nothing gives lent space back yet.
+- What peers have already stored stays, even if you lend less, until its owner says it is no longer needed or has not asked for it for 30 days (`lend.keep`, such as `7d`). Owners ask about once an hour, so less than a few hours gives up what they still want.
 
 `hypermesh store` tells you the same from the other side: `distributed` says how many shards your peers keep, and which peers took none and why.
+
+### Who keeps your assets
+
+Your node has every shard of what you store, and gives each to a peer as well. It asks those peers about once an hour whether they still have them, and lets them prove it for a few. What a peer has lost goes to another. So does what it kept, once it has not answered for 24 hours in which others did, or when you disconnect from it:
+
+```bash
+hypermesh config set network.gone_after 3d   # wait longer before copying: a number and s, m, h or d
+hypermesh asset info <asset id>              # shards_kept_by: which node keeps each shard
+```
+
+What you store while no peer is connected goes out within a minute of one connecting.
 
 ### Matrix coordinates
 

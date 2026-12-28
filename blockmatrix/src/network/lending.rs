@@ -7,7 +7,9 @@
 use std::collections::HashSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
+use hypermesh_lib::Period;
 use serde::{Deserialize, Deserializer, Serialize};
 use tracing::{info, warn};
 
@@ -18,7 +20,7 @@ const KEPT_FREE_PERCENT: u64 = 5;
 const KEPT_FREE_AT_MOST: u64 = 10_000_000_000;
 
 /// `[lend]` in the node's configuration.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct LendConfig {
     /// A share of the disk that holds the node's data ("10%"), or a size ("50GB"). "0" lends nothing.
@@ -26,6 +28,18 @@ pub struct LendConfig {
     /// The ids of the nodes that may store here. None named: every peer of the network.
     #[serde(deserialize_with = "node_ids")]
     pub peers: Vec<String>,
+    /// How long a shard is kept for a peer that no longer asks for it to be kept.
+    pub keep: Period,
+}
+
+impl Default for LendConfig {
+    fn default() -> Self {
+        Self {
+            storage: Amount::default(),
+            peers: Vec::new(),
+            keep: Period::hours(30 * 24),
+        }
+    }
 }
 
 fn node_ids<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<String>, D::Error> {
@@ -137,6 +151,7 @@ pub enum Refusal {
 /// What a node lends, worked out for the disk its data is on.
 pub struct Lending {
     limit: u64,
+    pub(super) keep: Duration,
     /// `None`: to every peer of the network.
     peers: Option<HashSet<String>>,
     /// The folder the shards are in, and what tells how full its disk is.
@@ -148,6 +163,7 @@ impl Lending {
     pub fn up_to(limit: u64) -> Self {
         Self {
             limit,
+            keep: LendConfig::default().keep.into(),
             peers: None,
             disk: None,
         }
@@ -182,6 +198,7 @@ impl Lending {
         );
         Self {
             limit,
+            keep: config.keep.into(),
             peers: (named > 0).then(|| config.peers.iter().cloned().collect()),
             disk,
         }
@@ -270,6 +287,7 @@ mod tests {
         let config = LendConfig {
             storage: Amount::Bytes(100),
             peers: vec![friend.clone()],
+            ..LendConfig::default()
         };
         let lending = Lending::new(&config, Path::new("/nonexistent"));
         assert_eq!(lending.grants(&friend, 40, 60), Ok(()));

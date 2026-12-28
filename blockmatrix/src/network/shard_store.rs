@@ -9,13 +9,15 @@
 
 use super::lending::{Lending, Refusal};
 use super::shard_dedup::{DedupPolicy, ShardStoreResult};
-use super::shard_folder::{bytes_on_disk, ShardFolder};
+use super::shard_folder::{bytes_on_disk, now, Loans, ShardFolder};
 use hypermesh_lib::ContentHash;
 use parking_lot::RwLock;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tracing::{info, warn};
+
+mod loans;
 
 /// So many peers are written down for a shard, which fits the space counted for the list. More may
 /// store the same shard, but it is not kept on their account.
@@ -36,7 +38,7 @@ struct ShardEntry {
     /// Claims of the replication service, which expire.
     mirror_refs: u32,
     /// The peers it is kept for.
-    lent_to: BTreeSet<String>,
+    lent_to: Loans,
 }
 
 impl ShardEntry {
@@ -45,7 +47,7 @@ impl ShardEntry {
             bytes: Bytes::Memory(data),
             ref_count: 0,
             mirror_refs: 0,
-            lent_to: BTreeSet::new(),
+            lent_to: Loans::new(),
         }
     }
 
@@ -59,6 +61,10 @@ impl ShardEntry {
             0 => bytes_on_disk(length),
             _ => 0,
         }
+    }
+
+    fn has_room_for(&self, peer: &str) -> bool {
+        self.lent_to.len() < PEERS_PER_SHARD || self.lent_to.contains_key(peer)
     }
 
     fn holders(&self) -> u32 {
@@ -271,6 +277,10 @@ impl ShardStore {
         peer: &str,
     ) -> Result<(), Refusal> {
         let mut shelf = self.shelf.write();
+        // What is here may be spoilt; what the peer sent was checked.
+        let known = shelf.entries.get(&shard_id);
+        let spoilt =
+            known.is_some_and(|known| self.read(&shard_id, known).as_deref() != Some(data));
         let more = match shelf.entries.contains_key(&shard_id) {
             true => 0,
             false => bytes_on_disk(data.len() as u64),
@@ -280,7 +290,10 @@ impl ShardStore {
             .inspect_err(|refusal| self.say_once(*refusal))?;
         self.said_full.store(false, Ordering::Relaxed);
         let lend = |entry: &mut ShardEntry| {
-            entry.lent_to.len() < PEERS_PER_SHARD && entry.lent_to.insert(peer.to_string())
+            if spoilt {
+                entry.bytes = Bytes::Memory(data.to_vec());
+            }
+            entry.has_room_for(peer) && entry.lent_to.insert(peer.to_string(), now()).is_none()
         };
         let written = self.change(&mut shelf, &shard_id, Some(data.to_vec()), lend);
         let Some((added, Err(e))) = written else {

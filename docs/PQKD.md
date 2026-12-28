@@ -125,8 +125,9 @@ These are our own tests on one machine. Nobody outside the project has reviewed 
 - **Take back what was read.** Expiry and revocation are enforced by the recipient's own software. A
   modified node can keep a key, or the opened file. Shutting out a node that already had the key
   means storing the asset again under a new key and sharing that.
-- **Protect an asset from its own id.** An asset id is the BLAKE3 hash of the original bytes, also
-  for encrypted assets. Someone who guesses the exact file can confirm the guess.
+- **Hide how large a private asset is.** Its id tells peers nothing: it is a hash keyed with a secret
+  of the node that stored it, so a guess at the content cannot be confirmed. The size of its shards
+  does show about how large it is.
 - **Give messages the same protection.** Direct messages are still encrypted to the recipient's
   long-term Kyber-1024 key. Someone who records one and later steals that key can read it.
 - **Use one KEM throughout.** The exchanges above use standardised ML-KEM (FIPS 203). Assets at rest,

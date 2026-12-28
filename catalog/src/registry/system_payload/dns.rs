@@ -16,11 +16,15 @@ pub(super) fn schema() -> Value {
         ("ttl", schema::unsigned(u32::MAX as u64, "seconds")),
         ("owner", text),
         (
+            "asset",
+            json!({"type": ["string", "null"], "description": "The asset the name stands for."}),
+        ),
+        (
             "grant_signature",
             json!({"anyOf": [schema::bytes(), {"type": "null"}]}),
         ),
     ];
-    schema::object(SystemAssetKind::Dns, fields, &["grant_signature"])
+    schema::object(SystemAssetKind::Dns, fields, &["asset", "grant_signature"])
 }
 
 fn record_data() -> Value {
@@ -61,6 +65,7 @@ pub(super) fn equal(a: &DnsBlockEntry, b: &DnsBlockEntry) -> bool {
         && data_equal(&a.record_data, &b.record_data)
         && a.ttl == b.ttl
         && a.owner == b.owner
+        && a.asset == b.asset
         && a.grant_signature == b.grant_signature
 }
 

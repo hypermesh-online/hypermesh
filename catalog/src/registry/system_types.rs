@@ -15,7 +15,7 @@ use super::system_payload;
 use super::version_write::per_version_registration;
 
 /// Goes up when the schema of a system type changes.
-const SYSTEM_TYPES_VERSION: &str = "1.0.0";
+const SYSTEM_TYPES_VERSION: &str = "1.1.0";
 
 impl CatalogRegistry {
     /// Write the system types this node's chain does not hold yet, or holds

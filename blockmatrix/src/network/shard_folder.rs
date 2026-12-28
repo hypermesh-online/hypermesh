@@ -3,9 +3,9 @@
 // See the LICENSE file in the repository root for full license text.
 
 //! The folder a node keeps shards in: `<hash>` is a shard, `<hash>.ref` how often the node itself
-//! holds it, and `<hash>.for` the peers it is kept for.
+//! holds it, and `<hash>.for` the peers it is kept for, with the time each last asked for that.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -24,12 +24,25 @@ pub(super) fn bytes_on_disk(length: u64) -> u64 {
         .saturating_mul(BLOCK)
 }
 
+/// The peers a shard is kept for, and when each last asked for that, in seconds since 1970.
+pub(super) type Loans = BTreeMap<String, u64>;
+
+pub(super) fn now() -> u64 {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    since.map_or(0, |time| time.as_secs())
+}
+
+fn loan(line: &str) -> (String, u64) {
+    let (peer, asked) = line.split_once(' ').unwrap_or((line, ""));
+    (peer.to_string(), asked.parse().unwrap_or_else(|_| now()))
+}
+
 /// A shard found in the folder.
 pub(super) struct Found {
     pub(super) id: ContentHash,
     pub(super) length: u64,
     pub(super) ref_count: u32,
-    pub(super) lent_to: BTreeSet<String>,
+    pub(super) lent_to: Loans,
 }
 
 pub(super) struct ShardFolder(PathBuf);
@@ -70,8 +83,8 @@ impl ShardFolder {
         hex::decode_to_slice(name, &mut id).ok()?;
         let length = std::fs::metadata(self.0.join(name)).ok()?.len();
         let lent_to = std::fs::read_to_string(self.0.join(format!("{name}.for")));
-        let lent_to: BTreeSet<String> = lent_to
-            .map(|peers| peers.lines().map(str::to_string).collect())
+        let lent_to: Loans = lent_to
+            .map(|peers| peers.lines().map(loan).collect())
             .unwrap_or_default();
         let counted = std::fs::read(self.0.join(format!("{name}.ref"))).ok();
         let counted = counted.and_then(|bytes| Some(u32::from_le_bytes(bytes.try_into().ok()?)));
@@ -87,6 +100,11 @@ impl ShardFolder {
 
     fn path(&self, id: &ContentHash) -> PathBuf {
         self.0.join(hex::encode(id.0))
+    }
+
+    pub(super) fn length(&self, id: &ContentHash) -> Option<u64> {
+        let file = std::fs::metadata(self.path(id)).ok()?;
+        Some(file.len())
     }
 
     pub(super) fn read(&self, id: &ContentHash) -> io::Result<Vec<u8>> {
@@ -108,15 +126,17 @@ impl ShardFolder {
         &self,
         id: &ContentHash,
         ref_count: u32,
-        lent_to: &BTreeSet<String>,
+        lent_to: &Loans,
     ) -> io::Result<()> {
         let path = self.path(id);
         let peers = path.with_extension("for");
         if lent_to.is_empty() {
             remove(&peers);
         } else {
-            let names: Vec<&str> = lent_to.iter().map(String::as_str).collect();
-            std::fs::write(peers, names.join("\n"))?;
+            let lines = lent_to
+                .iter()
+                .map(|(peer, asked)| format!("{peer} {asked}"));
+            std::fs::write(peers, lines.collect::<Vec<_>>().join("\n"))?;
         }
         std::fs::write(path.with_extension("ref"), ref_count.to_le_bytes())
     }
@@ -150,10 +170,8 @@ mod tests {
             ContentHash([2; 32]),
             ContentHash([3; 32]),
         );
-        let peers = BTreeSet::from(["ab".repeat(32), "cd".repeat(32)]);
-        folder
-            .record(&own, 2, &BTreeSet::new())
-            .expect("test: record");
+        let peers = Loans::from([("ab".repeat(32), 7), ("cd".repeat(32), 8)]);
+        folder.record(&own, 2, &Loans::new()).expect("test: record");
         folder.write(&own, b"mine").expect("test: write");
         folder.record(&lent, 0, &peers).expect("test: record");
         folder.write(&lent, b"theirs").expect("test: write");
@@ -173,6 +191,7 @@ mod tests {
             .map(|f| (f.length, f.ref_count, f.lent_to.len()))
             .collect();
         assert_eq!(held, [(4, 2, 0), (6, 0, 2), (16, 1, 0)]);
+        assert_eq!(found[1].lent_to, peers, "with the time each last asked");
         assert_eq!(folder.read(&lent).expect("test: read"), b"theirs");
         for id in [own, lent, old] {
             folder.remove(&id);

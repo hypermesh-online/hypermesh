@@ -42,6 +42,20 @@ impl KeyCustody {
         )?)
     }
 
+    /// The id an asset of this node gets. That of a public asset is the hash of its content, which
+    /// everybody can check. That of a private one is a hash only this node can compute, because
+    /// peers see the id: whoever guesses the content must not be able to confirm the guess. Either
+    /// way the same content gets the same id again.
+    pub fn asset_id(&self, content: &[u8], private: bool) -> Result<[u8; 32]> {
+        if !private {
+            return Ok(*blake3::hash(content).as_bytes());
+        }
+        let identity = self.identity()?;
+        let secret = identity.kyber_secret_key_bytes();
+        let key = blake3::derive_key("HyperMesh 2026-12-28 ids of private assets", secret);
+        Ok(*blake3::keyed_hash(&key, content).as_bytes())
+    }
+
     /// Unwrap an asset key that was wrapped for this node.
     pub fn open(&self, envelope: &KeyEnvelope) -> Result<DecryptionKey> {
         let current = envelope.unwrap_with(self.identity()?.kyber_secret_key_bytes());

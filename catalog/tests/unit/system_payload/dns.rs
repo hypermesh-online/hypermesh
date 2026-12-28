@@ -10,6 +10,7 @@ fn registration() -> DnsBlockEntry {
         record_data: DnsRecordData::AAAA("fd48::1".parse().unwrap()),
         ttl: u32::MAX,
         owner: "fixture-owner".into(),
+        asset: None,
         grant_signature: None,
     }
 }
@@ -36,6 +37,16 @@ fn on_chain_entry_serializes_without_an_optional_grant() {
         json!(["domain_name", "record_type", "record_data", "ttl", "owner"])
     );
     assert_eq!(def.json_schema()["properties"]["ttl"]["maximum"], u32::MAX);
+}
+
+#[test]
+fn a_name_may_say_which_asset_it_stands_for() {
+    let mut value = serde_json::to_value(registration()).unwrap();
+    assert!(!value.as_object().unwrap().contains_key("asset"));
+    value["asset"] = json!("ab".repeat(32));
+    assert_serde(&value, true);
+    value["asset"] = json!(7);
+    assert_serde(&value, false);
 }
 
 #[test]
@@ -70,12 +81,12 @@ fn externally_tagged_variants_are_structural_not_authority() {
 
 #[test]
 fn positional_inputs_and_plain_byte_arrays_follow_serde() {
-    let mut value = json!(["example", "Matrix", {"Matrix": [-1, 2, 3]}, 42, "owner", null]);
+    let mut value = json!(["example", "Matrix", {"Matrix": [-1, 2, 3]}, 42, "owner", null, null]);
     assert_serde(&value, true);
-    value[5] = json!([0, 255]);
+    value[6] = json!([0, 255]);
     assert_serde(&value, true);
-    value[5] = json!("not a byte-array");
+    value[6] = json!("not a byte-array");
     assert_serde(&value, false);
-    value[5] = json!([256]);
+    value[6] = json!([256]);
     assert_serde(&value, false);
 }

@@ -209,6 +209,24 @@ through Python. Open: a name moved to another asset leaves earlier certificates 
 TLS client that does not ask the issuer accepts a revoked one; whether the beta still ships the two
 TrustChain servers, which issue nothing. The certificates are ECDSA, as TLS clients require.
 
+**Step D, finding and keeping shards (2026-12-28):** once stored, nobody looked after an asset: a peer
+that left took its shards with it, lent space was never given back, `fetch` tried six peers in no
+particular order, and the id of a private asset was the hash of its content. Now the owner writes down
+who keeps which shard, asks them, checks a proof over a few, and gives what is lost or was with a peer
+that is gone to another; there is no vote and no gossip, because the owner has every shard. Absence is
+counted only while other peers answer, so a computer that was off for a week does not take everybody for
+gone. New scenarios `departed`, `parted`, `crowd` and `secret`; each fails on the build before. From the unused code: the pause between moves and the count of copies
+(`distribution/rebalancing`), last seen and one limit instead of three states (`network/cluster`), one
+list of all who have a shard (`network/shard_locate.rs`). Those files are now superseded and still in the
+tree, until the owner decides. The replication loop finds its source now, but has nothing to do before
+peers report demand (step E). My choices: 24 h until a peer is gone (as planned), 30 days until a lent
+shard is given up. Open: holders without a link to the one who fetches; no evening out when a new peer
+comes; the size of a private asset still shows in its shards. Gate 52 of 52, debug build, one host;
+all 134 test programs of the workspace pass (4,144 tests). A node with data of the build before starts
+with this one, finds out who keeps its older assets within a minute and still opens them (tried by hand,
+both modes, not in the gate). Step C had left Catalog's tests not compiling, unnoticed because only the
+seven crates touched were run then: the published DNS type did not name the `asset` field. It does now.
+
 **Open, seen on the way:** `PosTokenValidator` (called by no program) keeps its answer by token id
 only, so a forged token with a known id would pass; to be fixed or removed before it is used.
 

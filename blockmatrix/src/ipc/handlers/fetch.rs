@@ -10,6 +10,7 @@ use std::sync::Arc;
 use anyhow::{anyhow, Context};
 use base64::Engine;
 
+use super::shard::ShardSources;
 use crate::ipc::handler::RequestHandler;
 use crate::ipc::protocol::{RpcError, INTERNAL_ERROR, INVALID_PARAMS};
 use crate::ipc::state::DaemonState;
@@ -86,13 +87,10 @@ pub(super) async fn fetch_asset(state: &DaemonState, asset_id: &str) -> anyhow::
     let key = desk
         .key_for(&map, |request| state.ask_owner(request))
         .await?;
-    retrieve(&files, &map, key.as_ref(), |hash| async move {
-        let shard = super::shard::obtain_shard(state, hash).await;
-        shard
-            .map(|s| s.data)
-            .map_err(|e| anyhow::anyhow!(e.message))
-    })
-    .await
+    let sources = ShardSources::of(state, map.shard_ids()?);
+    let sources = &sources;
+    let obtain = |shard| async move { Ok(sources.obtain(shard).await?.data) };
+    retrieve(&files, &map, key.as_ref(), obtain).await
 }
 
 /// The map of an asset known only from the chain a peer presented.

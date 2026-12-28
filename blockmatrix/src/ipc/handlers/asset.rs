@@ -59,7 +59,7 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                     let known = known_entries(&s).await;
                     let matches: Vec<_> = known
                         .iter()
-                        .map(describe)
+                        .map(|entry| describe_with_holders(&s, entry))
                         .filter(|found| {
                             ["asset_id", "content_hash"].iter().any(|name| {
                                 found[name].as_str().is_some_and(|h| h.contains(&asset_id))
@@ -136,6 +136,21 @@ fn describe((block_index, entry): &(Option<u64>, BlockAssetEntry)) -> serde_json
         "scope": if on_network { "network" } else { "device" },
         "payload": hardware_payload(entry),
     })
+}
+
+/// The same, and which node keeps each shard, if the asset is this node's own.
+fn describe_with_holders(
+    state: &DaemonState,
+    known: &(Option<u64>, BlockAssetEntry),
+) -> serde_json::Value {
+    let mut described = describe(known);
+    let record = state.shard_holders().load(&hex::encode(known.1.asset_hash));
+    if let Ok(Some(holders)) = record {
+        let shards = holders.shards.iter();
+        let shards = shards.map(|s| serde_json::json!({ "shard": s.hash, "holder": s.holder }));
+        described["shards_kept_by"] = shards.collect();
+    }
+    described
 }
 
 /// What was measured of this machine's CPU, memory, disks, network or GPU. The

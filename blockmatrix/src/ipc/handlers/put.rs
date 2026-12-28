@@ -29,6 +29,8 @@ use crate::matrix::coordinate::MatrixCoordinate;
 use crate::network::placement::place_shards;
 use crate::network::shard_distribution::distribute_to_peers;
 use crate::network::NetworkNode;
+use crate::sharing::shard_holders::Holders;
+use crate::sharing::shard_map::ShardMap;
 
 /// Who can read an asset, and who learns of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,13 +167,21 @@ struct Distributed {
 
 /// Store `asset` as this node.
 pub(super) async fn put(state: &DaemonState, asset: NewAsset) -> Result<Stored, RpcError> {
-    let hash = *blake3::hash(&asset.data).as_bytes();
     let controls = asset.controls;
-    if let Some(stored) = already_stored(state, &hash, controls).await? {
-        return Ok(stored);
+    let id = |private| {
+        state
+            .keys()
+            .asset_id(&asset.data, private)
+            .map_err(internal)
+    };
+    let hash = id(controls.is_private())?;
+    for id in [hash, id(!controls.is_private())?] {
+        if let Some(stored) = already_stored(state, &id, controls).await? {
+            return Ok(stored);
+        }
     }
     let category = asset.category.clone();
-    let processed = process(asset).await.map_err(internal)?;
+    let processed = process(asset, &hash).await.map_err(internal)?;
     let envelope = controls
         .is_private()
         .then(|| state.keys().seal(&processed.decryption_key))
@@ -210,7 +220,9 @@ pub(super) async fn put(state: &DaemonState, asset: NewAsset) -> Result<Stored, 
             for (hash, data) in shards {
                 state.shard_store.store(hash, data).await;
             }
-            distribute(state, &processed, controls, placements, peers).await
+            let given = distribute(state, &processed, controls, placements, peers).await;
+            note_holders(state, &map, controls, &given.0);
+            given
         }
     };
     Ok(Stored {
@@ -273,9 +285,9 @@ async fn already_stored(
     }))
 }
 
-async fn process(new: NewAsset) -> anyhow::Result<ProcessedAsset> {
+async fn process(new: NewAsset, id: &[u8; 32]) -> anyhow::Result<ProcessedAsset> {
     let asset = Asset {
-        id: blake3::hash(&new.data).to_hex().to_string(),
+        id: hex::encode(id),
         metadata: PipelineInputMetadata {
             name: new.name,
             content_type: new.content_type.to_string(),
@@ -342,6 +354,20 @@ fn private_scope(node_id: &str) -> Result<NetworkScope, RpcError> {
     hex::decode_to_slice(node_id, &mut id)
         .map_err(|e| internal(format!("this node's id is not a key hash: {e}")))?;
     Ok(NetworkScope::Private(NodeFingerprint(id)))
+}
+
+/// Write down who keeps which shard. From then on `network::keeping` sees to it that somebody does.
+fn note_holders(state: &DaemonState, map: &ShardMap, controls: Controls, placed: &[Placed]) {
+    let mut holders = Holders::nobody(controls.is_private(), &map.shard_hashes);
+    for placed in placed.iter().filter(|placed| placed.sent) {
+        holders.shards[placed.shard].given_to(&placed.node_id);
+    }
+    if let Err(e) = state.shard_holders().save(&map.asset_id, &holders) {
+        tracing::warn!(
+            "Who keeps the shards of {} is not saved: {e:#}",
+            map.asset_id
+        );
+    }
 }
 
 /// Send each shard to its peer, or to another.

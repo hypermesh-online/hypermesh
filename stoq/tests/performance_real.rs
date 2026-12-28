@@ -221,7 +221,10 @@ async fn test_adaptive_tier_detection() {
 
     println!("\n=== Testing Adaptive Network Tier Detection ===\n");
 
-    let config = TransportConfig::default();
+    let config = TransportConfig {
+        port: 0,
+        ..TransportConfig::default()
+    };
     let _transport = StoqTransport::new(config).await.unwrap();
 
     // Simulate different network conditions

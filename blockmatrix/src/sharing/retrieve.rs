@@ -5,12 +5,16 @@
 //! Turn a shard map back into the asset it describes (R6).
 
 use anyhow::{anyhow, bail, Context, Result};
+use futures::stream::{FuturesUnordered, StreamExt};
 use hypermesh_lib::ContentHash;
 use std::future::Future;
 
 use super::shard_files::ShardFiles;
 use super::shard_map::ShardMap;
 use crate::assets::pipeline::{AssetPipeline, DecryptionKey, Shard};
+
+/// Shards asked for at the same time.
+const AT_ONCE: usize = 4;
 
 /// A rebuilt asset and where its shards came from.
 #[derive(Debug)]
@@ -24,7 +28,7 @@ pub struct Retrieved {
 ///
 /// Shards on disk are used first; `fetch` is asked only for as many of the
 /// others as are still needed. Every shard is checked against its hash, and
-/// the result against the asset id.
+/// the result against the asset id, or opened with the asset's key.
 pub async fn retrieve<F, Fut>(
     files: &ShardFiles,
     map: &ShardMap,
@@ -54,16 +58,23 @@ where
 
     let local_shards = shards.len();
     let mut last_error = None;
-    for (hash, metadata) in missing {
-        if shards.len() >= needed {
-            break;
+    let mut missing = missing.into_iter();
+    let mut under_way = FuturesUnordered::new();
+    loop {
+        while under_way.len() < AT_ONCE.min(needed - shards.len()) {
+            let Some((hash, metadata)) = missing.next() else {
+                break;
+            };
+            let fetch = &fetch;
+            under_way.push(async move { (fetch_verified(fetch, hash).await, metadata) });
         }
-        match fetch_verified(&fetch, hash).await {
-            Ok(data) => shards.push(Shard {
+        match under_way.next().await {
+            Some((Ok(data), metadata)) => shards.push(Shard {
                 data,
                 metadata: metadata.clone(),
             }),
-            Err(e) => last_error = Some(e),
+            Some((Err(e), _)) => last_error = Some(e),
+            None => break,
         }
     }
     if shards.len() < needed {
@@ -78,7 +89,9 @@ where
     let data = AssetPipeline::default()?
         .reconstruct_from_layout(&shards, &map.shard_metadata, key)
         .context("reconstruct the asset")?;
-    if blake3::hash(&data).to_hex().as_str() != map.asset_id {
+    // The id of a private asset is no hash of its content, which would tell others what it is.
+    // Its key opens nothing but what its owner sealed with it.
+    if key.is_none() && blake3::hash(&data).to_hex().as_str() != map.asset_id {
         bail!("the rebuilt data does not match asset {}", map.asset_id);
     }
     Ok(Retrieved {

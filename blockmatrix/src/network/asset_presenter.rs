@@ -14,7 +14,6 @@ use tokio::time::timeout;
 use tracing::{debug, info};
 
 use super::message_handlers::present_asset_chain;
-use super::peer_auth::is_same_network;
 use super::receipt::Receipt;
 use super::{NetworkManager, NetworkNode};
 use crate::blockchain::present::{author, Presents};
@@ -66,7 +65,7 @@ impl AssetPresenter {
     }
 
     async fn round(&mut self) {
-        let linked = self.linked_peers().await;
+        let linked = self.network.linked_peers().await;
         let mut before = std::mem::take(&mut self.peers);
         let heads = self.blockchain.asset_heads(self.presents).await;
         let this = &*self;
@@ -91,22 +90,6 @@ impl AssetPresenter {
             .await
             .into_iter()
             .collect();
-    }
-
-    /// Peers with a live connection on this node's own network.
-    async fn linked_peers(&self) -> Vec<(NetworkNode, Arc<stoq::Connection>)> {
-        let mut linked = Vec::new();
-        for node in self.network.get_connected_nodes().await {
-            let connection = node.connection.clone().filter(|c| c.is_active());
-            let Some(connection) = connection else {
-                continue;
-            };
-            let peers = &self.network.authenticated_peers;
-            if is_same_network(peers, &node.node_id, &self.network.network_id).await {
-                linked.push((node, connection));
-            }
-        }
-        linked
     }
 
     async fn show(

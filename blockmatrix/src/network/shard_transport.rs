@@ -141,9 +141,13 @@ pub trait ShardTransport: Send + Sync {
     async fn is_reachable(&self, node: &NodeId) -> bool;
 }
 
-/// The shard-transport id of a peer, from its node id string.
+/// A node id as bytes. A text that is none, as tests use, stands for its hash.
 pub fn peer_shard_id(node_id: &str) -> NodeId {
-    NodeId::from_bytes(*blake3::hash(node_id.as_bytes()).as_bytes())
+    let mut id = [0u8; 32];
+    match hex::decode_to_slice(node_id, &mut id) {
+        Ok(()) => NodeId::from_bytes(id),
+        Err(_) => NodeId::from_bytes(*blake3::hash(node_id.as_bytes()).as_bytes()),
+    }
 }
 
 /// STOQ-backed shard transport.

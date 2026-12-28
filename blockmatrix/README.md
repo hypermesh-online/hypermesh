@@ -29,7 +29,7 @@ Node Boot
 - **Remote proxy/NAT** -- IPv6-like addressing for resource access across nodes, trust-based proxy selection; `RemoteProxyManager` is never constructed
 - **Privacy allocation** -- Anonymous/Private/Public presets with per-resource user controls (`PrivacyManager`, never constructed)
 - **Cross-scope routing** -- the `gateway.transfer` IPC bridges Device and Network through `ScopeBridge`; `ScopeAwareRouter` (gateway node registration and lookup) is constructed only by its tests
-- **Shard rebalancing** -- join/leave/failure triggers, octant diversity, cooldown throttling; `RebalanceManager` is constructed only by its tests
+- **Keeping shards** -- `network/keeping/`: the owner asks which peers keep its shards, checks a proof over a few, and gives those that are lost or were with a peer that is gone to another. The older `RebalanceManager` (`distribution/rebalancing/`) is constructed only by its tests
 - **Network sync** -- SyncManager, ReflectorPool, SyncDispatcher, BlockTransport trait
 - **eBPF security** -- XDP attachment and policy enforcement through `EBPFSecurityManager`, which delegates to `hypermesh-ebpf`
 - **Cross-platform** -- OsAbstraction for Linux/macOS/BSD/Windows with hardware detection

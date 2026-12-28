@@ -25,7 +25,7 @@ Each node is a cell in a 3D geospatial matrix (x,y,z). Shard placement uses meas
 - Peer controls: connect, disconnect, dropped peers kept out (`network/{peer_links,dropped_peers,peer_admission}.rs`)
 - Asset key exchange with one-time ML-KEM-1024 keys, expiry, renewal and revocation (`sharing/`, `../docs/PQKD.md`)
 - Cross-scope routing (Device <-> Network via gateway)
-- Shard rebalancing on node join/leave -- `RebalanceManager` is constructed only by its tests
+- Keeping shards with peers: the owner asks, checks a proof and moves what is lost or was with a peer that is gone (`network/keeping/`, `sharing/shard_holders.rs`); finding them: `network/shard_search.rs`. The older `RebalanceManager` is constructed only by its tests
 - CLI: the `hypermesh` binary (the `node` crate, `../node/src/`)
 - Cross-platform OS abstraction (Linux/Windows/macOS/BSD)
 - IPC daemon (JSON-RPC 2.0 over Unix sockets, handler dispatch, DaemonState)

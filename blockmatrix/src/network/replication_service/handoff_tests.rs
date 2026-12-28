@@ -82,12 +82,13 @@ async fn daemon_observer_mirrors_a_hosted_version_from_chain() {
 
     // (2) The EXACT daemon-wired path: read heads from &NodeBlockchain only,
     // seed the on-chain shard set. No manual seeding, no catalog.
-    let asset_hash = *blake3::hash(&data).as_bytes();
+    let asset_id = result["asset_id"].as_str().expect("test: asset id");
+    let asset_hash = hex::decode(asset_id).expect("test: asset id is hex");
     let seeded = observer
         .poll_once_from_chain(&state.blockchain, &seeder, &[network])
         .await;
     assert!(
-        seeded.iter().any(|a| *a == asset_hash),
+        seeded.iter().any(|a| a[..] == asset_hash),
         "the hosted version's asset head must be seeded from the chain",
     );
 

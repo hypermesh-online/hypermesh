@@ -31,6 +31,9 @@ pub fn message_requires_auth(tag: u8) -> bool {
             // Answered only for the node the handshake proved the peer to be.
             | TAG_KEY_REQUEST
             | TAG_CERTIFICATE
+            | TAG_SHARD_QUESTION
+            // Both are about who has which shard, which only peers may say or ask.
+            | TAG_SHARD_ANNOUNCE | TAG_SHARD_LOCATE
             // S3.4: an attestation is a third party's statement about an asset
             // we hold, cached in a BOUNDED pool and eventually sealed on-chain
             // by the owner. Same standing as an asset chain: each one is
@@ -77,6 +80,8 @@ pub(crate) enum Handler {
     KeyRequest,
     /// Question about certificates and names of our assets. `TAG_CERTIFICATE`.
     Certificate,
+    /// Question about shards, those we keep for the peer or others. `TAG_SHARD_QUESTION`.
+    ShardQuestion,
     /// Direct message. `TAG_DIRECT_MESSAGE`.
     DirectMessage,
     /// Cross-network transfer message. `TAG_TRANSFER`.
@@ -157,6 +162,7 @@ pub(crate) fn route_message(tag: u8, is_authenticated: bool) -> Route {
         TAG_SHARE_INVITE => Route::Handler(Handler::ShareInvite),
         TAG_KEY_REQUEST => Route::Handler(Handler::KeyRequest),
         TAG_CERTIFICATE => Route::Handler(Handler::Certificate),
+        TAG_SHARD_QUESTION => Route::Handler(Handler::ShardQuestion),
         TAG_DIRECT_MESSAGE => Route::Handler(Handler::DirectMessage),
         TAG_TRANSFER => Route::Handler(Handler::Transfer),
         TAG_CA_KEY_SHARE => Route::Handler(Handler::CaKeyShare),
