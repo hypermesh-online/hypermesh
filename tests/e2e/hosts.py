@@ -35,10 +35,11 @@ class Here:
 
 
 class Over:
-    """A machine reached with `ssh <target>`. Its folder <remote> is emptied first and used for everything."""
+    """A machine reached with `ssh <target>`. Its folder <remote> is emptied first and used for everything.
+    <enter> is a command there that runs the nodes' programs, in a network namespace for example."""
 
-    def __init__(self, target, programs, remote, local, options=()):
-        self.local, self.target = pathlib.Path(local), target
+    def __init__(self, target, programs, remote, local, options=(), enter=""):
+        self.local, self.target, self.enter = pathlib.Path(local), target, enter
         self.local.mkdir(parents=True, exist_ok=True)
         self.ssh = ["ssh", *options, "-o", "BatchMode=yes", "-o", f"ControlPath={self.local}/%C", "-o", "ControlMaster=auto",
                     "-o", "ControlPersist=120", "-o", "ServerAliveInterval=15", target]
@@ -61,7 +62,7 @@ class Over:
         return shlex.join(["env", "-i", *(f"{k}={v}" for k, v in env.items()), *map(str, argv)])
 
     def run(self, argv, env, timeout):
-        return subprocess.run([*self.ssh, self.line(argv, env)], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+        return subprocess.run([*self.ssh, f"{self.enter} {self.line(argv, env)}"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
 
     def popen(self, argv, env, log):
         self.count += 1
@@ -130,7 +131,7 @@ class FarProcess:
     def __init__(self, host, pidfile, line, log):
         self.host, self.pidfile = host, pidfile
         script = f"rm -f {pidfile}; (echo $BASHPID > {pidfile}; exec {line})"
-        self.near = subprocess.Popen([*host.ssh, f"bash -c {shlex.quote(script)}"], stdin=subprocess.DEVNULL,
+        self.near = subprocess.Popen([*host.ssh, f"{host.enter} bash -c {shlex.quote(script)}"], stdin=subprocess.DEVNULL,
                                      stdout=open(log, "ab"), stderr=subprocess.STDOUT)
         self.poll, self.wait = self.near.poll, self.near.wait
 

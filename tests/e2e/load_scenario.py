@@ -5,7 +5,7 @@ import json
 import subprocess
 import time
 
-from gateway_scenario import ADDRESS, Gateway
+from gateway_scenario import address, Gateway
 from harness import ADDR, PORT, check, wait
 from lend_scenario import set_lend, spread, store
 
@@ -43,7 +43,7 @@ def lies(gate, a, victim):
 def watched(way_in):
     """The events of the first seconds, and the code."""
     run = subprocess.run(["curl", "-sS", "-N", "--http3-only", "--cacert", str(way_in.cert), "-m", "3", "-w", "%{http_code}",
-                          f"https://{ADDRESS}/api/v1/ngauge/stream"], capture_output=True, text=True)
+                          f"https://{address()}/api/v1/ngauge/stream"], capture_output=True, text=True)
     events = [json.loads(line[6:]) for line in run.stdout.splitlines() if line.startswith("data: ")]
     return run.stdout[-3:], events
 

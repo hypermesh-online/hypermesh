@@ -3,12 +3,17 @@
 # Licensed under the Business Source License 1.1.
 """The gate's scenarios with every node on a machine of its own.
 
-usage: two_host.py <hypermesh-binary> <workdir> [--mode private|public] [--only a,b] [--filter-file F] [host ...]
+usage: two_host.py <hypermesh-binary> <workdir> [--mode private|public] [--only a,b] [--filter-file F]
+                   [--identity F] [--enter COMMAND] [host ...]
 
 Without hosts, three throwaway VMs are booted here (vms.py). A host is <ssh target>=<its IPv6 address>,
 given for nodes a, b and c in that order; two are enough for the scenarios that need no third node. The
-folder /var/tmp/hypermesh-gate on each is emptied. The gateway program is taken from beside the binary.
-UDP port 9292 and, for `gateway`, 8443 must be open between the hosts.
+target `here` is this machine. The folder /var/tmp/hypermesh-gate on each other one is emptied. The gateway program is taken from beside the binary.
+UDP port 9292 and, for `gateway`, 8443 must be open between the hosts; a node that only dials (b, c) may
+sit behind a router that lets nothing in.
+
+--identity is the SSH key. --enter is a command on the hosts that runs the programs, for example
+"sudo -n nsenter --net=/run/netns/gate setpriv --reuid=me --regid=me --init-groups" where a node already runs.
 
 --filter-file puts hypermesh_xdp.o where a node looks for it and adds the scenario `packet_filter`, which
 needs root on the hosts: the filter stays off unless asked for, and shuts other nodes out when it is on.
@@ -58,7 +63,7 @@ def run(name, args, hosts, mode):
         harness.check(f"{name} runs to its end", False, repr(error))
     finally:
         gate.finish()
-        for host in hosts.values():
+        for host in filter(None, hosts.values()):
             host.close()
     passed, total = sum(harness.results), len(harness.results)
     print(f"{passed}/{total} checks passed: {mode} {name}, {time.time() - harness.T0:.0f}s", flush=True)
@@ -72,6 +77,8 @@ def main():
     parser.add_argument("--mode", choices=("private", "public"))
     parser.add_argument("--only", type=lambda text: text.split(","))
     parser.add_argument("--filter-file", type=pathlib.Path)
+    parser.add_argument("--identity", type=pathlib.Path)
+    parser.add_argument("--enter", default="")
     parser.add_argument("host", nargs="*")
     args = parser.parse_args()
     if not str(args.work.resolve()).startswith("/usr/lib/persist/"):
@@ -81,7 +88,8 @@ def main():
     vms = None
     try:
         if args.host:
-            targets = [(*host.rsplit("=", 1), ()) for host in args.host]
+            options = ("-i", str(args.identity)) if args.identity else ()
+            targets = [(*host.rsplit("=", 1), options) for host in args.host]
         else:
             vms = Vms(3, args.work / "vms")
             if not vms.ready():
@@ -90,7 +98,10 @@ def main():
         hosts = {}
         for name, (target, address, options) in zip("abc", targets):
             harness.ADDR[name] = address
-            hosts[name] = Over(target, args.binary.resolve().parent, FOLDER, args.work / f"host-{name}", options)
+            if target == "here":
+                hosts[name] = None
+                continue
+            hosts[name] = Over(target, args.binary.resolve().parent, FOLDER, args.work / f"host-{name}", options, args.enter)
             if args.filter_file:
                 # The node looks for it below the folder it is started in, which over SSH is the home folder.
                 hosts[name].sh("mkdir -p target/bpf && cat > target/bpf/hypermesh_xdp.o", input=args.filter_file.read_bytes())

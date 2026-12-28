@@ -8,7 +8,7 @@ import re
 import subprocess
 import time
 
-from gateway_scenario import ADDRESS, Gateway, joins_through
+from gateway_scenario import address, Gateway, joins_through
 from harness import ADDR, check, wait
 
 SHIPPED = pathlib.Path(__file__).parents[2] / "gateway" / "config" / "gateway.toml"
@@ -18,7 +18,7 @@ LOOKUP = "/api/v1/trustchain/dns/resolve"
 
 def shipped_settings(way_in, node, **limits):
     """The gateway runs on the file that is installed with it, with this test's places in it."""
-    ours = {"listen_addr": ADDRESS, "node_socket": str(node.home / "ctl.sock"), "cert_path": way_in.env["CERT_PATH"],
+    ours = {"listen_addr": address(), "node_socket": str(node.home / "ctl.sock"), "cert_path": way_in.env["CERT_PATH"],
             "key_path": way_in.env["KEY_PATH"], "stoq_public_endpoint": way_in.env["STOQ_PUBLIC_ENDPOINT"], **limits}
     text = SHIPPED.read_text()
     for key, value in ours.items():
@@ -39,7 +39,7 @@ class Callers:
 
     def curl(self, source, path, *options, wait_for=True):
         run = subprocess.Popen(["curl", "-sS", "--http3-only", "--interface", source, "--cacert", str(self.way_in.cert),
-                                "-m", "20", *options, f"https://{ADDRESS}{path}"], stdout=subprocess.PIPE,
+                                "-m", "20", *options, f"https://{address()}{path}"], stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True)
         return run.communicate()[0] if wait_for else run
 
@@ -56,7 +56,7 @@ class Callers:
                          "-w", "%{http_code}\\n", wait_for=False)
 
     def crowd(self, source, count, how):
-        return subprocess.Popen([str(self.programs / "examples" / "crowd"), source, ADDRESS, str(count), how],
+        return subprocess.Popen([str(self.programs / "examples" / "crowd"), source, address(), str(count), how],
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
 
@@ -72,7 +72,7 @@ def too_many_requests(callers, a, b):
     codes = flood.communicate()[0].split()
     check("most of the flood is refused", codes.count("429") > 2000 and "200" in codes,
           {code: codes.count(code) for code in set(codes)})
-    said = callers.curl(FLOOD, "/health", "-D", "-", "-o", "/dev/null", "-Z", f"https://{ADDRESS}/health?[1-300]")
+    said = callers.curl(FLOOD, "/health", "-D", "-", "-o", "/dev/null", "-Z", f"https://{address()}/health?[1-300]")
     check("and told when to come back", "retry-after:" in said.lower(), said[-200:])
     check("which then works", wait(lambda: callers.code(FLOOD, "/health") == "200", 10))
 

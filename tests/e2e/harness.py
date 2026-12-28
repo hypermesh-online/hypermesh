@@ -137,7 +137,7 @@ class Node:
 
 
 class Gate:
-    """`hosts` says where nodes run, by name; without it they all run here, on addresses added to lo."""
+    """`hosts` says where nodes run, by name (None is here); without it all run here, on addresses added to lo."""
 
     def __init__(self, binary, work, mode, hosts=None):
         self.binary, self.work, self.mode, self.nodes = pathlib.Path(binary).resolve(), pathlib.Path(work), mode, []
@@ -151,7 +151,7 @@ class Gate:
             subprocess.run(["ip", "-6", "addr", "add", f"{addr}/128", "dev", "lo", "nodad"], check=True)
 
     def host(self, name):
-        return self.hosts[name] if self.hosts else self.here
+        return self.hosts and self.hosts[name] or self.here
 
     def node(self, name, peers):
         self.nodes.append(Node(self, name, peers))

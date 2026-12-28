@@ -9,7 +9,10 @@ import time
 
 from harness import ADDR, PORT, check, wait
 
-ADDRESS = f"[{ADDR['a']}]:8443"
+
+def address():
+    """Asked for when needed: two_host.py says only at its start where node a is."""
+    return f"[{ADDR['a']}]:8443"
 
 
 class Gateway:
@@ -23,7 +26,7 @@ class Gateway:
         for path in (cert, key):
             path.write_bytes((gate.work / path.name).read_bytes())
         self.command = [str(self.host.programs / "gateway")]
-        self.env = {"PATH": os.environ["PATH"], "HOME": str(node.home), "GATEWAY_LISTEN_ADDR": ADDRESS,
+        self.env = {"PATH": os.environ["PATH"], "HOME": str(node.home), "GATEWAY_LISTEN_ADDR": address(),
                     "CERT_PATH": str(cert), "KEY_PATH": str(key), "STOQ_LISTEN_ADDR": "none",
                     "NODE_SOCKET": str(node.home / "ctl.sock"), "STOQ_PUBLIC_ENDPOINT": f"[{ADDR['a']}]:{PORT}"}
 
@@ -51,7 +54,7 @@ def joins_through(node, cert, network=None):
     data_and_port = node.base[:node.base.index("-s") + 2]
     trusted = node.home / "gateway.crt"
     trusted.write_bytes(cert.read_bytes())
-    node.base = data_and_port + ["--stoq-bind-address", ADDR[node.name], "--gateway", ADDRESS, "--gateway-cert", str(trusted)]
+    node.base = data_and_port + ["--stoq-bind-address", ADDR[node.name], "--gateway", address(), "--gateway-cert", str(trusted)]
     if network:
         node.base += ["--network-id", network]
 
@@ -126,7 +129,7 @@ def backends(gate):
 
     def ask(path, *options):
         run = subprocess.run(["curl", "-sS", "--http3-only", "--cacert", str(way_in.cert), "-m", "10", "-w", "%{http_code}",
-                              *options, f"https://{ADDRESS}{path}"], capture_output=True, text=True)
+                              *options, f"https://{address()}{path}"], capture_output=True, text=True)
         body, code = run.stdout[:-3], run.stdout[-3:]
         return code, json.loads(body) if body.startswith("{") else body or run.stderr
 
