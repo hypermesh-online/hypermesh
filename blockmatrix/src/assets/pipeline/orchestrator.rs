@@ -59,15 +59,15 @@ pub enum DecryptionKey {
     /// Kyber-1024 KEM + AES-256-GCM (quantum-resistant path)
     Kyber {
         /// Kyber KEM ciphertext (needed for decapsulation)
-        #[serde(with = "serde_bytes")]
+        #[serde(with = "crate::text_bytes")]
         ciphertext_kem: Vec<u8>,
         /// AES-GCM nonce used during encryption
-        #[serde(with = "serde_bytes")]
+        #[serde(with = "crate::text_bytes")]
         nonce: Vec<u8>,
         /// Pre-encryption size in bytes
         original_size: usize,
         /// Kyber-1024 secret key bytes (for decapsulation)
-        #[serde(with = "serde_bytes")]
+        #[serde(with = "crate::text_bytes")]
         secret_key: Vec<u8>,
     },
     /// Plain AES-256-GCM (non-quantum fallback)
@@ -76,10 +76,10 @@ pub enum DecryptionKey {
     /// One Kyber KEM per asset, BLAKE3-HKDF per segment.
     KyberSegmented {
         /// Kyber KEM ciphertext for decapsulation
-        #[serde(with = "serde_bytes")]
+        #[serde(with = "crate::text_bytes")]
         ciphertext_kem: Vec<u8>,
         /// Kyber secret key
-        #[serde(with = "serde_bytes")]
+        #[serde(with = "crate::text_bytes")]
         secret_key: Vec<u8>,
         /// Number of segments
         segment_count: u32,

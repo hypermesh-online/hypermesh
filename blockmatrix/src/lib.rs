@@ -267,6 +267,7 @@ pub mod dashboard;
 
 // P2P file sharing: invite types, key wrapping, inbox storage
 pub mod sharing;
+mod text_bytes;
 
 /// Certificates for assets: this node's authority, and what it asks of others.
 pub mod certificates;

@@ -32,10 +32,10 @@ use crate::assets::pipeline::PipelineError;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KeyEnvelope {
     /// AES-256-GCM ciphertext of the JSON-serialized `DecryptionKey`.
-    #[serde(with = "serde_bytes")]
+    #[serde(with = "crate::text_bytes")]
     pub encrypted_key: Vec<u8>,
     /// Kyber-1024 KEM ciphertext for unwrapping.
-    #[serde(with = "serde_bytes")]
+    #[serde(with = "crate::text_bytes")]
     pub key_kem_ciphertext: Vec<u8>,
 }
 

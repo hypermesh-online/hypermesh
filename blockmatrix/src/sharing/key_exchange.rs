@@ -29,9 +29,9 @@ pub struct KeyRequest {
     pub asset_id: String,
     pub owner: String,
     pub recipient: String,
-    #[serde(with = "serde_bytes")]
+    #[serde(with = "crate::text_bytes")]
     one_time_key: Vec<u8>,
-    #[serde(with = "serde_bytes")]
+    #[serde(with = "crate::text_bytes")]
     signature: Vec<u8>,
 }
 
@@ -41,11 +41,11 @@ pub struct KeyGrant {
     /// How long the recipient may use the key, counted from its arrival. A
     /// duration, because the two clocks need not agree.
     pub valid_secs: u64,
-    #[serde(with = "serde_bytes")]
+    #[serde(with = "crate::text_bytes")]
     kem_ciphertext: Vec<u8>,
-    #[serde(with = "serde_bytes")]
+    #[serde(with = "crate::text_bytes")]
     sealed_key: Vec<u8>,
-    #[serde(with = "serde_bytes")]
+    #[serde(with = "crate::text_bytes")]
     signature: Vec<u8>,
 }
 
