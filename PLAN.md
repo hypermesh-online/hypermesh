@@ -107,7 +107,7 @@ releasing and deleting unused code each wait for a yes of their own.
 | 1. Save the work | done, `20029686` to `cb81c11c` |
 | 2. Pin dependencies | done, `Cargo.lock` tracked (`6b17aa40`) |
 | 3. Kernel packet filter off by default | done; needs a reviewer other than me |
-| 4. Unused code | not to be deleted (owner, below); reviewed case by case since 2026-12-27 |
+| 4. Unused code | reviewed case by case, 144,600 lines; 50,220 to the archive branch, the rest integrated, finished or kept (owner, below) |
 | 7. Failing tests | 20 of 28 resolved; the other 8 wait for an answer from the owner, below |
 | 8. CI honest | done but for the lint gate, which waits for item 4; no run on GitHub yet |
 | 9. Identity gaps | done, with one more found on the way; needs a reviewer other than me |
@@ -123,6 +123,11 @@ releasing and deleting unused code each wait for a yes of their own.
 - TrustChain is the certificate authority, the certificate transparency log and the DNS resolver for a
   given asset, and nothing else.
 - Caesar becomes a fully integrated payment portal, not a currency.
+- Caesar holds nothing: A sends X, B receives Y, and the pair is recorded as a price point for the
+  asset exchanged in the real world.
+- A node lends 10 % of its disk by default; its user decides, up to 100 %.
+- The 50,220 lines the review marked for the archive move to the local branch
+  `archive/unused-2026-12` and leave this one. Everything else reviewed stays.
 - Licence: Business Source License, then Apache.
 - `trust.hypermesh.online` may serve as the second machine. Looked at, not touched: the virtual machine
   is switched off (`TERMINATED`), its firewall opens 9292/udp and 8443, not 8444.
