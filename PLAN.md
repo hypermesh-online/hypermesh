@@ -118,7 +118,7 @@ releasing and deleting unused code each wait for a yes of their own.
 | 9. Identity gaps | done, with one more found on the way; needs a reviewer other than me |
 | 10. Format number | done; needs a reviewer other than me |
 | 12. Scenarios between machines | between three VMs done; a second physical machine is open |
-| 13. 24-hour run | `tests/e2e/long_run.py`; the first run, on release programs, began 2026-12-27; repeat on the candidate |
+| 13. 24-hour run | `tests/e2e/long_run.py`; the first run, on an earlier build, began 2026-12-27; the one on the second candidate 2026-12-28 |
 
 **Owner's answers, 2026-12-27:**
 
@@ -354,6 +354,11 @@ asset. As base64 it is 12 KB; the older form is still read. Two nodes that share
 of 20 KB: 95 KB and 68 KB of memory per asset before, 23 and 16 now, most of it the signed entries of
 the chain, which a node keeps in memory. `long_run.py` now also fails if the log grows twice as fast as
 at first; it looked only at memory, open files and threads.
+
+**Second candidate (2026-12-28, `51de93f7`):** both archives come from the workflow's build steps on a
+bare Ubuntu 24.04. x86_64: installer test 12 of 12, gate 60 of 60 runs, 1,121 checks. ARM, under
+emulation: the same gate, the same result. The two gateways are byte for byte those of the first
+candidate, built an hour earlier. Its 24-hour run began the same morning beside the first one.
 
 **Open, seen on the way:** `PosTokenValidator` (called by no program) keeps its answer by token id
 only, so a forged token with a known id would pass; to be fixed or removed before it is used.
