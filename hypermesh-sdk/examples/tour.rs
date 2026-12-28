@@ -9,11 +9,13 @@
 //! ```
 
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::net::Ipv6Addr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use hypermesh_sdk::api::asset::Controls;
+use hypermesh_sdk::api::caesar::Request;
 use hypermesh_sdk::{ConnectionMode, HyperMeshClient};
 
 type Result<T, E = Box<dyn std::error::Error>> = std::result::Result<T, E>;
@@ -38,6 +40,16 @@ async fn node_at(socket: &str) -> Result<HyperMeshClient> {
 fn show(what: &str, holds: bool) -> Result<()> {
     println!("  {} {what}", if holds { "ok " } else { "NOT" });
     holds.then_some(()).ok_or_else(|| what.into())
+}
+
+/// Wait for something another node does, 10 seconds at most.
+async fn until<F: Future<Output = bool>>(happened: impl Fn() -> F) {
+    for _ in 0..50 {
+        if happened().await {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
 }
 
 async fn matrix(a: &HyperMeshClient) -> Result<()> {
@@ -254,13 +266,7 @@ async fn packages(a: &HyperMeshClient, b: &HyperMeshClient, folder: &Path) -> Re
     show("but not its hidden files", left_out)?;
 
     let name = format!("tour@{}", published.package.publisher);
-    let known = || async { b.package().versions(&name).await.is_ok() };
-    for _ in 0..50 {
-        if known().await {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    }
+    until(|| async { b.package().versions(&name).await.is_ok() }).await;
     let versions = b.package().versions(&name).await?;
     show("the peer hears of it", versions == [published.package])?;
     let all = b.package().list().await?;
@@ -270,6 +276,32 @@ async fn packages(a: &HyperMeshClient, b: &HyperMeshClient, folder: &Path) -> Re
     let there = std::fs::read_to_string(installed[0].folder.join("package.toml"))?;
     let as_asked = installed[0].wanted.as_deref() == Some("^1.0");
     show("then it has it", as_asked && there == manifest)
+}
+
+async fn payments(a: &HyperMeshClient, b: &HyperMeshClient) -> Result<()> {
+    println!("it sells its peer something");
+    let request = Request {
+        from: &b.node().status().await?.node_id,
+        asset: "tea",
+        quantity: "2 kg",
+        amount: "50 EUR",
+        ..Request::default()
+    };
+    let asked = a.caesar().request(&request).await?;
+    let is_there = || async { b.caesar().show(&asked.id).await.is_ok() };
+    until(is_there).await;
+    let paid = b.caesar().pay(&asked.id).await?;
+    show("the peer pays", paid.pays && paid.sent.is_some())?;
+    let is_done = || async {
+        let sold = a.caesar().show(&asked.id).await;
+        sold.is_ok_and(|sold| sold.state == "done")
+    };
+    until(is_done).await;
+    let sold = a.caesar().list().await?;
+    show("and the money came", sold[0].received.is_some())?;
+    let prices = a.caesar().prices("tea").await?;
+    let is_pretended = !prices.markets[0].money && prices.trades.len() == 1;
+    show("in a sandbox, so it is not money", is_pretended)
 }
 
 async fn config(a: &HyperMeshClient) -> Result<()> {
@@ -304,5 +336,6 @@ async fn main() -> Result<()> {
     names(&a).await?;
     certificates(&a, &b, folder.path()).await?;
     packages(&a, &b, folder.path()).await?;
+    payments(&a, &b).await?;
     config(&a).await
 }

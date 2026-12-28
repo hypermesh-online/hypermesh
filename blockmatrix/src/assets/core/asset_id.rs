@@ -75,6 +75,9 @@ pub enum AssetCategory {
 /// The domains of what Catalog writes: assets that define types, and packages.
 const TYPE_DEFINITION_DOMAIN: &str = "catalog.type";
 const PACKAGE_DOMAIN: &str = "catalog.package";
+/// Those of what Caesar writes: exchanges, and prices for everybody to see.
+const EXCHANGE_DOMAIN: &str = "caesar.exchange";
+const PRICE_DOMAIN: &str = "caesar.price";
 
 impl AssetCategory {
     fn of_domain(name: &str) -> Self {
@@ -102,6 +105,16 @@ impl AssetCategory {
     /// Whether assets of this category list the versions of a package.
     pub fn is_package(&self) -> bool {
         *self == Self::package()
+    }
+
+    /// The category of an asset that holds the steps of an exchange. It stays on its node.
+    pub fn exchange() -> Self {
+        Self::of_domain(EXCHANGE_DOMAIN)
+    }
+
+    /// The category of an asset that lists published prices.
+    pub fn price() -> Self {
+        Self::of_domain(PRICE_DOMAIN)
     }
 }
 

@@ -6,7 +6,7 @@ HyperMesh is a sovereign distributed computing platform. Each node runs as a sys
 
 The workspace holds 14 Rust crates, layered bottom-up across 9 layers. A React dashboard (`ui/`), a Tauri desktop shell (`desktop/`) and a React Native mobile shell (`mobile/`) sit outside the workspace.
 
-**14 workspace members** | **977 Rust source files** | **292,878 lines** | **4,334 test functions** (counted in the tree, not a pass result) | **237 of 827 tracked features working** (the `crate-status.toml` files, 2026-12-28)
+**14 workspace members** | **997 Rust source files** | **295,936 lines** | **4,358 test functions** (counted in the tree, not a pass result) | **248 of 822 tracked features working** (the `crate-status.toml` files, 2026-12-28)
 
 ## Design Philosophy
 
@@ -29,7 +29,7 @@ Lower layers know nothing about higher ones. Higher layers depend only on the pu
 +-----------------------------------------------------------+
 |  6. ngauge        Analytics, Metrics & Marketplace        |
 +-----------------------------------------------------------+
-|  5. Caesar         EVP Gold-Gram Protocol + SDK            |
+|  5. Caesar         Payments and Prices + SDK               |
 +-----------------------------------------------------------+
 |  4. BlockMatrix    Topology, Assets, Blockchain & Tensor   |
 +-----------------------------------------------------------+
@@ -41,7 +41,7 @@ Lower layers know nothing about higher ones. Higher layers depend only on the pu
 +-----------------------------------------------------------+
 ```
 
-A minimal node runs layers 1-4. Caesar, ngauge, Catalog, and Gateway are optional.
+A minimal node runs layers 1-4. The gateway is a separate program.
 
 ---
 
@@ -115,7 +115,7 @@ Manages decentralized identity through a Certificate Authority. X.509 certificat
 
 ## Layer 4 -- BlockMatrix (Matrix)
 
-**Crate**: `blockmatrix/` | **135,341 lines** | **2,063 test functions** | **Status**: alpha, 111 of 226 tracked features working
+**Crate**: `blockmatrix/` | **136,425 lines** | **2,065 test functions** | **Status**: alpha, 113 of 227 tracked features working
 
 The largest crate. Assigns every node a position in a 3D coordinate space (the Block-MATRIX) and manages the entire asset lifecycle.
 
@@ -167,26 +167,24 @@ A segment-oriented streaming pipeline (Zstd, per-segment keys, byte-range reads)
 
 ### Caesar
 
-**Crate**: `caesar/` | **10,222 lines** | **234 test functions** | **Status**: alpha, 3 of 39 tracked features working
+**Crate**: `caesar/` | **11,378 lines** | **249 test functions** | **Status**: alpha, 6 of 33 tracked features working
 
-The EVP (Ephemeral Value Protocol) gold-gram payment protocol. Tracks value through CaesPackets with state machine transitions and conservation invariants. It is to become a financial transmission-only bridge; no persistent circulating coin is authorized (PLAN.md).
+Payments between two nodes, each through its owner's own provider, and the prices they show. Caesar holds nothing: the payer's provider sends, the payee's receives, each node signs what its provider said, and the three signed statements (asked, sent, received) are a price point ([guide](docs/guides/PAYMENTS.md)).
 
-**Responsibilities** (built and unit-tested; the shipped binary only reads protocol state, and mint, route and settle run only in tests: `caesar/crate-status.toml`):
-- CaesPacket state machine: Minted, InTransit, Delivered, Settling, Settled, Expired, Refunded, Dissolved
-- Governor: PID controller for fee adjustment, FeeCaps, NetworkMetrics
-- Settlement: AcceptanceCriteria, fee distribution, conservation enforcement
-- Conservation: Input = Output + Fees + Demurrage (circuit breaker, full audit)
-- OracleFeed trait for pluggable gold price feeds
-- STOQ API: 5 handlers registered by the `caesar` binary; they return placeholder data
+- `exchange/`: the statements, which step may follow which, and who may take it
+- `prices/`: reading price points, what a unit goes for, gold as a measure
+- In the node (`blockmatrix/src/payments/`): the desk that asks, pays and listens; the courier that tells the other node and asks the provider; the record on the node's chain, and published prices on a chain peers see
+
+The packet protocol from before (CaesPacket, Governor, demurrage, settlement, conservation) is still in the crate. No node uses it.
 
 ### caesar-sdk
 
-**Crate**: `caesar-sdk/` | **1,030 lines** | **20 test functions** | **Status**: alpha, 0 of 7 tracked features working
+**Crate**: `caesar-sdk/` | **1,648 lines** | **27 test functions** | **Status**: alpha, 4 of 6 tracked features working
 
-Extracted SDK traits with zero Caesar-internal dependencies:
-- `IngressAdapter` (7 methods), `EgressAdapter` (5 methods); Catalog implements `EgressAdapter`, nothing implements `IngressAdapter` outside the SDK
-- `MeshCreditAdapter` reference implementation (no caller outside the SDK)
-- Public mocks for SDK consumers
+- `PaymentProvider`: pay, was it paid, has it come
+- `Sandbox`, which moves nothing and says so, and `Program`, a provider that is a program of the owner's
+- `Amount` and `Quantity`, exact decimals
+- `IngressAdapter`, `EgressAdapter` and `MeshCreditAdapter`: the earlier design, which no node uses
 
 ---
 
@@ -346,7 +344,7 @@ hypermesh-lib (canonical types, 11 dependents)
     |     +-- stoq
     |     +-- hypermesh-ebpf
     |     +-- ngauge
-    |     +-- caesar (optional, feature-gated)
+    |     +-- caesar
     |
     +-- catalog (registry)
     |     |

@@ -11,7 +11,8 @@ ignore = [
     # rkyv 0.7: in Cargo.lock as an option of rust_decimal that no crate switches on.
     "RUSTSEC-2026-0235",
 
-    # Only in caesar, which the beta does not ship, through ethers 2.0 (no later version exists).
+    # Not shipped: only with caesar's option 'ethereum', which no program switches on, through
+    # ethers 2.0 (no later version exists).
     # crypto-bigint 0.5, h2 0.3, ring 0.16
     "RUSTSEC-2026-0387",
     "RUSTSEC-2026-0258",

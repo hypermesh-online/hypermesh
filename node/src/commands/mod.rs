@@ -12,6 +12,7 @@ pub mod domain;
 mod node_bringup;
 mod node_transport;
 pub mod packages;
+pub mod payments;
 pub mod ping;
 mod services;
 pub mod store;

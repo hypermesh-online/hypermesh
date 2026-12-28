@@ -1,393 +1,160 @@
 // Copyright 2026 Hypermesh Foundation. All rights reserved.
 // Licensed under the Business Source License 1.1.
 
-//! Caesar EVP IPC handlers: wallet overview, balance, transactions, rewards, staking.
+//! `caesar.*`: ask another node for money, pay one, and see what things went for.
 //!
-//! When the `caesar` feature is enabled and a `CaesarProtocol` instance is attached
-//! to [`DaemonState`], these handlers return live data from the protocol. When the
-//! feature is disabled or initialization failed, handlers return an honest
-//! `feature_unavailable` error field rather than faking zeros.
+//! What is asked for, paid and received is [`crate::payments`]' matter. Nothing is paid but by
+//! `caesar.pay`.
 
 use std::sync::Arc;
+use std::time::Duration;
 
+use serde_json::{json, Value};
+
+use super::put::{internal, invalid};
 use crate::ipc::handler::RequestHandler;
+use crate::ipc::protocol::RpcError;
 use crate::ipc::state::DaemonState;
+use crate::payments::{PaymentDesk, Wish};
 
-#[cfg(feature = "caesar")]
-use rust_decimal::prelude::ToPrimitive;
+/// How long a request can be paid, unless it says otherwise.
+const VALID_MINUTES: u64 = 24 * 60;
 
+macro_rules! register {
+    ($handler:ident, $state:ident, $($method:literal => $function:ident),+ $(,)?) => {
+        $(
+            let s = $state.clone();
+            $handler.register(
+                $method,
+                Arc::new(move |params| {
+                    let s = s.clone();
+                    Box::pin(async move { $function(params, &s).await })
+                }),
+            );
+        )+
+    };
+}
+
+/// Register the `caesar.*` IPC methods.
 pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
-    {
-        let s = state.clone();
-        handler.register(
-            "caesar.overview",
-            Arc::new(move |_params| {
-                let s = s.clone();
-                Box::pin(async move { handle_overview(&s).await })
-            }),
-        );
-    }
-
-    {
-        let s = state.clone();
-        handler.register(
-            "caesar.balance",
-            Arc::new(move |_params| {
-                let s = s.clone();
-                Box::pin(async move { handle_balance(&s).await })
-            }),
-        );
-    }
-
-    {
-        let s = state.clone();
-        handler.register(
-            "caesar.transactions",
-            Arc::new(move |params| {
-                let s = s.clone();
-                Box::pin(async move { handle_transactions(params, &s).await })
-            }),
-        );
-    }
-
-    {
-        let s = state.clone();
-        handler.register(
-            "caesar.rewards",
-            Arc::new(move |_params| {
-                let s = s.clone();
-                Box::pin(async move { handle_rewards(&s).await })
-            }),
-        );
-    }
-
-    {
-        let s = state.clone();
-        handler.register(
-            "caesar.staking",
-            Arc::new(move |_params| {
-                let s = s.clone();
-                Box::pin(async move { handle_staking(&s).await })
-            }),
-        );
-    }
+    register!(handler, state,
+        "caesar.overview" => overview,
+        "caesar.request" => request,
+        "caesar.pay" => pay,
+        "caesar.cancel" => cancel,
+        "caesar.list" => list,
+        "caesar.show" => show,
+        "caesar.prices" => prices,
+    );
 }
 
-#[cfg(not(feature = "caesar"))]
-fn feature_disabled(state: &DaemonState, method: &str) -> serde_json::Value {
-    serde_json::json!({
+/// Through whom this node pays, and what it knows prices of. Params: none.
+async fn overview(_params: Value, state: &DaemonState) -> Result<Value, RpcError> {
+    let desk = desk(state)?;
+    let provider = match desk.provider().await {
+        Ok(provider) => json!({ "name": provider.name, "money": provider.money }),
+        Err(e) => json!({ "error": format!("{e:#}") }),
+    };
+    let exchanges = desk.exchanges().await;
+    let waits = |pays| {
+        let waiting = |state| matches!(state, "open" | "paying" | "sent");
+        let theirs = exchanges.iter().filter(|e| e.pays == pays);
+        theirs.filter(|e| waiting(e.state)).count()
+    };
+    Ok(json!({
         "node_id": state.node_id,
-        "error": "feature_unavailable",
-        "method": method,
-        "message": "caesar feature not enabled at build time",
-    })
+        "provider": provider,
+        "to_pay": waits(true),
+        "to_receive": waits(false),
+        "priced_assets": desk.priced_assets().await,
+    }))
 }
 
-#[cfg(feature = "caesar")]
-fn protocol_unavailable(state: &DaemonState, method: &str) -> serde_json::Value {
-    serde_json::json!({
-        "node_id": state.node_id,
-        "error": "protocol_unavailable",
-        "method": method,
-        "message": "Caesar protocol failed to initialize at daemon startup",
-    })
+/// Params:
+///   - `from` (string, required): the node that is to pay
+///   - `asset` (string, required): what it gets, by the name its prices are kept under
+///   - `quantity` (string, required): how much of it, like `10 g`
+///   - `amount` (string, required): what is asked for, like `900 EUR`
+///   - `publish` (bool): let everybody see the price once it is paid
+///   - `note` (string)
+///   - `valid_minutes` (number): how long it can be paid; a day unless given
+async fn request(params: Value, state: &DaemonState) -> Result<Value, RpcError> {
+    let wish = Wish {
+        payer: text(&params, "from")?.to_string(),
+        asset: text(&params, "asset")?.to_string(),
+        quantity: text(&params, "quantity")?.parse().map_err(refused)?,
+        amount: text(&params, "amount")?.parse().map_err(refused)?,
+        publish: params["publish"].as_bool().unwrap_or_default(),
+        note: params["note"].as_str().unwrap_or_default().to_string(),
+        valid_for: valid_for(&params["valid_minutes"])?,
+    };
+    let asked = desk(state)?.ask(wish).await.map_err(refused)?;
+    serde_json::to_value(asked).map_err(internal)
 }
 
-async fn handle_overview(
-    state: &DaemonState,
-) -> Result<serde_json::Value, crate::ipc::protocol::RpcError> {
-    let chain_height = state.blockchain.get_height().await;
-    let uptime = state.started_at.elapsed().as_secs();
-
-    #[cfg(feature = "caesar")]
-    {
-        let Some(caesar) = state.caesar.as_ref() else {
-            let mut v = protocol_unavailable(state, "caesar.overview");
-            v["chain_height"] = chain_height.into();
-            v["uptime_secs"] = uptime.into();
-            return Ok(v);
-        };
-        let protocol = caesar.read().await;
-        let active_packets = protocol.active_packet_count().await.unwrap_or(0);
-        let in_transit = protocol
-            .in_transit_value()
-            .await
-            .map(|g| g.0.to_f64().unwrap_or(0.0))
-            .unwrap_or(0.0);
-        let conservation_tripped = protocol.conservation_status();
-        let gold_price_per_gram = {
-            let oz_price = protocol.oracle().current_gold_price_usd().await;
-            let grams_per_oz = rust_decimal::Decimal::new(311035, 4);
-            (oz_price / grams_per_oz).to_f64().unwrap_or(0.0)
-        };
-
-        return Ok(serde_json::json!({
-            "balance": {
-                "total": in_transit,
-                "available": in_transit,
-                "locked": 0.0,
-                "pending": 0.0,
-                "staked": 0.0,
-            },
-            "active_packets": active_packets,
-            "pending_rewards": 0.0,
-            "chain_height": chain_height,
-            "node_id": state.node_id,
-            "uptime_secs": uptime,
-            "conservation_breaker_tripped": conservation_tripped,
-            "gold_price_usd_per_gram": gold_price_per_gram,
-            "status": "alpha",
-        }));
-    }
-    #[cfg(not(feature = "caesar"))]
-    {
-        let mut v = feature_disabled(state, "caesar.overview");
-        v["chain_height"] = chain_height.into();
-        v["uptime_secs"] = uptime.into();
-        Ok(v)
-    }
+/// Pay a request. Params: `id` (string, required).
+async fn pay(params: Value, state: &DaemonState) -> Result<Value, RpcError> {
+    let paid = desk(state)?.pay(text(&params, "id")?).await;
+    serde_json::to_value(paid.map_err(refused)?).map_err(internal)
 }
 
-async fn handle_balance(
-    state: &DaemonState,
-) -> Result<serde_json::Value, crate::ipc::protocol::RpcError> {
-    #[cfg(feature = "caesar")]
-    {
-        let Some(caesar) = state.caesar.as_ref() else {
-            return Ok(protocol_unavailable(state, "caesar.balance"));
-        };
-        let protocol = caesar.read().await;
-        let in_transit = protocol
-            .in_transit_value()
-            .await
-            .map(|g| g.0.to_f64().unwrap_or(0.0))
-            .unwrap_or(0.0);
-        let gold_per_gram = {
-            let oz_price = protocol.oracle().current_gold_price_usd().await;
-            let grams_per_oz = rust_decimal::Decimal::new(311035, 4);
-            (oz_price / grams_per_oz).to_f64().unwrap_or(0.0)
-        };
-
-        return Ok(serde_json::json!({
-            "node_id": state.node_id,
-            "total": in_transit,
-            "available": in_transit,
-            "locked": 0.0,
-            "pending": 0.0,
-            "staked": 0.0,
-            "currency": "CAES",
-            "gold_backing_grams": in_transit,
-            "gold_price_usd_per_gram": gold_per_gram,
-            "status": "alpha",
-        }));
-    }
-    #[cfg(not(feature = "caesar"))]
-    {
-        Ok(feature_disabled(state, "caesar.balance"))
-    }
+/// Withdraw a request of this node, or decline one of another. Params: `id` (string, required).
+async fn cancel(params: Value, state: &DaemonState) -> Result<Value, RpcError> {
+    let cancelled = desk(state)?.cancel(text(&params, "id")?).await;
+    serde_json::to_value(cancelled.map_err(refused)?).map_err(internal)
 }
 
-async fn handle_transactions(
-    params: serde_json::Value,
-    state: &DaemonState,
-) -> Result<serde_json::Value, crate::ipc::protocol::RpcError> {
-    let limit = params.get("limit").and_then(|v| v.as_u64()).unwrap_or(50) as usize;
-
-    #[cfg(feature = "caesar")]
-    {
-        let Some(caesar) = state.caesar.as_ref() else {
-            let mut v = protocol_unavailable(state, "caesar.transactions");
-            v["limit"] = limit.into();
-            v["transactions"] = serde_json::json!([]);
-            v["count"] = 0.into();
-            return Ok(v);
-        };
-        let protocol = caesar.read().await;
-        let settlements = protocol
-            .storage()
-            .list_recent_settlements(limit)
-            .await
-            .unwrap_or_default();
-
-        let txs: Vec<serde_json::Value> = settlements
-            .iter()
-            .map(|s| {
-                serde_json::json!({
-                    "settlement_id": s.settlement_id,
-                    "packet_id": hex::encode(s.packet_id.0),
-                    "egress_node": s.egress_node.to_string(),
-                    "finality_type": s.finality_type,
-                    "fee_collected": s.fee_collected.0.to_f64().unwrap_or(0.0),
-                    "settled_at": s.settled_at.to_rfc3339(),
-                })
-            })
-            .collect();
-
-        return Ok(serde_json::json!({
-            "node_id": state.node_id,
-            "transactions": txs,
-            "count": settlements.len(),
-            "limit": limit,
-            "status": "alpha",
-        }));
-    }
-    #[cfg(not(feature = "caesar"))]
-    {
-        let mut v = feature_disabled(state, "caesar.transactions");
-        v["limit"] = limit.into();
-        v["transactions"] = serde_json::json!([]);
-        v["count"] = 0.into();
-        Ok(v)
-    }
+/// The exchanges of this node, the newest first. Params: none.
+async fn list(_params: Value, state: &DaemonState) -> Result<Value, RpcError> {
+    let exchanges = desk(state)?.exchanges().await;
+    Ok(json!({ "count": exchanges.len(), "exchanges": exchanges }))
 }
 
-async fn handle_rewards(
-    state: &DaemonState,
-) -> Result<serde_json::Value, crate::ipc::protocol::RpcError> {
-    let shard_count = state.shard_store.count().await;
-
-    #[cfg(feature = "caesar")]
-    {
-        let Some(caesar) = state.caesar.as_ref() else {
-            let mut v = protocol_unavailable(state, "caesar.rewards");
-            v["shards_hosted"] = shard_count.into();
-            return Ok(v);
-        };
-        let protocol = caesar.read().await;
-        let node_id = hypermesh_lib::NodeId::from_public_key(state.node_id.as_bytes());
-        let node_status = protocol
-            .storage()
-            .get_node_status(&node_id)
-            .await
-            .ok()
-            .flatten();
-
-        let (lifetime_earned, settled_count) = match &node_status {
-            Some(status) => (
-                status.total_fees_earned.0.to_f64().unwrap_or(0.0),
-                status.settled_count,
-            ),
-            None => (0.0, 0),
-        };
-
-        return Ok(serde_json::json!({
-            "node_id": state.node_id,
-            "claimable": 0.0,
-            "lifetime_earned": lifetime_earned,
-            "settled_count": settled_count,
-            "shard_serving_rewards": 0.0,
-            "dns_hosting_rewards": 0.0,
-            "validation_rewards": 0.0,
-            "shards_hosted": shard_count,
-            "privacy_mode": state.privacy_mode,
-            "status": "alpha",
-        }));
-    }
-    #[cfg(not(feature = "caesar"))]
-    {
-        let mut v = feature_disabled(state, "caesar.rewards");
-        v["shards_hosted"] = shard_count.into();
-        v["privacy_mode"] = state.privacy_mode.to_string().into();
-        Ok(v)
-    }
+/// One exchange, with what it was worth in gold. Params: `id` (string, required).
+async fn show(params: Value, state: &DaemonState) -> Result<Value, RpcError> {
+    let desk = desk(state)?;
+    let exchange = desk.exchange(text(&params, "id")?).await.map_err(refused)?;
+    let in_gold = desk.in_gold(&exchange.amount, exchange.money).await;
+    let mut reply = serde_json::to_value(exchange).map_err(internal)?;
+    reply["amount_in_grams_of_gold"] = in_gold.into();
+    Ok(reply)
 }
 
-async fn handle_staking(
-    state: &DaemonState,
-) -> Result<serde_json::Value, crate::ipc::protocol::RpcError> {
-    #[cfg(feature = "caesar")]
-    {
-        if state.caesar.is_none() {
-            return Ok(protocol_unavailable(state, "caesar.staking"));
-        }
-        return Ok(serde_json::json!({
-            "node_id": state.node_id,
-            "staked": 0.0,
-            "lock_period_days": 0,
-            "annual_yield_estimate": 0.0,
-            "stake_entries": [],
-            "status": "alpha",
-            "note": "Caesar EVP has no staking primitive; returns honest zeros",
-        }));
-    }
-    #[cfg(not(feature = "caesar"))]
-    {
-        let mut v = feature_disabled(state, "caesar.staking");
-        v["stake_entries"] = serde_json::json!([]);
-        Ok(v)
-    }
+/// What an asset goes for, and the trades that say so, the newest first. Params:
+///   - `asset` (string, required)
+///   - `limit` (number): how many trades; 20 unless given
+async fn prices(params: Value, state: &DaemonState) -> Result<Value, RpcError> {
+    let asset = text(&params, "asset")?;
+    let (markets, mut trades) = desk(state)?.prices_of(asset).await;
+    let limit = params["limit"].as_u64().unwrap_or(20);
+    let known = trades.len();
+    trades.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+    Ok(json!({ "asset": asset, "markets": markets, "known": known, "trades": trades }))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ipc::protocol::RpcRequest;
+fn desk(state: &DaemonState) -> Result<&Arc<PaymentDesk>, RpcError> {
+    let desk = state.payments.as_ref();
+    desk.ok_or_else(|| internal("this node takes no payments: see its log"))
+}
 
-    #[tokio::test]
-    async fn test_caesar_overview_returns_json() {
-        let state = super::super::tests::test_state().await;
-        let mut handler = RequestHandler::new();
-        register(&mut handler, &state);
+fn text<'a>(params: &'a Value, name: &str) -> Result<&'a str, RpcError> {
+    let given = params[name].as_str().map(str::trim);
+    let given = given.filter(|text| !text.is_empty());
+    given.ok_or_else(|| invalid(format!("'{name}' is missing")))
+}
 
-        let req = RpcRequest::new("caesar.overview", serde_json::json!({}));
-        let resp = handler.dispatch(req).await;
-        assert!(resp.error.is_none(), "unexpected error: {:?}", resp.error);
-        let result = resp.result.expect("test: result present");
+fn valid_for(minutes: &Value) -> Result<Duration, RpcError> {
+    let minutes = match minutes {
+        Value::Null => Some(VALID_MINUTES),
+        given => given.as_u64(),
+    };
+    let seconds = minutes.and_then(|minutes| minutes.checked_mul(60));
+    seconds
+        .map(Duration::from_secs)
+        .ok_or_else(|| invalid("'valid_minutes' is not a number of minutes"))
+}
 
-        assert!(result["chain_height"].is_number());
-        assert!(result["uptime_secs"].is_number());
-    }
-
-    #[tokio::test]
-    async fn test_caesar_balance_returns_json() {
-        let state = super::super::tests::test_state().await;
-        let mut handler = RequestHandler::new();
-        register(&mut handler, &state);
-
-        let req = RpcRequest::new("caesar.balance", serde_json::json!({}));
-        let resp = handler.dispatch(req).await;
-        assert!(resp.error.is_none(), "unexpected error: {:?}", resp.error);
-        let result = resp.result.expect("test: result present");
-
-        assert_eq!(result["node_id"], state.node_id);
-    }
-
-    #[tokio::test]
-    async fn test_caesar_transactions_returns_json() {
-        let state = super::super::tests::test_state().await;
-        let mut handler = RequestHandler::new();
-        register(&mut handler, &state);
-
-        let req = RpcRequest::new("caesar.transactions", serde_json::json!({"limit": 10}));
-        let resp = handler.dispatch(req).await;
-        assert!(resp.error.is_none(), "unexpected error: {:?}", resp.error);
-        let result = resp.result.expect("test: result present");
-
-        assert_eq!(result["limit"], 10);
-    }
-
-    #[tokio::test]
-    async fn test_caesar_rewards_returns_json() {
-        let state = super::super::tests::test_state().await;
-        let mut handler = RequestHandler::new();
-        register(&mut handler, &state);
-
-        let req = RpcRequest::new("caesar.rewards", serde_json::json!({}));
-        let resp = handler.dispatch(req).await;
-        assert!(resp.error.is_none(), "unexpected error: {:?}", resp.error);
-        let result = resp.result.expect("test: result present");
-
-        assert!(result["shards_hosted"].is_number());
-    }
-
-    #[tokio::test]
-    async fn test_caesar_staking_returns_json() {
-        let state = super::super::tests::test_state().await;
-        let mut handler = RequestHandler::new();
-        register(&mut handler, &state);
-
-        let req = RpcRequest::new("caesar.staking", serde_json::json!({}));
-        let resp = handler.dispatch(req).await;
-        assert!(resp.error.is_none(), "unexpected error: {:?}", resp.error);
-    }
+/// Nothing is wrong with the node: what was asked of it cannot be done.
+fn refused(error: impl Into<anyhow::Error>) -> RpcError {
+    invalid(format!("{:#}", error.into()))
 }

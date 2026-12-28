@@ -48,7 +48,7 @@ items = [
     "Embedded typedef-reference scanner — schema_scanner::scan_schema_for_typedef_refs finds the hashes of registered types in a schema and adds them to the declared dependencies; reached through catalog.dependencies, which the gate does not drive",
     # Added 2026-12-17: recorded from branch code at 15f1dabc
     "DMS handoff of Catalog-written versions (Phase 4/4.5) — blockmatrix ChainHeadObserver runs in the daemon and seeds each asset head shard set into the swarm that NGauge plans over, but it reads only the node blockchain: no shipped binary lets Catalog write those heads, and the Catalog-to-mirror path is exercised only by one in-process test with a mock shard transport (logical fixture evidence, not a network run)",
-    "Dependency separation (Step 01) — catalog imports EgressAdapter, SettlementReceipt, SettlementFinality and UpiError from caesar-sdk and no longer depends on the caesar crate (blockmatrix keeps caesar behind the opt-in feature caesar); the settlement adapter is unit-tested but no shipped binary constructs it",
+    "Dependency separation (Step 01) — catalog imports EgressAdapter, SettlementReceipt, SettlementFinality and UpiError from caesar-sdk and does not depend on the caesar crate itself, which blockmatrix brings in since payments are part of the node (2026-12-28); the settlement adapter is unit-tested but no shipped binary constructs it",
 ]
 
 [features.planned]

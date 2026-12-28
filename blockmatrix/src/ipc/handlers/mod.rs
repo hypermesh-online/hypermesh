@@ -199,8 +199,7 @@ pub(crate) mod tests {
             dns_resolver: dns,
             shard_location_index: None,
             consumer_provider_manager: None,
-            #[cfg(feature = "caesar")]
-            caesar: None,
+            payments: None,
             #[cfg(feature = "intelligence")]
             ngauge_bridge: None,
             #[cfg(feature = "intelligence")]
@@ -300,10 +299,12 @@ pub(crate) mod tests {
             "peer.pubkey",
             "intelligence.stats",
             "caesar.overview",
-            "caesar.balance",
-            "caesar.transactions",
-            "caesar.rewards",
-            "caesar.staking",
+            "caesar.request",
+            "caesar.pay",
+            "caesar.cancel",
+            "caesar.list",
+            "caesar.show",
+            "caesar.prices",
             "ngauge.capacity",
             "ngauge.traffic",
             "ngauge.public",

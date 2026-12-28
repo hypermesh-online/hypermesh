@@ -600,6 +600,7 @@ dependencies = [
  "brotli",
  "bytes",
  "caesar",
+ "caesar-sdk",
  "chacha20poly1305",
  "chrono",
  "clap",
@@ -804,6 +805,7 @@ dependencies = [
  "anyhow",
  "argon2",
  "async-trait",
+ "blake3",
  "bytes",
  "caesar-sdk",
  "chrono",
@@ -825,6 +827,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "trustchain",
  "uuid 1.19.0",
 ]
 
@@ -838,6 +841,8 @@ dependencies = [
  "rust_decimal",
  "rust_decimal_macros",
  "serde",
+ "serde_json",
+ "tempfile",
  "thiserror 1.0.69",
  "tokio",
 ]
@@ -2707,6 +2712,9 @@ name = "hex"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "hickory-net"
@@ -3020,7 +3028,6 @@ dependencies = [
  "blake3",
  "blockmatrix",
  "bytes",
- "caesar",
  "catalog",
  "chrono",
  "clap",

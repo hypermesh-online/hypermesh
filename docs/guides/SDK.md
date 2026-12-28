@@ -110,6 +110,8 @@ A node that an asset is shared with can get a TLS certificate for it from the ow
 
 Folders of files are published and installed with `node.package()`: `publish(folder)`, `install(name, versions, into)`, `versions(name)` and `list()`. What a package is: [Types and Packages in Your Network](PRIVATE_CATALOG.md).
 
+With `node.caesar()` a node asks another for money (`request`), pays (`pay`), and says what something goes for (`prices`); also `cancel`, `show` and `list`. How payments work, and what a price proves: [Payments and prices](PAYMENTS.md).
+
 ## Errors
 
 Every call returns `SdkError`. `Rpc` is the node's own refusal, with its reason in words. `Connection` means that no node is listening at the socket. `Timeout` means no answer in time, 30 seconds unless set with `with_timeout`.

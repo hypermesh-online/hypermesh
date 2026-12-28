@@ -12,12 +12,6 @@ import type {
   AssetListResponse,
   Block,
   BlockchainHeight,
-  CaesarBalance,
-  CaesarGovernorParams,
-  CaesarRewardInfo,
-  CaesarRouteResult,
-  CaesarTransactionList,
-  CaesarWalletInfo,
   CatalogPackageInfo,
   CatalogPackageList,
   CatalogRegistryStats,
@@ -278,48 +272,75 @@ export class HyperMeshFFI {
     );
   }
 
-  // ── Caesar ─────────────────────────────────────────────────────────────
+  // ── Caesar: payments between nodes (docs/guides/PAYMENTS.md) ───────────
 
-  caesarWallet(): CaesarWalletInfo {
+  /** Through whom the node pays, and what waits. */
+  caesarOverview(): Record<string, unknown> {
     return this.parse(
-      this.lib["hypermesh_caesar_wallet"](this.requireConnected()),
+      this.lib["hypermesh_caesar_overview"](this.requireConnected()),
     );
   }
 
-  caesarBalance(): CaesarBalance {
+  /**
+   * Ask the node `from` to pay `amount` ("900 EUR") for `quantity` ("10 g")
+   * of `asset`. The reply has the request's `id`.
+   */
+  caesarRequest(
+    from: string,
+    asset: string,
+    quantity: string,
+    amount: string,
+    publish: boolean = false,
+  ): Record<string, unknown> {
+    const c = this.requireConnected();
     return this.parse(
-      this.lib["hypermesh_caesar_balance"](this.requireConnected()),
-    );
-  }
-
-  caesarTransactions(limit: number = 0): CaesarTransactionList {
-    return this.parse(
-      this.lib["hypermesh_caesar_transactions"](
-        this.requireConnected(),
-        limit,
+      this.lib["hypermesh_caesar_request"](
+        c,
+        from,
+        asset,
+        quantity,
+        amount,
+        publish,
       ),
     );
   }
 
-  caesarRewards(): CaesarRewardInfo {
+  /** Pay a request. An error does not mean that nothing was paid: see `caesarShow`. */
+  caesarPay(id: string): Record<string, unknown> {
     return this.parse(
-      this.lib["hypermesh_caesar_rewards"](this.requireConnected()),
+      this.lib["hypermesh_caesar_pay"](this.requireConnected(), id),
     );
   }
 
-  caesarRoutePacket(
-    destination: string,
-    amountGrams: number,
-  ): CaesarRouteResult {
-    const c = this.requireConnected();
+  /** Withdraw a request of this node, or decline another's. */
+  caesarCancel(id: string): Record<string, unknown> {
     return this.parse(
-      this.lib["hypermesh_caesar_route_packet"](c, destination, amountGrams),
+      this.lib["hypermesh_caesar_cancel"](this.requireConnected(), id),
     );
   }
 
-  caesarGovernorParams(): CaesarGovernorParams {
+  /** Requests and payments, the newest first. */
+  caesarList(): Record<string, unknown> {
     return this.parse(
-      this.lib["hypermesh_caesar_governor_params"](this.requireConnected()),
+      this.lib["hypermesh_caesar_list"](this.requireConnected()),
+    );
+  }
+
+  /** One request, and what became of it. */
+  caesarShow(id: string): Record<string, unknown> {
+    return this.parse(
+      this.lib["hypermesh_caesar_show"](this.requireConnected(), id),
+    );
+  }
+
+  /** What `asset` goes for, and the latest trades (0 = 20). */
+  caesarPrices(asset: string, limit: number = 0): Record<string, unknown> {
+    return this.parse(
+      this.lib["hypermesh_caesar_prices"](
+        this.requireConnected(),
+        asset,
+        limit,
+      ),
     );
   }
 

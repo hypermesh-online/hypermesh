@@ -5,6 +5,7 @@
 
 pub mod asset;
 pub mod blockchain;
+pub mod caesar;
 pub mod catalog;
 pub mod certificate;
 pub mod config;

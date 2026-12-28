@@ -154,6 +154,11 @@ impl HyperMeshClient {
         api::package::PackageApi { client: self }
     }
 
+    /// Payments between nodes, and the prices they show.
+    pub fn caesar(&self) -> api::caesar::CaesarApi<'_> {
+        api::caesar::CaesarApi { client: self }
+    }
+
     /// Assets: writing, reading and listing them.
     pub fn asset(&self) -> api::asset::AssetApi<'_> {
         api::asset::AssetApi { client: self }

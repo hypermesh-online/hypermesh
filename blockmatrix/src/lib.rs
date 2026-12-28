@@ -270,6 +270,7 @@ pub mod sharing;
 
 /// Certificates for assets: this node's authority, and what it asks of others.
 pub mod certificates;
+pub mod payments;
 
 // Direct messaging between nodes: encrypted messages, store, wire protocol
 pub mod messaging;

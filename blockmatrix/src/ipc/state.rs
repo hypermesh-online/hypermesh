@@ -56,9 +56,6 @@ pub struct DaemonState {
     /// route fetched shards through `process_fetched_shards` and broadcast
     /// the resulting TAG_SHARD_ANNOUNCE payload to connected peers.
     pub consumer_provider_manager: Option<Arc<ConsumerProviderManager>>,
-    /// Caesar EVP protocol instance (None if feature disabled or init failed).
-    #[cfg(feature = "caesar")]
-    pub caesar: Option<Arc<tokio::sync::RwLock<caesar::CaesarProtocol>>>,
     /// NGauge swarm analytics bridge (None if feature disabled or not wired).
     #[cfg(feature = "intelligence")]
     pub ngauge_bridge: Option<Arc<crate::intelligence::ngauge_bridge::NGaugeBridge>>,
@@ -169,6 +166,9 @@ pub struct DaemonState {
     /// This node's certificate authority, and the certificates it holds. The
     /// same one the network's [`PeerContext`](crate::network::PeerContext) asks.
     pub certificates: Option<Arc<crate::certificates::CertificateDesk>>,
+
+    /// Asks for money, pays, and knows the prices.
+    pub payments: Option<Arc<crate::payments::PaymentDesk>>,
 }
 
 impl DaemonState {

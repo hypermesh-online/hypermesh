@@ -56,6 +56,7 @@ from keeping_scenarios import crowd, departed, parted, secret  # noqa: E402
 from lend_scenario import gone, lend  # noqa: E402
 from load_scenario import load  # noqa: E402
 from package_scenario import package  # noqa: E402
+from payment_scenario import payment  # noqa: E402
 
 
 def startup(gate):
@@ -313,7 +314,7 @@ def offline(gate):
 
 
 SCENARIOS = {scenario.__name__: scenario for scenario in (
-    startup, transport, silent, hostile, anonymous, share, keys, sync, absent, restart, crash, offline, types, write, peers, sdk, gateway, backends, limits, lend, gone, departed, parted, crowd, secret, load, certificate, package)}
+    startup, transport, silent, hostile, anonymous, share, keys, sync, absent, restart, crash, offline, types, write, peers, sdk, gateway, backends, limits, lend, gone, departed, parted, crowd, secret, load, certificate, package, payment)}
 
 
 def main():

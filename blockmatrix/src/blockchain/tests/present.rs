@@ -103,6 +103,32 @@ async fn a_peer_accepts_what_is_presented_and_serves_its_shards() {
 }
 
 #[tokio::test]
+async fn assets_are_presented_in_the_order_they_were_written() {
+    let (ours, us) = node();
+    let (reflector, _) = node();
+    let written: Vec<[u8; 32]> = (20..40u8).rev().map(|n| [n; 32]).collect();
+    for asset in &written {
+        let added = ours.add_block(vec![entry(asset[0], &us, sharded(), application())]);
+        added.await.expect("test: add");
+    }
+    let order = |heads: Vec<([u8; 32], u64)>| {
+        let assets = heads.into_iter().map(|(asset, _)| asset);
+        assets
+            .filter(|asset| written.contains(asset))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(order(ours.asset_heads(Presents::Own).await), written);
+
+    for asset in written.iter().rev() {
+        let presented = ours.presentable_chain(asset, &us).await;
+        let accepted = reflector.accept_asset_chain(presented.expect("test: presentable"));
+        accepted.await.expect("test: accepted");
+    }
+    let relayed = reflector.asset_heads(Presents::OwnAndReceived).await;
+    assert_eq!(order(relayed), written);
+}
+
+#[tokio::test]
 async fn a_registration_copied_from_another_node_is_not_presented() {
     let (chain, us) = node();
     let added = chain.add_block(vec![entry(7, "its-owner", sharded(), application())]);

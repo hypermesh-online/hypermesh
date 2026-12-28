@@ -103,6 +103,8 @@ pub struct PeerContext {
     pub key_desk: Arc<crate::sharing::key_desk::KeyDesk>,
     /// Answers peers that ask for certificates for our assets.
     pub certificates: Option<Arc<crate::certificates::CertificateDesk>>,
+    /// Hears what peers say about payments between them and this node.
+    pub payments: Option<Arc<crate::payments::PaymentDesk>>,
     /// Store for received direct messages (P2P encrypted messaging).
     pub message_store: Option<Arc<crate::messaging::store::MessageStore>>,
     /// Key rotation chains per node (node_id -> list of rotation entries).

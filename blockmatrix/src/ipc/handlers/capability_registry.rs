@@ -51,9 +51,10 @@ pub fn required_capability(method: &str) -> Capability {
         | "blockchain.block"
         | "blockchain.validate"
         // Caesar reads
-        | "caesar.balance"
-        | "caesar.transactions"
         | "caesar.overview"
+        | "caesar.list"
+        | "caesar.show"
+        | "caesar.prices"
         // NGauge reads
         | "ngauge.capacity"
         | "ngauge.traffic"
@@ -104,9 +105,9 @@ pub fn required_capability(method: &str) -> Capability {
             => Capability::ViewOnly,
 
         // ---- Wallet operations ----------------------------------------
-        "caesar.transfer"
-        | "caesar.staking"
-        | "caesar.rewards"
+        "caesar.request"
+        | "caesar.pay"
+        | "caesar.cancel"
             => Capability::Wallet,
 
         // ---- Asset-write operations -----------------------------------
@@ -174,8 +175,8 @@ mod tests {
             "ping",
             "blockchain.height",
             "blockchain.block",
-            "caesar.balance",
-            "caesar.transactions",
+            "caesar.list",
+            "caesar.prices",
             "ngauge.capacity",
             "trustchain.identity",
             "stoq.stats",
@@ -200,7 +201,7 @@ mod tests {
 
     #[test]
     fn wallet_methods_map_to_wallet() {
-        for m in &["caesar.transfer", "caesar.staking", "caesar.rewards"] {
+        for m in &["caesar.request", "caesar.pay", "caesar.cancel"] {
             assert_eq!(
                 required_capability(m),
                 Capability::Wallet,

@@ -166,5 +166,5 @@ cd ../ui/frontend && pnpm build
 cd ../../desktop && cargo check
 
 # Workspace cargo check unaffected (desktop is NOT a workspace member)
-cd .. && cargo check --workspace --features caesar
+cd .. && cargo check --workspace
 ```

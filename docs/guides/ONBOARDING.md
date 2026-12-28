@@ -329,7 +329,7 @@ Reflector nodes join the Network scope blockchain and participate in block sync 
 
 ```bash
 hypermesh --json status
-hypermesh --json caesar balance
+hypermesh --json caesar list
 ```
 
 ---

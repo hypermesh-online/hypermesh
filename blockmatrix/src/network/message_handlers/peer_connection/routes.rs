@@ -31,6 +31,7 @@ pub fn message_requires_auth(tag: u8) -> bool {
             // Answered only for the node the handshake proved the peer to be.
             | TAG_KEY_REQUEST
             | TAG_CERTIFICATE
+            | TAG_PAYMENT
             | TAG_SHARD_QUESTION
             // Both are about who has which shard, which only peers may say or ask.
             | TAG_SHARD_ANNOUNCE | TAG_SHARD_LOCATE
@@ -78,6 +79,8 @@ pub(crate) enum Handler {
     ShareInvite,
     /// Asset key request. `TAG_KEY_REQUEST`.
     KeyRequest,
+    /// What a peer says about a payment. `TAG_PAYMENT`.
+    Payment,
     /// Question about certificates and names of our assets. `TAG_CERTIFICATE`.
     Certificate,
     /// Question about shards, those we keep for the peer or others. `TAG_SHARD_QUESTION`.
@@ -162,6 +165,7 @@ pub(crate) fn route_message(tag: u8, is_authenticated: bool) -> Route {
         TAG_SHARE_INVITE => Route::Handler(Handler::ShareInvite),
         TAG_KEY_REQUEST => Route::Handler(Handler::KeyRequest),
         TAG_CERTIFICATE => Route::Handler(Handler::Certificate),
+        TAG_PAYMENT => Route::Handler(Handler::Payment),
         TAG_SHARD_QUESTION => Route::Handler(Handler::ShardQuestion),
         TAG_DIRECT_MESSAGE => Route::Handler(Handler::DirectMessage),
         TAG_TRANSFER => Route::Handler(Handler::Transfer),

@@ -67,6 +67,7 @@ pub(crate) async fn start_network(
     share_inbox_store: std::sync::Arc<blockmatrix::sharing::inbox::InboxStore>,
     message_store: std::sync::Arc<blockmatrix::messaging::store::MessageStore>,
     certificates: Option<std::sync::Arc<blockmatrix::certificates::CertificateDesk>>,
+    payments: Option<std::sync::Arc<blockmatrix::payments::PaymentDesk>>,
     // Federation CA handle for the intelligence-gated CA-discovery loop. The
     // daemon passes `None` in the alpha default (self-signing only); it becomes
     // `Some(..)` once the node opts into a federation, at which point the
@@ -84,6 +85,7 @@ pub(crate) async fn start_network(
         share_inbox_store,
         message_store,
         certificates,
+        payments,
         federation_manager,
     })
     .await
@@ -100,6 +102,7 @@ struct NetworkStartInput<'a> {
     share_inbox_store: std::sync::Arc<blockmatrix::sharing::inbox::InboxStore>,
     message_store: std::sync::Arc<blockmatrix::messaging::store::MessageStore>,
     certificates: Option<std::sync::Arc<blockmatrix::certificates::CertificateDesk>>,
+    payments: Option<std::sync::Arc<blockmatrix::payments::PaymentDesk>>,
     federation_manager: Option<std::sync::Arc<trustchain::ca::FederationManager>>,
 }
 
@@ -196,6 +199,7 @@ async fn make_peer_context(
         inbox: input.share_inbox_store.clone(),
         messages: input.message_store.clone(),
         certificates: input.certificates.clone(),
+        payments: input.payments.clone(),
         received_files,
         manager,
         blocks,
@@ -219,6 +223,9 @@ async fn start_services(
     spawn_base_loops(input.cli, network, blocks, shards, core, ctx).await;
     spawn_asset_presenter(input, network, ctx);
     spawn_shard_keeper(input, network, shards, ctx)?;
+    if let Some(desk) = &input.payments {
+        tokio::spawn(desk.clone().run_errands(network.clone()));
+    }
     if let Some(ref fed) = input.federation_manager {
         spawn_ca_discovery_loop(network.clone(), fed.clone());
     }
@@ -262,6 +269,7 @@ struct PeerContextBuild<'a> {
     inbox: std::sync::Arc<blockmatrix::sharing::inbox::InboxStore>,
     messages: std::sync::Arc<blockmatrix::messaging::store::MessageStore>,
     certificates: Option<std::sync::Arc<blockmatrix::certificates::CertificateDesk>>,
+    payments: Option<std::sync::Arc<blockmatrix::payments::PaymentDesk>>,
     received_files: ReceivedChainFiles,
     manager: &'a NetworkManager,
     blocks: &'a BlockSyncSetup,
@@ -301,6 +309,7 @@ impl PeerContextBuild<'_> {
             )),
             message_store: Some(self.messages),
             certificates: self.certificates,
+            payments: self.payments,
             rotation_chains: Some(std::sync::Arc::new(tokio::sync::RwLock::new(
                 std::collections::HashMap::new(),
             ))),

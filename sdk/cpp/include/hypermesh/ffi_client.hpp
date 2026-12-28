@@ -135,26 +135,34 @@ public:
     /// Get a single config value by key. Returns JSON.
     std::string config_get(const std::string& key);
 
-    // -- Caesar EVP ----------------------------------------------------------
+    // -- Caesar: payments between nodes (docs/guides/PAYMENTS.md) -------------
 
-    /// Fetch Caesar wallet info. Returns JSON.
-    std::string caesar_wallet();
+    /// Through whom the node pays, and what waits. Returns JSON.
+    std::string caesar_overview();
 
-    /// Fetch Caesar balance. Returns JSON.
-    std::string caesar_balance();
+    /// Ask the node `from` to pay `amount` ("900 EUR") for `quantity` ("10 g")
+    /// of `asset`. Returns the request as JSON, with its `id`.
+    std::string caesar_request(const std::string& from,
+                               const std::string& asset,
+                               const std::string& quantity,
+                               const std::string& amount,
+                               bool publish = false);
 
-    /// Fetch recent Caesar transactions. 0 = default limit. Returns JSON.
-    std::string caesar_transactions(uint32_t limit = 0);
+    /// Pay a request. An error does not mean that nothing was paid: see
+    /// `caesar_show`. Returns JSON.
+    std::string caesar_pay(const std::string& id);
 
-    /// Fetch accumulated Caesar rewards. Returns JSON.
-    std::string caesar_rewards();
+    /// Withdraw a request of this node, or decline another's. Returns JSON.
+    std::string caesar_cancel(const std::string& id);
 
-    /// Route a Caesar EVP packet to a destination. Returns JSON.
-    std::string caesar_route_packet(const std::string& destination,
-                                    double amount_grams);
+    /// Requests and payments, the newest first. Returns JSON.
+    std::string caesar_list();
 
-    /// Fetch current Caesar Governor parameters. Returns JSON.
-    std::string caesar_governor_params();
+    /// One request, and what became of it. Returns JSON.
+    std::string caesar_show(const std::string& id);
+
+    /// What `asset` goes for, and the latest trades (0 = 20). Returns JSON.
+    std::string caesar_prices(const std::string& asset, uint32_t limit = 0);
 
     // -- TrustChain ----------------------------------------------------------
 

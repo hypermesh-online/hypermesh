@@ -125,7 +125,9 @@ export const crateStatuses: CrateStatus[] = [
         "[component] Received-block adversarial rejection — insert_received_block with real FALCON-1024 identities accepts an honest block and rejects a foreign-chain graft, a tampered proof, a signed-to-content replay, a forged signature and a tampered storage_pointer or registration; in-process, no network transport",
         "[component] Peer-session isolation — every gated wire tag is authorized against the single registry row bound to the STOQ connection that completed the bilateral handshake (connection id, network, 1 hour TTL), so a gated message on any other connection is refused; a closing connection removes only its own registration and route; shard-fetch demand is recorded only after authorization; per-asset scope is not part of the gate",
         "[component] Loopback listener isolation — --stoq-bind-address sets the local IPv6 listener address (default ::); on a loopback bind the node skips physical-interface selection and creates no eBPF orchestrator, and NetworkManager::accept_connections stops when the STOQ endpoint closes",
-        "[component] Caesar is an opt-in blockmatrix feature, absent from the default dependency graph; with it off the node does not initialise CaesarProtocol and the registered caesar.* IPC methods answer feature_unavailable (caesar feature not enabled at build time) with node and chain fields",
+        "[integrated] Payments — caesar.request, pay, cancel, list, show, prices and overview: each step is on the node's own chain before it counts, the other node is told when it is connected, and the owner's provider is asked what became of a payment before anything is paid again; a peer makes 100 requests a day at most (tests/e2e/run.sh payment)",
+        "[integrated] Published prices — an asset per traded name lists up to 64 of them, peers see it and read only what both nodes of a trade signed (tests/e2e/run.sh payment)",
+        "[component] Assets are presented in the order they were written, so that a peer hears of a package's files before the package; a reflector passes them on in that order too",
         "[integrated] share.send — signs an invite as the node, notes who may ask for the key and for how long (valid_secs, 24 hours by default), and reports delivered only on the recipient's receipt; refuses to share an asset borrowed from another node; 36 KB and 3 MB assets, private and public, CLI and IPC (tests/e2e/run.sh share)",
         "[integrated] message.* IPC handlers — send encrypts, signs and delivers and fails when the recipient is not connected or refuses; the recipient's inbox decrypts it; history and read run on the same store but are not driven by the gate (tests/e2e/run.sh share, restart)",
         "[integrated] Fetch command — rebuilds byte-identical 36 KB and 3 MB assets from the node's own shards or from a peer after share.accept, through the daemon (tests/e2e/run.sh share, restart); any k of n shards suffice and every shard is hash-checked (sharing/tests/retrieve.rs)",
@@ -265,7 +267,6 @@ export const crateStatuses: CrateStatus[] = [
         "DMS handoff observer — a 20s daemon loop (ChainHeadObserver::poll_once_from_chain) reads new asset heads from the node own chain and seeds each on-chain StoragePointer::Sharded set (SwarmSeeder registers the node as provider and feeds SwarmAnalytics); open: a head is examined once and not re-seeded when shards arrive later, sets are seeded into every joined network without a scope or creator check, VersionContentSource has no production implementation, tested only in process",
         "CRL wire tags — TAG_CRL_REQUEST 0x33 and TAG_CRL_RESPONSE 0x34 are routed and auth-gated, but handle_crl_request and handle_crl_response only parse and log (no CRL is served or applied) and nothing in the tree sends them",
         "StateProof freshness bound — DefaultStateProof::validate_state_proof rejects a proof whose time-proof timestamp is older than StateProofConfig.max_time_offset, but it is reached only through AssetBlockchainManager in assets/blockchain.rs, which neither the daemon nor another crate calls",
-        "Caesar integration with --features caesar — the daemon initialises CaesarProtocol and caesar.overview, balance, transactions, rewards and staking read protocol state (active packets, in-transit value, oracle price); release.yml builds this configuration but the default build and test run do not, no handler mints, routes or settles, and a known caesar test fails (cross_chain_bridge::tests::test_internal_bridge_lock_release_cycle)",
         "systemd/blockmatrix.service — grants no capabilities since 2026-12-27, because the kernel packet filter is off by default; the unit has not run under real systemd",
         "Kernel binding admission lifecycle — hypermesh-ebpf BindingGate (verify, admit with deadline, replace, revoke, replenish, withdraw_bootstrap) and verified attachment are guest-qualified, but UNINTEGRATED: nothing in blockmatrix or stoq calls xdp_binding_gate() or BindingGate, so the node admits no binding; a detached program leaves 9292 open until the transport uses the lifecycle",
         "Link renewal — an authenticated link is renewed at 45 minutes, before its 1 hour session ends; not run for that long"
@@ -281,24 +282,26 @@ export const crateStatuses: CrateStatus[] = [
         "gateway.transfer IPC (W2-77) — constructs a per-request GatewayManager; transfers evaporate, status/list permanently empty, reports false 'pending'"
       ]
     },
-    "completion": 49
+    "completion": 50
   },
   {
     "id": "caesar",
     "name": "Caesar",
-    "description": "Gold-denominated Ephemeral Value Protocol for HyperMesh",
+    "description": "Payments between nodes through their owners' own providers, and the prices they show",
     "phase": "alpha",
     "features": {
       "working": [
-        "[component] EVP core types (PacketId, GoldGrams, MarketTier, PacketState with 11 states, DemurrageRate) defined in hypermesh-lib and re-exported by caesar; shipped handlers read GoldGrams totals, packet states are not advanced on any shipped path",
-        "[component] Effective price composite (network fees + speculation pressure - liquidity shadow) — the caesar/effective_rate STOQ handler computes it from the stored in-transit total and fixed baseline inputs (1% fee rate, zero speculation, 1,000,000 g capacity)",
-        "[component] Caesar is an opt-in node dependency — default blockmatrix, catalog and root builds do not link caesar; blockmatrix links it only through feature caesar (the release workflow builds with it) and without it the caesar.* IPC methods reply feature_unavailable; catalog imports UPI types from caesar-sdk"
+        "[integrated] Exchange — one node asks, the other's provider sends, the first's receives, and each node signs what its own provider said; a statement holds for one exchange, only its own node can make it, and no second one replaces it (tests/e2e/run.sh payment)",
+        "[integrated] Nothing is held — no account, coin or key; a request is paid once, also when a node is killed while its provider pays (tests/e2e/run.sh payment)",
+        "[integrated] Price points — the three signed statements of an exchange, readable by anybody without the seller's account or the note; both nodes may publish one and it counts once (tests/e2e/run.sh payment)",
+        "[integrated] Markets — what a unit goes for in each currency: the middle one of the latest 25 trades, one for each pair of nodes, sandbox trades apart (tests/e2e/run.sh payment)",
+        "[component] Gold as a measure — what an amount is in grams of gold, from the gold trades a node knows, in g, kg and oz",
+        "[component] EVP core types (PacketId, GoldGrams, MarketTier, PacketState with 11 states, DemurrageRate) defined in hypermesh-lib and re-exported by caesar; no node uses them"
       ],
       "inDevelopment": [
         "Multi-node packet routing — routing logic exists but packets don't actually traverse QUIC connections between nodes",
         "Blockchain-backed acceptance criteria — currently in-memory, should be on Network chain",
         "NGauge capacity metrics integration — feature-gated code exists but no real data pipeline",
-        "Banking providers — the provider contract (banking_interop_bridge/types.rs) waits to move into caesar-sdk; the bridge around it, which reported payments as completed without making them, was archived 2026-12-27",
         "CaesPacket state machine (Minted->InTransit->Delivered->Settling->Settled, plus Hold/Stall/Expire/Refund/Dissolve/Disperse) — unit-tested, but no shipped caller mints or advances a packet",
         "Tier-based demurrage decay (L0 ~5%/hr, L1 ~0.1%/day, L2 ~0.01%/day, L3 ~0.001%/day) — rates and decay math are unit-tested, but no shipped caller creates a packet for them to act on",
         "Governor PID controller (velocity, gold deviation, volume, liquidity, in-transit float) — GovernorPid::recalculate runs only inside CaesarProtocol::route_packet, which has no caller outside tests; the governor_params handler returns GovernanceParams::default",
@@ -309,54 +312,46 @@ export const crateStatuses: CrateStatus[] = [
         "Acceptance criteria — per-recipient preferences structure; consumed only by the unreached settlement path",
         "Gravity dissolution — 90-day timeout, 6-criteria qualification, weighted distribution; unit-tested, but dissolve_packet has no caller outside tests",
         "Fee distribution — 80/20 egress/transit split, bytes-weighted transit allocation; unit-tested, but it runs only on the unreached settlement path",
-        "Gold oracle — shipped handlers only read the configured starting price (default 2350 USD per troy ounce); price updates with the 10% band check, price history and grams/USD conversion have no caller outside unit tests",
+        "Gold oracle — the caesar binary only reads the configured starting price (default 2350 USD per troy ounce); the price a node works with comes from traded gold (prices/gold.rs), which also implements OracleFeed, but nothing feeds the older oracle from it",
         "Capacity-based packet routing (bandwidth/buffer/latency/load scoring) — PacketRouter::find_route is unit-tested, but the route_packet API handler answers accepted without calling it",
         "Holding buffer — orbit buffer for fee-budget-exceeded/congestion packets; unit-tested, but hold_packet and release_packet have no caller outside tests",
-        "Packet-centric storage (PacketRecord, SettlementRecord, JSON persistence) — loaded at startup and read by the caesar binary and the daemon's caesar.* IPC, but no shipped path writes a packet or settlement record",
-        "CaesarProtocol coordinator (storage + processor + distributor + oracle + router + governor) — constructed by the caesar binary and the hypermesh daemon, which call only its read accessors; mint_packet, route_packet, settle_packet and the other orchestration methods have no caller outside tests",
+        "Packet-centric storage (PacketRecord, SettlementRecord, JSON persistence) — loaded at startup and read by the caesar binary, but no shipped path writes a packet or settlement record",
+        "CaesarProtocol coordinator (storage + processor + distributor + oracle + router + governor) — constructed by the caesar binary only, which calls its read accessors; the daemon no longer opens it (2026-12-28); mint_packet, route_packet and settle_packet have no caller outside tests",
         "Conservation law verification + circuit breaker — verify_settlement and the full audit run only on the unreached settlement path; shipped callers only read the breaker flag, which nothing on a shipped path can trip",
         "MeshCredit UPI adapter (1:1 CAES denomination) — MeshCreditAdapter is an in-memory balance map re-exported from caesar-sdk; nothing in caesar or any other crate constructs it",
         "OracleFeed trait for pluggable gold price sources (ManualFeed for alpha) — GoldOracle::update_from_feed has no caller outside unit tests, so no feed is ever read",
-        "Node status tracking in storage (settled count, fee earnings) — the daemon's caesar.rewards IPC reads it, but update_node_status and increment_node_settled have no caller outside storage unit tests, so nothing writes it, and the STOQ node_status handler returns zero for both",
+        "Node status tracking in storage (settled count, fee earnings) — nothing outside storage unit tests writes or reads it, and the STOQ node_status handler returns zero for both",
         "STOQ API handlers (5 handlers over QUIC) — registered and served by the caesar binary; health and effective_rate read live protocol state, but route_packet answers accepted without minting or routing, node_status reports zero settled count and fees, governor_params returns defaults; no test serves them over QUIC",
         "Caesar binary CLI (--bind, --service-name, STOQ API server launcher) — caesar/src/bin/caesar.rs parses the flags and starts the STOQ API server; no test or recorded run starts the binary or the server",
-        "Cross-chain bridge trait — ChainBridge with InternalBridge (in-memory balances and lock records) and MockChainBridge, in a module lib.rs marks as legacy; FAILED: test_internal_bridge_lock_release_cycle fails on this branch; no caller outside its own tests; the earlier claim of conservation checks is not in the code",
-        "Wallet, balance and rewards screens — the placeholder handlers of the STOQ API were archived 2026-12-27; Caesar holds nothing, so what a screen can show is payments and price points",
-        "Remove coin-staking from the UI /staking surface (W2-9) — the STOQ endpoint is gone (2026-12-27); the daemon still answers caesar.staking with zeros, and ui/frontend/components/modules/CaesarModule.tsx:66 still reads total_staked",
-        "InternalBridge release-path lock check — FAILED: release_funds rejects a release whose recipient or amount differs from the recorded lock, so test_internal_bridge_lock_release_cycle (lock for alice, release to bob) fails; a release naming an unknown lock is accepted and one lock can be released twice; no caller outside tests"
+        "Remove coin-staking from the UI (W2-9) — neither the node nor the STOQ API answers about staking any more (2026-12-28); ui/frontend/components/modules/CaesarModule.tsx:66 still reads total_staked, and its wallet, balance and rewards screens ask for what does not exist"
       ],
       "planned": [
         "Live multi-chain UPI bridge BTC/ETH/SOL (blocked by: chain SDK deps)",
-        "Stripe provider (integration point is caesar-sdk UPI adapter traits; live banking providers require compliance + API credentials)",
-        "Plaid provider (integration point is caesar-sdk UPI adapter traits; live banking providers require compliance + API credentials)",
-        "Square provider (integration point is caesar-sdk UPI adapter traits; live banking providers require compliance + API credentials)",
-        "OpenBanking provider (integration point is caesar-sdk UPI adapter traits; live banking providers require PSD2/PCI-DSS compliance + API credentials)",
-        "External fiat/crypto payment rail integrations (blocked by: external API keys + compliance) — not started as UPI adapters; legacy Uniswap V3 and LayerZero provider code sits behind the non-default ethereum feature, wired to nothing",
-        "Real gold oracle data feed (blocked by: external API subscription)"
+        "External fiat/crypto payment rail integrations (blocked by: external API keys + compliance) — not started as UPI adapters; legacy Uniswap V3 and LayerZero provider code sits behind the non-default ethereum feature, wired to nothing"
       ]
     },
-    "completion": 8
+    "completion": 18
   },
   {
     "id": "caesar-sdk",
     "name": "Caesar SDK",
-    "description": "Universal Payment Interface SDK — adapter traits for external payment rail integration",
+    "description": "What a payment provider has to answer, the sandbox, and providers that are programs of the owner's",
     "phase": "alpha",
     "features": {
-      "working": [],
+      "working": [
+        "[integrated] Provider contract — PaymentProvider: pay, was it paid, has it come; one key is one payment, and an answer is a movement, a refusal, or unclear (tests/e2e/run.sh payment)",
+        "[integrated] Sandbox — the provider of a node whose owner named none; it moves nothing, and every record and price from it says so (tests/e2e/run.sh payment, sdk)",
+        "[integrated] Program — a provider that is a program of the owner's: JSON in and out, one minute and 64 KB at most, whatever cannot be read counts as unclear; run with a pretend bank, not with a real one (tests/e2e/run.sh payment, tests/e2e/bank.py)",
+        "[integrated] Amount and Quantity — exact decimals above zero with a currency or a unit; anything else is refused where it is read (tests/e2e/run.sh payment)"
+      ],
       "inDevelopment": [
-        "IngressAdapter trait (7 methods: adapter_id, supported_denominations, lock_external_value, verify_lock, release_lock, liquidity_pressure, to_gold_grams) — implemented only by MeshCreditAdapter and MockIngressAdapter inside the SDK; no other crate implements or calls it, so no ingress path locks external value",
-        "EgressAdapter trait (5 methods: adapter_id, supported_denominations, available_capacity, settle, capacity_ratio) — implemented in the SDK and by catalog CatalogRewardAdapter, and taken by caesar settle_packet; none of those is called from a shipped binary, so no settlement runs through it",
-        "UPI shared types (IngressLockProof, SettlementReceipt, SettlementFinality, LiquidityPressure, UpiError) — used by the SDK adapters and by catalog settlement.rs, which no binary calls",
-        "MeshCreditAdapter reference implementation (1:1 CAES denomination) — an in-memory balance map that is not connected to a BlockMatrix ledger; unit-tested, but no other crate constructs it",
-        "MockIngressAdapter and MockEgressAdapter (public test utilities for adapter developers) — test doubles used by the SDK's own tests and by caesar settlement tests; no shipped path uses them"
+        "IngressAdapter, EgressAdapter, MeshCreditAdapter and their mocks — the earlier design, in which value was locked and settled; no node uses it, Catalog's CatalogRewardAdapter implements EgressAdapter and nothing constructs that; waits for the owner's word on archiving"
       ],
       "planned": [
-        "Adapter development guide and examples",
-        "External payment rail adapter implementations (requires real banking/crypto integrations)"
+        "Ready-made providers for a bank, a card processor or a wallet (blocked by: accounts, API credentials, compliance)"
       ]
     },
-    "completion": 0
+    "completion": 67
   },
   {
     "id": "catalog",
@@ -401,7 +396,7 @@ export const crateStatuses: CrateStatus[] = [
         "Registry dependency resolution — catalog.dependencies answers from the node's registry with CatalogRegistry::resolve_dependencies, a cycle-safe search that lists missing types (registry/tests/dependencies.rs); the gate does not drive it",
         "Embedded typedef-reference scanner — schema_scanner::scan_schema_for_typedef_refs finds the hashes of registered types in a schema and adds them to the declared dependencies; reached through catalog.dependencies, which the gate does not drive",
         "DMS handoff of Catalog-written versions (Phase 4/4.5) — blockmatrix ChainHeadObserver runs in the daemon and seeds each asset head shard set into the swarm that NGauge plans over, but it reads only the node blockchain: no shipped binary lets Catalog write those heads, and the Catalog-to-mirror path is exercised only by one in-process test with a mock shard transport (logical fixture evidence, not a network run)",
-        "Dependency separation (Step 01) — catalog imports EgressAdapter, SettlementReceipt, SettlementFinality and UpiError from caesar-sdk and no longer depends on the caesar crate (blockmatrix keeps caesar behind the opt-in feature caesar); the settlement adapter is unit-tested but no shipped binary constructs it"
+        "Dependency separation (Step 01) — catalog imports EgressAdapter, SettlementReceipt, SettlementFinality and UpiError from caesar-sdk and does not depend on the caesar crate itself, which blockmatrix brings in since payments are part of the node (2026-12-28); the settlement adapter is unit-tested but no shipped binary constructs it"
       ],
       "planned": [
         "Private packages — a package is public; the files of a private one would have to be shared with share.send",
@@ -527,7 +522,7 @@ export const crateStatuses: CrateStatus[] = [
         "[component] Adversarial state verification simulation (Tier 1) — tests/adversarial_simulation.rs runs in one process on in-memory chains: bilateral FALCON-1024 verification, foreign-chain graft rejection, proof tampering, signed-to-content replay, storage and registration metadata tampering (W1-0) and a ten-node Byzantine containment case; no network, no processes",
         "[component] W1-0 received-block metadata envelope — storage_pointer and registration are bound into entry_commitment() (block.rs:242), which calculate_hash and compute_entries_hash use, and the FALCON envelope covers them; a block with altered metadata is refused by insert_received_block",
         "[component] W1-4 canonical bincode proof_hash — the block-entry proof_hash and its FALCON envelope are computed over StateProof::to_bytes() in blockmatrix block.rs; the wire-proof digest in trustchain generate_proof (proof_of_state/mod.rs:233) and hypermesh-ffi crypto.rs:225 still serialize the inner proof as JSON",
-        "[component] Step 01 dependency separation — redis removed from every manifest; caesar is absent from the default blockmatrix, catalog and root dependency graphs (catalog takes the shared types from caesar-sdk; blockmatrix keeps caesar behind the opt-in feature caesar, which release.yml still builds with); caesar is default-off, not removed",
+        "[component] Step 01 dependency separation — redis removed from every manifest; caesar, which Step 01 had made an option of blockmatrix, is part of every node since 2026-12-28: it holds nothing and opens no storage or port there",
         "[component] Step 01 TLS declarations — unused TLS dependency declarations removed from the root package, blockmatrix, stoq and trustchain, and rustls-pemfile is declared only by gateway; TLS is not gateway-only: stoq, trustchain, blockmatrix, catalog and the ngauge server feature still use quinn, rustls and rcgen",
         "[component] Bilateral FALCON-1024 handshake — two STOQ transports in one process on one host over loopback QUIC complete the handshake and the peer rejects a forged identity and a mismatched proof signer; not run between separate processes, installations or hosts",
         "[component] Received-block insertion over loopback QUIC — a block carried between two STOQ transports in one process on one host is hash-verified and inserted through NodeBlockchain::insert_received_block, also after a bilateral handshake; the wire framing is the test's own copy and no run spans processes, installations or hosts",
@@ -550,8 +545,7 @@ export const crateStatuses: CrateStatus[] = [
         "Scope-aware identity system — IdentityScope, ScopedIdentity, the certificate scope extension and per-strategy scopes exist and are unit-tested, but every live certificate request passes identity_scope None (trustchain/src/api/stoq_api.rs:256), so no issued certificate carries a scope",
         "Certificate lifecycle per scope — TrustChainCA sets validity by scope (untracked 15 minutes, tracked Device 7 days, tracked Network 90 days; trustchain/src/ca/trustchain_ca.rs:405-436), but no live request passes a scope, so live certificates get the configured default validity",
         "5 language SDKs (TypeScript, Python, C#, C++, Go) — clients, examples and guides exist; the HTTP clients request /api/v1 paths such as /api/v1/status that the gateway does not route; through hypermesh-ffi the Python one has driven a running node for status, topology, DNS and assets (by hand, 2026-12-27), the others are not run",
-        "C ABI (hypermesh-ffi) — the direct functions in include/hypermesh.h (identity, signatures, PoS proof verification, AssetAddress, content hash) are exercised by tests/smoke.c; the trustchain wrappers drove two running nodes by hand (2026-12-27); most of the caesar, catalog and ngauge ones send method names the daemon does not register, for example caesar.wallet",
-        "CLI service subcommands (hypermesh caesar/trustchain/ngauge/catalog) — catalog browse, search, info and publish work through the node; so do the six of trustchain and the two of n-gauge; of the six of caesar 3 reach a registered method (balance, transactions, rewards) and 3 call unregistered ones; the first three answer feature_unavailable in a default build",
+        "C ABI (hypermesh-ffi) — the direct functions in include/hypermesh.h (identity, signatures, PoS proof verification, AssetAddress, content hash) are exercised by tests/smoke.c; the trustchain wrappers drove two running nodes by hand (2026-12-27); most of the catalog and ngauge ones send method names the daemon does not register, for example ngauge.leases",
         "Workspace version unification — [workspace.package] version = 1.0.0 and all 14 member crates inherit it with version.workspace (the ngauge and caesar skew was fixed in P7); a manifest invariant that no test asserts",
         "Private offline installer — scripts/install/hypermesh-install.sh installs a local prebuilt binary after a SHA-256 integrity check, with no network and no service start (01017579); the digest proves integrity, not publisher identity; its shell and python test runners are outside the recorded cargo run and the 2026-11-19 reproduction is not repeated on this branch",
         "S1 fixed the --features multi-node build (E0072 recursive type on main); the feature is not in blockmatrix default features, so no recorded default-feature run builds it",
@@ -568,7 +562,7 @@ export const crateStatuses: CrateStatus[] = [
         "Contextual Proof of State and replay protection (S2.2) — scoped authority with owner-signed grant provenance, a bounded ReplayTable with per-peer quotas and the lib contextual seam with TokenUseContext binding are merged here (d6fa83d7) with unit tests; nothing outside tests constructs TrustedStaticAuthority or ReplayTable, so no live path uses them",
         "Online installer and release artifacts — scripts/install.sh, scripts/install.ps1 and the release workflow exist; what the published release carries cannot be established from this tree (PLAN.md recorded one legacy x86_64-linux archive and no manifest on 2026-11-19), so verified online installation is not established",
         "eBPF kernel gate on shard fetch — not on the live path: kernel acceleration is off unless hypermesh --kernel-filter asks for it, a failed eBPF or XDP attach logs a warning and continues on the standard transport (stoq kernel_acceleration.rs:103,113), no production caller sets require_kernel_acceleration, and STOQ sends no binding claim to the gate",
-        "Workspace test run — FAILED: 30 tests fail, the same 30 by name before (d12a44f2) and after the uncommitted 2026-12-27 changes (stoq 16, trustchain 9, gateway 2, catalog 2, caesar 1); two of those targets (stoq phase5_integration_tests, trustchain stoq_integration_tests) also exceed 300 s when run alone with one thread; every other default-feature test passes, including all 1,688 blockmatrix unit tests. Second run the same day, with Catalog, gateway and SDK in: the same 30 but for one swap in stoq (test_connection_pooling, which passes alone, instead of test_falcon_signature_verification); the two in gateway are fixed since, so 28 remain",
+        "Workspace test run — all 134 test programs pass with default features (4,149 tests, 2026-12-28, one machine); with all features 13 test files of blockmatrix and catalog do not compile, and no CI run is recorded",
         "Status generator (scripts/sync-status.ts) — reads comments and string escapes in feature lists and writes no output when a status file cannot be read (the earlier parser dropped the TrustChain in-development list); 13 regression tests pass when run by hand on this branch; no workflow runs them, and the roadmap check reads scripts/output/roadmap.ts, which does not exist"
       ],
       "planned": [
@@ -580,7 +574,7 @@ export const crateStatuses: CrateStatus[] = [
         "Tracked hook installation — pre-commit and pre-push hooks are not tracked and no tracked script installs them for a new clone (CONTRIBUTING.md describes a pre-commit hook)"
       ]
     },
-    "completion": 25
+    "completion": 26
   },
   {
     "id": "hypermesh-ebpf",
@@ -658,7 +652,7 @@ export const crateStatuses: CrateStatus[] = [
         "catch_unwind (ffi_util::catch_ffi) wraps 18 of the 21 direct-ABI functions: hypermesh_identity_free and hypermesh_falcon_signature_max_len are unguarded, and hypermesh_verify_proof delegates to the guarded hypermesh_signed_proof_verify; the daemon-IPC functions have no catch_unwind; handles have matching free functions — passes its own unit tests through the exported symbol; no language loader, app or C program loads the library in a run on this branch",
         "C smoke test (tests/smoke.c + run_smoke.sh) links the staticlib and calls 18 direct-ABI functions; it passes when run by hand on this branch (32 checks, recorded); it is a script outside the cargo test run and no workflow runs it",
         "FALCON key seam — the secret key stays inside the opaque hypermesh_identity_t handle: no exported function accepts or returns secret key bytes, signing and publishing need the handle, and verification is keyless — passes its own unit tests through the exported symbol; no language loader, app or C program loads the library in a run on this branch",
-        "Caesar API (hypermesh_caesar_wallet, balance, transactions, rewards, route_packet, governor_params) — balance, transactions and rewards reach registered IPC methods; caesar.wallet, caesar.route_packet and caesar.governor_params are not registered by the daemon (it registers caesar.overview and caesar.staking instead)",
+        "Caesar API (hypermesh_caesar_overview, request, pay, cancel, list, show, prices) — answer correctly through sdk/python/hypermesh/ffi.py between two running nodes (run by hand 2026-12-28); no recorded test does it",
         "TrustChain API (hypermesh_trustchain_certificates, issue, validate, revoke, dns_zones) — answer correctly through sdk/python/hypermesh/ffi.py between two running nodes (run by hand 2026-12-27); no recorded test does it",
         "NGauge API (hypermesh_ngauge_capacity, traffic, marketplace, node_metrics, leases) — capacity and traffic return the measured figures as JSON; ngauge.marketplace, ngauge.node_metrics and ngauge.leases are not registered by the daemon",
         "Catalog API (hypermesh_catalog_browse, search, package_info, registry_stats) — search answers from the node's registry; catalog.browse, catalog.package_info and catalog.registry_stats are not registered",
@@ -746,6 +740,7 @@ export const crateStatuses: CrateStatus[] = [
         "[integrated] Messages, names, domains, dashboards, chain and configuration — every typed call against its real reply (tests/e2e/run.sh sdk, examples/tour.rs)",
         "[integrated] Guide — docs/guides/SDK.md; its commands were run as written on 2026-12-27",
         "[integrated] Packages — publish a folder, install, list, versions (tests/e2e/run.sh sdk, examples/tour.rs)",
+        "[integrated] Payments and prices — request, pay, cancel, list, show and prices (tests/e2e/run.sh sdk, examples/tour.rs)",
         "[integrated] Certificates and names of assets — issue, validate, revoke and held; register_for and find (tests/e2e/run.sh sdk, examples/tour.rs)"
       ],
       "inDevelopment": [],
@@ -754,7 +749,7 @@ export const crateStatuses: CrateStatus[] = [
         "Domain networks — joining one is not offered, because the daemon does not check the invitation"
       ]
     },
-    "completion": 83
+    "completion": 85
   },
   {
     "id": "mobile",
@@ -856,12 +851,13 @@ export const crateStatuses: CrateStatus[] = [
         "[integrated] First start — genesis, then the system types, then identity and measured hardware as assets of those types, with no network; a node that cannot write its types does not start (tests/e2e/run.sh types, startup)",
         "[integrated] Joining through a gateway — connect --gateway host:port with the gateway's certificate checked against public authorities or --gateway-cert; another network, another certificate or another node than the one named is refused; the last answer is kept for a start without the gateway (tests/e2e/run.sh gateway)",
         "[integrated] Commands for assets, types, sharing and peers — store, fetch, asset write/read/list, catalog publish/browse/info/search, package publish/install/info/list, share, message, peer list/connect/disconnect through the daemon; answers go to standard output and the log to standard error (tests/e2e/run.sh write, peers, share, types, package)",
+        "[integrated] Service commands — caesar request/pay/cancel/list/show/prices/overview, the six of trustchain and the two of n-gauge, through the daemon (tests/e2e/run.sh payment, certificate, load)",
         "[integrated] store and fetch without a daemon — for this device only; asking for the network is refused (tests/e2e/run.sh offline)",
         "[integrated] Key folders closed to other users of the machine — the data folder, the identity folder and the certificate cache are set to owner-only on every start; until 2026-12-27 any local user could read the node's secret keys (tests/e2e/run.sh startup)",
         "[integrated] Stop and restart — SIGTERM ends the node cleanly; chain, assets, messages, invites, names, keys and dropped peers are still there afterwards; a stored asset also survives a kill right after the reply (tests/e2e/run.sh restart, crash, keys, peers)"
       ],
       "inDevelopment": [
-        "Service commands (hypermesh caesar, trustchain, n-gauge) — 3 of 14 call methods the daemon does not register (caesar wallet, route-packet, governor-params), as does set-privacy; those of trustchain and n-gauge work (tests/e2e/run.sh certificate, load); the registered caesar ones answer feature_unavailable unless built with the caesar feature",
+        "set-privacy — calls a method the daemon does not register",
         "Other commands — domain create, nodes, invite and config do not go through the daemon; offline dns, domain and dashboard print text even with --json",
         "Start-up services left inert — the CA discovery loop has no federation manager; the older block-sync loops run and carry no blocks",
         "3-node subprocess mirror E2E (gated) — tests/a6_mirror_e2e.rs is #[ignore] and returns early unless HM_RUN_SUBPROCESS_HARNESS=1, so it never runs in CI and no run is recorded on this branch; distributed retrieval between installations is not demonstrated"
@@ -870,7 +866,7 @@ export const crateStatuses: CrateStatus[] = [
         "--mode light|thin (W2-89) — accepted and silently ignored; runs a full node with no warning"
       ]
     },
-    "completion": 55
+    "completion": 58
   },
   {
     "id": "stoq",

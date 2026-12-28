@@ -34,6 +34,9 @@ const MAX_PRICE_CHANGE_PCT: Decimal = dec!(10);
 pub enum OracleError {
     #[error("price change {change_pct}% exceeds 10% limit")]
     ExcessivePriceChange { change_pct: Decimal },
+
+    #[error("nobody traded gold for US dollars yet")]
+    NoTrades,
 }
 
 // ---------------------------------------------------------------------------

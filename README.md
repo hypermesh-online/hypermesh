@@ -2,7 +2,7 @@
 
 A sovereign distributed computing platform with post-quantum cryptography, Block-MATRIX topology, and bilateral Proof of State authentication.
 
-**14 workspace crates** (+ UI, desktop and mobile shells) | **977 Rust source files** | **292,878 lines of Rust** | **4,334 test functions** (counted, not a pass result) | **237 of 827 tracked features working**
+**14 workspace crates** (+ UI, desktop and mobile shells) | **997 Rust source files** | **295,936 lines of Rust** | **4,358 test functions** (counted, not a pass result) | **248 of 822 tracked features working**
 
 ---
 
@@ -78,10 +78,6 @@ that with `--valid-for`, or end it with `hypermesh share revoke`. See
 seconds and without root. `tests/e2e/two_host.py <hypermesh-binary> <workdir>` runs them with every
 node on a machine of its own: three throwaway VMs it boots itself (Linux with KVM), or hosts you name.
 
-Not yet working against a running daemon:
-
-- `hypermesh caesar`: 3 of the 6 actions reach a method the daemon registers (`balance`, `transactions`, `rewards`), and those answer only in a build with the `caesar` feature.
-
 To do the same from a Rust program, see [Writing Assets with the Rust SDK](docs/guides/SDK.md).
 
 ## Build Prerequisites
@@ -128,15 +124,15 @@ For musl static builds (deployment): `rustup target add x86_64-unknown-linux-mus
 | [node](node/) | The `hypermesh` program: puts the crates of this table together; start-up and command line |
 | [blockmatrix](blockmatrix/) | Block-MATRIX library — topology, assets, pipeline, blockchain, peers, IPC |
 | [catalog](catalog/) | The types that assets are of, and packages, kept on each node's chain ([guide](docs/guides/PRIVATE_CATALOG.md)); DHT and `catalog-server` are not live |
-| [caesar](caesar/) | Gold-denominated Ephemeral Value Protocol: types and CLI live; mint, route and settle run only in tests |
-| [caesar-sdk](caesar-sdk/) | UPI adapter traits for Caesar payment rails |
+| [caesar](caesar/) | Payments between nodes through their owners' own providers, and the prices they show ([guide](docs/guides/PAYMENTS.md)); holds nothing. The earlier packet protocol is library code nothing calls |
+| [caesar-sdk](caesar-sdk/) | What a payment provider has to answer, the sandbox, and providers that are programs |
 | [gateway](gateway/) | HTTP/3 gateway: lets nodes into its network, passes lookups on to TrustChain, onboarding page and `/health`, limits what a caller may ask; domain routing and load balancing are library code the binary does not call |
 | [ngauge](ngauge/) | Reed-Solomon sharding for the store path, DMS placement decisions, how busy nodes are; analytics and marketplace not on a live path |
 | [hypermesh-sdk](hypermesh-sdk/) | Rust SDK: write assets, send them into the matrix, control who sees them ([guide](docs/guides/SDK.md)) |
 | [hypermesh-ffi](hypermesh-ffi/) | C FFI bindings for cross-language integration |
 | [ui](ui/) | React 19 dashboard: components call `/api/v1/*`, which nothing in this checkout answers end to end (see `ui/crate-status.toml`) |
 
-> Banking provider integrations (Stripe/Plaid/Square) are not yet live; the caesar-sdk UPI adapter trait is the integration point.
+> There is no ready-made provider for a bank, card processor or wallet yet. An owner can name a program of their own ([guide](docs/guides/PAYMENTS.md)).
 
 Language SDKs: [TypeScript](sdk/typescript/) | [Python](sdk/python/) | [Go](sdk/go/) | [C#](sdk/csharp/) | [C++](sdk/cpp/)
 
@@ -221,7 +217,7 @@ The public bootstrap node at `35.208.78.211:9292` (GCP, Debian 12), recorded as 
 
 ## Project Status
 
-> Source of truth: each crate's `crate-status.toml`, generated into `scripts/output/status.ts` by `./scripts/sync-status.sh`. As of 2026-12-28, 237 of 827 tracked features are working: 82 are shown by separate daemon processes on one host (the beta gate, PLAN.md), the rest at component level, none on a deployed host; the rest are in development or planned. The public status board reads the generated file from the `main` branch.
+> Source of truth: each crate's `crate-status.toml`, generated into `scripts/output/status.ts` by `./scripts/sync-status.sh`. As of 2026-12-28, 248 of 822 tracked features are working: 94 are shown by separate daemon processes on one host (the beta gate, PLAN.md), the rest at component level, none on a deployed host; the rest are in development or planned. The public status board reads the generated file from the `main` branch.
 
 ### What Works
 
@@ -249,7 +245,7 @@ Evidence level is component unless stated. Items the status record keeps in deve
 - **Contextual authorization**: the authenticated authority producer from Catalog creator and delegation binding; the S2.2 scoped-grant and replay-table slices (947d9882, 7f504cb3, 6c52870d, 4e9d0d3b, 93a8b53a, d316f73d, b3a1e0cf) are merged on this branch; nothing outside tests constructs the authority or the replay table (PLAN.md Step 02)
 - **Network sync between installations**: nodes present their asset chains to each other by default (integrated on one host, `tests/e2e/run.sh`, and between three VMs with their own kernels, `tests/e2e/two_host.py`); not yet run between two physical machines
 - **STOQ**: eBPF/AF_XDP acceleration
-- **Caesar settlement, cross-network transfers, TrustChain federation and threshold signing**: built and unit-tested, not called by the shipped binaries
+- **Cross-network transfers, TrustChain federation and threshold signing**: built and unit-tested, not called by the shipped binaries
 - **UI and language SDK data path**: nothing behind the gateway answers `/api/v1/*` except TrustChain
 - **Public alpha** at trust.hypermesh.online: unverified since 2026-11-09
 - **CI**: red at `012e30bd`; the port-collision and Clippy fixes are merged on this branch (47698752, 888d0503); no CI run on this branch is recorded, so CI is not shown green

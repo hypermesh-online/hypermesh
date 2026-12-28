@@ -10,6 +10,7 @@
 
 use crate::catalog::PackagesConfig;
 use crate::network::lending::LendConfig;
+use crate::payments::PaymentConfig;
 use hypermesh_lib::Period;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -105,6 +106,9 @@ pub struct HypermeshConfig {
     pub lend: LendConfig,
     #[serde(default)]
     pub packages: PackagesConfig,
+    /// Through whom this node's owner pays and is paid.
+    #[serde(default)]
+    pub payments: PaymentConfig,
     #[serde(default)]
     pub logging: LoggingConfig,
     #[serde(default)]
@@ -158,6 +162,7 @@ impl Default for HypermeshConfig {
             network: NetworkConfig::default(),
             lend: LendConfig::default(),
             packages: PackagesConfig::default(),
+            payments: PaymentConfig::default(),
             logging: LoggingConfig::default(),
             services: ServicesConfig::default(),
         }

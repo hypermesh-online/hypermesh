@@ -50,7 +50,8 @@ num-traits = "0.2"
 chrono = { workspace = true }
 uuid = { workspace = true }
 rand = { workspace = true }
-hex = { workspace = true }
+hex = { workspace = true, features = ["serde"] }
+blake3 = { workspace = true }
 sha2 = { workspace = true }
 
 # Error handling and logging
@@ -74,6 +75,7 @@ ngauge = { path = "../ngauge", optional = true }
 # Performance monitoring
 
 [dev-dependencies]
+trustchain = { path = "../trustchain" }
 tempfile = { workspace = true }
 bytes = { workspace = true }
 

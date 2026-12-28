@@ -16,6 +16,7 @@ items = [
     "[integrated] Messages, names, domains, dashboards, chain and configuration — every typed call against its real reply (tests/e2e/run.sh sdk, examples/tour.rs)",
     "[integrated] Guide — docs/guides/SDK.md; its commands were run as written on 2026-12-27",
     "[integrated] Packages — publish a folder, install, list, versions (tests/e2e/run.sh sdk, examples/tour.rs)",
+    "[integrated] Payments and prices — request, pay, cancel, list, show and prices (tests/e2e/run.sh sdk, examples/tour.rs)",
     "[integrated] Certificates and names of assets — issue, validate, revoke and held; register_for and find (tests/e2e/run.sh sdk, examples/tour.rs)",
 ]
 

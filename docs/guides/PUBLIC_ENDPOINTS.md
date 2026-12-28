@@ -172,23 +172,7 @@ No shipped path measures these contributions or calculates rewards from them:
 - **Compute**: Processing asset operations for the network
 - **Uptime**: Consistent availability increases reward weight
 
-Caesar keeps its packet and settlement records in local storage, not on a blockchain, and no shipped path writes them (`caesar/crate-status.toml`).
-
-### Check your rewards
-
-```bash
-hypermesh caesar rewards
-```
-
-This reports lifetime earnings and settled count from local Caesar storage, which stay zero (`caesar/crate-status.toml`). `hypermesh caesar balance` reports the value of packets in transit, not a wallet balance (`blockmatrix/src/ipc/handlers/caesar.rs`).
-
-### View contribution history
-
-```bash
-hypermesh caesar transactions
-```
-
-This lists recent settlement records (default limit 10); none are written on a shipped path, so the list is empty. There is no `caesar history` command.
+What Caesar does today is payments between two nodes through their owners' own providers, and the prices they show: [Payments](PAYMENTS.md).
 
 ## Privacy Implications
 
@@ -197,7 +181,7 @@ Running a public node exposes:
 - **Identity**: Every peer that completes the bilateral handshake with your node learns its node ID, FALCON-1024 public key and matrix coordinate (`stoq/src/protocol/bilateral.rs`)
 - **Contributions**: No shipped path records storage, compute or network contributions
 - **Asset hosting**: Public and Anonymous assets are stored as cleartext content-addressed shards; only Private (bounded) assets are encrypted (`blockmatrix/src/assets/pipeline/orchestrator.rs`)
-- **Transactions**: Caesar records stay in local storage; none are published on a chain
+- **Payments**: requests and payments stay on the two nodes; a price is published only if the request says so and is paid; it names both nodes, but not the account or the note ([Payments](PAYMENTS.md))
 
 Public mode does not hide identity or content. If you need assets encrypted, use [Private mode](PRIVATE_NETWORK.md) instead.
 

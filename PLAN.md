@@ -256,6 +256,21 @@ kinds. A node that runs as a service reads and writes the files itself, so it ca
 (`docs/guides/INSTALL.md`). New scenario `package`, which fails on the build before. Gate 56 of 56,
 1,001 checks, debug build, one host; all 134 test programs of the workspace pass (4,125 tests).
 
+**Step G, payments (2026-12-28):** one node asks another for money; the other pays through its owner's
+own provider, a program or the sandbox; each signs what its own provider said, and the three statements
+are a price others can see if both agreed. Caesar holds nothing (owner, 2026-12-27). Every step is on
+the node's chain before it counts. If a node is killed while its provider pays, it asks what became of
+the payment before anybody can pay again. The seller's account and the note are not in a published
+price, only their hash. `caesar` is part of every node now, and the daemon no longer opens the packet
+protocol's storage. The old commands (`wallet`, `balance`, `rewards` and so on) are gone from the CLI,
+the C library and its five bindings. Seen on the way and fixed: a node could hear of a package before
+its files, so assets are presented in the order they were written. Open: no ready-made provider for a
+bank, card processor or wallet; a price proves that two nodes signed it, not that they traded; the
+HTTP parts of the five language SDKs still ask for Caesar endpoints that nothing answers; the packet
+protocol (`protocol`, `governor`, `settlement`, `holding`, `conservation` and others) is used by no node
+and waits for the owner's word. New scenario `payment`, which fails on the build before. Gate 58 of 58,
+1,079 checks, debug build, one host; all 134 test programs of the workspace pass (4,149 tests).
+
 **Open, seen on the way:** `PosTokenValidator` (called by no program) keeps its answer by token id
 only, so a forged token with a known id would pass; to be fixed or removed before it is used.
 

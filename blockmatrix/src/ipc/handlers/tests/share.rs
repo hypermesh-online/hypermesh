@@ -60,8 +60,7 @@ async fn test_state_at(data_dir: PathBuf, inbox: Option<Arc<InboxStore>>) -> Arc
         dns_resolver: DnsResolver::default(),
         shard_location_index: None,
         consumer_provider_manager: None,
-        #[cfg(feature = "caesar")]
-        caesar: None,
+        payments: None,
         #[cfg(feature = "intelligence")]
         ngauge_bridge: None,
         #[cfg(feature = "intelligence")]

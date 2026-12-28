@@ -234,12 +234,13 @@ mod tests {
             assert!(hypermesh_config_show(null).is_null());
             assert!(hypermesh_config_get(null, p).is_null());
             // Caesar
-            assert!(hypermesh_caesar_wallet(null).is_null());
-            assert!(hypermesh_caesar_balance(null).is_null());
-            assert!(hypermesh_caesar_transactions(null, 10).is_null());
-            assert!(hypermesh_caesar_rewards(null).is_null());
-            assert!(hypermesh_caesar_route_packet(null, p, 1.0).is_null());
-            assert!(hypermesh_caesar_governor_params(null).is_null());
+            assert!(hypermesh_caesar_overview(null).is_null());
+            assert!(hypermesh_caesar_request(null, p, p, p, p, false).is_null());
+            assert!(hypermesh_caesar_pay(null, p).is_null());
+            assert!(hypermesh_caesar_cancel(null, p).is_null());
+            assert!(hypermesh_caesar_list(null).is_null());
+            assert!(hypermesh_caesar_show(null, p).is_null());
+            assert!(hypermesh_caesar_prices(null, p, 10).is_null());
             // TrustChain
             assert!(hypermesh_trustchain_certificates(null).is_null());
             assert!(hypermesh_trustchain_issue(null, p, p).is_null());

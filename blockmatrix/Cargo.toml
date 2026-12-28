@@ -76,8 +76,9 @@ hypermesh-ebpf = { path = "../hypermesh-ebpf", features = ["kernel-attach", "ebp
 # but the crate itself is always linked.
 ngauge = { path = "../ngauge" }
 
-# Caesar EVP (optional — economic layer)
-caesar = { path = "../caesar", optional = true }
+# Payments between nodes, through their owners' providers
+caesar = { path = "../caesar" }
+caesar-sdk = { path = "../caesar-sdk" }
 
 # Async runtime
 async-trait = { workspace = true }
@@ -201,7 +202,6 @@ future-tests = []
 # ngauge is always linked (sharding authority); this feature now only gates
 # the routing/swarm ANALYTICS surface that consumes ngauge's intelligence APIs.
 intelligence = []
-caesar = ["dep:caesar"]
 
 # Explicit example entries for gated examples (require future-tests feature)
 [[example]]

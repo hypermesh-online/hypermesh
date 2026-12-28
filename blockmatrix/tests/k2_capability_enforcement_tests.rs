@@ -68,8 +68,7 @@ async fn build_state(
         dns_resolver: dns,
         shard_location_index: None,
         consumer_provider_manager: None,
-        #[cfg(feature = "caesar")]
-        caesar: None,
+        payments: None,
         #[cfg(feature = "intelligence")]
         ngauge_bridge: None,
         #[cfg(feature = "intelligence")]
@@ -112,8 +111,8 @@ fn test_method_to_capability_registry() {
         ("ping", Capability::ViewOnly),
         ("blockchain.height", Capability::ViewOnly),
         ("blockchain.block", Capability::ViewOnly),
-        ("caesar.balance", Capability::ViewOnly),
-        ("caesar.transactions", Capability::ViewOnly),
+        ("caesar.list", Capability::ViewOnly),
+        ("caesar.prices", Capability::ViewOnly),
         ("ngauge.capacity", Capability::ViewOnly),
         ("trustchain.identity", Capability::ViewOnly),
         ("stoq.stats", Capability::ViewOnly),
@@ -125,9 +124,9 @@ fn test_method_to_capability_registry() {
         ("auth.list_sessions", Capability::ViewOnly),
         ("system.check_update", Capability::ViewOnly),
         ("chain.lookup_cross_receipt", Capability::ViewOnly),
-        ("caesar.transfer", Capability::Wallet),
-        ("caesar.staking", Capability::Wallet),
-        ("caesar.rewards", Capability::Wallet),
+        ("caesar.request", Capability::Wallet),
+        ("caesar.pay", Capability::Wallet),
+        ("caesar.cancel", Capability::Wallet),
         ("asset.register", Capability::AssetWrite),
         ("store", Capability::AssetWrite),
         ("fetch", Capability::AssetWrite),

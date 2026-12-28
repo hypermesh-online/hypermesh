@@ -24,20 +24,37 @@ pub enum Presents {
 impl NodeBlockchain {
     /// Every asset that could be presented, with the sequence number of its
     /// newest entry. Cheap: nothing is judged or copied yet.
+    ///
+    /// They are in the order they were first written, so that a peer hears of
+    /// a package's files before it hears of the package.
     pub async fn asset_heads(&self, presents: Presents) -> Vec<([u8; 32], u64)> {
         let index = self.asset_index.read().await;
-        let mut heads: Vec<_> = index
+        let mut own: Vec<_> = index
             .asset_hashes()
             .filter_map(|asset| Some((*asset, index.asset_high_water(asset)?.seq)))
             .collect();
-        if presents == Presents::OwnAndReceived {
-            let received = self.received_chains.read().await;
-            heads.extend(received.asset_hashes().filter_map(|asset| {
-                let head = received.entries(asset).last()?;
-                (!index.has_ever_seen_asset(asset)).then(|| (*asset, head.asset_seq()))
-            }));
+        own.sort_by_cached_key(|(asset, _)| {
+            let first = index.asset_history(asset).first();
+            first.map(|entry| (entry.block_index, entry.entry_ix))
+        });
+        if presents == Presents::Own {
+            return own;
         }
-        heads
+        let received = self.received_chains.read().await;
+        let others = received
+            .asset_hashes()
+            .filter(|asset| !index.has_ever_seen_asset(asset));
+        let mut others: Vec<_> = others
+            .filter_map(|asset| {
+                let entries = received.entries(asset);
+                let written = &entries.first()?.state_proof.time_proof;
+                let head = (*asset, entries.last()?.asset_seq());
+                Some((written.time_verification_timestamp, head))
+            })
+            .collect();
+        others.sort();
+        own.extend(others.into_iter().map(|(_, head)| head));
+        own
     }
 
     /// The chain of `asset_hash` as peers may see it, or `None` if it stays here.
@@ -77,9 +94,9 @@ pub fn author(entry: &BlockAssetEntry) -> &str {
 ///   not for system ones, which describe this machine; two identical machines
 ///   have the same CPU asset.
 /// - Local: the data itself sits in the entry (a message, an invite, a session
-///   audit, a name), so it is not shown. A type or a package that this node
-///   published is the exception: peers need the one to read assets of that type,
-///   and the other to install it.
+///   audit, a name, an exchange), so it is not shown. What this node published
+///   is the exception: a type, which peers need to read assets of that type, a
+///   package, which they may install, and a price.
 pub fn is_shareable(entry: &BlockAssetEntry) -> bool {
     let shareable = match &entry.storage_pointer {
         StoragePointer::Sharded { .. } => true,
@@ -91,12 +108,14 @@ pub fn is_shareable(entry: &BlockAssetEntry) -> bool {
     shareable && entry.signed_proof.is_some()
 }
 
-/// Types and packages are published under their node's name. The system types are not: every node
+/// Types, packages and prices are published under their node's name. The system types are not: every node
 /// defines the same ones for itself.
 fn is_published(registration: &AssetRegistration) -> bool {
-    let from_catalog =
-        registration.category.is_type_definition() || registration.category.is_package();
-    from_catalog && matches!(registration.network_scope, NetworkScope::Private(_))
+    let category = &registration.category;
+    let for_all = category.is_type_definition()
+        || category.is_package()
+        || *category == AssetCategory::price();
+    for_all && matches!(registration.network_scope, NetworkScope::Private(_))
 }
 
 #[cfg(test)]

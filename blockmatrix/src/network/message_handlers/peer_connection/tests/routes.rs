@@ -16,6 +16,7 @@ const ROUTES: &[(u8, Handler, bool)] = &[
     (TAG_SHARE_INVITE, Handler::ShareInvite, true),
     (TAG_KEY_REQUEST, Handler::KeyRequest, true),
     (TAG_CERTIFICATE, Handler::Certificate, true),
+    (TAG_PAYMENT, Handler::Payment, true),
     (TAG_SHARD_QUESTION, Handler::ShardQuestion, true),
     (TAG_DIRECT_MESSAGE, Handler::DirectMessage, true),
     (TAG_TRANSFER, Handler::Transfer, false),

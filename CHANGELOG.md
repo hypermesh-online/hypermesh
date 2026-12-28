@@ -12,6 +12,11 @@ current state of each feature is in the `crate-status.toml` files and PLAN.md.
 
 ### Added
 
+- Payments: `caesar request`, `pay`, `cancel`, `list`, `show` and `prices`. A node asks another for
+  money, the other pays through its owner's own provider, both sign what moved, and that is a price
+  others can see if both agreed. Caesar holds nothing. `[payments]` names the provider: the sandbox,
+  which moves nothing, or a program of the owner's. In the Rust SDK and the C library with its five
+  bindings too (2026-12-28)
 - Packages: `package publish`, `install`, `info` and `list`. A node publishes a folder of files under
   its name, in versions; another installs it with what it needs, in versions that go together, and
   `package.lock` keeps them. A file that seems to hold a key or password is not published; a folder
@@ -124,6 +129,8 @@ current state of each feature is in the `crate-status.toml` files and PLAN.md.
 
 ### Changed
 
+- Caesar is part of every node; the build option `caesar` is gone. The node no longer opens the packet
+  protocol's storage, which it did in the folder it was started from (2026-12-28)
 - Licence: the whole repository is under the Business Source License 1.1 and becomes Apache License 2.0
   on February 16, 2030; it named the GPL before. The crates inherit the licence from the workspace;
   most had said "MIT OR Apache-2.0" (2026-12-27)
@@ -184,6 +191,8 @@ Earlier:
 
 ### Removed
 
+- `caesar wallet`, `balance`, `transactions`, `rewards`, `route` and `governor`, their daemon methods and
+  C functions: Caesar holds nothing, and they answered zeros or not at all (2026-12-28)
 - Catalog's `versioning.rs` and `validation/dependency.rs`, which nothing used and packages now do
   right (2026-12-28)
 - `ngauge.throttle`, `ngauge.routing` and `stoq.performance`, which answered invented figures, and
@@ -211,6 +220,8 @@ Earlier:
 
 2026-12-28:
 
+- A node could hear of a package before the package's files, and an install at that moment failed:
+  assets are now presented in the order they were written.
 - An older version of a type was described with the newest one's text, licence and dependencies
 - A dashboard with a link or an unreadable file in it was deployed without that file and without a word;
   now it is refused

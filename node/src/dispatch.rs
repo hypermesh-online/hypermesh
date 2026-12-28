@@ -16,8 +16,8 @@ use crate::cli::{Cli, Commands, DnsAction, DomainAction};
 use crate::commands::assets;
 use crate::commands::domain::{run_domain, run_join};
 use crate::dispatch_services::{
-    dispatch_caesar, dispatch_catalog, dispatch_gateway, dispatch_message, dispatch_ngauge,
-    dispatch_peer, dispatch_share, dispatch_trustchain,
+    dispatch_catalog, dispatch_gateway, dispatch_message, dispatch_ngauge, dispatch_peer,
+    dispatch_share, dispatch_trustchain,
 };
 use crate::gateway_entry;
 
@@ -148,7 +148,7 @@ pub(crate) async fn dispatch_command(
             crate::dispatch_dashboard::dispatch_dashboard(action, bootstrap, data_dir, nid).await?;
         }
         Some(Commands::Caesar { action }) => {
-            dispatch_caesar(action, cli.json).await?;
+            crate::commands::payments::dispatch(action, cli.json).await?;
         }
         Some(Commands::Trustchain { action }) => {
             dispatch_trustchain(action, cli.json).await?;

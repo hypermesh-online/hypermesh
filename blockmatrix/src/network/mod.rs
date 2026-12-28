@@ -36,6 +36,7 @@ pub mod lending;
 pub mod load;
 pub mod locality;
 pub mod message_handlers;
+mod payments;
 mod peer_admission;
 pub mod peer_auth;
 mod peer_connection_setup;

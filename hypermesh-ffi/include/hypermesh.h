@@ -250,55 +250,69 @@ char *hypermesh_blockchain_height(hypermesh_client_t *client);
 // `client` must be a valid pointer returned by `hypermesh_connect`.
 char *hypermesh_blockchain_block(hypermesh_client_t *client, uint64_t index);
 
-// Fetch the caller's Caesar wallet info. Returns JSON.
+// Through whom the node pays, and what waits to be paid. Returns JSON.
 //
 // # Safety
 //
 // `client` must be a valid pointer returned by `hypermesh_connect`.
-char *hypermesh_caesar_wallet(hypermesh_client_t *client);
+char *hypermesh_caesar_overview(hypermesh_client_t *client);
 
-// Fetch the current Caesar balance. Returns JSON.
+// Ask the node `from` to pay. Returns the request as JSON; its `id` names it from then on.
+//
+// `asset` is what it gets, by the name its prices are kept under. `quantity` is like "10 g",
+// `amount` like "900 EUR". With `publish` everybody may see the price once it is paid.
 //
 // # Safety
 //
 // `client` must be a valid pointer returned by `hypermesh_connect`.
-char *hypermesh_caesar_balance(hypermesh_client_t *client);
+// The strings must be valid null-terminated UTF-8.
+char *hypermesh_caesar_request(hypermesh_client_t *client,
+                               const char *from,
+                               const char *asset,
+                               const char *quantity,
+                               const char *amount,
+                               bool publish);
 
-// Fetch recent Caesar transactions. Returns JSON array.
+// Pay the request `id` through the node's payment provider. Returns JSON.
 //
-// `limit` controls the maximum number of transactions returned (0 = default).
+// NULL does not mean that nothing was paid: ask `hypermesh_caesar_show`.
 //
 // # Safety
 //
 // `client` must be a valid pointer returned by `hypermesh_connect`.
-char *hypermesh_caesar_transactions(hypermesh_client_t *client, uint32_t limit);
+// `id` must be a valid null-terminated UTF-8 string.
+char *hypermesh_caesar_pay(hypermesh_client_t *client, const char *id);
 
-// Fetch accumulated Caesar rewards. Returns JSON.
+// Withdraw a request of this node, or decline one of another. Returns JSON.
 //
 // # Safety
 //
 // `client` must be a valid pointer returned by `hypermesh_connect`.
-char *hypermesh_caesar_rewards(hypermesh_client_t *client);
+// `id` must be a valid null-terminated UTF-8 string.
+char *hypermesh_caesar_cancel(hypermesh_client_t *client, const char *id);
 
-// Route a Caesar EVP packet to a destination. Returns JSON result.
-//
-// `destination` is the target node or address.
-// `amount_grams` is the gold-gram equivalent value to send.
+// The node's requests and payments, the newest first. Returns JSON.
 //
 // # Safety
 //
 // `client` must be a valid pointer returned by `hypermesh_connect`.
-// `destination` must be a valid null-terminated UTF-8 string.
-char *hypermesh_caesar_route_packet(hypermesh_client_t *client,
-                                    const char *destination,
-                                    double amount_grams);
+char *hypermesh_caesar_list(hypermesh_client_t *client);
 
-// Fetch the current Caesar Governor parameters. Returns JSON.
+// One request, and what became of it. Returns JSON.
 //
 // # Safety
 //
 // `client` must be a valid pointer returned by `hypermesh_connect`.
-char *hypermesh_caesar_governor_params(hypermesh_client_t *client);
+// `id` must be a valid null-terminated UTF-8 string.
+char *hypermesh_caesar_show(hypermesh_client_t *client, const char *id);
+
+// What `asset` goes for, and the latest `limit` trades that say so (0: 20). Returns JSON.
+//
+// # Safety
+//
+// `client` must be a valid pointer returned by `hypermesh_connect`.
+// `asset` must be a valid null-terminated UTF-8 string.
+char *hypermesh_caesar_prices(hypermesh_client_t *client, const char *asset, uint32_t limit);
 
 // Browse catalog packages. Returns JSON with paginated results.
 //

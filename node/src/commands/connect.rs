@@ -15,6 +15,7 @@ use blockmatrix::matrix::coordinate::MatrixCoordinate;
 use blockmatrix::network::shard_store::ShardStore;
 use blockmatrix::network::shard_transport::StoqShardTransport;
 use blockmatrix::network::NetworkManager;
+use blockmatrix::payments::PaymentDesk;
 use blockmatrix::persistence::PersistenceManager;
 
 use crate::cli::Cli;
@@ -97,6 +98,34 @@ fn open_certificates(
     }
 }
 
+/// The desk for payments. The node does all else without it.
+async fn open_payments(
+    cli: &Cli,
+    data_dir: &std::path::Path,
+    bootstrap: &NodeBootstrap,
+) -> Option<std::sync::Arc<PaymentDesk>> {
+    let open = async {
+        let config = crate::config::load_config(cli)?.payments;
+        let identity_dir = blockmatrix::bootstrap::identity_dir(data_dir);
+        let identity = blockmatrix::identity::FalconIdentity::load_or_create(&identity_dir)?;
+        let chain = bootstrap.blockchain().clone();
+        PaymentDesk::open(
+            config,
+            &cli.network_id,
+            chain,
+            std::sync::Arc::new(identity),
+        )
+        .await
+    };
+    match open.await {
+        Ok(desk) => Some(std::sync::Arc::new(desk)),
+        Err(e) => {
+            error!("This node takes no payments: {e:#}");
+            None
+        }
+    }
+}
+
 /// Run the connect/start flow: initialize STOQ, network, sync loops, IPC server,
 /// then wait for Ctrl+C or IPC shutdown.
 pub async fn run_connect(
@@ -143,6 +172,7 @@ pub async fn run_connect(
     share_inbox_store.load().await?;
     message_store.load().await?;
     let certificates = open_certificates(cli, data_dir, bootstrap);
+    let payments = open_payments(cli, data_dir, bootstrap).await;
 
     if privacy_mode != PrivacyMode::PRIVATE || has_bootstrap_peers {
         let result = super::node_bringup::start_network(
@@ -156,6 +186,7 @@ pub async fn run_connect(
             share_inbox_store.clone(),
             message_store.clone(),
             certificates.clone(),
+            payments.clone(),
             // Alpha default: no federation CA wired yet (self-signing only),
             // matching `DaemonState.federation_manager: None` below. The
             // CA-discovery loop stays inert until federation opt-in.
@@ -183,20 +214,6 @@ pub async fn run_connect(
         None => open_shard_store(cli, &data_dir, nid)?,
     };
 
-    #[cfg(feature = "caesar")]
-    let caesar_instance = {
-        match caesar::CaesarProtocol::new(caesar::CaesarConfig::default()).await {
-            Ok(protocol) => {
-                info!("Caesar EVP protocol initialized");
-                Some(std::sync::Arc::new(tokio::sync::RwLock::new(protocol)))
-            }
-            Err(e) => {
-                warn!("Caesar init failed, caesar.* IPC will report unavailable: {e}");
-                None
-            }
-        }
-    };
-
     let packages = crate::config::load_config(cli)?.packages;
     // A node from before Catalog gets its system types here.
     let proof = crate::hardware::build_hardware_state_proof(nid, coord);
@@ -218,8 +235,6 @@ pub async fn run_connect(
         dns_resolver: bootstrap.dns().clone(),
         shard_location_index: shard_location_index_ref,
         consumer_provider_manager: consumer_provider_manager_ref,
-        #[cfg(feature = "caesar")]
-        caesar: caesar_instance,
         ngauge_bridge: ngauge_bits.map(|eb| {
             std::sync::Arc::new(blockmatrix::intelligence::ngauge_bridge::NGaugeBridge::new(
                 eb.demand_tracker,
@@ -256,6 +271,7 @@ pub async fn run_connect(
         inbox_store: Some(share_inbox_store.clone()),
         message_store: Some(message_store),
         certificates,
+        payments,
     });
 
     // Phase I.1: rebuild the cross-chain receipt index from any

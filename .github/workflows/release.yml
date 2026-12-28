@@ -111,10 +111,9 @@ jobs:
       matrix:
         include:
           # Linux x86_64 musl — primary deployment target (trust.hypermesh.online).
-          # Static-pie ELF, no glibc dependency. Includes intelligence + caesar.
+          # Static-pie ELF, no glibc dependency.
           - target: x86_64-unknown-linux-musl
             runner: ubuntu-latest
-            features: caesar
             archive_ext: tar.gz
             cross: true
             experimental: false
@@ -123,7 +122,6 @@ jobs:
           # Built via cross to pull in the aarch64 musl toolchain reliably.
           - target: aarch64-unknown-linux-musl
             runner: ubuntu-latest
-            features: caesar
             archive_ext: tar.gz
             cross: true
             experimental: false
@@ -133,7 +131,6 @@ jobs:
           # surface progress as porting work lands.
           - target: x86_64-apple-darwin
             runner: macos-latest
-            features: caesar
             archive_ext: tar.gz
             cross: false
             experimental: true
@@ -141,7 +138,6 @@ jobs:
           # macOS aarch64 (Apple Silicon) — experimental, same reason.
           - target: aarch64-apple-darwin
             runner: macos-latest
-            features: caesar
             archive_ext: tar.gz
             cross: false
             experimental: true
@@ -149,7 +145,6 @@ jobs:
           # Windows x86_64 — experimental, same reason.
           - target: x86_64-pc-windows-msvc
             runner: windows-latest
-            features: caesar
             archive_ext: zip
             cross: false
             experimental: true
@@ -177,7 +172,6 @@ jobs:
             --target ${{ matrix.target }} \
             -p hypermesh-node \
             --bin hypermesh \
-            --features ${{ matrix.features }} \
             --locked
 
       - name: Build (native — macOS/Windows)
@@ -188,7 +182,6 @@ jobs:
             --target ${{ matrix.target }} \
             -p hypermesh-node \
             --bin hypermesh \
-            --features ${{ matrix.features }} \
             --locked
 
       - name: Strip binary (Unix)

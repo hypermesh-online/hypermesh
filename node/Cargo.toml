@@ -18,7 +18,6 @@ path = "src/main.rs"
 [dependencies]
 base = { path = "../base" }
 blockmatrix = { path = "../blockmatrix" }
-caesar = { path = "../caesar", optional = true }
 catalog = { path = "../catalog" }
 hypermesh-ebpf = { path = "../hypermesh-ebpf" }
 hypermesh-lib = { workspace = true }
@@ -50,6 +49,3 @@ webpki-roots = { workspace = true }
 [dev-dependencies]
 libc = "0.2"
 tempfile = { workspace = true }
-
-[features]
-caesar = ["dep:caesar", "blockmatrix/caesar"]

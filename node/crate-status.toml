@@ -10,6 +10,7 @@ items = [
     "[integrated] First start — genesis, then the system types, then identity and measured hardware as assets of those types, with no network; a node that cannot write its types does not start (tests/e2e/run.sh types, startup)",
     "[integrated] Joining through a gateway — connect --gateway host:port with the gateway's certificate checked against public authorities or --gateway-cert; another network, another certificate or another node than the one named is refused; the last answer is kept for a start without the gateway (tests/e2e/run.sh gateway)",
     "[integrated] Commands for assets, types, sharing and peers — store, fetch, asset write/read/list, catalog publish/browse/info/search, package publish/install/info/list, share, message, peer list/connect/disconnect through the daemon; answers go to standard output and the log to standard error (tests/e2e/run.sh write, peers, share, types, package)",
+    "[integrated] Service commands — caesar request/pay/cancel/list/show/prices/overview, the six of trustchain and the two of n-gauge, through the daemon (tests/e2e/run.sh payment, certificate, load)",
     "[integrated] store and fetch without a daemon — for this device only; asking for the network is refused (tests/e2e/run.sh offline)",
     "[integrated] Key folders closed to other users of the machine — the data folder, the identity folder and the certificate cache are set to owner-only on every start; until 2026-12-27 any local user could read the node's secret keys (tests/e2e/run.sh startup)",
     "[integrated] Stop and restart — SIGTERM ends the node cleanly; chain, assets, messages, invites, names, keys and dropped peers are still there afterwards; a stored asset also survives a kill right after the reply (tests/e2e/run.sh restart, crash, keys, peers)",
@@ -18,7 +19,7 @@ items = [
 [features.in_development]
 items = [
     # Moved here from blockmatrix 2026-12-27 with the code
-    "Service commands (hypermesh caesar, trustchain, n-gauge) — 3 of 14 call methods the daemon does not register (caesar wallet, route-packet, governor-params), as does set-privacy; those of trustchain and n-gauge work (tests/e2e/run.sh certificate, load); the registered caesar ones answer feature_unavailable unless built with the caesar feature",
+    "set-privacy — calls a method the daemon does not register",
     "Other commands — domain create, nodes, invite and config do not go through the daemon; offline dns, domain and dashboard print text even with --json",
     "Start-up services left inert — the CA discovery loop has no federation manager; the older block-sync loops run and carry no blocks",
     # Changed 2026-12-27: beta gate tests/e2e/run.sh on the uncommitted tree over d12a44f2

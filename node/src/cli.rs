@@ -273,10 +273,10 @@ pub enum Commands {
         action: DashboardAction,
     },
 
-    /// Caesar EVP operations
+    /// Payments between nodes, and the prices they show
     Caesar {
         #[clap(subcommand)]
-        action: CaesarAction,
+        action: crate::commands::payments::CaesarAction,
     },
 
     /// TrustChain CA operations
@@ -405,31 +405,6 @@ pub enum DnsAction {
     },
     /// List all registered DNS names
     List,
-}
-
-#[derive(Subcommand, Debug)]
-pub enum CaesarAction {
-    /// Show wallet info
-    Wallet,
-    /// Show balance
-    Balance,
-    /// List recent transactions
-    Transactions {
-        /// Maximum number of transactions
-        #[clap(long, default_value = "10")]
-        limit: u32,
-    },
-    /// Show reward earnings
-    Rewards,
-    /// Route a payment packet
-    Route {
-        /// Destination node
-        destination: String,
-        /// Amount in gold grams
-        amount: f64,
-    },
-    /// Show governor parameters
-    Governor,
 }
 
 #[derive(Subcommand, Debug)]

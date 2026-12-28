@@ -38,7 +38,7 @@ PORT_BASE="${HM_HARNESS_PORT_BASE:-19000}"
 WAIT_SECONDS="${HM_HARNESS_WAIT_SECONDS:-15}"
 
 if [[ ! -x "$BIN" ]]; then
-    echo "{\"status\":\"error\",\"reason\":\"binary not found\",\"path\":\"$BIN\",\"hint\":\"cargo build --release -p hypermesh-node --bin hypermesh --features caesar\"}"
+    echo "{\"status\":\"error\",\"reason\":\"binary not found\",\"path\":\"$BIN\",\"hint\":\"cargo build --release -p hypermesh-node --bin hypermesh\"}"
     exit 1
 fi
 

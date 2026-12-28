@@ -178,11 +178,11 @@ eBPF without AF_XDP → userspace" model).
 
 | Target | Build status | Features included | Notes |
 |--------|--------------|-------------------|-------|
-| `x86_64-unknown-linux-musl`     | **stable**       | `caesar,intelligence` | Primary deploy target |
-| `aarch64-unknown-linux-musl`    | **stable**       | `caesar,intelligence` | Raspberry Pi, ARM cloud |
-| `x86_64-apple-darwin`           | **experimental** | `caesar`              | hypermesh-ebpf compiles; broader cross-platform work pending (C.2.5) |
-| `aarch64-apple-darwin`          | **experimental** | `caesar`              | Same as above |
-| `x86_64-pc-windows-msvc`        | **experimental** | `caesar`              | Same as above |
+| `x86_64-unknown-linux-musl`     | **stable**       | default | Primary deploy target |
+| `aarch64-unknown-linux-musl`    | **stable**       | default | Raspberry Pi, ARM cloud |
+| `x86_64-apple-darwin`           | **experimental** | default               | hypermesh-ebpf compiles; broader cross-platform work pending (C.2.5) |
+| `aarch64-apple-darwin`          | **experimental** | default               | Same as above |
+| `x86_64-pc-windows-msvc`        | **experimental** | default               | Same as above |
 
 Experimental targets are still marked `continue-on-error: true` in the
 matrix because **other** Linux-specific code in the workspace has not yet

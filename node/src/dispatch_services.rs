@@ -7,50 +7,10 @@
 use anyhow::{Context, Result};
 
 use crate::cli::{
-    CaesarAction, CatalogAction, GatewayAction, MessageAction, NGaugeAction, PeerAction,
-    ShareAction, TrustchainAction,
+    CatalogAction, GatewayAction, MessageAction, NGaugeAction, PeerAction, ShareAction,
+    TrustchainAction,
 };
 use crate::commands::connect::service_ipc_call;
-
-pub(crate) async fn dispatch_caesar(action: CaesarAction, json: bool) -> Result<()> {
-    match action {
-        CaesarAction::Wallet => {
-            service_ipc_call("caesar.wallet", serde_json::json!({}), json).await?;
-        }
-        CaesarAction::Balance => {
-            service_ipc_call("caesar.balance", serde_json::json!({}), json).await?;
-        }
-        CaesarAction::Transactions { limit } => {
-            service_ipc_call(
-                "caesar.transactions",
-                serde_json::json!({"limit": limit}),
-                json,
-            )
-            .await?;
-        }
-        CaesarAction::Rewards => {
-            service_ipc_call("caesar.rewards", serde_json::json!({}), json).await?;
-        }
-        CaesarAction::Route {
-            destination,
-            amount,
-        } => {
-            service_ipc_call(
-                "caesar.route_packet",
-                serde_json::json!({
-                    "destination": destination,
-                    "amount_grams": amount,
-                }),
-                json,
-            )
-            .await?;
-        }
-        CaesarAction::Governor => {
-            service_ipc_call("caesar.governor_params", serde_json::json!({}), json).await?;
-        }
-    }
-    Ok(())
-}
 
 pub(crate) async fn dispatch_trustchain(action: TrustchainAction, json: bool) -> Result<()> {
     let (method, params) = match action {

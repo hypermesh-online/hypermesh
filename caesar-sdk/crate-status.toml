@@ -1,24 +1,25 @@
 [crate]
 name = "Caesar SDK"
 id = "caesar-sdk"
-description = "Universal Payment Interface SDK — adapter traits for external payment rail integration"
+description = "What a payment provider has to answer, the sandbox, and providers that are programs of the owner's"
 phase = "alpha"
 
 [features.working]
-items = []
+items = [
+    # Added 2026-12-28: beta gate tests/e2e/run.sh payment
+    "[integrated] Provider contract — PaymentProvider: pay, was it paid, has it come; one key is one payment, and an answer is a movement, a refusal, or unclear (tests/e2e/run.sh payment)",
+    "[integrated] Sandbox — the provider of a node whose owner named none; it moves nothing, and every record and price from it says so (tests/e2e/run.sh payment, sdk)",
+    "[integrated] Program — a provider that is a program of the owner's: JSON in and out, one minute and 64 KB at most, whatever cannot be read counts as unclear; run with a pretend bank, not with a real one (tests/e2e/run.sh payment, tests/e2e/bank.py)",
+    "[integrated] Amount and Quantity — exact decimals above zero with a currency or a unit; anything else is refused where it is read (tests/e2e/run.sh payment)",
+]
 
 [features.in_development]
 items = [
-    # Moved here 2026-12-17: reconciled against branch code at 15f1dabc
-    "IngressAdapter trait (7 methods: adapter_id, supported_denominations, lock_external_value, verify_lock, release_lock, liquidity_pressure, to_gold_grams) — implemented only by MeshCreditAdapter and MockIngressAdapter inside the SDK; no other crate implements or calls it, so no ingress path locks external value",
-    "EgressAdapter trait (5 methods: adapter_id, supported_denominations, available_capacity, settle, capacity_ratio) — implemented in the SDK and by catalog CatalogRewardAdapter, and taken by caesar settle_packet; none of those is called from a shipped binary, so no settlement runs through it",
-    "UPI shared types (IngressLockProof, SettlementReceipt, SettlementFinality, LiquidityPressure, UpiError) — used by the SDK adapters and by catalog settlement.rs, which no binary calls",
-    "MeshCreditAdapter reference implementation (1:1 CAES denomination) — an in-memory balance map that is not connected to a BlockMatrix ledger; unit-tested, but no other crate constructs it",
-    "MockIngressAdapter and MockEgressAdapter (public test utilities for adapter developers) — test doubles used by the SDK's own tests and by caesar settlement tests; no shipped path uses them",
+    # Changed 2026-12-28: the design from before the owner's decision that Caesar holds nothing
+    "IngressAdapter, EgressAdapter, MeshCreditAdapter and their mocks — the earlier design, in which value was locked and settled; no node uses it, Catalog's CatalogRewardAdapter implements EgressAdapter and nothing constructs that; waits for the owner's word on archiving",
 ]
 
 [features.planned]
 items = [
-    "Adapter development guide and examples",
-    "External payment rail adapter implementations (requires real banking/crypto integrations)",
+    "Ready-made providers for a bank, a card processor or a wallet (blocked by: accounts, API credentials, compliance)",
 ]

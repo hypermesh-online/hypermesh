@@ -1,0 +1,78 @@
+// Copyright 2026 Hypermesh Foundation. All rights reserved.
+// Licensed under the Business Source License 1.1.
+
+//! The provider that this node's owner pays and is paid through.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use anyhow::{ensure, Result};
+use caesar::exchange::Provider;
+use caesar_sdk::{PaymentProvider, Program, Sandbox};
+use serde::{Deserialize, Serialize};
+use tokio::sync::OnceCell;
+
+/// `[payments]` in the node's configuration.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PaymentConfig {
+    /// `sandbox`, which moves nothing, or the path of a program that moves the owner's money.
+    pub provider: String,
+    /// Where others pay this node's owner, as the provider calls it.
+    pub account: String,
+}
+
+impl Default for PaymentConfig {
+    fn default() -> Self {
+        Self {
+            provider: Sandbox::NAME.to_string(),
+            account: String::new(),
+        }
+    }
+}
+
+pub(super) struct Till {
+    config: PaymentConfig,
+    /// Opened when it is first needed, so that a node starts without it.
+    provider: OnceCell<Arc<dyn PaymentProvider>>,
+}
+
+impl Till {
+    pub(super) fn new(config: PaymentConfig) -> Self {
+        Self {
+            config,
+            provider: OnceCell::new(),
+        }
+    }
+
+    pub(super) async fn provider(&self) -> Result<Arc<dyn PaymentProvider>> {
+        let open = || async {
+            let provider: Arc<dyn PaymentProvider> = match self.config.provider.as_str() {
+                Sandbox::NAME => Arc::new(Sandbox),
+                program => {
+                    let program = PathBuf::from(program);
+                    ensure!(
+                        program.is_absolute(),
+                        "'payments.provider' is '{}': it takes 'sandbox' or the whole path of a program",
+                        program.display()
+                    );
+                    Arc::new(Program::open(&program).await?)
+                }
+            };
+            anyhow::Ok(provider)
+        };
+        self.provider.get_or_try_init(open).await.cloned()
+    }
+
+    pub(super) fn account(&self) -> &str {
+        &self.config.account
+    }
+}
+
+/// How a statement names a provider.
+pub(super) fn named(provider: &dyn PaymentProvider) -> Provider {
+    Provider {
+        name: provider.name().to_string(),
+        money: provider.is_money(),
+    }
+}

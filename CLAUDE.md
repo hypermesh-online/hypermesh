@@ -38,23 +38,23 @@
 
 ### **GitHub Organization**: [hypermesh-online](https://github.com/hypermesh-online)
 
-Working / total tracked features per `crate-status.toml` (2026-12-28; 82 working entries marked [integrated] come from the beta gate `tests/e2e/run.sh`, the rest are component level; regenerate with `./scripts/sync-status.sh`):
+Working / total tracked features per `crate-status.toml` (2026-12-28; 94 working entries marked [integrated] come from the beta gate `tests/e2e/run.sh`, the rest are component level; regenerate with `./scripts/sync-status.sh`):
 
 | Component | Repository | Status | Critical Gap |
 |-----------|------------|--------|--------------|
-| **BlockMatrix** | `/blockmatrix` | ⚡ **49% (111/226)** | Sync not run between two machines; cross-network transfers not end to end; 3 CLI service methods unregistered (Caesar) |
-| **Caesar** | `/caesar` | ⚡ **8% (3/39)** | Shipped binary only reads protocol state; mint, route and settle run only in tests; transmission-only bridge unfinished |
-| **Caesar-SDK** | `/caesar-sdk` | ⚡ **0% (0/7)** | No adapter implemented outside the SDK except Catalog's EgressAdapter |
+| **BlockMatrix** | `/blockmatrix` | ⚡ **50% (113/227)** | Sync not run between two machines; cross-network transfers not end to end |
+| **Caesar** | `/caesar` | ⚡ **18% (6/33)** | Payments and prices work between nodes with the sandbox or a program of the owner's; no ready-made provider for a bank or card processor; the earlier packet protocol is used by no node |
+| **Caesar-SDK** | `/caesar-sdk` | ⚡ **67% (4/6)** | No real provider built or tried; the earlier ingress and egress traits are used by no node |
 | **Catalog** | `/catalog` | ⚡ **21% (8/39)** | Types and packages live in every node; no private packages; the separate `catalog-server` has no registry attached |
 | **NGauge** | `/ngauge` | ⚡ **30% (9/30)** | Nodes tell each other how busy they are; analytics and marketplace unreachable |
 | **Gateway** | `/gateway` | ⚡ **28% (13/46)** | Lets nodes in and answers TrustChain lookups from the node beside it; nothing behind it authenticates a caller, so writes get 403; SNI, load balancing and federation not wired into the binary |
 | **Hypermesh-eBPF** | `/hypermesh-ebpf` | ⚡ **3% (1/31)** | AF_XDP redirect never fires, not zero-copy; two disconnected orchestrators; optional at runtime; the Step 03/04 kernel binding gate and admission lifecycle (guest-qualified only) are called by nothing in stoq or blockmatrix |
-| **Node** | `/node` | ⚡ **55% (6/11)** | Builds the `hypermesh` program; not run between two machines |
+| **Node** | `/node` | ⚡ **58% (7/12)** | Builds the `hypermesh` program; not run between two machines |
 | **Lib** | `/lib` | ⚡ **41% (17/41)** | Several canonical types have no consumer outside lib |
 | **STOQ** | `/stoq` | ⚡ **30% (16/53)** | PoS gate, extensions, adaptive tiers and multipath not called on a live path; sends no binding claim, so the 9292 gate drops its handshake (both guest qualifications FAILED) |
 | **TrustChain** | `/trustchain` | ⚡ **26% (19/72)** | Certificates, log and names per asset work between nodes; X.509 is ECDSA; the older CA, federation, threshold signing and CRL/OCSP propagation are not called by the daemon |
-| **HyperMesh SDK** | `/hypermesh-sdk` | ⚡ **83% (10/12)** | No event subscription; joining a domain is not offered, because the daemon does not check the invitation |
-| **HyperMesh FFI** | `/hypermesh-ffi` | ⚡ **22% (7/32)** | No test loads the library against a daemon (done once by hand, 2026-12-27); `dashboard_deploy` lacks fields the daemon requires |
+| **HyperMesh SDK** | `/hypermesh-sdk` | ⚡ **85% (11/13)** | No event subscription; joining a domain is not offered, because the daemon does not check the invitation |
+| **HyperMesh FFI** | `/hypermesh-ffi` | ⚡ **22% (7/32)** | No recorded test loads the library against a daemon (done by hand from Python, 2026-12-27 and 2026-12-28); `dashboard_deploy` lacks fields the daemon requires |
 | **Base** | `/base` | ⚡ **25% (3/12)** | Address derivation called only by the substrate |
 | **UI** | `/ui` | ⚠️ **0% (0/65)** | Behind the gateway only TrustChain lookups are answered; no UI screen was run against it |
 | **Desktop / Mobile** | `/desktop`, `/mobile` | ⚠️ **0% (0/25) / 0% (0/31)** | Shells exist; daemon status and session paths incomplete |
@@ -568,7 +568,7 @@ Every node carries a Catalog on its own chain (`node/src/types.rs`): it writes t
 - ❌ **HTTP/REST APIs**: REMOVED from the node - node-to-node traffic runs through STOQ; the gateway and `trustchain-http3-server` still serve HTTP/3 for browsers and SDK clients
 - ❌ **Lua VM Integration**: REMOVED - Remote execution on HyperMesh nodes only
 
-**Current Phase**: Alpha development; 237 of 827 tracked features working (2026-12-28), 4,334 Rust test functions in the 14 workspace crates (counted, not a pass result)
+**Current Phase**: Alpha development; 248 of 822 tracked features working (2026-12-28), 4,358 Rust test functions in the 14 workspace crates (counted, not a pass result)
 **Next Milestone**: Harden network sync, cross-network asset transfers, multi-host deployment
 
 **Critical Understanding**:
