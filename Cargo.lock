@@ -431,7 +431,7 @@ dependencies = [
 
 [[package]]
 name = "base"
-version = "1.0.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "async-trait",
  "blake3",
@@ -583,7 +583,7 @@ dependencies = [
 
 [[package]]
 name = "blockmatrix"
-version = "1.0.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -800,7 +800,7 @@ dependencies = [
 
 [[package]]
 name = "caesar"
-version = "1.0.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "anyhow",
  "argon2",
@@ -833,7 +833,7 @@ dependencies = [
 
 [[package]]
 name = "caesar-sdk"
-version = "1.0.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "async-trait",
  "chrono",
@@ -887,7 +887,7 @@ checksum = "37b2a672a2cb129a2e41c10b1224bb368f9f37a2b16b612598138befd7b37eb5"
 
 [[package]]
 name = "catalog"
-version = "1.0.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -2407,7 +2407,7 @@ dependencies = [
 
 [[package]]
 name = "gateway"
-version = "1.0.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -2955,7 +2955,7 @@ dependencies = [
 
 [[package]]
 name = "hypermesh-ebpf"
-version = "1.0.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2977,7 +2977,7 @@ dependencies = [
 
 [[package]]
 name = "hypermesh-ffi"
-version = "1.0.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "anyhow",
  "blake3",
@@ -2996,7 +2996,7 @@ dependencies = [
 
 [[package]]
 name = "hypermesh-lib"
-version = "1.0.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3020,7 +3020,7 @@ dependencies = [
 
 [[package]]
 name = "hypermesh-node"
-version = "1.0.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "anyhow",
  "base",
@@ -3056,7 +3056,7 @@ dependencies = [
 
 [[package]]
 name = "hypermesh-sdk"
-version = "1.0.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "base64 0.22.1",
  "serde",
@@ -3790,7 +3790,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "ngauge"
-version = "1.0.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5915,7 +5915,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "stoq"
-version = "1.0.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -6600,7 +6600,7 @@ dependencies = [
 
 [[package]]
 name = "trustchain"
-version = "1.0.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -6971,7 +6971,7 @@ dependencies = [
 
 [[package]]
 name = "web3"
-version = "1.0.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "aes-gcm",
  "anyhow",

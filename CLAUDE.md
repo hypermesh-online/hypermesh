@@ -38,18 +38,18 @@
 
 ### **GitHub Organization**: [hypermesh-online](https://github.com/hypermesh-online)
 
-Working / total tracked features per `crate-status.toml` (2026-12-28; 94 working entries marked [integrated] come from the beta gate `tests/e2e/run.sh`, the rest are component level; regenerate with `./scripts/sync-status.sh`):
+Working / total tracked features per `crate-status.toml` (2026-12-28; 96 working entries marked [integrated] come from the beta gate `tests/e2e/run.sh`, the rest are component level; regenerate with `./scripts/sync-status.sh`):
 
 | Component | Repository | Status | Critical Gap |
 |-----------|------------|--------|--------------|
-| **BlockMatrix** | `/blockmatrix` | ⚡ **50% (113/227)** | Sync not run between two machines; cross-network transfers not end to end |
+| **BlockMatrix** | `/blockmatrix` | ⚡ **50% (113/226)** | Sync not run between two machines; cross-network transfers not end to end |
 | **Caesar** | `/caesar` | ⚡ **18% (6/33)** | Payments and prices work between nodes with the sandbox or a program of the owner's; no ready-made provider for a bank or card processor; the earlier packet protocol is used by no node |
 | **Caesar-SDK** | `/caesar-sdk` | ⚡ **67% (4/6)** | No real provider built or tried; the earlier ingress and egress traits are used by no node |
 | **Catalog** | `/catalog` | ⚡ **21% (8/39)** | Types and packages live in every node; no private packages; the separate `catalog-server` has no registry attached |
 | **NGauge** | `/ngauge` | ⚡ **30% (9/30)** | Nodes tell each other how busy they are; analytics and marketplace unreachable |
 | **Gateway** | `/gateway` | ⚡ **28% (13/46)** | Lets nodes in and answers TrustChain lookups from the node beside it; nothing behind it authenticates a caller, so writes get 403; SNI, load balancing and federation not wired into the binary |
 | **Hypermesh-eBPF** | `/hypermesh-ebpf` | ⚡ **3% (1/31)** | AF_XDP redirect never fires, not zero-copy; two disconnected orchestrators; optional at runtime; the Step 03/04 kernel binding gate and admission lifecycle (guest-qualified only) are called by nothing in stoq or blockmatrix |
-| **Node** | `/node` | ⚡ **58% (7/12)** | Builds the `hypermesh` program; not run between two machines |
+| **Node** | `/node` | ⚡ **75% (9/12)** | Builds the `hypermesh` program; not run between two machines |
 | **Lib** | `/lib` | ⚡ **41% (17/41)** | Several canonical types have no consumer outside lib |
 | **STOQ** | `/stoq` | ⚡ **30% (16/53)** | PoS gate, extensions, adaptive tiers and multipath not called on a live path; sends no binding claim, so the 9292 gate drops its handshake (both guest qualifications FAILED) |
 | **TrustChain** | `/trustchain` | ⚡ **26% (19/72)** | Certificates, log and names per asset work between nodes; X.509 is ECDSA; the older CA, federation, threshold signing and CRL/OCSP propagation are not called by the daemon |
@@ -350,7 +350,7 @@ DNS names are blockchain assets earning CAESAR rewards.
 - `http3://trust` → TrustChain management  
 - `http3://assets` → HyperMesh asset management
 
-**Domain-as-Network (partly implemented)**: Domain registration records the domain as a blockchain asset with a derived `network_id`, but creates and joins no Network-scope chain (`blockmatrix/src/ipc/handlers/domain.rs:58`), and `domain.join` ignores its invitation. Hierarchical DNS resolution (walks parent chains) and BLAKE3-HMAC invitation tokens are built and unit-tested but not on the daemon path.
+**Domain-as-Network (partly implemented)**: Domain registration records the domain as a blockchain asset with a derived `network_id`, but creates no Network-scope chain (`OwnDomains` in `blockmatrix/src/dns/domain.rs`), and `domain.join` refuses. Hierarchical DNS resolution (walks parent chains) and BLAKE3-HMAC invitation tokens are built and unit-tested but not on the daemon path.
 
 ### **Catalog: Types, and an Asset Package Manager with Execution Delegation (⚡ types live in the node)**
 Every node carries a Catalog on its own chain (`node/src/types.rs`): it writes twelve system types before the hardware is registered, publishes the user's types and packages to connected peers and holds written values to their JSON Schema. What is not marked ✅ below is not live, and the separate `catalog-server` runs with no registry attached; detail in `catalog/crate-status.toml`.
@@ -568,7 +568,7 @@ Every node carries a Catalog on its own chain (`node/src/types.rs`): it writes t
 - ❌ **HTTP/REST APIs**: REMOVED from the node - node-to-node traffic runs through STOQ; the gateway and `trustchain-http3-server` still serve HTTP/3 for browsers and SDK clients
 - ❌ **Lua VM Integration**: REMOVED - Remote execution on HyperMesh nodes only
 
-**Current Phase**: Alpha development; 248 of 822 tracked features working (2026-12-28), 4,302 Rust test functions in the 14 workspace crates (counted, not a pass result)
+**Current Phase**: Alpha development; 250 of 821 tracked features working (2026-12-28), 4,304 Rust test functions in the 14 workspace crates (counted, not a pass result)
 **Next Milestone**: Harden network sync, cross-network asset transfers, multi-host deployment
 
 **Critical Understanding**:

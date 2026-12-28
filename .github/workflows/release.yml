@@ -99,7 +99,7 @@ jobs:
           prerelease: ${{ contains(steps.version.outputs.version, 'rc') || contains(steps.version.outputs.version, 'beta') || contains(steps.version.outputs.version, 'alpha') }}
 
   # ------------------------------------------------------------------
-  # 2. Build the `hypermesh` binary across the target matrix
+  # 2. Build the node across the target matrix, and the gateway for Linux
   # ------------------------------------------------------------------
   build:
     name: Build ${{ matrix.target }}
@@ -170,8 +170,8 @@ jobs:
           cross build \
             --release \
             --target ${{ matrix.target }} \
-            -p hypermesh-node \
-            --bin hypermesh \
+            -p hypermesh-node --bin hypermesh \
+            -p gateway --bin gateway \
             --locked
 
       - name: Build (native — macOS/Windows)
@@ -188,31 +188,15 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          BIN="target/${{ matrix.target }}/release/hypermesh"
-          if [ -f "$BIN" ]; then
+          for BIN in hypermesh gateway; do
+            BIN="target/${{ matrix.target }}/release/$BIN"
+            [ -f "$BIN" ] || continue
             if [[ "${{ matrix.target }}" == *darwin* ]]; then
               strip -x "$BIN" || true
             else
               strip "$BIN" || true
             fi
-          fi
-
-      - name: Compute SHA-256 (Unix)
-        if: runner.os != 'Windows'
-        id: hash_unix
-        shell: bash
-        run: |
-          BIN="target/${{ matrix.target }}/release/hypermesh"
-          if [ ! -f "$BIN" ]; then
-            echo "Binary missing; build presumably failed." >&2
-            exit 1
-          fi
-          if command -v sha256sum >/dev/null 2>&1; then
-            HASH=$(sha256sum "$BIN" | awk '{print $1}')
-          else
-            HASH=$(shasum -a 256 "$BIN" | awk '{print $1}')
-          fi
-          echo "sha256=${HASH}" >> "$GITHUB_OUTPUT"
+          done
 
       - name: Compute SHA-256 (Windows)
         if: runner.os == 'Windows'
@@ -231,13 +215,25 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          STAGE="hypermesh-${{ needs.create-release.outputs.version }}-${{ matrix.target }}"
-          mkdir -p "$STAGE"
-          cp "target/${{ matrix.target }}/release/hypermesh" "$STAGE/"
-          # Bundle minimal install metadata
-          cp scripts/install.sh "$STAGE/install.sh" 2>/dev/null || true
-          tar czf "${STAGE}.tar.gz" "$STAGE"
-          ls -lh "${STAGE}.tar.gz"
+          scripts/release/package.sh \
+            "${{ needs.create-release.outputs.version }}" \
+            "${{ matrix.target }}" \
+            "target/${{ matrix.target }}/release" \
+            packed
+
+      # Installs it as a user would, on a machine of its own, before anybody can download it.
+      - name: Try the archive (x86_64 Linux)
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: tests/e2e/installer.sh packed
+
+      - name: Collect archive and hashes (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir -p hashes
+          mv "packed/${{ matrix.target }}.sha256" hashes/
+          mv packed/*.tar.gz .
+          ls -lh ./*.tar.gz
 
       - name: Package (Windows zip)
         if: runner.os == 'Windows'
@@ -248,16 +244,12 @@ jobs:
           Copy-Item "target/${{ matrix.target }}/release/hypermesh.exe" "$stage/"
           Compress-Archive -Path $stage -DestinationPath "$stage.zip"
 
-      - name: Write hash artifact
+      - name: Write hash artifact (Windows)
+        if: runner.os == 'Windows'
         shell: bash
         run: |
           mkdir -p hashes
-          if [[ "${{ runner.os }}" == "Windows" ]]; then
-            HASH="${{ steps.hash_windows.outputs.sha256 }}"
-          else
-            HASH="${{ steps.hash_unix.outputs.sha256 }}"
-          fi
-          echo "${HASH}  ${{ matrix.target }}" > "hashes/${{ matrix.target }}.sha256"
+          echo "${{ steps.hash_windows.outputs.sha256 }}  ${{ matrix.target }}" > "hashes/${{ matrix.target }}.sha256"
 
       - name: Upload archive to release
         uses: softprops/action-gh-release@v2
@@ -332,15 +324,12 @@ jobs:
           import json, os, glob
           out = {}
           for path in sorted(glob.glob("artifacts/*.sha256")):
+              # One line per program: the node under its target, the gateway
+              # under gateway-<target>.
               with open(path) as f:
-                  line = f.read().strip()
-              if not line:
-                  continue
-              parts = line.split()
-              if len(parts) < 2:
-                  continue
-              digest, target = parts[0], parts[1]
-              out[target] = digest
+                  for line in f:
+                      digest, program = line.split()
+                      out[program] = digest
           # Canonical: sorted keys, no whitespace
           print(json.dumps(out, sort_keys=True, separators=(",", ":")))
           PY

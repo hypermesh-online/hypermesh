@@ -45,6 +45,20 @@ fn build_pos_identity() -> Result<(
     Ok((signer, proof_provider))
 }
 
+/// What `--version` and `--help` print. Anything else starts the gateway.
+fn about(argument: &str) -> Option<String> {
+    let version = concat!("gateway ", env!("CARGO_PKG_VERSION"));
+    match argument {
+        "--version" | "-V" => Some(version.into()),
+        "--help" | "-h" => Some(format!(
+            "{version}\nThe HTTP/3 entrance to a HyperMesh network.\n\n\
+             Usage: gateway [--config <gateway.toml>]\n\n\
+             Without a file, the settings come from GATEWAY_* environment variables."
+        )),
+        _ => None,
+    }
+}
+
 /// Parse `--config <path>` from CLI arguments.
 /// Returns `Some(path)` if found, `None` otherwise.
 fn parse_config_path() -> Option<std::path::PathBuf> {
@@ -63,6 +77,11 @@ fn parse_config_path() -> Option<std::path::PathBuf> {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    if let Some(said) = std::env::args().nth(1).as_deref().and_then(about) {
+        println!("{said}");
+        return Ok(());
+    }
+
     // Initialize rustls crypto provider
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 

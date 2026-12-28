@@ -73,8 +73,7 @@ code{color:#e0e0e0}
 
 <div class="step">
   <div class="step-num">1. Install</div>
-  <pre><code>curl -LO https://github.com/hypermesh-online/core/releases/latest/download/hypermesh-linux-x86_64
-chmod +x hypermesh-linux-x86_64 &amp;&amp; sudo mv hypermesh-linux-x86_64 /usr/local/bin/hypermesh</code></pre>
+  <pre><code>curl -sSfL https://raw.githubusercontent.com/hypermesh-online/hypermesh/main/scripts/install.sh | sudo bash</code></pre>
 </div>
 
 <div class="step">
@@ -610,7 +609,7 @@ mod tests {
         assert!(GATEWAY_PUBLIC_HTML.contains("chain-height"));
         assert!(GATEWAY_PUBLIC_HTML.contains("uptime"));
         assert!(GATEWAY_PUBLIC_HTML.contains("Get Started"));
-        assert!(GATEWAY_PUBLIC_HTML.contains("hypermesh-linux-x86_64"));
+        assert!(GATEWAY_PUBLIC_HTML.contains("hypermesh/main/scripts/install.sh"));
     }
 
     #[test]

@@ -1,12 +1,11 @@
 [Unit]
 Description=HyperMesh HTTP/3 Gateway
-Documentation=https://github.com/hypermesh-online/core
-# F9: the single trustchain.service was retired for the dual-CA split. The
-# gateway bridges to the CA at [::1]:8444 (gateway.toml trustchain_addr), now
-# served by trustchain-http3.service.
-After=network-online.target trustchain-http3.service
-Wants=network-online.target
-Requires=trustchain-http3.service
+Documentation=https://github.com/hypermesh-online/hypermesh
+# It asks the node on this machine who it is, and what TrustChain holds of its
+# assets. trustchain-http3.service is needed only for what else is asked of
+# TrustChain.
+After=network-online.target blockmatrix.service trustchain-http3.service
+Wants=network-online.target blockmatrix.service
 
 [Service]
 Type=simple

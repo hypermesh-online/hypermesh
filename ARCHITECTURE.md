@@ -6,7 +6,7 @@ HyperMesh is a sovereign distributed computing platform. Each node runs as a sys
 
 The workspace holds 14 Rust crates, layered bottom-up across 9 layers. A React dashboard (`ui/`), a Tauri desktop shell (`desktop/`) and a React Native mobile shell (`mobile/`) sit outside the workspace.
 
-**14 workspace members** | **998 Rust source files** | **295,828 lines** | **4,302 test functions** (counted in the tree, not a pass result) | **248 of 822 tracked features working** (the `crate-status.toml` files, 2026-12-28)
+**14 workspace members** | **999 Rust source files** | **295,140 lines** | **4,304 test functions** (counted in the tree, not a pass result) | **250 of 821 tracked features working** (the `crate-status.toml` files, 2026-12-28)
 
 ## Design Philosophy
 
@@ -115,7 +115,7 @@ Manages decentralized identity through a Certificate Authority. X.509 certificat
 
 ## Layer 4 -- BlockMatrix (Matrix)
 
-**Crate**: `blockmatrix/` | **136,349 lines** | **2,017 test functions** | **Status**: alpha, 113 of 227 tracked features working
+**Crate**: `blockmatrix/` | **136,331 lines** | **2,018 test functions** | **Status**: alpha, 113 of 226 tracked features working
 
 The largest crate. Assigns every node a position in a 3D coordinate space (the Block-MATRIX) and manages the entire asset lifecycle.
 
@@ -179,7 +179,7 @@ The packet protocol from before (CaesPacket, Governor, demurrage, settlement, co
 
 ### caesar-sdk
 
-**Crate**: `caesar-sdk/` | **1,648 lines** | **27 test functions** | **Status**: alpha, 4 of 6 tracked features working
+**Crate**: `caesar-sdk/` | **1,655 lines** | **27 test functions** | **Status**: alpha, 4 of 6 tracked features working
 
 - `PaymentProvider`: pay, was it paid, has it come
 - `Sandbox`, which moves nothing and says so, and `Program`, a provider that is a program of the owner's
@@ -228,7 +228,7 @@ The types that assets are of. Every node carries a Catalog on its own chain: it 
 
 ## Layer 8 -- Gateway (Entry Point)
 
-**Crate**: `gateway/` | **8,320 lines** | **205 test functions** | **Status**: alpha, 13 of 46 tracked features working
+**Crate**: `gateway/` | **8,338 lines** | **205 test functions** | **Status**: alpha, 13 of 46 tracked features working
 
 HTTP/3 + STOQ dual-listener for `trust.hypermesh.online`. 4 operational roles:
 

@@ -1,9 +1,8 @@
 [Unit]
 Description=HyperMesh Block-MATRIX Node
-Documentation=https://github.com/hypermesh-online/core
-After=network-online.target trustchain-stoq.service
+Documentation=https://github.com/hypermesh-online/hypermesh
+After=network-online.target
 Wants=network-online.target
-Requires=trustchain-stoq.service
 
 [Service]
 Type=simple

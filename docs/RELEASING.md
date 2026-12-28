@@ -40,7 +40,7 @@ Phase C.1 produces the artifacts it would consume.
 ### 1. Tag and push
 
 ```bash
-# from a clean tree on main
+# from a clean tree on main; a tag with a hyphen (v0.2.0-beta.1) is published as a pre-release
 git tag -s v0.2.0 -m "Release v0.2.0"
 git push origin v0.2.0
 ```
@@ -57,7 +57,8 @@ fourth, `desktop`, is covered under Desktop shell bundles):
 
 1. **`create-release`** — opens the GitHub Release record with auto-generated
    release notes from the commit log.
-2. **`build`** — matrix build of the `hypermesh` binary across:
+2. **`build`** — builds `hypermesh`, and for Linux `gateway`, and packs them with
+   `scripts/release/package.sh`, across:
    - `x86_64-unknown-linux-musl` (primary; the intended deploy target for
      trust.hypermesh.online, whose alpha is unverified since 2026-11-09)
    - `aarch64-unknown-linux-musl` (Raspberry Pi, ARM cloud)
@@ -67,19 +68,44 @@ fourth, `desktop`, is covered under Desktop shell bundles):
 3. **`manifest`** — collects each target's SHA-256 hash and writes an
    **unsigned** `release-manifest.json` matching the `release.feed/v1`
    typedef. Both the per-target archive and the unsigned manifest are
-   uploaded to the GitHub Release.
+   uploaded to the GitHub Release. The node's hash is listed under the target,
+   the gateway's under `gateway-<target>`.
+
+A Linux archive holds `hypermesh`, `gateway`, `gateway.toml`, the units
+`systemd/blockmatrix.service` and `systemd/gateway.service`, `install.sh` and
+`LICENSE`; the others hold no gateway, settings or units. The TrustChain
+servers, `catalog-server` and the `caesar` program are not part of a release:
+the node does what it needs of them itself.
 
 If a non-Linux target fails (`continue-on-error: true`), the workflow still
 completes; that target is simply absent from `binary_hashes` in the manifest.
 
 This is what the workflow is written to do, not an observed result. Every build
-step passes `--locked`, and `Cargo.lock` is not tracked (`.gitignore`), so a
-clean checkout has no lock file for it to honour. Observed on 2026-11-19, the
+step passes `--locked`, and `Cargo.lock` is tracked. No run of it is recorded
+since it was changed on 2026-12-28. Observed on 2026-11-19, the
 latest published tag `v0.1.0-alpha` carries one legacy archive,
 `hypermesh-v0.1.0-alpha-x86_64-linux.tar.gz`, with no Rust-triple archive and
 no `release-manifest.json`.
 
-### 3. Pull the unsigned manifest
+### 3. Try the archive
+
+```bash
+cargo build --release --locked --target x86_64-unknown-linux-musl \
+    -p hypermesh-node --bin hypermesh -p gateway --bin gateway
+scripts/release/package.sh v0.2.0 x86_64-unknown-linux-musl \
+    target/x86_64-unknown-linux-musl/release packed
+tests/e2e/installer.sh packed
+```
+
+`tests/e2e/installer.sh` installs the archive with `scripts/install.sh` on a
+machine of its own (podman, systemd, no network), starts both units, lets another
+node join through the gateway, installs again and restarts. The workflow does the
+same with its x86_64 archive before it uploads it.
+
+`package.sh` refuses a version other than the one in `Cargo.toml`
+(`[workspace.package]`): change that first, since a node compares releases with it.
+
+### 4. Pull the unsigned manifest
 
 ```bash
 gh release download v0.2.0 \
@@ -97,7 +123,7 @@ cat /tmp/hm-release/release-manifest.json
 You should see all built targets in `binary_hashes`, with `signed_by` and
 `signature` set to empty strings.
 
-### 4. Sign offline
+### 5. Sign offline
 
 The signing payload is defined in
 `catalog/typedefs/release_feed.json#verification.signing_payload_format`:
@@ -122,7 +148,7 @@ manifest.signature = hex::encode(signature);
 fs::write("release-manifest.json", serde_json::to_string_pretty(&manifest)?)?;
 ```
 
-### 5. Re-upload the signed manifest
+### 6. Re-upload the signed manifest
 
 ```bash
 gh release upload v0.2.0 \
@@ -135,7 +161,7 @@ The `--clobber` flag replaces the unsigned manifest in place. The archives
 themselves are unchanged (their hashes are already committed inside the
 manifest, so re-signing does not invalidate any artifact).
 
-### 6. Verify
+### 7. Verify
 
 No daemon picks the new entry up by itself: there is no poll cycle or
 `poll_interval`, and nothing outside the tests calls
@@ -202,11 +228,11 @@ flip to `stable` and `continue-on-error` is removed.
 
 ## Per-platform install
 
-Verified online installation is not currently available. The latest published
-release, `v0.1.0-alpha`, has neither the Rust-triple archive these installers
-request nor a `release-manifest.json` (observed 2026-11-19). The commands below
-apply to a release cut by the workflow above; `v0.2.0` is an example tag, not a
-published release. For a locally built binary, use the
+The only published release, `v0.1.0-alpha`, has neither the archive these
+installers ask for nor a `release-manifest.json`, so they stop with an error
+until a release is cut by the workflow above; `v0.2.0` is an example tag.
+Without `--version` they take the newest release, betas included: GitHub's
+"latest" leaves betas out. For a locally built binary, use the
 [private offline install](guides/INSTALL.md#private-offline-install).
 
 ### Linux (any glibc / musl distro)
@@ -216,10 +242,11 @@ curl -sSfL https://raw.githubusercontent.com/hypermesh-online/hypermesh/main/scr
     | sudo bash -s -- --version v0.2.0
 ```
 
-Defaults to `/usr/local/bin/hypermesh`. Run as root with `systemctl`
-available, it also installs any systemd units it finds in the archive; the
-archives this workflow builds contain only `hypermesh` and `install.sh`, so
-none are installed.
+Installs `hypermesh` and `gateway` into `/usr/local/bin`. Run as root with
+`systemctl` available, it also installs the two units and, unless there is one
+already, `/etc/hypermesh/gateway.toml`. It starts nothing and says how to. A
+missing manifest, a missing hash or a hash that differs stops it before anything
+is installed; `--no-verify` skips the check.
 
 ### macOS (Apple Silicon)
 
@@ -541,9 +568,7 @@ yet manage its own updates.
 ## Troubleshooting
 
 **The `manifest` job ran but `binary_hashes` is empty.**
-All matrix builds failed. Inspect the `build` job logs per target. Check for
-a lock-file error first: the builds pass `--locked` and `Cargo.lock` is not
-tracked. Non-Linux failures are expected until Phase C.2.5.
+All matrix builds failed. Inspect the `build` job logs per target. Non-Linux failures are expected until Phase C.2.5.
 
 **Daemon rejects a signed manifest.**
 Either the signature does not verify against the foundation pubkey at the
@@ -553,7 +578,7 @@ signing. Re-derive the payload using the format in
 re-sign. The pubkey in `signed_by` is hex-encoded raw FALCON-1024 public key
 bytes, not a certificate.
 
-**`install.sh` says SHA mismatch.**
+**`install.sh` says that a hash does not match.**
 The archive on the GitHub Release was modified after the manifest was
 generated, or the manifest was hand-edited. Re-run the workflow on the same
 tag (delete the tag first if needed: `git tag -d v0.2.0 && git push --delete

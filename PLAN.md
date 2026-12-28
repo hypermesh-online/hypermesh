@@ -111,6 +111,7 @@ releasing and deleting unused code each wait for a yes of their own.
 | Build order for item 4 | A to G done, each with its entry below |
 | 5. Lints | done 2026-12-28: the exact command of `ci.yml` passes |
 | 6. Tests that do not compile | done 2026-12-28 (`316e9f37`) |
+| 14. Release | prepared: archive, installer and its test; candidate, second machine, tag and publishing open, the last two wait for the owner |
 | 7. Failing tests | done; the last 8 tested a client nothing answered and are replaced by those of step C |
 | 8. CI honest | done, the lint gate too; no run on GitHub yet |
 | 9. Identity gaps | done, with one more found on the way; needs a reviewer other than me |
@@ -293,6 +294,24 @@ later than the list it was on. The `package` scenario now installs every version
 of, and fails on the build before.
 Shipped features: 131 test programs, 4,212 passed, 0 failed. Gate 58 of 58, 1,081 checks, debug build,
 one host.
+
+**One node per folder, and an archive that installs (item 14 prepared, 2026-12-28):** trying the release
+archive on a machine with systemd showed what the gate had not: every command, `hypermesh status` too,
+opened the node's folder itself before it asked the running node, and cleared up and replayed that
+node's files under it. Measured on the build before, beside 8 loops of `status`: 19, 38 and 82 of 300
+writes failed, and up to 1,032 commands; nothing acknowledged was lost. Now a node locks its folder and
+commands ask it: 0 of 900 writes and 0 of 109,000 commands failed. New scenario `clients`, which fails on
+the build before (8 of 20 checks). `domain invite`, `domain nodes` and `join` refuse, as planned; they had
+reported success and done nothing. `set-privacy` did nothing either and is gone.
+The archive for Linux now holds the gateway, its settings and two units; `scripts/release/package.sh` packs
+it and `tests/e2e/installer.sh` installs it with `scripts/install.sh` on a machine of its own (podman,
+systemd, no network): its 12 checks pass
+with release builds of both programs. Not tried: the ARM build, the workflow itself, `install.ps1`.
+The workspace's version is now the release's, `0.2.0-beta.1`; it was 1.0.0, and a node compares releases
+with it.
+131 test programs, 4,214 passed; one of them, in `caesar-sdk`, failed in the full run (it started a
+script another test still held open), was corrected and passed alone. Lints clean. Gate 60 of 60, 1,121
+checks, debug build, one host.
 
 **Open, seen on the way:** `PosTokenValidator` (called by no program) keeps its answer by token id
 only, so a forged token with a known id would pass; to be fixed or removed before it is used.

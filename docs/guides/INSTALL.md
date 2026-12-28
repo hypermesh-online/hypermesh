@@ -14,14 +14,9 @@ packaging fixture. Startup and platform support remain unverified here.
 
 - **OS**: Linux x86\_64 with systemd
 - **Kernel**: 5.15 or later (only the optional, experimental kernel packet filter needs it)
-- **Network ports**:
-  - `8443` — HTTP/3 gateway (public-facing)
-  - `8444` — TrustChain HTTP/3 CA (internal; the gateway connects here)
-  - `8445` — TrustChain STOQ CA (internal)
-  - `9292` — BlockMatrix STOQ
-  - `9294` — Caesar STOQ
-  - `9295` — Catalog STOQ
-  - `9296` — NGauge STOQ
+- **Network ports** (UDP):
+  - `9292` — the node; other nodes connect here
+  - `8443` — the gateway, if you run one
 
 Verify your kernel version:
 
@@ -50,9 +45,8 @@ No node or identity was created. This is not vendor authentication, portability
 to another host, service startup, private join, proof validation or hardware evidence.
 
 The source build used Rust 1.98.1, cached dependencies and a declared locally
-resolved `Cargo.lock`. That lock is **not tracked**: a clean clone does not
-promise a locked/offline build. Prepare and review your local lock and compatible
-cache/toolchain separately; stop if absent rather than bypass `--locked` or
+resolved `Cargo.lock`. The lock file is tracked now; prepare a compatible
+cache/toolchain separately, and stop if it is absent rather than bypass `--locked` or
 `--offline`. This public-path recipe maps the observed package/build flags and
 installer environment to caller-owned paths; the private isolation wrapper is
 not reproduced, and no new build was run to author this guide. From the core
@@ -64,7 +58,7 @@ private install prefix avoids replacing an existing CLI:
 ```sh
 set -eu
 umask 077
-test -f Cargo.lock # separately prepared and reviewed; not supplied by the clone
+test -f Cargo.lock
 : "${BUILD_ROOT:?set an absolute caller-owned writable SSD build root}"
 case "$BUILD_ROOT" in /*) ;; *) echo 'BUILD_ROOT must be absolute' >&2; exit 1;; esac
 mkdir -p "$BUILD_ROOT"
@@ -89,7 +83,6 @@ HYPERMESH_PRIVACY=private HYPERMESH_OFFLINE=1 HYPERMESH_NO_START=1 \
 sh scripts/install/hypermesh-install.sh
 "$operation/prefix/hypermesh" --help
 "$operation/prefix/hypermesh" --version
-# Observed version: blockmatrix-node 1.0.0
 ```
 
 A digest computed from your build verifies copy integrity, not independent
@@ -155,38 +148,32 @@ platform support. Genuine private-node end-to-end testing and authority/crypto
 adapter validation remain separate gates; no one-click authentication, DNS, or
 IPv6 runtime operation is established here.
 
-## Release Contents and Other Install Paths
+## Installing a Release
 
-Observed on 2026-11-19: latest published tag `v0.1.0-alpha` has only
-`hypermesh-v0.1.0-alpha-x86_64-linux.tar.gz`. It has no expected Rust-triple-named
-archive or binary checksum manifest for the separate online installer. Verified
-online installation is not available. Do not rename archives to imply support,
-skip missing manifest/hash checks, or treat an archive digest as an authenticated
-per-binary manifest. The local no-start result above is a separate path.
+There is no release to install yet: `v0.1.0-alpha` has an older archive that the
+installer does not take. For a release made by `.github/workflows/release.yml`:
 
-The current `.github/workflows/release.yml` packaging steps (lines 237–256)
-bundle **one `hypermesh` artifact** (`hypermesh.exe` on Windows); the Unix step
-also attempts to copy `scripts/install.sh` as install metadata. They do not
-supply the previously assumed five-service `bin/`, `systemd/`, or `config/`
-layout. Do not copy nonexistent binaries, units, or configuration from that
-release archive. The separate `scripts/install.sh` quick-install/startup path
-is not validated by the offline packaging tests above.
+```bash
+curl -sSfL https://raw.githubusercontent.com/hypermesh-online/hypermesh/main/scripts/install.sh | sudo bash
+```
 
-The component names below are reference roles, **not** a list of delivered
-release binaries:
+It takes the newest release, betas included (`--version v0.2.0-beta.1` for a
+certain one), and checks each program against the hashes in the release before it
+installs anything. A Linux archive holds:
 
-| Binary | Purpose |
-|--------|---------|
-| `gateway` | HTTP/3 gateway — bridges clearnet to internal STOQ services |
-| `trustchain-stoq-server`, `trustchain-http3-server` | Certificate authority — issues FALCON-1024 certificates (STOQ and HTTP/3 front ends; `trustchain_ca` is a local-only dev tool, excluded from release builds) |
-| `hypermesh` | BlockMatrix node — runs the blockchain, manages assets |
-| `catalog-server` | Asset registry — package distribution over STOQ |
-| `ngauge-server` | Analytics — engagement metrics and routing intelligence |
+| File | Goes to |
+|------|---------|
+| `hypermesh` | `/usr/local/bin/` — the node and its commands |
+| `gateway` | `/usr/local/bin/` — the HTTP/3 gateway, for those who run one |
+| `gateway.toml` | `/etc/hypermesh/`, unless there is one already |
+| `systemd/blockmatrix.service`, `systemd/gateway.service` | `/etc/systemd/system/` |
 
-The following multi-service configuration/startup/network sections apply only
-where those components, configuration and units have been supplied separately.
-They are reference deployment guidance, not outcomes of the single-artifact
-release or the private offline installer, and were not exercised here.
+Nothing is started. Without root, or without systemd, only the programs are
+installed. The hashes show that the files are those of the release, not who made
+it: releases are not signed yet.
+
+The archive is tried by `tests/e2e/installer.sh`: installing, both units, another
+node joining through the gateway, installing again over a running node.
 
 ## Configuration
 
@@ -195,51 +182,45 @@ Configuration files live in `/etc/hypermesh/`:
 | File | Purpose |
 |------|---------|
 | `gateway.toml` | Gateway listen and backend addresses, TLS certificate and key paths, pool, retry and CORS settings |
-| `trustchain.toml` | CA settings, certificate rotation, OCSP/CRL endpoints; the units in `systemd/` point `TRUSTCHAIN_CONFIG` at `trustchain-http3.toml` and `trustchain-stoq.toml` instead |
 
-No binary reads a `hypermesh.toml`, `catalog.toml` or `ngauge.toml` from this directory: the node takes `~/.hypermesh/config.toml` or `--config <path>`, and `catalog-server` and `ngauge-server` take command-line flags only.
+The node does not read this directory: it takes `~/.hypermesh/config.toml` or `--config <path>`.
 
 To let nodes join through this gateway, `gateway.toml` needs `node_socket` (the node beside it, `/run/hypermesh/ctl.sock` with the units in `systemd/`) and `stoq_public_endpoint` (the address other nodes reach it at). See [Joining through the gateway](PUBLIC_ENDPOINTS.md#joining-through-the-gateway).
 
-On a service host the node's socket is `/run/hypermesh/ctl.sock`: set `HYPERMESH_SOCK` to it before using the `hypermesh` commands there.
+On a service host the node's socket is `/run/hypermesh/ctl.sock`: set `HYPERMESH_SOCK` to it before using the `hypermesh` commands there, and use them as the user `hypermesh` or as root. Commands ask the running node; none opens its folder beside it.
 
 ### Files of a node that runs as a service
 
 The files and folders named in `store`, `fetch --output`, `package publish` and `package install` are read and written by the node, not by the program you type into. With `systemd/blockmatrix.service` the node runs as the user `hypermesh`, cannot see `/home` at all, and can write only below `/var/lib/hypermesh/blockmatrix`. Put files for it where it can read them, and let it install below that folder. A node you start yourself with `hypermesh connect` has your own rights.
 
-At minimum, review `gateway.toml` to confirm port bindings and the TrustChain file to set your certificate storage path.
 
 ## Starting Services
 
-Start services in dependency order. TrustChain must come first (other services need certificates), and the gateway must come last (it routes to the other services):
+```bash
+sudo systemctl enable --now blockmatrix
+sudo HYPERMESH_SOCK=/run/hypermesh/ctl.sock hypermesh status
+```
+
+`blockmatrix.service` runs the node, alone and complete: it needs no other
+service. It starts it in public mode as a reflector on the network `trustnet-test`;
+`sudo systemctl edit blockmatrix` changes that.
+
+For a gateway, set `stoq_public_endpoint` in `/etc/hypermesh/gateway.toml`, put its
+certificate where the file says, and start it after the node:
 
 ```bash
-sudo systemctl enable --now trustchain-stoq trustchain-http3
-sudo systemctl enable --now blockmatrix
-sudo systemctl enable --now catalog
-sudo systemctl enable --now ngauge
 sudo systemctl enable --now gateway
 ```
 
-Or as a single command:
-
-```bash
-sudo systemctl enable --now trustchain-stoq trustchain-http3 blockmatrix catalog ngauge gateway
-```
-
-These are the unit names in `systemd/`: the node unit is `blockmatrix.service`, and the single `trustchain.service` was retired for the two CA units.
-
-Systemd respects the ordering constraints defined in the unit files, but enabling them in this order ensures correct startup sequencing on first boot.
+The other units in the repository's `systemd/` (`trustchain-stoq`, `trustchain-http3`,
+`catalog`, `ngauge`, `caesar`) belong to separate servers that no release contains and
+that neither the node nor the gateway needs.
 
 ## Verifying the Installation
 
-### Check service status
-
 ```bash
-sudo systemctl status trustchain-stoq trustchain-http3 blockmatrix catalog ngauge gateway
+sudo systemctl status blockmatrix gateway
 ```
-
-All six units should show `active (running)`.
 
 ### Check the gateway health endpoint
 
@@ -253,34 +234,24 @@ The gateway listens on QUIC only, so curl needs HTTP/3 support and `--http3-only
 
 ```bash
 journalctl -u blockmatrix --no-pager -n 20
-journalctl -u trustchain-stoq --no-pager -n 20
+journalctl -u gateway --no-pager -n 20
 ```
 
-## Port Reference
+## Ports and Firewall
 
 | Port | Protocol | Service | Exposure |
 |------|----------|---------|----------|
-| 8443 | HTTP/3 (QUIC) | Gateway | Public — clearnet entry point |
-| 8444 | HTTP/3 (QUIC) | TrustChain CA | Internal — the gateway's certificate backend. Keep it closed to the outside: it authenticates nobody, and it can issue and revoke certificates |
-| 8445 | STOQ | TrustChain CA | Internal — node-to-node certificate operations |
-| 9292 | STOQ | BlockMatrix | Internal — blockchain and asset operations |
-| 9294 | STOQ | Caesar | Internal — EVP packet routing |
-| 9295 | STOQ | Catalog | Internal — package registry |
-| 9296 | STOQ | NGauge | Internal — analytics and metrics |
-
-The internal ports other than 8444 use STOQ (QUIC-based transport; eBPF acceleration is optional and not usable yet, see stoq/crate-status.toml). Only port 8443 should be exposed to the public internet. Internal ports communicate over IPv6.
-
-## Firewall Configuration
-
-Allow only the gateway port from the public internet. Internal ports should be restricted to your mesh:
+| 9292 | STOQ (QUIC, UDP) | Node | Open to the nodes it is to talk to; for a public node, to everybody |
+| 8443 | HTTP/3 (QUIC, UDP) | Gateway | Public |
 
 ```bash
-# Allow public gateway access
-sudo ufw allow 8443/udp
-
-# Allow internal STOQ between mesh nodes (adjust source range)
-sudo ufw allow from fd00::/8 to any port 8444:9296 proto udp
+sudo ufw allow 9292/udp
+sudo ufw allow 8443/udp   # only with a gateway
 ```
+
+A `trustchain-http3-server`, if you run one from source for the gateway's TrustChain
+lookups, listens on 8444. Keep that closed to the outside: it authenticates nobody, and
+it can issue and revoke certificates.
 
 ## Next Steps
 

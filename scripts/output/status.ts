@@ -83,7 +83,7 @@ export const crateStatuses: CrateStatus[] = [
         "[integrated] Anonymous nodes report nothing — neither its load, reflector heartbeats nor asset chains leave an anonymous node (tests/e2e/run.sh anonymous, 2026-12-27); the peers it is linked to do learn its permanent node id in the handshake",
         "[component] Config show, get and set — the config.show, config.get and config.set IPC handlers and dotpath get and set over the TOML config; the CLI wrapper handle_config and init have no test",
         "[component] DomainRegistration struct with chain-id and network-id derivation, parent chain derivation and JSON persistence",
-        "[component] domain.register records the domain as a DNS-category asset on the node chain and persists the registration, domain.list reads registrations from disk; domain.join is a stub (status join_recorded, no join, invite ignored)",
+        "[component] domain.register records the domain as a DNS-category asset on the node chain and persists the registration, domain.list reads registrations from disk",
         "[component] Dashboard manifest (dashboard.toml) with parse and validate, scope-aware access (public and private)",
         "[component] Dashboard scaffold generator — creates dashboard.toml and public and private scope content",
         "[component] Dashboard asset type (BaseSystemType::Dashboard, AssetType::Dashboard) — a deployed dashboard is a first-class chain asset that dashboard.list reads back",
@@ -195,9 +195,8 @@ export const crateStatuses: CrateStatus[] = [
         "Domain-as-network — registering a domain derives a BLAKE3 chain id and network id, writes a DNS-category asset to the node own chain and persists domain_registrations.json, but no Network-scope chain is created or joined; DomainNetworkManager is constructed only in its own tests",
         "Hierarchical DNS resolution — dns::resolver::DnsResolver walks parent domains right to left through federated pools and is unit-tested, but the daemon never constructs it; dns.resolve and the CLI use the flat bootstrap DnsResolver map",
         "DomainNetworkManager — bridges domain names to SyncManager network join and leave and is unit-tested, but nothing outside its own tests constructs it, so no domain command reaches the SyncManager",
-        "Domain invitation tokens — hypermesh domain invite mints a BLAKE3 keyed-hash token over domain, invitee and expiry, but verify_invitation has no caller outside tests, so neither the hash nor the expiry is checked on join",
+        "Inviting to a domain and joining it — domain invite, domain nodes, join and the daemon's domain.join refuse with a reason: a domain has no network of its own yet, and the key of the invitation token was the public node id, so anyone could have made one",
         "Domain CLI (register, create, list, nodes, invite) — register and list go through IPC when a daemon runs; create, nodes and invite run in the CLI process; nodes prints the local registration and a fixed local-node-only line instead of querying members; no CLI test",
-        "Join command — hypermesh join derives the domain network id and prints a status but joins nothing: domain.join returns join_recorded without joining, persisting membership or reading the invite, and the offline path only checks that a token names this domain and node",
         "Dashboard CLI (deploy, list, info, init) — deploy and init work with or without a daemon; list and info query only a running daemon and print a fixed line offline instead of reading the chain; no CLI test",
         "Default system dashboard auto-registered as a blockchain asset on first boot (public and private scopes) — register_default_dashboard runs at connect; no test covers the registration",
         "STOQ API bridge — IpcBridgeHandler and register_ipc_bridge map every IPC method to a STOQ API path and are unit-tested, but register_ipc_bridge has no caller: the daemon serves the Unix socket only and logs the bridge as deferred",
@@ -560,7 +559,7 @@ export const crateStatuses: CrateStatus[] = [
         "CI — six workflows; run by hand on 2026-12-28, the commands of ci.yml for formatting, lints (all targets, all features, warnings as errors), tests, doc tests and the gate pass; no CI run on GitHub is recorded for this branch",
         "Contextual authorization on shard seed and fetch — peer-session isolation and demand authorization before commit landed (da451595); no authority producer is wired (nothing outside tests constructs TrustedStaticAuthority), and joined-network membership, a known hash, a signature envelope or an unbound grant is not authorization",
         "Contextual Proof of State and replay protection (S2.2) — scoped authority with owner-signed grant provenance, a bounded ReplayTable with per-peer quotas and the lib contextual seam with TokenUseContext binding are merged here (d6fa83d7) with unit tests; nothing outside tests constructs TrustedStaticAuthority or ReplayTable, so no live path uses them",
-        "Online installer and release artifacts — scripts/install.sh, scripts/install.ps1 and the release workflow exist; what the published release carries cannot be established from this tree (PLAN.md recorded one legacy x86_64-linux archive and no manifest on 2026-11-19), so verified online installation is not established",
+        "Online installer and release archive — scripts/release/package.sh packs node, gateway, settings and units; tests/e2e/installer.sh installs that with scripts/install.sh on a fresh systemd machine, starts both units and lets a node join; no release made this way is published, the release workflow has not run, scripts/install.ps1 is untried and releases are not signed",
         "eBPF kernel gate on shard fetch — not on the live path: kernel acceleration is off unless hypermesh --kernel-filter asks for it, a failed eBPF or XDP attach logs a warning and continues on the standard transport (stoq kernel_acceleration.rs:103,113), no production caller sets require_kernel_acceleration, and STOQ sends no binding claim to the gate",
         "Workspace test run — all 134 test programs pass with default features (4,149 tests, 2026-12-28, one machine); with all features every test compiles since the same day; no CI run is recorded",
         "Status generator (scripts/sync-status.ts) — reads comments and string escapes in feature lists and writes no output when a status file cannot be read (the earlier parser dropped the TrustChain in-development list); 13 regression tests pass when run by hand on this branch; no workflow runs them, and the roadmap check reads scripts/output/roadmap.ts, which does not exist"
@@ -852,13 +851,13 @@ export const crateStatuses: CrateStatus[] = [
         "[integrated] Joining through a gateway — connect --gateway host:port with the gateway's certificate checked against public authorities or --gateway-cert; another network, another certificate or another node than the one named is refused; the last answer is kept for a start without the gateway (tests/e2e/run.sh gateway)",
         "[integrated] Commands for assets, types, sharing and peers — store, fetch, asset write/read/list, catalog publish/browse/info/search, package publish/install/info/list, share, message, peer list/connect/disconnect through the daemon; answers go to standard output and the log to standard error (tests/e2e/run.sh write, peers, share, types, package)",
         "[integrated] Service commands — caesar request/pay/cancel/list/show/prices/overview, the six of trustchain and the two of n-gauge, through the daemon (tests/e2e/run.sh payment, certificate, load)",
+        "[integrated] One node per folder — a node locks its data folder; commands ask the running daemon and open the folder only when none runs, waiting for one that is starting or stopping. Until 2026-12-28 every command opened the running node's folder a second time, and 19 to 82 of 300 writes were lost beside a loop of status commands (tests/e2e/run.sh clients)",
+        "[integrated] domain, dns and dashboard commands — the same JSON answers with a daemon and without (tests/e2e/run.sh clients, share)",
         "[integrated] store and fetch without a daemon — for this device only; asking for the network is refused (tests/e2e/run.sh offline)",
         "[integrated] Key folders closed to other users of the machine — the data folder, the identity folder and the certificate cache are set to owner-only on every start; until 2026-12-27 any local user could read the node's secret keys (tests/e2e/run.sh startup)",
         "[integrated] Stop and restart — SIGTERM ends the node cleanly; chain, assets, messages, invites, names, keys and dropped peers are still there afterwards; a stored asset also survives a kill right after the reply (tests/e2e/run.sh restart, crash, keys, peers)"
       ],
       "inDevelopment": [
-        "set-privacy — calls a method the daemon does not register",
-        "Other commands — domain create, nodes, invite and config do not go through the daemon; offline dns, domain and dashboard print text even with --json",
         "Start-up services left inert — the CA discovery loop has no federation manager; the older block-sync loops run and carry no blocks",
         "3-node subprocess mirror E2E (gated) — tests/a6_mirror_e2e.rs is #[ignore] and returns early unless HM_RUN_SUBPROCESS_HARNESS=1, so it never runs in CI and no run is recorded on this branch; distributed retrieval between installations is not demonstrated"
       ],
@@ -866,7 +865,7 @@ export const crateStatuses: CrateStatus[] = [
         "--mode light|thin (W2-89) — accepted and silently ignored; runs a full node with no warning"
       ]
     },
-    "completion": 58
+    "completion": 75
   },
   {
     "id": "stoq",
@@ -1051,7 +1050,7 @@ export const crateStatuses: CrateStatus[] = [
         "BlockchainExplorer: block search, navigation, chain validation — routed at /hypermesh/blockchain; no data reaches it and no screen test exists",
         "DnsManagement: record table, resolve lookup, register form — routed at /hypermesh/dns; no data reaches it; the register form calls dns.register which the daemon does not register, and dns.list returns an object where the table expects an array",
         "TopologyView: node coordinate display, neighbor list — routed at /hypermesh/topology; no data reaches it; the daemon returns neighbor coordinates in an object with no distance, which the view reads as an array of distances",
-        "DomainManagement: domain list, register form, join with BLAKE3-HMAC token — routed at /hypermesh/domains; no data reaches it; the daemon domain.join reads only the domain and ignores the token",
+        "DomainManagement: domain list, register form, join with BLAKE3-HMAC token — routed at /hypermesh/domains; no data reaches it; the daemon refuses domain.join, because a domain has no network of its own yet",
         "AssetManagement: asset list with content hashes, category badges — routed at /hypermesh/assets; no data reaches it; React.useMemo is called after two early returns, a hook-order violation that throws once a load succeeds",
         "StorePipeline: pipeline stages diagram (Compress→Encrypt→Shard→Distribute) + CLI reference — static page at /hypermesh/pipeline; two of its three commands (hypermesh retrieve, hypermesh blockchain validate) are not CLI subcommands (the CLI has fetch and no blockchain)",
         "NodeSettings: identity info (FALCON + Kyber), config viewer/filter — routed at /hypermesh/settings; no data reaches it; the key rotation the branch record listed is not in the component and the client has no identity.rotate method",

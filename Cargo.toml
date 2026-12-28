@@ -23,7 +23,8 @@ resolver = "2"
 # (`IPC_PROTOCOL_VERSION = env!("CARGO_PKG_VERSION")`) now resolves coherently to
 # this single value across the whole daemon.
 [workspace.package]
-version = "1.0.0"
+# The release's number: a node compares releases with it, and scripts/release/package.sh refuses another.
+version = "0.2.0-beta.1"
 edition = "2021"
 authors = ["HyperMesh Team"]
 license = "BUSL-1.1"
@@ -169,7 +170,7 @@ fastrand = "2.0"
 
 [package]
 name = "web3"
-version = "1.0.0"
+version.workspace = true
 edition = "2021"
 authors = ["HyperMesh Team"]
 description = "Web3 Ecosystem - Unified STOQ/HyperMesh/TrustChain/Caesar/Catalog Stack"

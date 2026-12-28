@@ -69,7 +69,13 @@ The node asks `GET /api/v1/bootstrap` and gets the network's id, the id of the n
 {"network_id":"trustnet-test","node_id":"<64 hex digits>","stoq_endpoint":"trust.hypermesh.online:9292"}
 ```
 
-- The gateway's certificate must be valid for its name and come from a public certificate authority. For a gateway of your own, give its certificate, or its issuer's, with `--gateway-cert file.pem`.
+- The gateway's certificate must be valid for its name and come from a public certificate authority. For a gateway of your own, give its certificate, or its issuer's, with `--gateway-cert file.pem`. To make one for a gateway that is known by the name `gate.lan` (OpenSSL takes it for an authority's unless told `CA:FALSE`, and nodes then refuse it):
+
+  ```bash
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 365 -subj "/CN=gate.lan" \
+      -addext "subjectAltName=DNS:gate.lan" -addext "basicConstraints=critical,CA:FALSE" \
+      -keyout server.key -out server.crt
+  ```
 - The node connects only to the node that was named. If another one answers at that address, the link is refused.
 - With `--network-id`, a gateway of another network is refused.
 - The answer is kept in the data folder, so the node starts again when the gateway is away.

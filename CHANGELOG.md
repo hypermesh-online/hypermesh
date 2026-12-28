@@ -12,6 +12,9 @@ current state of each feature is in the `crate-status.toml` files and PLAN.md.
 
 ### Added
 
+- A Linux release holds the gateway, its settings and the units of both; `scripts/release/package.sh`
+  packs it, and `tests/e2e/installer.sh` tries it on a machine of its own. `gateway --version` and
+  `--help` (2026-12-28)
 - Payments: `caesar request`, `pay`, `cancel`, `list`, `show` and `prices`. A node asks another for
   money, the other pays through its owner's own provider, both sign what moved, and that is a price
   others can see if both agreed. Caesar holds nothing. `[payments]` names the provider: the sandbox,
@@ -129,6 +132,12 @@ current state of each feature is in the `crate-status.toml` files and PLAN.md.
 
 ### Changed
 
+- `domain invite`, `domain nodes`, `join` and `domain.join` say that a domain has no network of its own
+  yet; they reported success and did nothing. Anyone could have made an invitation: its key was the
+  node's public id (2026-12-28)
+- `domain`, `dns` and `dashboard` commands answer in JSON, the same with a running node and without;
+  a command logs warnings only, `connect` its whole log; the program calls itself `hypermesh`
+  (2026-12-28)
 - Caesar is part of every node; the build option `caesar` is gone. The node no longer opens the packet
   protocol's storage, which it did in the folder it was started from (2026-12-28)
 - Licence: the whole repository is under the Business Source License 1.1 and becomes Apache License 2.0
@@ -191,6 +200,8 @@ Earlier:
 
 ### Removed
 
+- `hypermesh set-privacy`, which changed nothing: stop the node and `connect` in the other mode
+  (2026-12-28)
 - `caesar wallet`, `balance`, `transactions`, `rewards`, `route` and `governor`, their daemon methods and
   C functions: Caesar holds nothing, and they answered zeros or not at all (2026-12-28)
 - Catalog's `versioning.rs` and `validation/dependency.rs`, which nothing used and packages now do
@@ -220,6 +231,15 @@ Earlier:
 
 2026-12-28:
 
+- Every command opened the data folder of the running node a second time, beside it. Next to a loop of
+  `hypermesh status`, 19 to 82 of 300 writes to the node failed, and the commands themselves now and then.
+  A node now locks its folder; commands ask the running node, and one that cannot find its socket says so
+- A command under a service made an identity of its own in the caller's home; `status` makes none any more
+- `fetch` tried the caller's files when the node had answered with an error
+- The installers: a missing manifest or hash was a warning, and on Windows a program whose hash did not
+  match was installed; they looked for GitHub's "latest", which leaves betas out. The release archive
+  held neither the gateway nor its units, and the units asked for servers a release does not have
+- Links to `hypermesh-online/core`, which does not exist
 - Every test of the workspace compiles with all features again. Repairing them showed that Catalog's older
   bridge could not read sizes such as `256Mi`, that Catalog's older package distribution could only listen
   on STOQ's own port, and that the Linux check for eBPF rights said yes to everybody
