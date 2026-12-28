@@ -86,7 +86,8 @@ async fn dispatch_to_handler(
             handle_mirror_attestation(data, peer_node_id, ctx).await;
         }
         Handler::AssetChain => {
-            handle_asset_chain(data, stream, peer_node_id, &ctx.blockchain).await;
+            let files = &ctx.received_files;
+            handle_asset_chain(data, stream, peer_node_id, &ctx.blockchain, files).await;
         }
         Handler::ShardLocate => {
             handle_shard_locate(&data, stream, peer_node_id, ctx).await;

@@ -172,47 +172,51 @@ impl LinuxAbstraction {
         })
     }
 
-    /// Detect storage from /proc/mounts and statvfs
+    /// Detect storage from /proc/mounts and statvfs. A device that is mounted
+    /// in several places is one device.
     pub(super) fn detect_storage_devices(&self) -> Result<Vec<StorageInfo>> {
-        let mut devices = Vec::new();
-
         let mounts = fs::read_to_string("/proc/mounts").context("Failed to read /proc/mounts")?;
-
-        for line in mounts.lines() {
-            let parts: Vec<&str> = line.split_whitespace().collect();
-            if parts.len() >= 3 {
-                let device = parts[0];
-                let mount_point = parts[1];
-                let filesystem = parts[2];
-
-                if device.starts_with("/dev/") {
-                    if let Ok(stat) = nix::sys::statvfs::statvfs(mount_point) {
-                        let block_size = stat.block_size();
-                        let total_bytes = stat.blocks() * block_size;
-                        let available_bytes = stat.blocks_available() * block_size;
-                        let used_bytes = total_bytes - available_bytes;
-                        let usage_percent = if total_bytes > 0 {
-                            (used_bytes as f64 / total_bytes as f64) * 100.0
-                        } else {
-                            0.0
-                        };
-
-                        devices.push(StorageInfo {
-                            device: device.to_string(),
-                            mount_point: mount_point.to_string(),
-                            filesystem: filesystem.to_string(),
-                            total_bytes,
-                            used_bytes,
-                            available_bytes,
-                            usage_percent,
-                            storage_type: self.detect_storage_type(device),
-                        });
-                    }
-                }
-            }
+        let mut devices: Vec<StorageInfo> = Vec::new();
+        for mount in mounts.lines().filter(|line| line.starts_with("/dev/")) {
+            let found = self.mounted_storage(mount);
+            devices.extend(found.filter(|new| devices.iter().all(|d| d.device != new.device)));
         }
-
         Ok(devices)
+    }
+
+    /// The storage that `folder` is on. In a container that is no `/dev/*`
+    /// device but, for example, an overlay.
+    pub(super) fn storage_below(&self, folder: &Path) -> Option<StorageInfo> {
+        let folder = folder.canonicalize().ok()?;
+        let mounts = fs::read_to_string("/proc/mounts").ok()?;
+        let holds_it = |line: &str| {
+            let at = Path::new(line.split_whitespace().nth(1)?);
+            let depth = at.components().count();
+            folder.starts_with(at).then(|| (depth, line.to_string()))
+        };
+        // Of several mounts on one place the last one is on top.
+        let deepest = mounts.lines().filter_map(holds_it).max_by_key(|(n, _)| *n);
+        self.mounted_storage(&deepest?.1)
+    }
+
+    /// What a line of /proc/mounts describes.
+    fn mounted_storage(&self, line: &str) -> Option<StorageInfo> {
+        let mut fields = line.split_whitespace();
+        let (device, mount_point, filesystem) = (fields.next()?, fields.next()?, fields.next()?);
+        let stat = nix::sys::statvfs::statvfs(mount_point).ok()?;
+        let total_bytes = stat.blocks() * stat.block_size();
+        let available_bytes = stat.blocks_available() * stat.block_size();
+        let used_bytes = total_bytes - available_bytes;
+        Some(StorageInfo {
+            device: device.to_string(),
+            mount_point: mount_point.to_string(),
+            filesystem: filesystem.to_string(),
+            total_bytes,
+            used_bytes,
+            available_bytes,
+            usage_percent: used_bytes as f64 / total_bytes.max(1) as f64 * 100.0,
+            storage_type: self.detect_storage_type(device),
+        })
     }
 
     /// Detect storage type (HDD, SSD, NVMe)

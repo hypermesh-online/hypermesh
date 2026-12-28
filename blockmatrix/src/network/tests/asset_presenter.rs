@@ -61,8 +61,7 @@ async fn presenter(folder: &std::path::Path) -> AssetPresenter {
         "net".to_string(),
     );
     let network = Arc::new(network.await.expect("test: manager"));
-    let files = ReceivedChainFiles::new(folder.join("received"));
-    AssetPresenter::new(Arc::new(chain), network, Presents::Own, files)
+    AssetPresenter::new(Arc::new(chain), network, Presents::Own)
 }
 
 /// Link `presenter` to a peer called "peer" and return the peer's end.

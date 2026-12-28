@@ -7,6 +7,7 @@
 use anyhow::{Context, Result};
 use serde::Serialize;
 use serde_json::{json, Value};
+use std::path::Path;
 use tracing::{info, warn};
 
 use blockmatrix::assets::core::{
@@ -64,15 +65,18 @@ impl HardwareAsset {
     }
 }
 
-/// Assess this machine's hardware (R1: assessed, not self-reported).
-pub(crate) fn assess_hardware_assets() -> Result<Vec<HardwareAsset>> {
+/// Assess this machine's hardware (R1: assessed, not self-reported). The
+/// storage that `data_dir` is on comes first among the disks.
+pub(crate) fn assess_hardware_assets(data_dir: &Path) -> Result<Vec<HardwareAsset>> {
     let os = create_os_abstraction().context("failed to create OS abstraction")?;
     let os = os.as_ref();
     let mut found = Vec::new();
     found.extend(warn_if_missing("CPU", os.detect_cpu()).map(|cpu| cpu_asset(&cpu)));
     found.extend(warn_if_missing("memory", os.detect_memory()).map(|memory| memory_asset(&memory)));
-    let disks = warn_if_missing("storage", os.detect_storage()).unwrap_or_default();
-    found.extend(disks.iter().map(storage_asset));
+    let own = os.storage_of(data_dir);
+    let mut others = warn_if_missing("storage", os.detect_storage()).unwrap_or_default();
+    others.retain(|disk| own.as_ref().is_none_or(|own| disk.device != own.device));
+    found.extend(own.iter().chain(&others).map(storage_asset));
     found.push(network_asset(os.primary_nic()));
     let gpus = warn_if_missing("GPU", os.detect_gpu()).unwrap_or_default();
     found.extend(gpus.iter().map(gpu_asset));

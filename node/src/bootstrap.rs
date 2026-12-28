@@ -321,7 +321,14 @@ pub(crate) async fn fresh_boot(
     let types = crate::types::open(bootstrap.blockchain(), &proof).await?;
     let recovery = recovery_commitment(identity_dir, &falcon_identity.node_id)?;
     let identity_asset = build_identity_asset_registration(&falcon_identity, recovery);
-    register_this_machine(&bootstrap.blockchain(), &types, identity_asset, &proof).await?;
+    register_this_machine(
+        data_dir,
+        &bootstrap.blockchain(),
+        &types,
+        identity_asset,
+        &proof,
+    )
+    .await?;
 
     Ok((bootstrap, persistence))
 }
@@ -343,6 +350,7 @@ fn recovery_commitment(identity_dir: &std::path::Path, node_id: &str) -> Result<
 /// Register the node's identity and hardware as its first assets (R1, R10), each
 /// piece of hardware as a value of its system type.
 async fn register_this_machine(
+    data_dir: &std::path::Path,
     chain: &NodeBlockchain,
     types: &CatalogRegistry,
     registration: AssetRegistration,
@@ -352,7 +360,7 @@ async fn register_this_machine(
     let pointer = StoragePointer::Genesis;
     let identity_entry = BlockAssetEntry::new_bound(identity_hash, proof, pointer, registration);
     let mut entries = vec![identity_entry];
-    for asset in assess_hardware_assets()? {
+    for asset in assess_hardware_assets(data_dir)? {
         match types.check(asset.type_name(), asset.payload()).await {
             Ok(_) => entries.push(asset.entry(proof)),
             Err(e) => warn!("Hardware not registered: {e}"),

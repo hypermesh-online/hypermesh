@@ -7,12 +7,16 @@
 use anyhow::{anyhow, Result};
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 use tracing::{debug, info};
 
 use crate::transport::adaptive::AdaptiveConnection;
 use crate::transport::connection::{Connection, Endpoint};
 
 use super::StoqTransport;
+
+/// How long closing may take. An unreachable peer never answers.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 
 fn accepted_endpoint(remote_addr: SocketAddr) -> Result<Endpoint> {
     let SocketAddr::V6(addr) = remote_addr else {
@@ -203,7 +207,8 @@ impl StoqTransport {
         Ok(Some(connection))
     }
 
-    /// Close all connections and connection pools
+    /// Close all connections and connection pools, and wait until the peers have
+    /// been told: a program that ends sooner leaves them with dead connections.
     pub async fn shutdown(&self) {
         info!("Shutting down STOQ transport");
 
@@ -218,6 +223,10 @@ impl StoqTransport {
 
         // Close endpoint
         self.endpoint.close(0u32.into(), b"shutdown");
+        let told = tokio::time::timeout(CLOSE_TIMEOUT, self.endpoint.wait_idle());
+        if told.await.is_err() {
+            debug!("Some peers may not have heard that this endpoint closed");
+        }
 
         info!("STOQ transport shutdown complete");
     }

@@ -11,12 +11,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::timeout;
-use tracing::{debug, info, warn};
+use tracing::{debug, info};
 
 use super::message_handlers::present_asset_chain;
 use super::peer_auth::is_same_network;
 use super::receipt::Receipt;
-use super::received_files::ReceivedChainFiles;
 use super::{NetworkManager, NetworkNode};
 use crate::blockchain::present::{author, Presents};
 use crate::blockchain::{NodeBlockchain, PresentedAssetChain};
@@ -38,7 +37,6 @@ pub struct AssetPresenter {
     blockchain: Arc<NodeBlockchain>,
     network: Arc<NetworkManager>,
     presents: Presents,
-    files: ReceivedChainFiles,
     peers: HashMap<String, Shown>,
 }
 
@@ -47,13 +45,11 @@ impl AssetPresenter {
         blockchain: Arc<NodeBlockchain>,
         network: Arc<NetworkManager>,
         presents: Presents,
-        files: ReceivedChainFiles,
     ) -> Self {
         Self {
             blockchain,
             network,
             presents,
-            files,
             peers: HashMap::new(),
         }
     }
@@ -64,9 +60,6 @@ impl AssetPresenter {
         let mut interval = tokio::time::interval(INTERVAL);
         loop {
             interval.tick().await;
-            if let Err(e) = self.files.save(&self.blockchain).await {
-                warn!("Could not keep the received asset chains: {e:#}");
-            }
             if *self.network.privacy_mode.read().await != PrivacyMode::ANONYMOUS {
                 self.round().await;
             }

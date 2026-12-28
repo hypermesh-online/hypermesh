@@ -12,6 +12,7 @@ keys     a shared asset's key is handed over, expires, is renewed, and is refuse
 sync     a connected peer and a late joiner both learn of a stored asset, and of nothing private
 absent   an asset outlives its owner's presence: a peer serves it, even after its own restart
 restart  a node keeps its chain, assets, messages, invites and names across a restart and is reconnected to
+crash    killed nodes lose nothing they had accepted, and their peers notice and find them again
 offline  store and fetch without a daemon, on the files the daemon uses
 types    a node starts with the system types, holds its hardware to them, and publishes types to peers
 write    typed assets, private or public, for the network or this device; b reads what it may
@@ -225,6 +226,28 @@ def restart(gate):
     other_formats(a)
 
 
+def crash(gate):
+    a, b, up = gate.pair()
+    if not up:
+        return
+    c = gate.node("c", ["b"])
+    check("c starts and is linked to b", c.start() and wait(lambda: c.peers() == 1, 10), c.peers())
+    asset, _ = gate.store(a, 36_000)
+    # Looks often: b dies as soon as it has acknowledged the asset, before it could save it later.
+    told = lambda: f"has the chain of asset {asset}" in a.log.read_text(errors="replace")
+    known = wait(told, 10, 0.01)
+    b.kill()
+    check("b acknowledges an asset and is killed", known)
+    check("b starts again", b.start())
+    check("b still knows the asset", b.knows(asset))
+    own, want = gate.store(b, 20_000, alone=True)
+    b.kill()
+    check("b stores its own, is killed and starts again", b.start())
+    check("b still has it", *b.fetches(own, want, "own"))
+    # b dials only a, so c has to notice by itself that the b it was linked to is gone.
+    check("both peers are linked to b again", wait(lambda: b.peers() == 2, 60), b.peers())
+
+
 def other_formats(node):
     """A node does not touch data that another version wrote."""
     height, stopped = node.height(), node.stop()
@@ -264,7 +287,7 @@ def offline(gate):
 
 
 SCENARIOS = {scenario.__name__: scenario for scenario in (
-    startup, transport, share, keys, sync, absent, restart, offline, types, write, peers, sdk, gateway, backends)}
+    startup, transport, share, keys, sync, absent, restart, crash, offline, types, write, peers, sdk, gateway, backends)}
 
 
 def main():

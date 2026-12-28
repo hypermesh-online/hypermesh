@@ -25,7 +25,7 @@ from hosts import Over  # noqa: E402
 from two_node import SCENARIOS  # noqa: E402
 from vms import Vms  # noqa: E402
 
-NEEDS_THREE = ("keys", "sync", "absent", "peers")
+NEEDS_THREE = ("keys", "sync", "absent", "crash", "peers")
 ORDER = ("startup", "transport", "share", "restart", "types", "write", "gateway", *NEEDS_THREE)
 FOLDER = "/var/tmp/hypermesh-gate"
 

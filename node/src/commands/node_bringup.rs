@@ -149,7 +149,7 @@ async fn run_network(input: NetworkStartInput<'_>) -> Result<NetworkStartResult>
     );
     let shards = shard_base.with_provider(input.nid, &input.cli.network_id);
     let acceleration = Acceleration::new(node_kernel_acceleration_allowed(input.cli));
-    let ctx = make_peer_context(&input, &manager, &blocks, &shards, &core, &acceleration);
+    let ctx = make_peer_context(&input, &manager, &blocks, &shards, &core, &acceleration).await;
     let network = std::sync::Arc::new(manager);
     start_services(
         &input,
@@ -164,7 +164,7 @@ async fn run_network(input: NetworkStartInput<'_>) -> Result<NetworkStartResult>
     Ok(network_result(network, shards, core, acceleration))
 }
 
-fn make_peer_context(
+async fn make_peer_context(
     input: &NetworkStartInput<'_>,
     manager: &NetworkManager,
     blocks: &BlockSyncSetup,
@@ -172,6 +172,10 @@ fn make_peer_context(
     core: &PeerCore,
     acceleration: &Acceleration,
 ) -> std::sync::Arc<blockmatrix::network::PeerContext> {
+    // Loaded before any peer is let in, which may present the same chains.
+    let received = input.data_dir.join(input.nid).join("received");
+    let received_files = ReceivedChainFiles::new(received);
+    received_files.load(&input.bootstrap.blockchain()).await;
     PeerContextBuild {
         cli: input.cli,
         coord: input.coord,
@@ -181,6 +185,7 @@ fn make_peer_context(
         has_bootstrap_peers: input.has_bootstrap_peers,
         inbox: input.share_inbox_store.clone(),
         messages: input.message_store.clone(),
+        received_files,
         manager,
         blocks,
         shards,
@@ -201,7 +206,7 @@ async fn start_services(
 ) -> Result<()> {
     activate_peer_links(input.cli, network, ctx).await?;
     spawn_base_loops(input.cli, network, blocks, shards, core, ctx).await;
-    spawn_asset_presenter(input, network, ctx).await;
+    spawn_asset_presenter(input, network, ctx);
     if let Some(ref fed) = input.federation_manager {
         spawn_ca_discovery_loop(network.clone(), fed.clone());
     }
@@ -244,6 +249,7 @@ struct PeerContextBuild<'a> {
     has_bootstrap_peers: bool,
     inbox: std::sync::Arc<blockmatrix::sharing::inbox::InboxStore>,
     messages: std::sync::Arc<blockmatrix::messaging::store::MessageStore>,
+    received_files: ReceivedChainFiles,
     manager: &'a NetworkManager,
     blocks: &'a BlockSyncSetup,
     shards: &'a ShardServices,
@@ -255,6 +261,7 @@ impl PeerContextBuild<'_> {
     fn build(self) -> std::sync::Arc<blockmatrix::network::PeerContext> {
         std::sync::Arc::new(blockmatrix::network::PeerContext {
             blockchain: self.bootstrap.blockchain().clone(),
+            received_files: self.received_files,
             shard_store: self.shards.store.clone(),
             sync_manager: self.blocks.sync_manager.clone(),
             reflector_pool: self.blocks.reflector_pool.clone(),
@@ -351,19 +358,17 @@ async fn spawn_base_loops(
 }
 
 /// Sync assets with peers. A reflector also passes on what it receives.
-async fn spawn_asset_presenter(
+fn spawn_asset_presenter(
     input: &NetworkStartInput<'_>,
     network: &std::sync::Arc<NetworkManager>,
     ctx: &std::sync::Arc<blockmatrix::network::PeerContext>,
 ) {
-    let mut files = ReceivedChainFiles::new(input.data_dir.join(input.nid).join("received"));
-    files.load(&ctx.blockchain).await;
     let presents = if input.cli.reflector {
         Presents::OwnAndReceived
     } else {
         Presents::Own
     };
-    let presenter = AssetPresenter::new(ctx.blockchain.clone(), network.clone(), presents, files);
+    let presenter = AssetPresenter::new(ctx.blockchain.clone(), network.clone(), presents);
     tokio::spawn(presenter.run());
 }
 

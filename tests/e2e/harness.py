@@ -28,13 +28,13 @@ def check(name, ok, detail=""):
     return bool(ok)
 
 
-def wait(pred, secs):
+def wait(pred, secs, every=0.3):
     end = time.time() + secs
     while time.time() < end:
         value = pred()
         if value:
             return value
-        time.sleep(0.3)
+        time.sleep(every)
     return pred()
 
 
@@ -84,6 +84,10 @@ class Node:
             self.proc.kill()
             self.proc.wait()
             return False
+
+    def kill(self):
+        self.proc.kill()
+        self.proc.wait()
 
     def rpc(self, method, params=None):
         request = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}

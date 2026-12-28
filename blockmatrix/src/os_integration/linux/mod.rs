@@ -137,6 +137,10 @@ impl OsAbstraction for LinuxAbstraction {
         self.detect_storage_devices()
     }
 
+    fn storage_of(&self, folder: &std::path::Path) -> Option<StorageInfo> {
+        self.storage_below(folder)
+    }
+
     fn get_resource_usage(&self) -> Result<ResourceUsage> {
         self.get_current_resource_usage()
     }

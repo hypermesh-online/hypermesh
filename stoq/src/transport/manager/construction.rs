@@ -25,6 +25,8 @@ pub(super) fn quinn_transport(config: &TransportConfig) -> Result<QuinnTransport
     transport.max_concurrent_bidi_streams(config.max_concurrent_streams.into());
     transport.max_concurrent_uni_streams(config.max_concurrent_streams.into());
     transport.max_idle_timeout(Some(config.max_idle_timeout.try_into()?));
+    // A quiet connection stays up, and one whose peer is gone ends at the timeout.
+    transport.keep_alive_interval(Some(config.max_idle_timeout / 3));
     transport.send_window(config.send_buffer_size as u64);
     transport
         .receive_window(VarInt::try_from(config.receive_buffer_size as u64).unwrap_or(VarInt::MAX));

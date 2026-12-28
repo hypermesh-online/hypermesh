@@ -60,6 +60,8 @@ pub use super::peer_auth::demand::{DemandEntry, SwarmDemandTracker};
 pub struct PeerContext {
     /// The node's BlockMatrix storage container (for indexing received blocks and entries).
     pub blockchain: Arc<NodeBlockchain>,
+    /// Where the asset chains received from peers are kept.
+    pub received_files: super::received_files::ReceivedChainFiles,
     /// Shard store (for shard send/fetch operations).
     pub shard_store: Arc<ShardStore>,
     /// Sync manager for chain synchronization state.

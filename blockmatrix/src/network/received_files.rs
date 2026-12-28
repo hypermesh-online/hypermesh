@@ -9,6 +9,7 @@
 use anyhow::Result;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use tokio::sync::Mutex;
 use tracing::warn;
 
 use crate::blockchain::{NodeBlockchain, PresentedAssetChain};
@@ -18,19 +19,19 @@ use crate::persistence::replace_file;
 pub struct ReceivedChainFiles {
     dir: PathBuf,
     /// Entries on disk, by asset.
-    saved: HashMap<[u8; 32], usize>,
+    saved: Mutex<HashMap<[u8; 32], usize>>,
 }
 
 impl ReceivedChainFiles {
     pub fn new(dir: PathBuf) -> Self {
         Self {
             dir,
-            saved: HashMap::new(),
+            saved: Mutex::default(),
         }
     }
 
     /// Hand every kept chain to `blockchain`, which verifies it again.
-    pub async fn load(&mut self, blockchain: &NodeBlockchain) {
+    pub async fn load(&self, blockchain: &NodeBlockchain) {
         let Ok(files) = std::fs::read_dir(&self.dir) else {
             return; // Nothing was ever received.
         };
@@ -43,7 +44,7 @@ impl ReceivedChainFiles {
                     let (asset, entries) = (chain.asset_hash, chain.len());
                     // A refusal is logged by the chain itself.
                     if blockchain.accept_asset_chain(chain).await.is_ok() {
-                        self.saved.insert(asset, entries);
+                        self.saved.lock().await.insert(asset, entries);
                     }
                 }
                 Err(e) => warn!("Skipped received chain {}: {e:#}", path.display()),
@@ -51,21 +52,22 @@ impl ReceivedChainFiles {
         }
     }
 
-    /// Write the chains that are new or longer than the copy on disk.
-    pub async fn save(&mut self, blockchain: &NodeBlockchain) -> Result<()> {
-        for asset in blockchain.received_asset_hashes().await {
-            let Some(lineage) = blockchain.received_asset_lineage(&asset).await else {
-                continue; // This node has since registered the asset itself.
-            };
-            let entries = lineage.entries.len();
-            if self.saved.get(&asset) == Some(&entries) {
-                continue;
-            }
-            let chain = PresentedAssetChain::new(asset, lineage.entries);
-            let path = self.dir.join(format!("{}.json", hex::encode(asset)));
-            replace_file(&path, &serde_json::to_vec(&chain)?)?;
-            self.saved.insert(asset, entries);
+    /// Write the chain `blockchain` received for `asset`, unless the copy on
+    /// disk is as long.
+    pub async fn keep(&self, blockchain: &NodeBlockchain, asset: [u8; 32]) -> Result<()> {
+        // Held throughout, so that a shorter chain cannot replace a longer one.
+        let mut saved = self.saved.lock().await;
+        let Some(lineage) = blockchain.received_asset_lineage(&asset).await else {
+            return Ok(()); // This node has since registered the asset itself.
+        };
+        let entries = lineage.entries.len();
+        if saved.get(&asset) == Some(&entries) {
+            return Ok(());
         }
+        let chain = PresentedAssetChain::new(asset, lineage.entries);
+        let path = self.dir.join(format!("{}.json", hex::encode(asset)));
+        replace_file(&path, &serde_json::to_vec(&chain)?)?;
+        saved.insert(asset, entries);
         Ok(())
     }
 }

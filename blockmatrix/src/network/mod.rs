@@ -211,16 +211,12 @@ impl NetworkManager {
             .as_ref()
             .map(|c| c.network_id.as_str())
             .unwrap_or(self.network_id.as_str());
-        let mut session = self.exchange_node_info(&connection, our_network_id).await?;
+        let mut session = self
+            .exchange_node_info(&connection, our_network_id, dial.expected)
+            .await?;
         session.asked_for = dial.asked_for;
         let peer_node_id = session.node.node_id.clone();
         let peer_coord = session.node.coordinate;
-        if let Some(expected) = dial.expected.filter(|id| *id != peer_node_id) {
-            connection.close();
-            return Err(anyhow!(
-                "the node at {addr} is {peer_node_id}, not {expected}"
-            ));
-        }
         let registry = self.registry();
         let admission = registry.admit(self.signer.node_id(), &connection, session);
         if admission.await? == Admission::AlreadyLinked {

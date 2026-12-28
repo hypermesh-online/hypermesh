@@ -36,8 +36,10 @@ async fn received_chains_survive_a_restart_and_altered_ones_do_not() {
         let accepted = before.accept_asset_chain(chain_of(&author, asset)).await;
         accepted.expect("test: accepted");
     }
-    let mut files = ReceivedChainFiles::new(dir.clone());
-    files.save(&before).await.expect("test: save");
+    let files = ReceivedChainFiles::new(dir.clone());
+    for asset in [[1; 32], [2; 32]] {
+        files.keep(&before, asset).await.expect("test: keep");
+    }
 
     // Someone claims the second asset for another node.
     let path = dir.join(format!("{}.json", hex::encode([2; 32])));

@@ -41,7 +41,11 @@ def types(gate):
     check("a starts with every defined system type", names(a) == SYSTEM_TYPES, names(a) ^ SYSTEM_TYPES)
     found = hardware(a)
     kinds = {kind for kind in ("Cpu", "Memory", "Storage", "Network") for x in found if kind in x["category"]}
-    check("a's hardware is on its chain with what was measured", len(kinds) == 4, [x["payload"] for x in found][:1])
+    check("a's hardware is on its chain with what was measured", len(kinds) == 4,
+          (sorted(kinds), [x["payload"] for x in found][:1]))
+    disks = [x["payload"]["mount_point"] for x in found if "Storage" in x["category"]]
+    on = a.host.run(["df", "--output=target", str(a.home / "data")], a.env, 10).stdout.split()[-1]
+    check("and with it the storage its data is on", disks and disks[0] == on, (disks, on))
     typed = [x["block_index"] for x in a.ok("asset.list")["assets"] if "catalog.type" in (x["type"] or "")]
     check("the types were there before the hardware", max(typed) < min(x["block_index"] for x in found), typed[:1])
 

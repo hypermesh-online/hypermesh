@@ -59,6 +59,11 @@ pub trait OsAbstraction: Send + Sync {
     /// - macOS: Use diskutil list, df
     fn detect_storage(&self) -> Result<Vec<StorageInfo>>;
 
+    /// The storage that `folder` is on, where the platform can tell.
+    fn storage_of(&self, _folder: &std::path::Path) -> Option<StorageInfo> {
+        None
+    }
+
     /// Get current resource usage (real-time metrics)
     /// - Linux: Parse /proc/stat, /proc/meminfo, /proc/net/dev
     /// - Windows: Use Performance Counters API

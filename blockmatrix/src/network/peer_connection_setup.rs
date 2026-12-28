@@ -47,6 +47,7 @@ impl NetworkManager {
         &self,
         connection: &Arc<stoq::Connection>,
         our_network_id: &str,
+        expected: Option<&str>,
     ) -> Result<PeerSession> {
         let coord = self.local_coordinate;
         let local_coord = (coord.x, coord.y, coord.z);
@@ -62,6 +63,15 @@ impl NetworkManager {
             local_coord,
         )
         .await?;
+
+        // The peer admits this node once it has its metadata, so a node that was
+        // not meant to be here is left before that.
+        if let Some(expected) = expected.filter(|id| *id != result.peer_node_id) {
+            connection.close();
+            let addr = connection.endpoint().to_socket_addr();
+            let found = &result.peer_node_id;
+            return Err(anyhow!("the node at {addr} is {found}, not {expected}"));
+        }
 
         // The dialling side speaks first.
         let ours = PeerMetadata {

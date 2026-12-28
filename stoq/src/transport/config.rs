@@ -112,7 +112,8 @@ pub struct TransportConfig {
     pub enable_migration: bool,
     /// Enable 0-RTT resumption
     pub enable_0rtt: bool,
-    /// Maximum idle timeout
+    /// How long after a peer goes silent its connection ends. Live peers are
+    /// asked for a sign of life three times within it.
     pub max_idle_timeout: Duration,
     /// Certificate rotation interval
     pub cert_rotation_interval: Duration,
@@ -200,14 +201,14 @@ impl Default for TransportConfig {
             connection_timeout: Duration::from_secs(5), // Reduced for performance
             enable_migration: true,
             enable_0rtt: false, // Disabled due to replay attack vulnerability
-            max_idle_timeout: Duration::from_secs(120), // Increased for connection reuse
+            max_idle_timeout: Duration::from_secs(30),
             cert_rotation_interval: Duration::from_secs(24 * 60 * 60), // 24 hours
-            max_concurrent_streams: 1000, // High concurrency support
-            send_buffer_size: 16 * 1024 * 1024, // 16MB send buffer
-            receive_buffer_size: 16 * 1024 * 1024, // 16MB receive buffer
-            connection_pool_size: 100, // Connection multiplexing
-            enable_zero_copy: true, // Zero-copy optimization
-            max_datagram_size: 65507, // Maximum UDP datagram
+            max_concurrent_streams: 1000,                              // High concurrency support
+            send_buffer_size: 16 * 1024 * 1024,                        // 16MB send buffer
+            receive_buffer_size: 16 * 1024 * 1024,                     // 16MB receive buffer
+            connection_pool_size: 100,                                 // Connection multiplexing
+            enable_zero_copy: true,                                    // Zero-copy optimization
+            max_datagram_size: 65507,                                  // Maximum UDP datagram
             congestion_control: CongestionControl::default(),
             enable_memory_pool: true,        // Memory pool optimization
             memory_pool_size: 1024,          // 1024 buffers per pool

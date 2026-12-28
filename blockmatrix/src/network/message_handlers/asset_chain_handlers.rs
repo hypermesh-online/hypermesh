@@ -43,12 +43,13 @@
 //! it was.
 
 use anyhow::{anyhow, Result};
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::blockchain::{NodeBlockchain, PresentedAssetChain};
 
 use super::super::asset_chain_wire::{decode_presented_asset_chain, encode_presented_asset_chain};
 use super::super::receipt::Receipt;
+use super::super::received_files::ReceivedChainFiles;
 
 /// Handle a received `ASSET_CHAIN_TAG` message (tag 0x55) and answer it.
 ///
@@ -59,13 +60,22 @@ pub(super) async fn handle_asset_chain(
     stream: &mut stoq::Stream,
     peer_node_id: &str,
     blockchain: &NodeBlockchain,
+    files: &ReceivedChainFiles,
 ) {
     let outcome = adopt(data, peer_node_id, blockchain).await;
+    if let Ok(asset) = outcome {
+        // The peer presents a chain until it is acknowledged and not again
+        // after a restart of this node, so the chain has to be on disk first.
+        if let Err(e) = files.keep(blockchain, asset).await {
+            warn!("Could not keep a received asset chain, so it is not acknowledged: {e:#}");
+            return;
+        }
+    }
     let short_id = &peer_node_id[..8.min(peer_node_id.len())];
-    Receipt::reply(outcome, stream, short_id).await;
+    Receipt::reply(outcome.map(drop), stream, short_id).await;
 }
 
-async fn adopt(data: &[u8], peer_node_id: &str, blockchain: &NodeBlockchain) -> Result<()> {
+async fn adopt(data: &[u8], peer_node_id: &str, blockchain: &NodeBlockchain) -> Result<[u8; 32]> {
     let chain = decode_presented_asset_chain(data)?;
     // The ONE gate: internal lineage, every signer's FALCON envelope, the
     // already-on-spine refusal and the bounded received store — all of it inside
@@ -80,7 +90,7 @@ async fn adopt(data: &[u8], peer_node_id: &str, blockchain: &NodeBlockchain) -> 
         added = receipt.added,
         "Received an asset chain from peer {peer_node_id}"
     );
-    Ok(())
+    Ok(receipt.asset_hash)
 }
 
 /// Present one asset chain to a connected peer and wait for its answer.
