@@ -3,7 +3,7 @@ name = "hypermesh-ffi"
 version.workspace = true
 edition = "2021"
 description = "C FFI bindings for HyperMesh SDK"
-license = "BSL-1.1"
+license.workspace = true
 publish = false
 
 [lib]

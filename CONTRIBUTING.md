@@ -120,4 +120,4 @@ Do not introduce SHA-256, RSA, Ed25519, or other non-quantum-resistant primitive
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under the Business Source License 1.1 (BSL-1.1). See `LICENSE` for details.
+By contributing, you agree that your contributions will be licensed under the Business Source License 1.1 (BUSL-1.1), which becomes the Apache License 2.0 on the change date. See `LICENSE` for details.

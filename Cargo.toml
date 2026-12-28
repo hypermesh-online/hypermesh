@@ -26,7 +26,7 @@ resolver = "2"
 version = "1.0.0"
 edition = "2021"
 authors = ["HyperMesh Team"]
-license = "MIT OR Apache-2.0"
+license = "BUSL-1.1"
 
 # Unified dependency management for workspace
 [workspace.dependencies]
@@ -173,7 +173,7 @@ version = "1.0.0"
 edition = "2021"
 authors = ["HyperMesh Team"]
 description = "Web3 Ecosystem - Unified STOQ/HyperMesh/TrustChain/Caesar/Catalog Stack"
-license = "MIT OR Apache-2.0"
+license.workspace = true
 keywords = ["hypermesh", "protocol", "stoq", "trustchain", "proof-of-state"]
 publish = false
 

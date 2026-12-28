@@ -4,7 +4,7 @@ version.workspace = true
 edition = "2021"
 authors = ["Caesar Economic System"]
 description = "Gold-denominated Ephemeral Value Protocol for HyperMesh"
-license = "MIT OR Apache-2.0"
+license.workspace = true
 publish = false
 
 [lints]

@@ -4,7 +4,7 @@ version.workspace = true
 edition = "2021"
 authors = ["Hypermesh Foundation"]
 description = "Caesar Universal Payment Interface SDK — adapter traits for external payment rail integration"
-license = "BSL-1.1"
+license.workspace = true
 publish = false
 
 [dependencies]

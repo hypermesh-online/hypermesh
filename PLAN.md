@@ -107,13 +107,26 @@ releasing and deleting unused code each wait for a yes of their own.
 | 1. Save the work | done, `20029686` to `cb81c11c` |
 | 2. Pin dependencies | done, `Cargo.lock` tracked (`6b17aa40`) |
 | 3. Kernel packet filter off by default | done; needs a reviewer other than me |
-| 4. Unused code | measured, list to the owner, nothing deleted |
+| 4. Unused code | not to be deleted (owner, below); reviewed case by case since 2026-12-27 |
 | 7. Failing tests | 20 of 28 resolved; the other 8 wait for an answer from the owner, below |
 | 8. CI honest | done but for the lint gate, which waits for item 4; no run on GitHub yet |
 | 9. Identity gaps | done, with one more found on the way; needs a reviewer other than me |
 | 10. Format number | done; needs a reviewer other than me |
 | 12. Scenarios between machines | between three VMs done; a second physical machine is open |
 | 13. 24-hour run | `tests/e2e/long_run.py`; the first run, on release programs, began 2026-12-27; repeat on the candidate |
+
+**Owner's answers, 2026-12-27:**
+
+- Unused code is not thrown away because it is unused. Case by case: what it was written for, how good
+  it is, what its live counterpart does better; then integrate, consolidate or finish it. Plug-ins and
+  monitoring are needed, through Catalog and NGauge.
+- TrustChain is the certificate authority, the certificate transparency log and the DNS resolver for a
+  given asset, and nothing else.
+- Caesar becomes a fully integrated payment portal, not a currency.
+- Licence: Business Source License, then Apache.
+- `trust.hypermesh.online` may serve as the second machine. Looked at, not touched: the virtual machine
+  is switched off (`TERMINATED`), its firewall opens 9292/udp and 8443, not 8444.
+- The review by someone else happens separately.
 
 **Evidence for item 3 and 12:** `tests/e2e/two_host.py` boots three VMs on one host, each with its own
 kernel, network card, disk and root user, and runs twelve scenarios in private and public mode. In

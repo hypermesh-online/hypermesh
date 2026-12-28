@@ -104,6 +104,9 @@ current state of each feature is in the `crate-status.toml` files and PLAN.md.
 
 ### Changed
 
+- Licence: the whole repository is under the Business Source License 1.1 and becomes Apache License 2.0
+  on February 16, 2030; it named the GPL before. The crates inherit the licence from the workspace;
+  most had said "MIT OR Apache-2.0" (2026-12-27)
 2026-12-27. The first two mean that nodes built before and after do not connect:
 
 - STOQ handshake 2.0.0: the FALCON-1024 signatures cover the TLS session, so a relayed handshake is

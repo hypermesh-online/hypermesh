@@ -280,4 +280,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for full guidelines.
 
 ## License
 
-Business Source License 1.1 — See [LICENSE](LICENSE)
+Business Source License 1.1; it becomes the Apache License 2.0 on February 16, 2030. See [LICENSE](LICENSE)

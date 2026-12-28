@@ -97,4 +97,4 @@ let receipt = adapter.settle(gold_grams, destination, "CAES", gold_price_usd).aw
 
 ## License
 
-BSL-1.1
+Business Source License 1.1, Apache License 2.0 from February 16, 2030: see [LICENSE](../LICENSE)

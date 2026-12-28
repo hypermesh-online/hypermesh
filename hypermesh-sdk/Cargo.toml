@@ -3,7 +3,7 @@ name = "hypermesh-sdk"
 version.workspace = true
 edition = "2021"
 description = "Rust SDK for HyperMesh daemon"
-license = "BSL-1.1"
+license.workspace = true
 publish = false
 
 [dependencies]

@@ -105,4 +105,4 @@ let asset_id = AssetId::from("cpu-0");
 
 ## License
 
-MIT OR Apache-2.0
+Business Source License 1.1, Apache License 2.0 from February 16, 2030: see [LICENSE](../LICENSE)
