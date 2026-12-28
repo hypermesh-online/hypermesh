@@ -7,8 +7,9 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use tokio::sync::{Mutex, OnceCell};
+use tracing::{debug, info, warn};
 
-use crate::blockchain::block::BlockAssetEntry;
+use crate::blockchain::block::{BlockAssetEntry, StoragePointer};
 use crate::ipc::handler::RequestHandler;
 use crate::ipc::protocol::{RpcError, INVALID_PARAMS};
 use crate::ipc::state::DaemonState;
@@ -154,11 +155,9 @@ async fn seed_fetched_shard(
     // Always cache locally so repeat fetches hit the local store.
     state.shard_store.store(*content_hash, data.to_vec()).await;
 
-    // A6.6: if the serving peer attached this shard's registration, re-validate
-    // it and — when it legitimately covers this shard — write a fresh block onto
-    // OUR chain so `authorizes_shard(content_hash)` becomes true. On any failed
-    // check we log and skip registration (cache-only), preserving the pre-A6.6
-    // behavior for bare / old-peer responses.
+    // A6.6: a registration the serving peer attached is re-validated and, if it covers this
+    // shard, written onto OUR chain, so that `authorizes_shard(content_hash)` becomes true. After
+    // a failed check the shard is only cached, as it is when nothing was attached.
     if let Some(entry) = registration {
         let _one_at_a_time = REGISTERING.lock().await;
         revalidate_and_register(state, content_hash, entry).await;
@@ -167,23 +166,23 @@ async fn seed_fetched_shard(
     // P1 signed-to-content gate on the become-provider path: only advertise as
     // a provider for shards of assets registered + content-bound on our chain.
     if !reannounce_authorized(state, content_hash).await {
-        tracing::debug!(
+        debug!(
             "Fetched shard {} cached but NOT re-announced (no content-bound asset on our chain)",
             hex::encode(&content_hash.0[..8]),
         );
         return 0;
     }
 
+    // A node without a network has no manager; the shard is cached all the same.
     let Some(ref mgr) = state.consumer_provider_manager else {
-        // No manager wired (test fixtures / Private mode). Shard is already
-        // cached above; nothing to announce.
         return 0;
     };
-
-    let result = mgr
-        .process_fetched_shards(vec![(*content_hash, data.to_vec())])
-        .await;
-    let Some(payload) = result.announcement_payload else {
+    let fetched = vec![(*content_hash, data.to_vec())];
+    let Some(payload) = mgr
+        .process_fetched_shards(fetched)
+        .await
+        .announcement_payload
+    else {
         return 0;
     };
 
@@ -233,19 +232,16 @@ async fn revalidate_and_register(
     content_hash: &ContentHash,
     entry: BlockAssetEntry,
 ) -> bool {
-    use crate::blockchain::block::StoragePointer;
-
-    // Already authorized (e.g. we published it, or a prior fetch registered it).
-    // Nothing to do — do NOT append a duplicate block.
+    // Published here, or registered by an earlier fetch: no second block for it.
     if state.blockchain.authorizes_shard(&content_hash.0).await {
         return true;
     }
 
     // (1) Signed-to-content: the proof must be bound to the entry's asset_hash.
+    let shard = hex::encode(&content_hash.0[..8]);
     if !entry.content_binding_ok() {
-        tracing::warn!(
-            "A6.6: delivered registration for shard {} is not content-bound — NOT registered",
-            hex::encode(&content_hash.0[..8]),
+        warn!(
+            "A6.6: delivered registration for shard {shard} is not content-bound — NOT registered"
         );
         return false;
     }
@@ -260,10 +256,7 @@ async fn revalidate_and_register(
             if shard_hashes.iter().any(|h| h == &content_hash.0)
     );
     if !covers_shard {
-        tracing::warn!(
-            "A6.6: delivered registration does not cover fetched shard {} — NOT registered",
-            hex::encode(&content_hash.0[..8]),
-        );
+        warn!("A6.6: delivered registration does not cover fetched shard {shard} — NOT registered");
         return false;
     }
 
@@ -273,18 +266,12 @@ async fn revalidate_and_register(
     // `authorizes_shard(content_hash)` true for the shard we actually hold.
     match state.blockchain.add_block(vec![entry]).await {
         Ok(block) => {
-            tracing::info!(
-                "A6.6: re-anchored registration for shard {} on our chain (block #{})",
-                hex::encode(&content_hash.0[..8]),
-                block.index,
-            );
+            let block = block.index;
+            info!("A6.6: re-anchored registration for shard {shard} on our chain (block #{block})");
             true
         }
         Err(e) => {
-            tracing::warn!(
-                "A6.6: add_block rejected delivered registration for shard {} — NOT a mirror: {e}",
-                hex::encode(&content_hash.0[..8]),
-            );
+            warn!("A6.6: add_block rejected registration for shard {shard} — NOT a mirror: {e}");
             false
         }
     }

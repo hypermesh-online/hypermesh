@@ -13,10 +13,6 @@
 //! rather than reaching back into the connect command's locals — the transport
 //! bring-up owns those `Arc`s and hands the SAME instances here, so lock scopes
 //! and sharing semantics are unchanged.
-//!
-//! The whole module is gated behind the `intelligence` feature (the loops
-//! consume ngauge's routing/swarm analytics surface); a no-intelligence build
-//! compiles it out entirely.
 
 use std::sync::{Arc, Mutex};
 
@@ -85,14 +81,11 @@ pub struct ReplicationService {
 }
 
 impl ReplicationService {
-    /// Spawn the three background loops.
-    ///
-    /// The feed and the handoff run on their own; starting the poll can fail.
-    pub async fn spawn(self) -> anyhow::Result<()> {
+    /// Start the three background loops. They end with the node.
+    pub fn spawn(self) {
         feed::spawn(&self);
         handoff::spawn(&self);
-        poll::spawn(&self).await?;
-        Ok(())
+        poll::spawn(&self);
     }
 }
 

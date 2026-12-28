@@ -1,4 +1,8 @@
 use super::*;
+use crate::network::asset_keys::handle_key_request;
+use crate::network::certificates::handle_certificate_question;
+use crate::network::keeping::handle_shard_question;
+use crate::network::payments::handle_payment;
 
 /// Route a single message payload to the appropriate handler.
 ///
@@ -96,24 +100,16 @@ async fn dispatch_to_handler(
             handle_share_invite(data, stream, peer_node_id, ctx).await;
         }
         Handler::KeyRequest => {
-            crate::network::asset_keys::handle_key_request(data, stream, peer_node_id, ctx).await;
+            handle_key_request(data, stream, peer_node_id, ctx).await;
         }
         Handler::Certificate => {
-            use crate::network::certificates::handle_certificate_question;
             handle_certificate_question(data, stream, peer_node_id, ctx).await;
         }
         Handler::Payment => {
-            crate::network::payments::handle_payment(data, stream, peer_node_id, ctx).await;
+            handle_payment(data, stream, peer_node_id, ctx).await;
         }
         Handler::ShardQuestion => {
-            use crate::network::keeping::handle_shard_question;
             handle_shard_question(data, stream, peer_node_id, &ctx.shard_store).await;
-        }
-        Handler::DirectMessage => {
-            handle_direct_message(data, stream, peer_node_id, ctx).await;
-        }
-        Handler::Transfer => {
-            handle_transfer_message(&data[1..], stream, peer_node_id, ctx).await;
         }
         other => dispatch_control(other, data, stream, peer_node_id, ctx).await,
     }
@@ -186,6 +182,12 @@ async fn dispatch_auxiliary(
     ctx: &PeerContext,
 ) {
     match handler {
+        Handler::DirectMessage => {
+            handle_direct_message(data, stream, peer_node_id, ctx).await;
+        }
+        Handler::Transfer => {
+            handle_transfer_message(&data[1..], stream, peer_node_id, ctx).await;
+        }
         Handler::TransferLock => {
             handle_transfer_lock(&data[1..], peer_node_id, ctx).await;
         }

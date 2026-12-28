@@ -19,7 +19,7 @@ use trustchain::proof_of_state::{StateProof, StateProofOps};
 use crate::assets::core::{
     AssetCategory, AssetData, AssetRegistration, NetworkScope, NodeFingerprint,
 };
-use crate::assets::pipeline::{Asset, AssetPipeline, PipelineInputMetadata, ProcessedAsset};
+use crate::assets::pipeline::{Asset, AssetPipeline, PipelineInputMetadata, ProcessedAsset, Shard};
 use crate::blockchain::block::{BlockAssetEntry, StoragePointer};
 use crate::blockchain::present::author;
 use crate::distribution::ShardPlacement;
@@ -181,12 +181,8 @@ pub(super) async fn put(state: &DaemonState, asset: NewAsset) -> Result<Stored, 
             "a public asset can have 1 GiB on the network: other nodes refuse a larger one",
         ));
     }
-    let id = |private| {
-        state
-            .keys()
-            .asset_id(&asset.data, private)
-            .map_err(internal)
-    };
+    let keys = state.keys();
+    let id = |private| keys.asset_id(&asset.data, private).map_err(internal);
     let hash = id(controls.is_private())?;
     for id in [hash, id(!controls.is_private())?] {
         if let Some(stored) = already_stored(state, &id, controls).await? {
@@ -195,43 +191,19 @@ pub(super) async fn put(state: &DaemonState, asset: NewAsset) -> Result<Stored, 
     }
     let category = asset.category.clone();
     let processed = process(asset, &hash).await.map_err(internal)?;
-    let envelope = controls
-        .is_private()
-        .then(|| state.keys().seal(&processed.decryption_key))
-        .transpose()
-        .map_err(internal)?;
-    let map = state.shard_files().save(&processed, envelope);
-    let map = map.map_err(internal)?;
-
-    let shards: Vec<(ContentHash, Vec<u8>)> = processed
-        .shards
-        .iter()
-        .map(|s| {
-            (
-                ContentHash(*blake3::hash(&s.data).as_bytes()),
-                s.data.clone(),
-            )
-        })
-        .collect();
+    let map = save(state, &processed, controls).map_err(internal)?;
+    let hash_of = |shard: &Shard| ContentHash(*blake3::hash(&shard.data).as_bytes());
+    let hashes: Vec<ContentHash> = processed.shards.iter().map(hash_of).collect();
     let (peers, placements) = place(state, &processed, controls).await;
-    let pointer = match controls.scope {
-        // Never shown to peers, and no shard of it is handed out.
-        BlockchainScope::Device => StoragePointer::Local {
-            path: format!("shard_maps/{}.json", map.asset_id),
-        },
-        BlockchainScope::Network => StoragePointer::Sharded {
-            shard_hashes: shards.iter().map(|(hash, _)| hash.0).collect(),
-            placements: placements.iter().map(|p| p.position).collect(),
-        },
-    };
+    let pointer = pointer(&map, controls, &hashes, &placements);
     // Recorded before a peer gets a shard: the record is what authorizes
     // serving one, here and at a peer that passes it on.
     let registered_block = record(state, hash, category, pointer, controls).await?;
     let (placements, distributed) = match controls.scope {
         BlockchainScope::Device => Default::default(),
         BlockchainScope::Network => {
-            for (hash, data) in shards {
-                state.shard_store.store(hash, data).await;
+            for (hash, shard) in hashes.into_iter().zip(&processed.shards) {
+                state.shard_store.store(hash, shard.data.clone()).await;
             }
             let given = distribute(state, &processed, controls, placements, peers).await;
             note_holders(state, &map, controls, &given.0);
@@ -250,6 +222,36 @@ pub(super) async fn put(state: &DaemonState, asset: NewAsset) -> Result<Stored, 
         placements,
         distributed,
     })
+}
+
+/// Keep the shards on disk, and the key of a private asset sealed beside them.
+fn save(
+    state: &DaemonState,
+    processed: &ProcessedAsset,
+    controls: Controls,
+) -> anyhow::Result<ShardMap> {
+    let key = &processed.decryption_key;
+    let envelope = controls.is_private().then(|| state.keys().seal(key));
+    state.shard_files().save(processed, envelope.transpose()?)
+}
+
+/// Where the chain says the asset is.
+fn pointer(
+    map: &ShardMap,
+    controls: Controls,
+    hashes: &[ContentHash],
+    placements: &[ShardPlacement],
+) -> StoragePointer {
+    match controls.scope {
+        // Never shown to peers, and no shard of it is handed out.
+        BlockchainScope::Device => StoragePointer::Local {
+            path: format!("shard_maps/{}.json", map.asset_id),
+        },
+        BlockchainScope::Network => StoragePointer::Sharded {
+            shard_hashes: hashes.iter().map(|hash| hash.0).collect(),
+            placements: placements.iter().map(|p| p.position).collect(),
+        },
+    }
 }
 
 /// The controls this node recorded an asset of its own with, and the block.

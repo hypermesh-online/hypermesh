@@ -53,59 +53,22 @@ pub(crate) struct NetworkStartResult {
     pub(crate) ngauge_analytics: std::sync::Arc<std::sync::Mutex<ngauge::SwarmAnalytics>>,
 }
 
-/// Initialize STOQ transport, network manager, and all background loops.
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn start_network(
-    cli: &Cli,
-    coord: MatrixCoordinate,
-    nid: &str,
-    data_dir: &std::path::Path,
-    bootstrap: &NodeBootstrap,
-    privacy_mode: PrivacyMode,
-    has_bootstrap_peers: bool,
-    shard_store: std::sync::Arc<ShardStore>,
-    share_inbox_store: std::sync::Arc<blockmatrix::sharing::inbox::InboxStore>,
-    message_store: std::sync::Arc<blockmatrix::messaging::store::MessageStore>,
-    certificates: Option<std::sync::Arc<blockmatrix::certificates::CertificateDesk>>,
-    payments: Option<std::sync::Arc<blockmatrix::payments::PaymentDesk>>,
-    // Federation CA handle for the intelligence-gated CA-discovery loop. The
-    // daemon passes `None` in the alpha default (self-signing only); it becomes
-    // `Some(..)` once the node opts into a federation, at which point the
-    // discovery loop begins surfacing connected peers to `FederationManager`.
-    federation_manager: Option<std::sync::Arc<trustchain::ca::FederationManager>>,
-) -> Result<NetworkStartResult> {
-    run_network(NetworkStartInput {
-        cli,
-        coord,
-        nid,
-        data_dir,
-        bootstrap,
-        privacy_mode,
-        has_bootstrap_peers,
-        shard_store,
-        share_inbox_store,
-        message_store,
-        certificates,
-        payments,
-        federation_manager,
-    })
-    .await
-}
-
-struct NetworkStartInput<'a> {
-    cli: &'a Cli,
-    coord: MatrixCoordinate,
-    nid: &'a str,
-    data_dir: &'a std::path::Path,
-    bootstrap: &'a NodeBootstrap,
-    privacy_mode: PrivacyMode,
-    has_bootstrap_peers: bool,
-    shard_store: std::sync::Arc<ShardStore>,
-    share_inbox_store: std::sync::Arc<blockmatrix::sharing::inbox::InboxStore>,
-    message_store: std::sync::Arc<blockmatrix::messaging::store::MessageStore>,
-    certificates: Option<std::sync::Arc<blockmatrix::certificates::CertificateDesk>>,
-    payments: Option<std::sync::Arc<blockmatrix::payments::PaymentDesk>>,
-    federation_manager: Option<std::sync::Arc<trustchain::ca::FederationManager>>,
+/// What the network is started with.
+pub(crate) struct NetworkStartInput<'a> {
+    pub(crate) cli: &'a Cli,
+    pub(crate) coord: MatrixCoordinate,
+    pub(crate) nid: &'a str,
+    pub(crate) data_dir: &'a std::path::Path,
+    pub(crate) bootstrap: &'a NodeBootstrap,
+    pub(crate) privacy_mode: PrivacyMode,
+    pub(crate) has_bootstrap_peers: bool,
+    pub(crate) shard_store: std::sync::Arc<ShardStore>,
+    pub(crate) share_inbox_store: std::sync::Arc<blockmatrix::sharing::inbox::InboxStore>,
+    pub(crate) message_store: std::sync::Arc<blockmatrix::messaging::store::MessageStore>,
+    pub(crate) certificates: Option<std::sync::Arc<blockmatrix::certificates::CertificateDesk>>,
+    pub(crate) payments: Option<std::sync::Arc<blockmatrix::payments::PaymentDesk>>,
+    /// `None` until a node can opt into a federation: certificates are signed by the node alone.
+    pub(crate) federation_manager: Option<std::sync::Arc<trustchain::ca::FederationManager>>,
 }
 
 struct BaseNetwork {
@@ -144,7 +107,8 @@ async fn prepare_base(input: &NetworkStartInput<'_>) -> Result<BaseNetwork> {
     })
 }
 
-async fn run_network(input: NetworkStartInput<'_>) -> Result<NetworkStartResult> {
+/// Initialize STOQ transport, network manager, and all background loops.
+pub(crate) async fn start_network(input: NetworkStartInput<'_>) -> Result<NetworkStartResult> {
     let BaseNetwork {
         shard_base,
         manager,
@@ -234,8 +198,7 @@ async fn start_services(
         core,
         acceleration,
         ctx,
-    )
-    .await?;
+    );
     Ok(())
 }
 
@@ -405,7 +368,7 @@ fn spawn_shard_keeper(
     Ok(())
 }
 
-async fn spawn_replication(
+fn spawn_replication(
     privacy_mode: PrivacyMode,
     network: &std::sync::Arc<NetworkManager>,
     blocks: &BlockSyncSetup,
@@ -413,7 +376,7 @@ async fn spawn_replication(
     core: &PeerCore,
     acceleration: &Acceleration,
     ctx: &std::sync::Arc<blockmatrix::network::PeerContext>,
-) -> Result<()> {
+) {
     blockmatrix::network::replication_service::ReplicationService {
         coord: ctx.our_coordinate,
         node_id: ctx.node_id.clone(),
@@ -428,9 +391,7 @@ async fn spawn_replication(
         shard_store: shards.store.clone(),
         consumer_provider: shards.consumer_provider.clone(),
     }
-    .spawn()
-    .await?;
-    Ok(())
+    .spawn();
 }
 
 #[cfg(test)]

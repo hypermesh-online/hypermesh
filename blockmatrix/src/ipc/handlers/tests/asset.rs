@@ -4,6 +4,7 @@
 use super::*;
 use crate::ipc::handlers::tests::test_state;
 use crate::ipc::protocol::RpcRequest;
+use crate::ipc::protocol::INVALID_PARAMS;
 
 #[tokio::test]
 async fn test_asset_list() {

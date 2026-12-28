@@ -149,48 +149,23 @@ impl StoqShardTransport {
             return Self::linked_connection(peers, node_id).await;
         }
         let hex = node_id.to_hex();
-
-        // Try cached connection first
-        {
-            let conns = self.connections.read().await;
-            if let Some(conn) = conns.get(&hex) {
-                if conn.is_active() {
-                    return Ok(conn.clone());
-                }
-            }
+        let known = self.connections.read().await.get(&hex).cloned();
+        if let Some(connection) = known.filter(|connection| connection.is_active()) {
+            return Ok(connection);
         }
-
-        // Try auto-dial if we know the address
-        let addr = {
-            let addrs = self.node_addresses.read().await;
-            addrs.get(&hex).copied()
-        };
-
+        let addr = self.node_addresses.read().await.get(&hex).copied();
         let addr = addr.ok_or_else(|| {
             TransportError::NoConnection(format!("no address registered for node {hex}"))
         })?;
-
-        // Connect via STOQ (IPv6 only)
-        let endpoint = stoq::Endpoint::new(
-            match addr {
-                SocketAddr::V6(v6) => *v6.ip(),
-                _ => return Err(TransportError::Network("only IPv6 supported".into())),
-            },
-            addr.port(),
-        );
-
-        let connection = self
-            .transport
-            .connect(&endpoint)
-            .await
+        let SocketAddr::V6(v6) = addr else {
+            return Err(TransportError::Network("only IPv6 supported".into()));
+        };
+        let endpoint = stoq::Endpoint::new(*v6.ip(), v6.port());
+        let connection = self.transport.connect(&endpoint).await;
+        let connection = connection
             .map_err(|e| TransportError::Network(format!("auto-dial to {addr} failed: {e}")))?;
-
-        // Cache the connection
-        self.connections
-            .write()
-            .await
-            .insert(hex, connection.clone());
-
+        let mut connections = self.connections.write().await;
+        connections.insert(hex, connection.clone());
         Ok(connection)
     }
 }

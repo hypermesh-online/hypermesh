@@ -11,7 +11,7 @@ use std::future::Future;
 
 use super::shard_files::ShardFiles;
 use super::shard_map::ShardMap;
-use crate::assets::pipeline::{AssetPipeline, DecryptionKey, Shard};
+use crate::assets::pipeline::{AssetPipeline, DecryptionKey, Shard, ShardMetadata};
 
 /// Shards asked for at the same time.
 const AT_ONCE: usize = 4;
@@ -51,44 +51,13 @@ where
     let mut missing = Vec::new();
     for (hash, metadata) in map.shard_hashes.iter().zip(&map.shard_metadata) {
         match files.read_shard(&map.asset_id, hash) {
-            Some(data) if shards.len() < needed => shards.push(Shard {
-                data,
-                metadata: metadata.clone(),
-            }),
+            Some(data) if shards.len() < needed => shards.push(shard(data, metadata)),
             Some(_) => {}
             None => missing.push((hash, metadata)),
         }
     }
-
     let local_shards = shards.len();
-    let mut last_error = None;
-    let mut missing = missing.into_iter();
-    let mut under_way = FuturesUnordered::new();
-    loop {
-        while under_way.len() < AT_ONCE.min(needed - shards.len()) {
-            let Some((hash, metadata)) = missing.next() else {
-                break;
-            };
-            let fetch = &fetch;
-            under_way.push(async move { (fetch_verified(fetch, hash).await, metadata) });
-        }
-        match under_way.next().await {
-            Some((Ok(data), metadata)) => shards.push(Shard {
-                data,
-                metadata: metadata.clone(),
-            }),
-            Some((Err(e), _)) => last_error = Some(e),
-            None => break,
-        }
-    }
-    if shards.len() < needed {
-        let have = shards.len();
-        let reason = last_error.unwrap_or_else(|| anyhow!("no peer to ask"));
-        return Err(reason.context(format!(
-            "asset {} needs {needed} shards and only {have} could be found",
-            map.asset_id
-        )));
-    }
+    fetch_missing(map, needed, &mut shards, missing, &fetch).await?;
 
     let at_most = match map.original_size {
         0 => LARGEST_UNKNOWN,
@@ -107,6 +76,50 @@ where
         local_shards,
         fetched_shards: shards.len() - local_shards,
     })
+}
+
+fn shard(data: Vec<u8>, metadata: &ShardMetadata) -> Shard {
+    let metadata = metadata.clone();
+    Shard { data, metadata }
+}
+
+/// Fetch some of the `missing` shards, a few at once, until there are as many as are `needed`.
+async fn fetch_missing<F, Fut>(
+    map: &ShardMap,
+    needed: usize,
+    shards: &mut Vec<Shard>,
+    missing: Vec<(&String, &ShardMetadata)>,
+    fetch: &F,
+) -> Result<()>
+where
+    F: Fn(ContentHash) -> Fut,
+    Fut: Future<Output = Result<Vec<u8>>>,
+{
+    let mut last_error = None;
+    let mut missing = missing.into_iter();
+    let mut under_way = FuturesUnordered::new();
+    loop {
+        while under_way.len() < AT_ONCE.min(needed - shards.len()) {
+            let Some((hash, metadata)) = missing.next() else {
+                break;
+            };
+            under_way.push(async move { (fetch_verified(fetch, hash).await, metadata) });
+        }
+        match under_way.next().await {
+            Some((Ok(data), metadata)) => shards.push(shard(data, metadata)),
+            Some((Err(e), _)) => last_error = Some(e),
+            None => break,
+        }
+    }
+    if shards.len() < needed {
+        let have = shards.len();
+        let reason = last_error.unwrap_or_else(|| anyhow!("no peer to ask"));
+        return Err(reason.context(format!(
+            "asset {} needs {needed} shards and only {have} could be found",
+            map.asset_id
+        )));
+    }
+    Ok(())
 }
 
 async fn fetch_verified<F, Fut>(fetch: &F, hash: &str) -> Result<Vec<u8>>
