@@ -4,7 +4,7 @@
 
 ## Scope and current gap
 
-Sources: `lib/src/proof.rs:891`; crate-status.toml:59. Confidence vocabulary changes risk dependent public API compatibility.
+Sources: `confidence` in `lib/src/proof.rs`; crate-status.toml:59. Confidence vocabulary changes risk dependent public API compatibility.
 
 ## Next proposed sprint
 

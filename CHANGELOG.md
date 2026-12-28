@@ -132,6 +132,9 @@ current state of each feature is in the `crate-status.toml` files and PLAN.md.
 
 ### Changed
 
+- No source file with code in the shipped programs is longer than 500 lines: larger ones were split by
+  subject and their tests put in files beside them, without changing the code. Files that no program
+  ships yet are as they were (2026-12-28)
 - `domain invite`, `domain nodes`, `join` and `domain.join` say that a domain has no network of its own
   yet; they reported success and did nothing. Anyone could have made an invitation: its key was the
   node's public id (2026-12-28)
@@ -233,7 +236,12 @@ Earlier:
 
 - Every command opened the data folder of the running node a second time, beside it. Next to a loop of
   `hypermesh status`, 19 to 82 of 300 writes to the node failed, and the commands themselves now and then.
-  A node now locks its folder; commands ask the running node, and one that cannot find its socket says so
+  A node now locks its folder; commands ask the running node, wait up to a minute for one that is
+  starting, and name the socket of one that answers elsewhere
+- The release workflow could not build for ARM: the C compiler `cross` brings is too old for the
+  FALCON-1024 code. Both Linux archives are built with zig now
+- The release workflow showed a release before any archive was in it. It stays a draft until both Linux
+  archives and the manifest are there
 - A command under a service made an identity of its own in the caller's home; `status` makes none any more
 - `fetch` tried the caller's files when the node had answered with an error
 - The installers: a missing manifest or hash was a warning, and on Windows a program whose hash did not

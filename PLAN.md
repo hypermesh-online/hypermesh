@@ -111,7 +111,8 @@ releasing and deleting unused code each wait for a yes of their own.
 | Build order for item 4 | A to G done, each with its entry below |
 | 5. Lints | done 2026-12-28: the exact command of `ci.yml` passes |
 | 6. Tests that do not compile | done 2026-12-28 (`316e9f37`) |
-| 14. Release | prepared: archive, installer and its test; candidate, second machine, tag and publishing open, the last two wait for the owner |
+| 11. Oversized files | done 2026-12-28 for all that ships; what no program ships stays as it is |
+| 14. Release | prepared: archives for x86_64 and ARM, installer and its test, a first candidate that passes both; second machine, workflow run, tag and publishing open and wait for the owner |
 | 7. Failing tests | done; the last 8 tested a client nothing answered and are replaced by those of step C |
 | 8. CI honest | done, the lint gate too; no run on GitHub yet |
 | 9. Identity gaps | done, with one more found on the way; needs a reviewer other than me |
@@ -306,12 +307,41 @@ reported success and done nothing. `set-privacy` did nothing either and is gone.
 The archive for Linux now holds the gateway, its settings and two units; `scripts/release/package.sh` packs
 it and `tests/e2e/installer.sh` installs it with `scripts/install.sh` on a machine of its own (podman,
 systemd, no network): its 12 checks pass
-with release builds of both programs. Not tried: the ARM build, the workflow itself, `install.ps1`.
+with release builds of both programs. Not tried then: the ARM build (below), the workflow itself, `install.ps1`.
 The workspace's version is now the release's, `0.2.0-beta.1`; it was 1.0.0, and a node compares releases
 with it.
 131 test programs, 4,214 passed; one of them, in `caesar-sdk`, failed in the full run (it started a
 script another test still held open), was corrected and passed alone. Lints clean. Gate 60 of 60, 1,121
 checks, debug build, one host.
+
+**Oversized files (item 11, 2026-12-28):** of 195 source files of over 500 lines, 74 were split, and
+none of the 121 left has code in the two shipped programs: checked by looking for each file's module
+among the symbols of both. They were split by subject and their tests moved beside them, one crate per
+commit (`32c62665` to `8ff82ac8`), by tools that only move text; the words before and after were
+compared, and the gate ran after each step, with hypermesh-ebpf and ngauge together. The 121 are split
+when their code is taken into use. The long functions written on this branch are shortened
+(`run_connect` had 230 lines); about 95 older ones of over 50 lines ship and stay. With a build running
+beside the gate one check failed: a command gives up on a node that needs over 5 seconds to start. It
+now waits up to a minute if the lock file names the socket it asks, and else says which socket that is.
+Tried with a node held up for 12 seconds: refused before, answered now.
+
+**The ARM build and the release's build steps (item 14, 2026-12-28):** the workflow could not have built
+for ARM. `cross` 0.2.5 brings a C compiler too old for the FALCON-1024 code, and no clang, which
+`.cargo/config.toml` names. Both Linux targets are now built with zig (`cargo-zigbuild`). The build
+steps, taken from `release.yml` as they are written, ran on a bare Ubuntu 24.04 for both targets, and
+those programs were tested: for x86_64 the archive installs (12 checks) and the gate passes, 60 of 60
+runs, 1,121 checks; for ARM the gate passes in full on programs built the same way on this machine,
+under emulation (`qemu-aarch64`). No ARM hardware was used, and the rest of the workflow has not run on
+GitHub.
+
+Being slow, the emulator showed a gap in the fix above: a command that looked just before the node
+locked its folder, and tried to open the folder just after, still gave up after 5 seconds. Looking and
+locking are now repeated until one of them settles it. With a node held still for 7 seconds at that
+moment, 2 of 432 commands failed before, and 0 of 978 now.
+
+The full test run on a clean build found one failure among 4,214, `test_pipeline_with_large_data`: it
+demanded 100 MB/s, which a busy machine does not give. It no longer asks for a speed; that crate's tests
+passed again.
 
 **Open, seen on the way:** `PosTokenValidator` (called by no program) keeps its answer by token id
 only, so a forged token with a known id would pass; to be fixed or removed before it is used.

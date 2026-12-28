@@ -455,8 +455,8 @@ Every node carries a Catalog on its own chain (`node/src/types.rs`): it writes t
 **Compression → Encryption → Sharding → Distribution**
 
 1. **Compression First**: Brotli on the store path (the streaming pipeline adds Zstd with content-type auto-detection)
-2. **Encryption Second**: Private assets only: Kyber-1024 KEM then AES-256-GCM over the whole compressed blob on the store path (per-segment BLAKE3-HKDF keys in the streaming pipeline). Public and Anonymous assets are stored as cleartext content-addressed shards (`blockmatrix/src/assets/pipeline/orchestrator.rs:205-220`)
-3. **Sharding Third**: Reed-Solomon erasure coding, parameters scaled by asset size (4+2 under 1 MB, 10+4 under 100 MB, up to 80+32; `lib/src/protocol.rs:80-96`)
+2. **Encryption Second**: Private assets only: Kyber-1024 KEM then AES-256-GCM over the whole compressed blob on the store path (per-segment BLAKE3-HKDF keys in the streaming pipeline). Public and Anonymous assets are stored as cleartext content-addressed shards (`process_asset_with_privacy` in `blockmatrix/src/assets/pipeline/orchestrator.rs`)
+3. **Sharding Third**: Reed-Solomon erasure coding, parameters scaled by asset size (4+2 under 1 MB, 10+4 under 100 MB, up to 80+32; `for_asset_size` in `lib/src/protocol.rs`)
 4. **Distribution Fourth**: Placement on connected peers by measured QUIC round-trip time (`blockmatrix/src/network/placement.rs`; the PoS eligibility check currently admits every peer, `blockmatrix/src/distribution/pos_validator.rs:266`); tensor-based placement is the design target
 
 **Implementation Status**: The daemon's store path runs the whole-blob `AssetPipeline` (`blockmatrix/src/ipc/handlers/store.rs`). The streaming-first segment-oriented pipeline (`assets/pipeline/streaming_pipeline.rs`) is built and tested but has no caller on the daemon or CLI path: it splits assets into fixed-size segments, each independently compressed, encrypted (BLAKE3-HKDF per-segment key from one Kyber-1024 KEM shared secret) and Reed-Solomon sharded, and supports torrent, streaming (bounded memory per R13) and random-access byte-range consumption.

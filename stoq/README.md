@@ -28,7 +28,7 @@ STOQ is QUIC with HyperMesh extensions. The shipped path today is IPv6 QUIC with
 
 ### Certificate Management (Two Modes)
 - **Anonymous**: One ephemeral self-signed certificate per transport endpoint (the strategy mints a new one on every `get_certificate` call); no CA, no CT
-- **Authenticated**: Requested from a TrustChain CA endpoint (P2P: `local://trustchain`, Federated: `quic://{gateway_url}`, Public: `quic://trust.hypermesh.online`). With `local://trustchain`, which the node binary uses for Private and Public, the node signs its own certificate (`src/transport/certificates/trustchain_client.rs:43-57`)
+- **Authenticated**: Requested from a TrustChain CA endpoint (P2P: `local://trustchain`, Federated: `quic://{gateway_url}`, Public: `quic://trust.hypermesh.online`). With `local://trustchain`, which the node binary uses for Private and Public, the node signs its own certificate (`request_certificate` in `src/transport/certificates/trustchain_client.rs`)
 
 ### Privacy Model
 

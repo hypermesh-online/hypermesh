@@ -23,7 +23,7 @@ items = [
     "[component] BLAKE3 validation helpers (validate_blake3_hash, compute_blake3_hash) — consumed by the hypermesh-ffi C ABI only",
     "[component] NodeId (BLAKE3 of the FALCON-1024 public key, [u8;32]) — the node binary derives its fingerprint with it",
     # Moved here 2026-12-17: reconciled against branch code at 15f1dabc
-    "[component] W1-4 canonical bincode proof_hash — the block-entry proof_hash and its FALCON envelope are computed over StateProof::to_bytes() (lib/src/proof.rs) in blockmatrix block.rs; the wire-proof digest is still JSON (trustchain proof_of_state/mod.rs:233, hypermesh-ffi api/crypto.rs:225)",
+    "[component] W1-4 canonical bincode proof_hash — the block-entry proof_hash and its FALCON envelope are computed over StateProof::to_bytes() (lib/src/proof.rs) in blockmatrix block.rs; the wire-proof digest is still JSON (TrustChainProofProvider in trustchain proof_of_state/mod.rs, build_wire_signed_proof in hypermesh-ffi api/crypto.rs)",
 ]
 
 [features.in_development]
