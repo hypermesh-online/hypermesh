@@ -33,12 +33,18 @@ mod tests {
     use super::*;
     use crate::assets::core::{
         AssetAllocationRequest, AssetType, PrivacyMode, SpaceProof, StakeProof, StateProof,
-        StorageRequirements, StorageType, TimeProof, WorkProof,
+        StorageRequirements, TimeProof, WorkProof,
     };
     use std::collections::HashMap;
     use std::time::{Duration, SystemTime};
 
+    /// For half of what is free on the disk of this machine that has most.
     async fn create_test_storage_request() -> AssetAllocationRequest {
+        let (_, disks) = devices::detect_storage_configuration().await;
+        let disk = disks
+            .values()
+            .max_by_key(|disk| disk.available_capacity_bytes)
+            .expect("test: a disk");
         // Create TimeProof with valid hash
         let network_time_offset = Duration::from_secs(10);
         let time_verification_timestamp = SystemTime::now();
@@ -58,10 +64,10 @@ mod tests {
             asset_type: AssetType::Storage,
             requested_resources: crate::assets::core::ResourceRequirements {
                 storage_usage: Some(StorageRequirements {
-                    size_bytes: 100 * 1024 * 1024 * 1024, // 100GB
-                    storage_type: StorageType::Ssd,
-                    min_iops: Some(1000),
-                    min_bandwidth_mbps: Some(100),
+                    size_bytes: disk.available_capacity_bytes / 2,
+                    storage_type: disk.storage_type.clone(),
+                    min_iops: Some(disk.max_iops),
+                    min_bandwidth_mbps: Some(disk.max_throughput_mbps),
                     durability_replicas: 1,
                 }),
                 ..Default::default()
