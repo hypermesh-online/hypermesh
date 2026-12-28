@@ -91,7 +91,7 @@ hypermesh connect public --foreground
 
 ### Configure the gateway
 
-The packaged unit starts the gateway with `--config /etc/hypermesh/gateway.toml` (`systemd/gateway.service`). Start from `gateway/config/gateway.toml`: every key in it except `node_socket` and `stoq_public_endpoint` is required, and the gateway refuses to start on a file that lacks one (`gateway/src/config.rs`). The keys that matter here:
+The packaged unit starts the gateway with `--config /etc/hypermesh/gateway.toml` (`systemd/gateway.service`). Start from `gateway/config/gateway.toml`: every key in it except `node_socket`, `stoq_public_endpoint` and the `[limits]` table is required, and the gateway refuses to start on a file that lacks one or has one it does not know (`gateway/src/config.rs`). The keys that matter here:
 
 ```toml
 listen_addr = "[::]:8443"
@@ -114,7 +114,7 @@ key_path = "/etc/hypermesh/certs/server.key"
 # and port 8444 is left to trustchain-http3, the CA the gateway connects to.
 ```
 
-There are no `[gateway]`, `[tls]` or `[rate_limit]` tables: `GatewayConfig` has no mode, certificate-source or rate-limit settings (`gateway/src/config.rs`).
+What a caller may ask is set in `[limits]`; the shipped values are listed in [gateway/README.md](../../gateway/README.md#limits).
 
 ### Open the gateway port
 
@@ -135,7 +135,7 @@ curl --http3-only -k 'https://[<your-ipv6-address>]:8443/health'
 
 ## TrustChain Certificates
 
-The gateway does not use TrustChain certificates. It serves the certificate and key files named by `cert_path` and `key_path`, loaded once at startup (`gateway/src/main.rs`); the library's TLS provider with a TrustChain source is unused.
+The gateway does not use TrustChain certificates. It serves the certificate and key files named by `cert_path` and `key_path`, loaded once at startup (`gateway/src/tls.rs`).
 
 ### Alpha phase (current)
 
@@ -208,15 +208,7 @@ The gateway library has four load balancing strategies (`gateway/src/load_balanc
 
 ## DDoS Protection
 
-The gateway library includes a rate limiter, but nothing in the gateway binary calls it, so no request is rate-limited. Its defaults (`gateway/src/rate_limiter.rs`):
-
-- **Per-IP**: 100 requests per second
-- **Burst**: 200 tokens per bucket
-- **Global**: 10,000 requests per second total
-- **Payload limit**: 10 MB maximum per request
-- **Connection limit**: 50 concurrent connections per IP
-
-These values are not configurable in `gateway.toml`.
+The gateway limits what one caller, and all callers together, may ask: requests, connections, sizes and time. A caller is an IPv4 address or an IPv6 /64. The values are in `[limits]` of `gateway.toml` and explained in [gateway/README.md](../../gateway/README.md#limits); `tests/e2e/run.sh limits` shows them at work.
 
 ## Next Steps
 

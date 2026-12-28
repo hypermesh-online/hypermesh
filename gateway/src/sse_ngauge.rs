@@ -17,11 +17,8 @@
 //! Forwarding HTTP/SSE through the existing `Http3Proxy` would require ngauge
 //! to terminate HTTP, which it does not.
 //!
-//! Until ngauge gains a full HTTP/3 listener, the gateway hosts the SSE
-//! endpoint locally. It owns an [`ngauge::streaming::SseFrameBridge`] and
-//! drives it with alpha-honest periodic frames generated from a stub source.
-//! A future revision can replace the stub source with frames pulled from the
-//! ngauge daemon over its native stream protocol.
+//! The gateway therefore hosts the SSE endpoint itself, on an [`ngauge::streaming::SseFrameBridge`].
+//! Nothing publishes measurements into it yet, so the gateway answers 503 instead of streaming.
 //!
 //! Streaming semantics:
 //! - Each `MetricsFrame` is encoded as `data: <json>\n\n`.
@@ -36,10 +33,7 @@ use anyhow::Result;
 use bytes::Bytes;
 use http::{header, HeaderMap, Response, StatusCode};
 use hypermesh_lib::{NodeId, PrivacyMode};
-use ngauge::capacity::CapacityMetrics;
-use ngauge::streaming::{
-    CongestionSnapshot, EconomicSnapshot, MetricsFrame, RoutingSnapshot, SseFrameBridge,
-};
+use ngauge::streaming::{MetricsFrame, SseFrameBridge};
 use tokio::sync::broadcast::{self, error::RecvError};
 use tracing::{debug, info, warn};
 
@@ -55,8 +49,8 @@ pub const SSE_PATH_NGAUGE: &str = "/api/v1/ngauge/stream";
 /// Header consulted for capability tokens.
 pub const CAPABILITY_HEADER: &str = "x-hypermesh-capability";
 
-/// Period at which the gateway emits alpha-honest stub frames.
-const STUB_PUBLISH_INTERVAL: Duration = Duration::from_secs(5);
+/// Period at which measurements are published.
+const PUBLISH_INTERVAL: Duration = Duration::from_secs(5);
 /// Period at which the gateway emits SSE keep-alive comments.
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
 
@@ -95,8 +89,7 @@ pub struct SseResponse {
 
 /// Shared ngauge SSE streaming state held by the gateway router.
 ///
-/// Holds a single [`SseFrameBridge`] and spawns a background task that emits
-/// periodic alpha-honest frames. Cloning is cheap (Arc-wrapped).
+/// Holds a single [`SseFrameBridge`]. Cloning is cheap (Arc-wrapped).
 #[derive(Clone)]
 pub struct NGaugeStream {
     bridge: SseFrameBridge,
@@ -109,8 +102,7 @@ impl NGaugeStream {
     /// In alpha, `require_capability` is `false` (anonymous reads accepted).
     /// When the capability-token system lands, callers can flip this to true.
     pub fn new(node_id: NodeId, privacy_mode: PrivacyMode) -> Self {
-        let bridge =
-            SseFrameBridge::new(node_id, privacy_mode, 1.0, STUB_PUBLISH_INTERVAL.as_secs());
+        let bridge = SseFrameBridge::new(node_id, privacy_mode, 1.0, PUBLISH_INTERVAL.as_secs());
         Self {
             bridge,
             require_capability: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -136,55 +128,6 @@ impl NGaugeStream {
     /// can publish frames into the stream.
     pub fn bridge(&self) -> &SseFrameBridge {
         &self.bridge
-    }
-
-    /// Spawn the background frame producer. Returns the task handle so it can
-    /// be aborted on shutdown.
-    pub fn spawn_stub_producer(&self) -> tokio::task::JoinHandle<()> {
-        let bridge = self.bridge.clone();
-        tokio::spawn(async move {
-            let mut interval = tokio::time::interval(STUB_PUBLISH_INTERVAL);
-            // First tick fires immediately — skip it so the producer doesn't
-            // race ahead of any subscribers.
-            interval.tick().await;
-            let mut tick: u64 = 0;
-            loop {
-                interval.tick().await;
-                tick = tick.wrapping_add(1);
-                // Alpha-honest stub: emit a Capacity frame every tick. When the
-                // real ngauge integration lands, replace this with frames
-                // pulled from the ngauge daemon's publisher.
-                let metrics = CapacityMetrics::new(
-                    tick.saturating_mul(1024),
-                    tick.saturating_mul(100),
-                    tick.saturating_mul(2048),
-                    1_000_000_000,
-                    0.99,
-                );
-                if let Some(frame) = bridge.publish_capacity(&metrics) {
-                    debug!("ngauge SSE: published stub frame seq={}", frame.sequence);
-                }
-                // Every 4 ticks (~20s) also publish a congestion sample.
-                if tick % 4 == 0 {
-                    let _ = bridge.publish_congestion(CongestionSnapshot {
-                        buffer_fullness_ratio: 0.1,
-                        queue_depth: 0,
-                        dropped_packets_epoch: 0,
-                        avg_queue_wait_us: 0,
-                    });
-                }
-                // Every 6 ticks (~30s) emit routing and economic frames.
-                if tick % 6 == 0 {
-                    let _ = bridge.publish_routing(RoutingSnapshot {
-                        avg_latency_us: 5_000,
-                        throughput_bps: 1_000_000_000,
-                        path_count: 1,
-                        active_connections: bridge.subscriber_count() as u32,
-                    });
-                    let _ = bridge.publish_economic(EconomicSnapshot::default());
-                }
-            }
-        })
     }
 
     /// Handle an incoming SSE connection. Validates auth, opens a subscriber
@@ -326,6 +269,7 @@ pub fn into_response_head(parts: http::response::Parts) -> Result<Response<()>> 
 mod tests {
     use super::*;
     use http::HeaderValue;
+    use ngauge::capacity::CapacityMetrics;
 
     fn make_stream() -> NGaugeStream {
         NGaugeStream::new(NodeId::from_public_key(b"gw-test"), PrivacyMode::PUBLIC)
@@ -415,23 +359,5 @@ mod tests {
             "frame chunk should start with `data: `"
         );
         assert!(payload.ends_with("\n\n"));
-    }
-
-    #[tokio::test]
-    async fn stub_producer_emits_frames_on_interval() {
-        let stream = make_stream();
-        let mut rx = stream.bridge().subscribe();
-        let handle = stream.spawn_stub_producer();
-
-        // STUB_PUBLISH_INTERVAL is 5s; wait up to 6s for the first frame.
-        let first = tokio::time::timeout(Duration::from_secs(6), rx.recv())
-            .await
-            .expect("test: producer should emit within 6s")
-            .expect("test: recv ok");
-        match first.payload {
-            ngauge::streaming::MetricsPayload::Capacity(_) => {}
-            other => unreachable!("test: expected Capacity, got {other:?}"),
-        }
-        handle.abort();
     }
 }

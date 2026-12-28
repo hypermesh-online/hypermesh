@@ -108,6 +108,7 @@ releasing and deleting unused code each wait for a yes of their own.
 | 2. Pin dependencies | done, `Cargo.lock` tracked (`6b17aa40`) |
 | 3. Kernel packet filter off by default | done; needs a reviewer other than me |
 | 4. Unused code | reviewed case by case, 144,600 lines; 42,310 of the 50,220 for the archive have moved, 7,910 follow with the step that reworks the files still using them; the rest is integrated, finished or kept (owner, below) |
+| Build order for item 4 | A (gateway limits) done; B to G open |
 | 7. Failing tests | 20 of 28 resolved; the other 8 wait for an answer from the owner, below |
 | 8. CI honest | done but for the lint gate, which waits for item 4; no run on GitHub yet |
 | 9. Identity gaps | done, with one more found on the way; needs a reviewer other than me |
@@ -169,6 +170,19 @@ attacks and tested none. **For the owner:** 8 tests in `trustchain/tests/hyperme
 test, against a mock, a client that asks HyperMesh to approve certificates. No program answers that
 request, so `TrustChainCA::issue_certificate` always refuses. Making it work would let anyone who
 reaches that server get a certificate, because it authenticates nobody.
+
+**Step A, gateway limits (2026-12-27):** the gateway took any number of requests, connections and bytes
+from anybody. It now holds each caller (an IPv4 address or an IPv6 /64) and all together to the
+`[limits]` of `gateway.toml`. Found on the way, all fixed: after TrustChain was restarted lookups
+failed until the gateway was restarted too; `/health` reported a stopped backend as up; inner error
+text went to the public; the gateway did not stop in order; `/api/v1/ngauge/stream` showed invented
+figures (503 until step E); a library call for unread bodies panics, which ends a release build. The
+new scenario `limits` and the crash in `backends` fail on the build before. Gate 38 of 38, debug build,
+one host. Not looked at: load from many addresses at once, and the limits behind a real network card.
+`gateway/tests/endpoint_validation.rs`, `src/bin/test_week1_endpoints.rs`, `test_week1_endpoints.sh` and
+`WEEK1_ENDPOINTS_IMPLEMENTATION.md` test or describe a BlockMatrix HTTP/3 server that no longer exists
+(the tests skip themselves and count as passed); the review did not cover them, so they wait for the
+owner.
 
 **Open, seen on the way:** `PosTokenValidator` (called by no program) keeps its answer by token id
 only, so a forged token with a known id would pass; to be fixed or removed before it is used.

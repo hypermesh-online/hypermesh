@@ -2,14 +2,17 @@
 // Licensed under the Business Source License 1.1.
 // See the LICENSE file in the repository root for full license text.
 
-use anyhow::Result;
+use anyhow::{ensure, Context, Result};
 use bytes::{Buf, Bytes};
 use h3::client::SendRequest;
 use http::{Request, Response, Uri};
 use std::time::Duration;
-use tracing::{debug, error, warn};
+use tracing::{debug, warn};
 
 use crate::pool::ConnectionPool;
+
+/// No answer of a service behind the gateway is larger.
+const LARGEST_ANSWER: usize = 8 * 1024 * 1024;
 
 /// HTTP/3 proxy for forwarding requests to backend servers
 pub struct Http3Proxy {
@@ -22,60 +25,53 @@ impl Http3Proxy {
         Self { pool, timeout }
     }
 
+    /// How long the service takes to greet a new caller.
+    pub async fn probe(&self) -> Result<Duration> {
+        self.pool.probe().await
+    }
+
     /// Forward a request to the backend server
     pub async fn forward_request(
         &self,
         req: Request<()>,
         body: Option<Bytes>,
     ) -> Result<Response<Bytes>> {
-        // Get connection from pool
-        let mut send_request = self.pool.get_connection().await?;
-
-        // Forward the request with timeout
-        let response = tokio::time::timeout(self.timeout, async {
-            self.send_h3_request(&mut send_request, req, body).await
-        })
-        .await??;
-
-        Ok(response)
+        let mut open = self.pool.get_connection().await?;
+        let heard = open.heard();
+        let answer = Self::send_h3_request(&mut open.requests, req, body);
+        match tokio::time::timeout(self.timeout, answer).await {
+            Ok(answer) => answer,
+            Err(late) => {
+                if open.heard() == heard {
+                    open.give_up();
+                }
+                Err(late).context("no answer in time")
+            }
+        }
     }
 
     /// Send HTTP/3 request to backend
     async fn send_h3_request(
-        &self,
-        send_request: &mut SendRequest<h3_quinn::OpenStreams, Bytes>,
+        requests: &mut SendRequest<h3_quinn::OpenStreams, Bytes>,
         req: Request<()>,
         body: Option<Bytes>,
     ) -> Result<Response<Bytes>> {
-        // Create the HTTP/3 request
-        let (parts, _) = req.into_parts();
-        let h3_req = Request::from_parts(parts, ());
-
-        // Send request
-        let mut stream = send_request.send_request(h3_req).await?;
-
-        // Send body if present
+        let mut stream = requests.send_request(req).await?;
         if let Some(data) = body {
             stream.send_data(data).await?;
         }
-
-        // Finish sending
         stream.finish().await?;
 
-        // Receive response
         let resp = stream.recv_response().await?;
-
-        // Read response body
         let mut body = Vec::new();
         while let Some(mut chunk) = stream.recv_data().await? {
+            ensure!(
+                body.len() + chunk.remaining() <= LARGEST_ANSWER,
+                "the answer is larger than {LARGEST_ANSWER} bytes"
+            );
             body.extend_from_slice(&chunk.copy_to_bytes(chunk.remaining()));
         }
-
-        // Convert to HTTP response
-        let (parts, _) = resp.into_parts();
-        let response = Response::from_parts(parts, Bytes::from(body));
-
-        Ok(response)
+        Ok(resp.map(|()| Bytes::from(body)))
     }
 
     /// Forward with retry logic
@@ -99,22 +95,13 @@ impl Http3Proxy {
                 }
                 Err(e) if attempt < max_attempts => {
                     warn!(
-                        "Request failed on attempt {}/{}: {}. Retrying in {:?}",
+                        "Request failed on attempt {}/{}: {:#}. Retrying in {:?}",
                         attempt, max_attempts, e, delay
                     );
-
-                    // Mark connection as potentially unhealthy
-                    // self.pool.mark_unhealthy(&conn);
-
                     tokio::time::sleep(delay).await;
-
-                    // Exponential backoff
                     delay = delay.saturating_mul(2);
                 }
-                Err(e) => {
-                    error!("Request failed after {} attempts: {}", max_attempts, e);
-                    return Err(e);
-                }
+                Err(e) => return Err(e),
             }
         }
     }

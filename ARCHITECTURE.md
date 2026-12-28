@@ -6,7 +6,7 @@ HyperMesh is a sovereign distributed computing platform. Each node runs as a sys
 
 The workspace holds 14 Rust crates, layered bottom-up across 9 layers. A React dashboard (`ui/`), a Tauri desktop shell (`desktop/`) and a React Native mobile shell (`mobile/`) sit outside the workspace.
 
-**14 workspace members** | **933 Rust source files** | **290,635 lines** | **4,386 test functions** (counted in the tree, not a pass result) | **212 of 815 tracked features working** (the `crate-status.toml` files, 2026-12-27)
+**14 workspace members** | **933 Rust source files** | **289,511 lines** | **4,348 test functions** (counted in the tree, not a pass result) | **215 of 815 tracked features working** (the `crate-status.toml` files, 2026-12-27)
 
 ## Design Philosophy
 
@@ -231,7 +231,7 @@ The types that assets are of. Every node carries a Catalog on its own chain: it 
 
 ## Layer 8 -- Gateway (Entry Point)
 
-**Crate**: `gateway/` | **9,554 lines** | **245 test functions** | **Status**: alpha, 8 of 45 tracked features working
+**Crate**: `gateway/` | **8,430 lines** | **207 test functions** | **Status**: alpha, 11 of 45 tracked features working
 
 HTTP/3 + STOQ dual-listener for `trust.hypermesh.online`. 4 operational roles:
 
@@ -240,7 +240,7 @@ HTTP/3 + STOQ dual-listener for `trust.hypermesh.online`. 4 operational roles:
 3. **Outbound Proxy**: Bridge HyperMesh resources to non-HyperMesh clearnet endpoints
 4. **Inter-Network**: STOQ-to-STOQ bridge between federated/private/public networks
 
-Live (`tests/e2e/run.sh` gateway, backends): the HTTP/3 listener on port 8443, `GET /api/v1/bootstrap`, by which `hypermesh --gateway` joins and which names the only node it will connect to, `/health`, the onboarding page, and lookups passed on to TrustChain. Requests that would change something are refused, because nothing behind the gateway can tell who is asking. Library code the binary never calls: TLS provider (File/TrustChain/SelfSigned), cross-scope routing, federation bridge, rate limiting, load balancing, multi-domain SNI routing. Detail: `gateway/crate-status.toml`.
+Live (`tests/e2e/run.sh` gateway, backends, limits): the HTTP/3 listener on port 8443, `GET /api/v1/bootstrap`, by which `hypermesh --gateway` joins and which names the only node it will connect to, `/health`, the onboarding page, and lookups passed on to TrustChain. Requests that would change something are refused, because nothing behind the gateway can tell who is asking. What a caller may ask is limited (`gateway/README.md`, Limits). Library code the binary never calls: cross-scope routing, federation bridge, load balancing, multi-domain SNI routing. Detail: `gateway/crate-status.toml`.
 
 ---
 

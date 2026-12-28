@@ -3,19 +3,13 @@
 // See the LICENSE file in the repository root for full license text.
 
 use anyhow::Result;
-use bytes::{Buf, Bytes};
-use h3::{quic, server::Connection};
-use h3_quinn::quinn;
-use http::{Method, Request, Response};
-use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-use std::path::Path;
 use std::sync::Arc;
-use tokio::io::AsyncReadExt;
 use tracing::{error, info};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use gateway::config::{GatewayConfig, StoqAuthMode};
 use gateway::router::GatewayRouter;
+use gateway::server::Server;
 use gateway::stoq_bridge::{StoqBridge, StoqBridgeConfig};
 use gateway::stoq_listener::StoqListener;
 
@@ -94,30 +88,14 @@ async fn main() -> Result<()> {
     info!("Configuration loaded: listening on {}", config.listen_addr);
 
     // Initialize router
-    let router = Arc::new(GatewayRouter::new(&config).await?);
+    let router = GatewayRouter::new(&config).await?;
     info!("Router initialized with backends:");
     info!("  - TrustChain: {}", config.trustchain_addr);
     info!("  - BlockMatrix: {}", config.blockmatrix_addr);
     info!("  - Caesar: {}", config.caesar_addr);
     info!("  - Catalog: {}", config.catalog_addr);
 
-    // Load TLS certificates
-    let (cert, key) = load_certificates(&config.cert_path, &config.key_path).await?;
-
-    // Create QUIC server configuration
-    let mut tls_config = rustls::ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(cert, key)?;
-
-    tls_config.alpn_protocols = vec![b"h3".to_vec()];
-
-    let server_config = quinn::ServerConfig::with_crypto(Arc::new(
-        quinn::crypto::rustls::QuicServerConfig::try_from(tls_config)?,
-    ));
-
-    // Create endpoint
-    let endpoint = quinn::Endpoint::server(server_config, config.listen_addr)?;
-    info!("HTTP/3 server listening on {}", config.listen_addr);
+    let server = Server::bind(&config, router)?;
 
     // Start STOQ listener if configured (graceful degradation on failure)
     let stoq_bridge: Option<Arc<StoqBridge>> = if let Some(stoq_addr) = config.stoq_listen_addr {
@@ -211,33 +189,9 @@ async fn main() -> Result<()> {
         });
     }
 
-    // Accept HTTP/3 connections with graceful shutdown
+    let stop = told_to_stop()?;
     info!("Gateway ready — press Ctrl+C to stop");
-    loop {
-        tokio::select! {
-            incoming = endpoint.accept() => {
-                match incoming {
-                    Some(conn) => {
-                        let router = router.clone();
-                        tokio::spawn(async move {
-                            if let Err(e) = handle_connection(conn, router).await {
-                                error!("Failed to handle connection: {}", e);
-                            }
-                        });
-                    }
-                    None => {
-                        info!("HTTP/3 endpoint closed, shutting down");
-                        break;
-                    }
-                }
-            }
-            _ = tokio::signal::ctrl_c() => {
-                info!("Received shutdown signal, draining connections...");
-                endpoint.close(quinn::VarInt::from_u32(0), b"shutdown");
-                break;
-            }
-        }
-    }
+    server.serve(stop).await;
 
     // Shutdown STOQ bridge gracefully
     if let Some(bridge) = stoq_bridge.as_ref() {
@@ -252,230 +206,23 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
-/// Handle incoming QUIC connection
-async fn handle_connection(incoming: quinn::Incoming, router: Arc<GatewayRouter>) -> Result<()> {
-    let connection = incoming.await?;
-    let remote_addr = connection.remote_address();
-
-    info!("New connection from {}", remote_addr);
-
-    // Create HTTP/3 connection
-    let mut h3_conn: h3::server::Connection<_, Bytes> =
-        Connection::new(h3_quinn::Connection::new(connection)).await?;
-
-    // Handle requests via h3 0.0.8 RequestResolver API
-    loop {
-        match h3_conn.accept().await {
-            Ok(Some(resolver)) => {
-                let router = router.clone();
-                tokio::spawn(async move {
-                    match resolver.resolve_request().await {
-                        Ok((req, stream)) => {
-                            if let Err(e) = handle_request(req, stream, router).await {
-                                error!("Failed to handle request: {}", e);
-                            }
-                        }
-                        Err(e) => {
-                            error!("Failed to resolve request: {}", e);
-                        }
-                    }
-                });
-            }
-            Ok(None) => {
-                // Connection closed
-                break;
-            }
-            Err(e) => {
-                error!("Error accepting stream: {}", e);
-                break;
-            }
+/// Ends when somebody presses Ctrl+C, or when the system asks the gateway to stop.
+#[cfg(unix)]
+fn told_to_stop() -> Result<impl std::future::Future<Output = ()>> {
+    use tokio::signal::unix::{signal, SignalKind};
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    Ok(async move {
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = interrupt.recv() => {}
         }
-    }
-
-    info!("Connection closed from {}", remote_addr);
-    Ok(())
+    })
 }
 
-/// Handle individual HTTP/3 request
-async fn handle_request<T>(
-    req: Request<()>,
-    mut stream: h3::server::RequestStream<T, Bytes>,
-    router: Arc<GatewayRouter>,
-) -> Result<()>
-where
-    T: quic::BidiStream<Bytes>,
-{
-    let method = req.method().clone();
-    let path = req.uri().path().to_string();
-    let start = std::time::Instant::now();
-
-    // Intercept ngauge SSE streaming requests before reading any body. SSE
-    // is GET-only and must NOT be passed through the buffering proxy path.
-    if let Some(handshake) = router.try_ngauge_sse(&req) {
-        return handle_sse_request(handshake, stream, router, method, path, start).await;
-    }
-
-    // Read request body if present
-    let body = if has_body(&req) {
-        let mut body_data = Vec::new();
-        while let Some(mut data) = stream.recv_data().await? {
-            body_data.extend_from_slice(&data.copy_to_bytes(data.remaining()));
-        }
-        Some(Bytes::from(body_data))
-    } else {
-        None
-    };
-
-    // Route request
-    let response = match router.route(req, body).await {
-        Ok(resp) => resp,
-        Err(e) => {
-            error!("Routing error: {}", e);
-            Response::builder()
-                .status(502)
-                .body(Bytes::from(format!("Gateway error: {e}")))?
-        }
-    };
-
-    let status = response.status().as_u16();
-    let latency = start.elapsed();
-
-    // Send response
-    let (parts, body) = response.into_parts();
-    let response = Response::from_parts(parts, ());
-
-    stream.send_response(response).await?;
-    stream.send_data(body).await?;
-    stream.finish().await?;
-
-    info!(
-        method = %method,
-        path = %path,
-        status = status,
-        latency_ms = latency.as_millis() as u64,
-        "request"
-    );
-
-    Ok(())
-}
-
-/// Drive an ngauge SSE streaming response. Sends response headers immediately,
-/// then pumps each `Bytes` chunk received from the bridge into the HTTP/3
-/// response body until the producer closes or the client disconnects.
-async fn handle_sse_request<T>(
-    handshake: gateway::sse_ngauge::SseHandshake,
-    mut stream: h3::server::RequestStream<T, Bytes>,
-    router: Arc<GatewayRouter>,
-    method: http::Method,
-    path: String,
-    start: std::time::Instant,
-) -> Result<()>
-where
-    T: quic::BidiStream<Bytes>,
-{
-    use gateway::sse_ngauge::SseHandshake;
-
-    match handshake {
-        SseHandshake::Error(resp) => {
-            let status = resp.status().as_u16();
-            let (parts, body) = resp.into_parts();
-            let head = Response::from_parts(parts, ());
-            stream.send_response(head).await?;
-            stream.send_data(body).await?;
-            stream.finish().await?;
-            info!(
-                method = %method,
-                path = %path,
-                status = status,
-                latency_ms = start.elapsed().as_millis() as u64,
-                "sse-rejected"
-            );
-            Ok(())
-        }
-        SseHandshake::Stream(sse) => {
-            let mut parts = sse.parts;
-            router.apply_sse_cors(&mut parts);
-            let status = parts.status.as_u16();
-            let head = Response::from_parts(parts, ());
-            stream.send_response(head).await?;
-
-            info!(
-                method = %method,
-                path = %path,
-                status = status,
-                "sse-open"
-            );
-
-            let mut chunks = sse.chunks;
-            let mut bytes_sent: u64 = 0;
-            while let Some(chunk) = chunks.recv().await {
-                let len = chunk.len() as u64;
-                if let Err(e) = stream.send_data(chunk).await {
-                    info!(
-                        path = %path,
-                        bytes = bytes_sent,
-                        duration_ms = start.elapsed().as_millis() as u64,
-                        reason = %e,
-                        "sse-closed"
-                    );
-                    return Ok(());
-                }
-                bytes_sent = bytes_sent.saturating_add(len);
-            }
-
-            stream.finish().await?;
-            info!(
-                path = %path,
-                bytes = bytes_sent,
-                duration_ms = start.elapsed().as_millis() as u64,
-                "sse-finish"
-            );
-            Ok(())
-        }
-    }
-}
-
-/// Check if request has a body
-fn has_body(req: &Request<()>) -> bool {
-    matches!(req.method(), &Method::POST | &Method::PUT | &Method::PATCH)
-        || req.headers().contains_key("content-length")
-        || req.headers().contains_key("transfer-encoding")
-}
-
-/// Load TLS certificates from files
-async fn load_certificates(
-    cert_path: &Path,
-    key_path: &Path,
-) -> Result<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)> {
-    // Load certificate
-    let mut cert_file = tokio::fs::File::open(cert_path).await?;
-    let mut cert_data = Vec::new();
-    cert_file.read_to_end(&mut cert_data).await?;
-
-    let certs = if cert_path
-        .extension()
-        .is_some_and(|e| e == "pem" || e == "crt")
-    {
-        rustls_pemfile::certs(&mut cert_data.as_slice()).collect::<Result<Vec<_>, _>>()?
-    } else {
-        vec![CertificateDer::from(cert_data)]
-    };
-
-    // Load private key
-    let mut key_file = tokio::fs::File::open(key_path).await?;
-    let mut key_data = Vec::new();
-    key_file.read_to_end(&mut key_data).await?;
-
-    let key = if key_path
-        .extension()
-        .is_some_and(|e| e == "pem" || e == "key")
-    {
-        rustls_pemfile::private_key(&mut key_data.as_slice())?
-            .ok_or_else(|| anyhow::anyhow!("No private key found in PEM file"))?
-    } else {
-        PrivateKeyDer::from(rustls::pki_types::PrivatePkcs8KeyDer::from(key_data))
-    };
-
-    info!("TLS certificates loaded successfully");
-    Ok((certs, key))
+#[cfg(not(unix))]
+fn told_to_stop() -> Result<impl std::future::Future<Output = ()>> {
+    Ok(async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
 }

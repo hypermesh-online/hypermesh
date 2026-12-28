@@ -453,23 +453,24 @@ export const crateStatuses: CrateStatus[] = [
         "[component] StoqAuthMode { HttpProxy (default) | FullStoqPos } read from the stoq_auth_mode key of the --config TOML file (the STOQ_AUTH_MODE env var applies only when no --config is given and is untested; there is no CLI flag); HttpProxy accepts STOQ connections without a PoS handshake",
         "[component] FullStoqPos: when stoq_listen_addr is set, StoqListener runs StoqBridge::perform_pos_handshake on each accepted connection and runs the handler only after a completed bilateral handshake; a connection that never handshakes is dropped; StoqBridge::new refuses FullStoqPos without a signer (new_with_pos builds it); loopback tests only",
         "[component] StoqBridge::new_with_pos takes a FALCON-1024 NodeSigner (trustchain FalconIdentity) and a TrustChainProofProvider, and a peer with its own identity completes the bilateral handshake against it; main.rs builds both in FullStoqPos mode (the persisted-identity load is untested)",
-        "[component] NGauge SSE stream — GET /api/v1/ngauge/stream and /api/v1/blockmatrix/ngauge/stream are answered by the gateway itself: an SSE keepalive then capacity, congestion, routing and economic frames from a 5 s stub producer (synthetic values, not measured); capability-header check is off by default; tested at the handshake level, not over HTTP/3",
         "[integrated] Way into a network — GET /api/v1/bootstrap names the network, the node beside the gateway and its public STOQ address, read from that node each time (gateway.toml node_socket, stoq_public_endpoint); a node given only the gateway joins, and connects to no other node than the one named (tests/e2e/run.sh gateway)",
-        "[integrated] HTTP/3 server — listener, request handling and shutdown on SIGTERM, asked by the node and by curl (tests/e2e/run.sh gateway, backends)",
         "[integrated] Forwarding to TrustChain — lookups and their bodies reach trustchain-http3-server and its answers come back; every request that would change something is refused with 403, because neither side can tell who is asking (tests/e2e/run.sh backends)",
-        "[integrated] /health — asks all five backends at once and answers within about 2 s when some are down; the top-level status is always healthy (tests/e2e/run.sh backends)"
+        "[integrated] HTTP/3 server — accepts, answers and, told to stop, finishes what was begun and exits (tests/e2e/run.sh gateway, backends, limits)",
+        "[integrated] Limits — per caller (an IPv4 address or an IPv6 /64) and for all together: requests, connections, body and head size, time to finish a request, idle connections; from the [limits] section of gateway.toml, where a misspelt limit stops the start (tests/e2e/run.sh limits)",
+        "[integrated] Connection to a backend — one, kept alive, made anew when the backend has gone away and come back; accepts any backend certificate (AlphaAcceptAllVerifier) (tests/e2e/run.sh backends)",
+        "[integrated] /health — greets every backend anew and asks the node on its own socket, at most every 2 s; says degraded when the node that lets others in is gone (tests/e2e/run.sh backends, limits)",
+        "[integrated] Answers to the public — no inner error text, 404 for what is not there, and only websites named in [cors] may read them, none by default (tests/e2e/run.sh limits)",
+        "[component] TLS certificate and key from files — a missing file, or one without a certificate or key, is named and stops the start"
       ],
       "inDevelopment": [
+        "NGauge SSE stream — GET /api/v1/ngauge/stream and /api/v1/blockmatrix/ngauge/stream answer 503 until something publishes real measurements; the invented figures are gone (2026-12-27)",
+        "TLS certificates from TrustChain and renewal without a restart — not built; the certbot hook restarts the gateway",
         "Production StoqStreamForwarder — wire MockStreamForwarder replacement that opens a real STOQ stream via Connection::open_stream and round-trips request bytes; depends on gateway-side NetworkManager handle reaching remote_proxy",
         "Cross-scope routing — ScopeRouter returns route decisions (Direct / ViaGateway / ViaFederation / Denied) and has unit and integration tests, but nothing in the gateway binary calls it, so no Device/Network traffic is bridged",
         "Federation bridge — trust level structs and a peer table exist (unit-tested) but nothing in the gateway binary calls them and there is no real cross-network STOQ relay (no federated peers)",
         "Cross-scope transfer proxy — wire protocol, coordinator and chain-scan recovery are in blockmatrix with tests in blockmatrix/tests; the gateway has no part in it yet",
         "Outbound proxy with allowlist filtering — OutboundProxy checks requests against OutboundRule allowlists and counts them (unit-tested), but forwards nothing and has no caller in the gateway binary",
-        "TLS provider (File/TrustChain/SelfSigned certificate sources) — TlsProvider is unit-tested but the gateway binary does not use it: main.rs loads cert_path and key_path itself, and the TrustChain source only falls back to a self-signed certificate",
-        "Connection pool — up to 10 QUIC/h3 connections per backend, accepting any backend certificate (AlphaAcceptAllVerifier); nothing ever marks a connection unhealthy, so a cached connection is handed out, and counted as up by /health, without contacting the backend",
-        "Circuit breaker and retry logic — CircuitBreaker (five failures, 30 s) and forward_with_retry wrap the forward path; neither has a test; a request to a backend that is down waits for each attempt to time out",
-        "CORS middleware and request logging — applied by router.rs to the responses it builds; CORS echoes only the first configured origin; no test applies the middleware",
-        "Rate limiting and DDoS protection (token bucket per-IP/identity/global) — RateLimiter is unit-tested but nothing in the gateway binary constructs it, so no request is rate-limited",
+        "Circuit breaker and retry logic — CircuitBreaker (five failures, 30 s) and forward_with_retry wrap the forward path; coming back after a crash is shown by tests/e2e/run.sh backends, the open breaker is not tested",
         "Load balancing (RoundRobin/LeastConnections/WeightedRoundRobin/HealthAware) — LoadBalancer is unit-tested but the gateway binary never constructs it: each backend is one fixed address",
         "Multi-domain SNI routing (*.hypermesh.online wildcard support) — DomainRouter::route_by_sni and route_by_host are unit-tested but have no caller: the binary serves one certificate and routes by path only",
         "Inbound proxy for HyperMesh dashboards — not built: the binary serves only the built-in onboarding page",
@@ -485,7 +486,6 @@ export const crateStatuses: CrateStatus[] = [
         "Production config loader — GatewayConfig::load() (GATEWAY_CONFIG env, then ~/.hypermesh/gateway.toml, then defaults, with per-field env overrides) is unit-tested but main.rs never calls it: the binary reads --config <path> through from_file (no env overrides) or falls back to from_env (defaults plus env)",
         "DNS-over-HTTPS (DoH) endpoint — not built; name lookups are passed on to TrustChain",
         "Host-to-DNS resolution — extract_subdomain() returns the first label of the Host header; its only caller is DomainRouter::resolve_from_dns, which itself has no caller",
-        "Dynamic per-domain TLS certificates — generate_domain_cert() creates ECDSA P-256 self-signed certs (unit-tested) but nothing calls it: the binary serves the one certificate loaded at startup",
         "DomainRouter.resolve_from_dns() — looks up the Host subdomain in a caller-supplied map of records (unit-tested); it queries no DNS registry and has no caller",
         "RemoteDashboardProxy — forwards a JSON envelope (capability token + HTTP request) through the StoqStreamForwarder trait; only MockStreamForwarder implements it and nothing in the gateway binary constructs the proxy (tests only)",
         "Three remote-dashboard modes — DashboardServeMode::TrustProxy / PrivateDomain / SelfHosted parse from strings, but the gateway binary has no --dashboard-mode flag and never reads a mode (tests only)",
@@ -494,14 +494,14 @@ export const crateStatuses: CrateStatus[] = [
         "StoqStreamForwarder trait — abstracts STOQ stream open/write/read for the proxy; MockStreamForwarder is its only implementation and nothing binds it to a real STOQ stream (see Production StoqStreamForwarder)",
         "Gateway own STOQ listener disabled in the shipped config — gateway/config/gateway.toml omits stoq_listen_addr (Option -> None), leaving port 8444 to trustchain-http3, and main.rs skips the bridge when it is None; no test loads the shipped file; without --config the built-in default enables it on [::]:8444",
         "STOQ bridge maintenance loop — while the STOQ listener is enabled, main.rs prunes unhealthy tracked connections every 30 s (StoqBridge::cleanup_stale) and logs bridge counters; no test exercises cleanup_stale and the listener is disabled in the shipped config",
-        "Dependency separation (Step 01) — rustls-pemfile is declared only by gateway, which uses it in main.rs and tls.rs to parse PEM certificates and keys; TLS crates (quinn, rustls, rcgen) remain in stoq, trustchain, blockmatrix, catalog and the ngauge server feature, so TLS is not gateway-only; no test loads a PEM through either path"
+        "Dependency separation (Step 01) — rustls-pemfile is declared only by gateway, which uses it in main.rs and tls.rs to parse PEM certificates and keys; TLS crates (quinn, rustls, rcgen) remain in stoq, trustchain, blockmatrix, catalog and the ngauge server feature, so TLS is not gateway-only"
       ],
       "planned": [
         "Authentication of HTTP/3 requests — needed before the gateway can pass on requests that change something; the former AuthManager, authenticate_stoq_with_proof and BootstrapHandler (tokens nothing checked) were never wired in and are removed",
         "Backend service discovery (resolve by address or service registry) — not started: nothing in gateway/src discovers a backend or queries a service registry; the five backends are fixed socket addresses in GatewayConfig"
       ]
     },
-    "completion": 18
+    "completion": 24
   },
   {
     "id": "hypermesh",

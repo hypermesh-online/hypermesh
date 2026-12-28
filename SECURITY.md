@@ -22,7 +22,7 @@ The following components are in scope for security reports:
 - **STOQ**: Transport security (QUIC/TLS 1.3, X25519MLKEM768 only), the session-bound handshake, connection authentication. What each key protects, and what it does not: [docs/PQKD.md](docs/PQKD.md)
 - **hypermesh-ebpf**: XDP packet processing, AF_XDP I/O (not zero-copy), policy enforcement
 - **Caesar**: EVP conservation invariant, settlement logic, gold-gram integrity
-- **Gateway**: TLS termination, request routing and backend forwarding (its rate limiting and federation code is not wired into the binary)
+- **Gateway**: TLS termination, request routing and backend forwarding (with limits per caller, `gateway/README.md`; its federation code is not wired into the binary)
 - **Binary authentication**: Proof of State validation (PoSpace/PoStake/PoWork/PoTime)
 - **BLAKE3 content integrity**: Hash verification across all crates
 

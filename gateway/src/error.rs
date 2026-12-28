@@ -17,9 +17,6 @@ pub enum GatewayError {
     #[error("authentication failed: {reason}")]
     AuthFailed { reason: String },
 
-    #[error("rate limit exceeded for {client}")]
-    RateLimitExceeded { client: String },
-
     #[error("backend unavailable: {backend} at {addr}")]
     BackendUnavailable { backend: String, addr: SocketAddr },
 
@@ -45,7 +42,6 @@ impl GatewayError {
         match self {
             Self::NoBackendForPath { .. } | Self::NoBackendForDomain { .. } => 404,
             Self::AuthFailed { .. } => 401,
-            Self::RateLimitExceeded { .. } => 429,
             Self::BackendUnavailable { .. } => 503,
             Self::ProtocolBridge(_) | Self::ScopeRouting(_) => 502,
             Self::Config(_) | Self::Tls(_) | Self::Internal(_) => 500,
@@ -77,12 +73,6 @@ mod tests {
                     reason: "bad token".into(),
                 },
                 401,
-            ),
-            (
-                GatewayError::RateLimitExceeded {
-                    client: "1.2.3.4".into(),
-                },
-                429,
             ),
             (
                 GatewayError::BackendUnavailable {

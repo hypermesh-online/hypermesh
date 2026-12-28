@@ -48,8 +48,8 @@ export const crateStats: CrateStats[] = [
   {
     "id": "gateway",
     "files": 25,
-    "linesOfCode": 9554,
-    "testCount": 245
+    "linesOfCode": 8430,
+    "testCount": 207
   },
   {
     "id": "hypermesh-ebpf",
@@ -121,7 +121,7 @@ export const crateStats: CrateStats[] = [
 
 export const totalStats = {
   "totalFiles": 1159,
-  "totalLines": 320497,
-  "totalTests": 4393,
+  "totalLines": 319373,
+  "totalTests": 4355,
   "crateCount": 18
 };

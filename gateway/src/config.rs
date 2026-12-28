@@ -8,6 +8,8 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::limits::LimitsConfig;
+
 /// Authentication mode for the gateway's STOQ listener (security finding F8).
 ///
 /// The gateway can operate the STOQ port in two distinct modes:
@@ -25,22 +27,14 @@ use std::time::Duration;
 ///   state proof validation, inheriting the F2 signer↔identity binding)
 ///   before any bytes are handled. Connections that fail to handshake are
 ///   dropped.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum StoqAuthMode {
     /// Plain reverse-proxy passthrough — no PoS handshake required.
+    #[default]
     HttpProxy,
     /// Decentralized HyperMesh port — bilateral PoS handshake required.
     FullStoqPos,
-}
-
-impl Default for StoqAuthMode {
-    fn default() -> Self {
-        // Backwards-compatible default: today's listener accepts without a
-        // handshake, which is passthrough/HTTP-proxy behavior. Opt in to
-        // FullStoqPos explicitly.
-        Self::HttpProxy
-    }
 }
 
 impl StoqAuthMode {
@@ -68,27 +62,8 @@ impl StoqAuthMode {
     }
 }
 
-/// Source of TLS certificates for the gateway's QUIC endpoint.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum CertificateSource {
-    /// Load certificates from PEM/DER files on disk.
-    File {
-        cert_path: PathBuf,
-        key_path: PathBuf,
-    },
-    /// Obtain certificates from a TrustChain CA endpoint.
-    ///
-    /// Falls back to self-signed because FALCON-1024 certificates
-    /// are not trusted by clearnet browsers.
-    TrustChain {
-        ca_addr: SocketAddr,
-        common_name: String,
-    },
-    /// Generate an ephemeral self-signed certificate at startup.
-    SelfSigned { common_name: String },
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct GatewayConfig {
     /// Gateway listening address
     pub listen_addr: SocketAddr,
@@ -146,6 +121,10 @@ pub struct GatewayConfig {
     /// CORS configuration
     pub cors: CorsConfig,
 
+    /// What callers may ask of this gateway
+    #[serde(default)]
+    pub limits: LimitsConfig,
+
     /// Logging level
     pub log_level: String,
 
@@ -168,21 +147,20 @@ pub struct GatewayConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ConnectionPoolConfig {
-    /// Maximum connections per backend
-    pub max_connections: usize,
-
-    /// Idle timeout for connections
+    /// A backend that is silent for this long is gone.
     pub idle_timeout: Duration,
 
-    /// Connection timeout
+    /// Time to connect, and time to answer a request.
     pub connect_timeout: Duration,
 
-    /// Keep-alive interval
+    /// How often a backend is asked for a sign of life. Shorter than `idle_timeout`.
     pub keep_alive_interval: Duration,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RetryConfig {
     /// Maximum number of retry attempts
     pub max_attempts: u32,
@@ -198,8 +176,9 @@ pub struct RetryConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CorsConfig {
-    /// Allowed origins
+    /// Websites whose pages may read the answers. The gateway's own pages always may.
     pub allowed_origins: Vec<String>,
 
     /// Allowed methods
@@ -248,6 +227,7 @@ impl Default for GatewayConfig {
             pool: ConnectionPoolConfig::default(),
             retry: RetryConfig::default(),
             cors: CorsConfig::default(),
+            limits: LimitsConfig::default(),
             log_level: "info".to_string(),
             stoq_listen_addr: Some(
                 "[::]:8444"
@@ -263,10 +243,9 @@ impl Default for GatewayConfig {
 impl Default for ConnectionPoolConfig {
     fn default() -> Self {
         Self {
-            max_connections: 10,
-            idle_timeout: Duration::from_secs(300),
-            connect_timeout: Duration::from_secs(10),
-            keep_alive_interval: Duration::from_secs(30),
+            idle_timeout: Duration::from_secs(15),
+            connect_timeout: Duration::from_secs(3),
+            keep_alive_interval: Duration::from_secs(5),
         }
     }
 }
@@ -285,20 +264,10 @@ impl Default for RetryConfig {
 impl Default for CorsConfig {
     fn default() -> Self {
         Self {
-            allowed_origins: vec!["http://localhost:5173".to_string()],
-            allowed_methods: vec![
-                "GET".to_string(),
-                "POST".to_string(),
-                "PUT".to_string(),
-                "DELETE".to_string(),
-                "OPTIONS".to_string(),
-            ],
-            allowed_headers: vec![
-                "Content-Type".to_string(),
-                "Authorization".to_string(),
-                "X-Request-ID".to_string(),
-            ],
-            allow_credentials: true,
+            allowed_origins: Vec::new(),
+            allowed_methods: vec!["GET".to_string(), "POST".to_string()],
+            allowed_headers: vec!["Content-Type".to_string()],
+            allow_credentials: false,
             max_age: 3600,
         }
     }
@@ -520,7 +489,6 @@ log_level = "info"
 stoq_max_connections = 100
 
 [pool]
-max_connections = 10
 idle_timeout = { secs = 300, nanos = 0 }
 connect_timeout = { secs = 10, nanos = 0 }
 keep_alive_interval = { secs = 30, nanos = 0 }
@@ -566,7 +534,6 @@ stoq_max_connections = 100
 stoq_auth_mode = "full-stoq-pos"
 
 [pool]
-max_connections = 10
 idle_timeout = { secs = 300, nanos = 0 }
 connect_timeout = { secs = 10, nanos = 0 }
 keep_alive_interval = { secs = 30, nanos = 0 }
@@ -620,7 +587,6 @@ log_level = "debug"
 stoq_max_connections = 50
 
 [pool]
-max_connections = 5
 idle_timeout = { secs = 60, nanos = 0 }
 connect_timeout = { secs = 5, nanos = 0 }
 keep_alive_interval = { secs = 15, nanos = 0 }
@@ -646,7 +612,7 @@ max_age = 1800
         assert_eq!(config.listen_addr.port(), 9999);
         assert_eq!(config.log_level, "debug");
         assert_eq!(config.stoq_max_connections, 50);
-        assert_eq!(config.pool.max_connections, 5);
+        assert_eq!(config.pool.idle_timeout, Duration::from_secs(60));
         assert_eq!(config.retry.max_attempts, 2);
         assert!(!config.cors.allow_credentials);
     }
@@ -673,8 +639,7 @@ max_age = 1800
         let file_path = dir.path().join("custom-gateway.toml");
 
         // Write a minimal valid config
-        let toml_content = format!(
-            r#"
+        let toml_content = r#"
 listen_addr = "[::]:7777"
 trustchain_addr = "[::1]:8444"
 blockmatrix_addr = "[::1]:9292"
@@ -692,15 +657,14 @@ log_level = "warn"
 stoq_max_connections = 25
 
 [pool]
-max_connections = 10
-idle_timeout = {{ secs = 300, nanos = 0 }}
-connect_timeout = {{ secs = 10, nanos = 0 }}
-keep_alive_interval = {{ secs = 30, nanos = 0 }}
+idle_timeout = { secs = 300, nanos = 0 }
+connect_timeout = { secs = 10, nanos = 0 }
+keep_alive_interval = { secs = 30, nanos = 0 }
 
 [retry]
 max_attempts = 3
-base_delay = {{ secs = 0, nanos = 100000000 }}
-max_delay = {{ secs = 5, nanos = 0 }}
+base_delay = { secs = 0, nanos = 100000000 }
+max_delay = { secs = 5, nanos = 0 }
 multiplier = 2.0
 
 [cors]
@@ -709,8 +673,7 @@ allowed_methods = ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
 allowed_headers = ["Content-Type", "Authorization", "X-Request-ID"]
 allow_credentials = true
 max_age = 3600
-"#
-        );
+"#;
         std::fs::write(&file_path, toml_content).expect("test: write config");
 
         std::env::set_var("GATEWAY_CONFIG", file_path.to_str().expect("test: path"));

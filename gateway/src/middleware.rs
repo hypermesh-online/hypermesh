@@ -2,138 +2,62 @@
 // Licensed under the Business Source License 1.1.
 // See the LICENSE file in the repository root for full license text.
 
-use bytes::Bytes;
-use http::{HeaderMap, HeaderValue, Request, Response, StatusCode};
+use anyhow::{Context, Result};
+use http::header::{
+    ACCESS_CONTROL_ALLOW_CREDENTIALS, ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS,
+    ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_MAX_AGE, VARY,
+};
+use http::{HeaderMap, HeaderValue};
 use std::time::Instant;
-use tracing::{debug, info};
 use uuid::Uuid;
 
 use crate::config::CorsConfig;
 
-/// Middleware for adding CORS headers to responses
+/// Lets the websites named in the configuration, and no others, read the answers.
 pub struct CorsMiddleware {
-    config: CorsConfig,
+    origins: Vec<HeaderValue>,
+    allowed: HeaderMap,
 }
 
 impl CorsMiddleware {
-    pub fn new(config: CorsConfig) -> Self {
-        Self { config }
-    }
-
-    /// Apply CORS headers to a response
-    pub fn apply_cors(&self, response: &mut Response<Bytes>) {
-        let headers = response.headers_mut();
-
-        // Set allowed origin
-        if !self.config.allowed_origins.is_empty() {
-            // For simplicity, we're using the first origin. In production, check against request origin
-            headers.insert(
-                "access-control-allow-origin",
-                HeaderValue::from_str(&self.config.allowed_origins[0])
-                    .expect("CORS origin should be a valid header value"),
-            );
-        }
-
-        // Set allowed methods
-        let methods = self.config.allowed_methods.join(", ");
-        headers.insert(
-            "access-control-allow-methods",
-            HeaderValue::from_str(&methods).expect("HTTP methods should be a valid header value"),
+    /// Fails on a configured value that cannot stand in a header.
+    pub fn new(config: &CorsConfig) -> Result<Self> {
+        let value = |text: &str| {
+            HeaderValue::from_str(text).with_context(|| format!("[cors] cannot use {text:?}"))
+        };
+        let mut allowed = HeaderMap::new();
+        allowed.insert(
+            ACCESS_CONTROL_ALLOW_METHODS,
+            value(&config.allowed_methods.join(", "))?,
         );
-
-        // Set allowed headers
-        let allowed_headers = self.config.allowed_headers.join(", ");
-        headers.insert(
-            "access-control-allow-headers",
-            HeaderValue::from_str(&allowed_headers)
-                .expect("header names should be a valid header value"),
+        allowed.insert(
+            ACCESS_CONTROL_ALLOW_HEADERS,
+            value(&config.allowed_headers.join(", "))?,
         );
-
-        // Set credentials flag
-        if self.config.allow_credentials {
-            headers.insert(
-                "access-control-allow-credentials",
+        allowed.insert(ACCESS_CONTROL_MAX_AGE, config.max_age.into());
+        if config.allow_credentials {
+            allowed.insert(
+                ACCESS_CONTROL_ALLOW_CREDENTIALS,
                 HeaderValue::from_static("true"),
             );
         }
-
-        // Set max age
-        headers.insert(
-            "access-control-max-age",
-            HeaderValue::from_str(&self.config.max_age.to_string())
-                .expect("numeric max_age should be a valid header value"),
-        );
+        let origins = config.allowed_origins.iter().map(|origin| value(origin));
+        Ok(Self {
+            origins: origins.collect::<Result<_>>()?,
+            allowed,
+        })
     }
 
-    /// Handle preflight OPTIONS request
-    pub fn handle_preflight(&self) -> Response<Bytes> {
-        let mut response = Response::builder()
-            .status(StatusCode::NO_CONTENT)
-            .body(Bytes::new())
-            .expect("response builder with valid status should not fail");
-
-        self.apply_cors(&mut response);
-        response
-    }
-}
-
-/// Middleware for request logging and tracing
-pub struct LoggingMiddleware {
-    start_time: Instant,
-    request_id: Uuid,
-}
-
-impl Default for LoggingMiddleware {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl LoggingMiddleware {
-    pub fn new() -> Self {
-        Self {
-            start_time: Instant::now(),
-            request_id: Uuid::new_v4(),
+    /// Say in an answer that the website which asked may read it, if it may.
+    pub fn apply_cors(&self, asked_by: Option<&HeaderValue>, answer: &mut HeaderMap) {
+        if self.origins.is_empty() {
+            return;
         }
-    }
-
-    /// Log incoming request
-    pub fn log_request(&self, req: &Request<()>) {
-        info!(
-            request_id = %self.request_id,
-            method = %req.method(),
-            path = %req.uri().path(),
-            "Incoming request"
-        );
-
-        debug!(
-            request_id = %self.request_id,
-            headers = ?req.headers(),
-            "Request headers"
-        );
-    }
-
-    /// Log outgoing response
-    pub fn log_response(&self, response: &Response<Bytes>) {
-        let duration = self.start_time.elapsed();
-
-        info!(
-            request_id = %self.request_id,
-            status = response.status().as_u16(),
-            duration_ms = duration.as_millis(),
-            "Response sent"
-        );
-
-        debug!(
-            request_id = %self.request_id,
-            headers = ?response.headers(),
-            "Response headers"
-        );
-    }
-
-    /// Get the request ID
-    pub fn request_id(&self) -> Uuid {
-        self.request_id
+        answer.insert(VARY, HeaderValue::from_static("Origin"));
+        if let Some(origin) = asked_by.filter(|origin| self.origins.contains(origin)) {
+            answer.extend(self.allowed.clone());
+            answer.insert(ACCESS_CONTROL_ALLOW_ORIGIN, origin.clone());
+        }
     }
 }
 
@@ -214,5 +138,38 @@ impl CircuitBreaker {
         if let Ok(mut last) = self.last_failure.write() {
             *last = Some(Instant::now());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn answer_for(config: &CorsConfig, origin: &str) -> HeaderMap {
+        let mut answer = HeaderMap::new();
+        let origin = HeaderValue::from_str(origin).expect("test: origin");
+        let cors = CorsMiddleware::new(config).expect("test: valid configuration");
+        cors.apply_cors(Some(&origin), &mut answer);
+        answer
+    }
+
+    #[test]
+    fn only_a_named_website_may_read_the_answers() {
+        let mut config = CorsConfig::default();
+        assert!(answer_for(&config, "https://a.example").is_empty());
+        config.allowed_origins = vec!["https://a.example".into(), "https://b.example".into()];
+        let named = answer_for(&config, "https://b.example");
+        assert_eq!(named[ACCESS_CONTROL_ALLOW_ORIGIN], "https://b.example");
+        let other = answer_for(&config, "https://c.example");
+        assert!(!other.contains_key(ACCESS_CONTROL_ALLOW_ORIGIN));
+    }
+
+    #[test]
+    fn a_value_no_header_can_hold_stops_the_start() {
+        let config = CorsConfig {
+            allowed_origins: vec!["https://a.example\n".into()],
+            ..CorsConfig::default()
+        };
+        assert!(CorsMiddleware::new(&config).is_err());
     }
 }

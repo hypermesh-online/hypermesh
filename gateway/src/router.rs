@@ -2,17 +2,17 @@
 // Licensed under the Business Source License 1.1.
 // See the LICENSE file in the repository root for full license text.
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use bytes::Bytes;
-use http::{Method, Request, Response, StatusCode};
+use http::{HeaderMap, Method, Request, Response, StatusCode};
 use serde_json::json;
 use std::net::SocketAddr;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tracing::error;
+use tokio::sync::Mutex;
+use tracing::{error, warn};
 
 use crate::config::{GatewayConfig, RetryConfig};
-use crate::middleware::{CircuitBreaker, CorsMiddleware, LoggingMiddleware, RequestIdMiddleware};
+use crate::middleware::{CircuitBreaker, CorsMiddleware, RequestIdMiddleware};
 use crate::pool::ConnectionPool;
 use crate::proxy::{transform_backend_path, Http3Proxy};
 use crate::sse_ngauge::{is_sse_path, NGaugeStream, SseHandshake};
@@ -20,136 +20,140 @@ use crate::sse_ngauge::{is_sse_path, NGaugeStream, SseHandshake};
 use crate::dashboard_server::{DashboardScope, DashboardServer};
 use crate::entry::NetworkEntry;
 use crate::onboarding::{GATEWAY_ADMIN_HTML, GATEWAY_PRIVATE_HTML, GATEWAY_PUBLIC_HTML};
-use hypermesh_lib::{GatewayEntry, NodeId, PrivacyMode};
+use hypermesh_lib::GatewayEntry;
+
+/// A service behind the gateway, and the paths it answers.
+struct Service {
+    name: &'static str,
+    prefixes: &'static [&'static str],
+    /// Its own routes carry the whole path.
+    keeps_prefix: bool,
+    proxy: Http3Proxy,
+    breaker: CircuitBreaker,
+}
+
+impl Service {
+    fn new(
+        name: &'static str,
+        prefixes: &'static [&'static str],
+        address: SocketAddr,
+        server_name: &str,
+        config: &GatewayConfig,
+    ) -> Result<Self> {
+        let pool = ConnectionPool::new(address, server_name, &config.pool)?;
+        Ok(Self {
+            name,
+            prefixes,
+            keeps_prefix: false,
+            proxy: Http3Proxy::new(pool, config.pool.connect_timeout),
+            breaker: CircuitBreaker::new(5, Duration::from_secs(30)),
+        })
+    }
+
+    /// The path to ask this service for, if it is the one that answers `path`.
+    fn path(&self, path: &str) -> Option<String> {
+        let prefix = self.prefixes.iter().find(|prefix| {
+            path.strip_prefix(**prefix)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        })?;
+        let prefix = if self.keeps_prefix { "" } else { prefix };
+        let path = transform_backend_path(path, prefix);
+        Some(if path.is_empty() { "/".into() } else { path })
+    }
+}
 
 /// Gateway router for routing requests to backend services
 pub struct GatewayRouter {
-    trustchain_pool: ConnectionPool,
-    blockmatrix_pool: ConnectionPool,
-    caesar_pool: ConnectionPool,
-    catalog_pool: ConnectionPool,
-    ngauge_pool: ConnectionPool,
-    trustchain_proxy: Http3Proxy,
-    blockmatrix_proxy: Http3Proxy,
-    caesar_proxy: Http3Proxy,
-    catalog_proxy: Http3Proxy,
-    ngauge_proxy: Http3Proxy,
-    /// TrustChain service address (retained for health check routing)
-    _trustchain_addr: SocketAddr,
-    /// BlockMatrix service address (retained for health check routing)
-    _blockmatrix_addr: SocketAddr,
-    /// Caesar service address (retained for health check routing)
-    _caesar_addr: SocketAddr,
-    /// Catalog service address (retained for health check routing)
-    _catalog_addr: SocketAddr,
-    /// ngauge service address (retained for health check routing)
-    _ngauge_addr: SocketAddr,
+    services: Vec<Service>,
     entry: NetworkEntry,
     dashboard: DashboardServer,
     cors: CorsMiddleware,
     retry_config: RetryConfig,
-    trustchain_breaker: Arc<CircuitBreaker>,
-    blockmatrix_breaker: Arc<CircuitBreaker>,
-    caesar_breaker: Arc<CircuitBreaker>,
-    catalog_breaker: Arc<CircuitBreaker>,
-    ngauge_breaker: Arc<CircuitBreaker>,
-    /// NGauge SSE streaming endpoint state (M.6b).
-    ngauge_stream: NGaugeStream,
+    /// Measurements to show, once something here takes them.
+    ngauge_stream: Option<NGaugeStream>,
     started: Instant,
-    /// Background stub frame producer task handle.
-    _ngauge_stream_task: Arc<tokio::task::JoinHandle<()>>,
+    /// The last answer about health, and when it was given.
+    health: Mutex<Option<(Instant, Response<Bytes>)>>,
 }
 
 /// How long a backend may take to show that it is up.
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(2);
+/// How long an answer about health is good for, so that asking often costs nothing.
+const HEALTH_KEPT: Duration = Duration::from_secs(2);
+
+/// Lookups that carry what they look up in a body.
+const LOOKUPS: [&str; 3] = [
+    "/api/v1/trustchain/dns/resolve",
+    "/api/v1/trustchain/certificates/validate",
+    "/api/v1/trustchain/ocsp",
+];
+
+/// Whether the body of such a request is of any use here.
+pub fn takes_body(method: &Method, path: &str) -> bool {
+    method == Method::POST && LOOKUPS.contains(&path)
+}
 
 /// Backends do not check who is asking, and neither can the gateway yet: only
 /// requests that change nothing may reach them from outside.
 fn only_reads(method: &Method, path: &str) -> bool {
-    const LOOKUPS: [&str; 3] = [
-        "/api/v1/trustchain/dns/resolve",
-        "/api/v1/trustchain/certificates/validate",
-        "/api/v1/trustchain/ocsp",
-    ];
-    method == Method::GET || (method == Method::POST && LOOKUPS.contains(&path))
+    method == Method::GET || takes_body(method, path)
+}
+
+/// An answer that says why there is no other.
+pub fn refusal(status: StatusCode, error: &str, message: &str) -> Response<Bytes> {
+    answer(status, &json!({ "error": error, "message": message }))
+}
+
+fn answer(status: StatusCode, body: &serde_json::Value) -> Response<Bytes> {
+    let mut answer = Response::new(Bytes::from(body.to_string()));
+    *answer.status_mut() = status;
+    let json = http::HeaderValue::from_static("application/json");
+    answer
+        .headers_mut()
+        .insert(http::header::CONTENT_TYPE, json);
+    answer
 }
 
 impl GatewayRouter {
     pub async fn new(config: &GatewayConfig) -> Result<Self> {
-        // Create connection pools
-        let trustchain_pool = ConnectionPool::new(
-            config.trustchain_addr,
-            &config.trustchain_server_name,
-            config.pool.max_connections,
-            config.pool.idle_timeout,
-        )
-        .await?;
-
-        let blockmatrix_pool = ConnectionPool::new(
-            config.blockmatrix_addr,
-            &config.blockmatrix_server_name,
-            config.pool.max_connections,
-            config.pool.idle_timeout,
-        )
-        .await?;
-
-        let caesar_pool = ConnectionPool::new(
-            config.caesar_addr,
-            &config.caesar_server_name,
-            config.pool.max_connections,
-            config.pool.idle_timeout,
-        )
-        .await?;
-
-        let catalog_pool = ConnectionPool::new(
-            config.catalog_addr,
-            &config.catalog_server_name,
-            config.pool.max_connections,
-            config.pool.idle_timeout,
-        )
-        .await?;
-
-        let ngauge_pool = ConnectionPool::new(
-            config.ngauge_addr,
-            &config.ngauge_server_name,
-            config.pool.max_connections,
-            config.pool.idle_timeout,
-        )
-        .await?;
-
-        // Create proxies
-        let trustchain_proxy =
-            Http3Proxy::new(trustchain_pool.clone(), config.pool.connect_timeout);
-
-        let blockmatrix_proxy =
-            Http3Proxy::new(blockmatrix_pool.clone(), config.pool.connect_timeout);
-
-        let caesar_proxy = Http3Proxy::new(caesar_pool.clone(), config.pool.connect_timeout);
-
-        let catalog_proxy = Http3Proxy::new(catalog_pool.clone(), config.pool.connect_timeout);
-
-        let ngauge_proxy = Http3Proxy::new(ngauge_pool.clone(), config.pool.connect_timeout);
-
-        // Create circuit breakers
-        let trustchain_breaker = Arc::new(CircuitBreaker::new(
-            5,                       // 5 failures before opening
-            Duration::from_secs(30), // 30 second timeout
-        ));
-
-        let blockmatrix_breaker = Arc::new(CircuitBreaker::new(5, Duration::from_secs(30)));
-
-        let caesar_breaker = Arc::new(CircuitBreaker::new(5, Duration::from_secs(30)));
-
-        let catalog_breaker = Arc::new(CircuitBreaker::new(5, Duration::from_secs(30)));
-
-        let ngauge_breaker = Arc::new(CircuitBreaker::new(5, Duration::from_secs(30)));
-
-        // Initialize the ngauge SSE streaming endpoint and spawn its frame
-        // producer. In alpha the gateway publishes stub frames; later this can
-        // be wired to a real ngauge daemon feed.
-        let ngauge_node = NodeId::from_public_key(b"gateway-ngauge-sse");
-        let ngauge_stream = NGaugeStream::new(ngauge_node, PrivacyMode::PUBLIC);
-        let ngauge_stream_task = Arc::new(ngauge_stream.spawn_stub_producer());
+        let service = |name, prefixes, address, server_name: &str| {
+            Service::new(name, prefixes, address, server_name, config)
+        };
+        let services = vec![
+            Service {
+                keeps_prefix: true,
+                ..service(
+                    "trustchain",
+                    &["/api/v1/trustchain"],
+                    config.trustchain_addr,
+                    &config.trustchain_server_name,
+                )?
+            },
+            service(
+                "blockmatrix",
+                &["/api/v1/blockmatrix", "/api/v1/hypermesh", "/api/v1/stoq"],
+                config.blockmatrix_addr,
+                &config.blockmatrix_server_name,
+            )?,
+            service(
+                "caesar",
+                &["/api/v1/caesar"],
+                config.caesar_addr,
+                &config.caesar_server_name,
+            )?,
+            service(
+                "catalog",
+                &["/api/v1/catalog"],
+                config.catalog_addr,
+                &config.catalog_server_name,
+            )?,
+            service(
+                "ngauge",
+                &["/api/v1/ngauge"],
+                config.ngauge_addr,
+                &config.ngauge_server_name,
+            )?,
+        ];
 
         // The onboarding pages are part of the program, so they never expire.
         let dashboard = DashboardServer::new(Duration::MAX);
@@ -164,36 +168,17 @@ impl GatewayRouter {
             .await;
 
         Ok(Self {
-            trustchain_pool,
-            blockmatrix_pool,
-            caesar_pool,
-            catalog_pool,
-            ngauge_pool,
-            trustchain_proxy,
-            blockmatrix_proxy,
-            caesar_proxy,
-            catalog_proxy,
-            ngauge_proxy,
-            _trustchain_addr: config.trustchain_addr,
-            _blockmatrix_addr: config.blockmatrix_addr,
-            _caesar_addr: config.caesar_addr,
-            _catalog_addr: config.catalog_addr,
-            _ngauge_addr: config.ngauge_addr,
+            services,
             entry: NetworkEntry::new(
                 config.node_socket.clone(),
                 config.stoq_public_endpoint.clone(),
             ),
             dashboard,
-            cors: CorsMiddleware::new(config.cors.clone()),
+            cors: CorsMiddleware::new(&config.cors)?,
             retry_config: config.retry.clone(),
-            trustchain_breaker,
-            blockmatrix_breaker,
-            caesar_breaker,
-            catalog_breaker,
-            ngauge_breaker,
-            ngauge_stream,
+            ngauge_stream: None,
             started: Instant::now(),
-            _ngauge_stream_task: ngauge_stream_task,
+            health: Mutex::default(),
         })
     }
 
@@ -201,257 +186,222 @@ impl GatewayRouter {
     ///
     /// Returns `Some(handshake)` when the path matches the SSE endpoint and
     /// the method is `GET`. Returns `None` to let the regular request flow
-    /// proceed (including for non-GET methods on the SSE path, which will get
-    /// a 405 via the standard backend route).
+    /// proceed (including for non-GET methods on the SSE path).
     pub fn try_ngauge_sse(&self, req: &Request<()>) -> Option<SseHandshake> {
-        if req.method() != Method::GET {
+        if req.method() != Method::GET || !is_sse_path(req.uri().path()) {
             return None;
         }
-        if !is_sse_path(req.uri().path()) {
-            return None;
+        let Some(stream) = &self.ngauge_stream else {
+            return Some(SseHandshake::Error(refusal(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "No measurements",
+                "Nothing behind this gateway takes measurements yet.",
+            )));
+        };
+        let mut handshake = stream.handle(req.headers());
+        if let SseHandshake::Stream(events) = &mut handshake {
+            self.apply_cors(req.headers(), &mut events.parts.headers);
         }
-        Some(self.ngauge_stream.handle(req.headers()))
+        Some(handshake)
     }
 
-    /// Apply CORS headers to a streaming response head before transmission.
-    pub fn apply_sse_cors(&self, parts: &mut http::response::Parts) {
-        // Build a transient Response to reuse the existing CORS middleware,
-        // then merge its headers back in. Avoids duplicating header logic.
-        let mut tmp = Response::builder()
-            .status(parts.status)
-            .body(Bytes::new())
-            .expect("static SSE CORS response always builds");
-        *tmp.headers_mut() = parts.headers.clone();
-        self.cors.apply_cors(&mut tmp);
-        parts.headers = tmp.headers().clone();
+    fn apply_cors(&self, asked: &HeaderMap, answer: &mut HeaderMap) {
+        self.cors
+            .apply_cors(asked.get(http::header::ORIGIN), answer);
     }
 
-    /// Route incoming request to appropriate backend
-    pub async fn route(
+    /// Answer a request, here or by the service it is for.
+    pub async fn route(&self, mut req: Request<()>, body: Option<Bytes>) -> Response<Bytes> {
+        let asked = req.headers().clone();
+        RequestIdMiddleware::add_request_id(req.headers_mut(), uuid::Uuid::new_v4());
+        let mut answer = self.find_answer(req, body).await.unwrap_or_else(|e| {
+            // What went wrong is for the log, not for the public.
+            error!("{e:#}");
+            refusal(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Gateway error",
+                "Something went wrong here.",
+            )
+        });
+        self.apply_cors(&asked, answer.headers_mut());
+        answer
+    }
+
+    async fn find_answer(&self, req: Request<()>, body: Option<Bytes>) -> Result<Response<Bytes>> {
+        let path = req.uri().path();
+        if req.method() == Method::OPTIONS {
+            let mut preflight = Response::new(Bytes::new());
+            *preflight.status_mut() = StatusCode::NO_CONTENT;
+            Ok(preflight)
+        } else if path == GatewayEntry::PATH {
+            self.entry.answer().await
+        } else if path == "/health" {
+            Ok(self.health().await)
+        } else if path == "/" || path == "/index.html" || path.starts_with("/dashboard") {
+            self.page(path).await
+        } else if let Some((service, path)) = self
+            .services
+            .iter()
+            .find_map(|service| Some((service, service.path(path)?)))
+        {
+            if only_reads(req.method(), req.uri().path()) {
+                self.forward(service, &path, req, body).await
+            } else {
+                Ok(refusal(
+                    StatusCode::FORBIDDEN,
+                    "Not forwarded",
+                    "This gateway cannot tell who is asking, so it passes on nothing that changes something.",
+                ))
+            }
+        } else {
+            Ok(refusal(
+                StatusCode::NOT_FOUND,
+                "Not found",
+                "There is nothing here.",
+            ))
+        }
+    }
+
+    /// Serve dashboard content for root and dashboard paths
+    async fn page(&self, path: &str) -> Result<Response<Bytes>> {
+        let host = "trust.hypermesh.online";
+        let page = self.dashboard.serve(host, path, DashboardScope::Public);
+        let Some(page) = page.await else {
+            let why = "Dashboard content not available";
+            return Ok(refusal(StatusCode::NOT_FOUND, "Not found", why));
+        };
+        Response::builder()
+            .header(http::header::CONTENT_TYPE, &page.content_type)
+            .body(Bytes::from(page.content))
+            .context("dashboard page")
+    }
+
+    async fn forward(
         &self,
+        service: &Service,
+        path: &str,
         mut req: Request<()>,
         body: Option<Bytes>,
     ) -> Result<Response<Bytes>> {
-        // Create logging middleware
-        let logger = LoggingMiddleware::new();
-
-        // Log request before any mutations
-        logger.log_request(&req);
-
-        // Add request ID if not present
-        RequestIdMiddleware::add_request_id(req.headers_mut(), logger.request_id());
-
-        // Handle CORS preflight
-        if req.method() == Method::OPTIONS {
-            let response = self.cors.handle_preflight();
-            logger.log_response(&response);
-            return Ok(response);
+        if service.breaker.is_open() {
+            return Ok(refusal(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Service temporarily unavailable",
+                "The backend service is experiencing issues. Please try again later.",
+            ));
         }
-
-        // Extract path before any mutations
-        let path = req.uri().path().to_string();
-
-        let mut response = if path == GatewayEntry::PATH {
-            self.entry.answer().await?
-        } else if path == "/health" {
-            self.handle_health_check().await?
-        } else if path == "/" || path == "/index.html" || path.starts_with("/dashboard") {
-            // Serve dashboard content for root and dashboard paths
-            let scope = DashboardScope::Public;
-            match self
-                .dashboard
-                .serve("trust.hypermesh.online", &path, scope)
-                .await
-            {
-                Some(served) => Response::builder()
-                    .status(StatusCode::OK)
-                    .header("content-type", &served.content_type)
-                    .body(Bytes::from(served.content))
-                    .map_err(|e| anyhow!("failed to build dashboard response: {e}"))?,
-                None => {
-                    let body =
-                        json!({"error": "Not found", "message": "Dashboard content not available"});
-                    Response::builder()
-                        .status(StatusCode::NOT_FOUND)
-                        .header("content-type", "application/json")
-                        .body(Bytes::from(serde_json::to_vec(&body).unwrap_or_default()))
-                        .map_err(|e| anyhow!("failed to build 404 response: {e}"))?
-                }
-            }
-        } else if !only_reads(req.method(), &path) {
-            let body = json!({
-                "error": "Not forwarded",
-                "message": "This gateway cannot tell who is asking, so it passes on nothing that changes something."
-            });
-            Response::builder()
-                .status(StatusCode::FORBIDDEN)
-                .header("content-type", "application/json")
-                .body(Bytes::from(serde_json::to_vec(&body)?))?
-        } else {
-            let (proxy, breaker, backend_prefix) = self.select_backend(&path)?;
-
-            // Check circuit breaker
-            if breaker.is_open() {
-                return Ok(self.service_unavailable_response());
-            }
-
-            // Transform path for backend
-            let transformed_path = transform_backend_path(&path, backend_prefix);
-
-            // Extract query before mutating URI
-            let query = req.uri().query().map(|q| q.to_string());
-
-            // Update request path
-            let mut parts = req.uri().clone().into_parts();
-            let path_and_query = if let Some(q) = query {
-                format!("{transformed_path}?{q}")
-            } else {
-                transformed_path.clone()
-            };
-            parts.path_and_query = Some(path_and_query.parse()?);
-            *req.uri_mut() = http::Uri::from_parts(parts)?;
-
-            // Forward request with retry
-            match proxy
-                .forward_with_retry(
-                    req,
-                    body,
-                    self.retry_config.max_attempts,
-                    self.retry_config.base_delay,
-                )
-                .await
-            {
-                Ok(resp) => {
-                    breaker.record_success();
-                    resp
-                }
-                Err(e) => {
-                    breaker.record_failure();
-                    error!("Failed to forward request: {}", e);
-                    self.gateway_error_response(e)
-                }
-            }
+        let mut parts = req.uri().clone().into_parts();
+        let path_and_query = match req.uri().query() {
+            Some(query) => format!("{path}?{query}"),
+            None => path.to_string(),
         };
+        parts.path_and_query = Some(path_and_query.parse()?);
+        *req.uri_mut() = http::Uri::from_parts(parts)?;
 
-        // Apply CORS headers
-        self.cors.apply_cors(&mut response);
-
-        // Log response
-        logger.log_response(&response);
-
-        Ok(response)
-    }
-
-    /// Select backend based on request path
-    fn select_backend(&self, path: &str) -> Result<(&Http3Proxy, &Arc<CircuitBreaker>, &str)> {
-        if path.starts_with("/api/v1/trustchain") {
-            Ok((
-                &self.trustchain_proxy,
-                &self.trustchain_breaker,
-                "", // Its routes carry the whole path.
-            ))
-        } else if path.starts_with("/api/v1/blockmatrix") {
-            Ok((
-                &self.blockmatrix_proxy,
-                &self.blockmatrix_breaker,
-                "/api/v1/blockmatrix",
-            ))
-        } else if path.starts_with("/api/v1/hypermesh") {
-            Ok((
-                &self.blockmatrix_proxy,
-                &self.blockmatrix_breaker,
-                "/api/v1/hypermesh",
-            ))
-        } else if path.starts_with("/api/v1/stoq") {
-            Ok((
-                &self.blockmatrix_proxy,
-                &self.blockmatrix_breaker,
-                "/api/v1/stoq",
-            ))
-        } else if path.starts_with("/api/v1/caesar") {
-            Ok((&self.caesar_proxy, &self.caesar_breaker, "/api/v1/caesar"))
-        } else if path.starts_with("/api/v1/catalog") {
-            Ok((
-                &self.catalog_proxy,
-                &self.catalog_breaker,
-                "/api/v1/catalog",
-            ))
-        } else if path.starts_with("/api/v1/ngauge") {
-            Ok((&self.ngauge_proxy, &self.ngauge_breaker, "/api/v1/ngauge"))
-        } else {
-            Err(anyhow!("No backend found for path: {path}"))
+        let RetryConfig {
+            max_attempts,
+            base_delay,
+            ..
+        } = self.retry_config;
+        let forwarding = service
+            .proxy
+            .forward_with_retry(req, body, max_attempts, base_delay);
+        match forwarding.await {
+            Ok(answer) => {
+                service.breaker.record_success();
+                Ok(answer)
+            }
+            Err(e) => {
+                service.breaker.record_failure();
+                warn!("{} did not answer: {e:#}", service.name);
+                Ok(refusal(
+                    StatusCode::BAD_GATEWAY,
+                    "No answer",
+                    "The service behind this gateway did not answer.",
+                ))
+            }
         }
     }
 
-    /// Which backends answer. All are asked at once, so one that is down does
-    /// not hold up the answer.
-    async fn handle_health_check(&self) -> Result<Response<Bytes>> {
-        let pools = [
-            ("trustchain", &self.trustchain_pool),
-            ("blockmatrix", &self.blockmatrix_pool),
-            ("caesar", &self.caesar_pool),
-            ("catalog", &self.catalog_pool),
-            ("ngauge", &self.ngauge_pool),
-        ];
-        let checks = pools.map(|(name, pool)| async move {
-            let latency = tokio::time::timeout(HEALTH_TIMEOUT, pool.health_check()).await;
-            let latency = latency.ok().and_then(Result::ok);
-            let stats = pool.stats();
-            let backend = json!({
-                "status": if latency.is_some() { "up" } else { "down" },
-                "latency_ms": latency.map(|l| l.as_millis()),
-            });
-            let statistics = json!({
-                "total_connections": stats.total_connections,
-                "active_connections": stats.active_connections,
-                "requests_served": stats.requests_served,
-            });
-            (name, backend, statistics)
-        });
-        let mut backends = serde_json::Map::new();
-        let mut statistics = serde_json::Map::new();
-        for (name, backend, stats) in futures::future::join_all(checks).await {
-            backends.insert(name.to_string(), backend);
-            statistics.insert(name.to_string(), stats);
+    /// Which backends answer. Asked at most once in [`HEALTH_KEPT`], whoever wants to know.
+    async fn health(&self) -> Response<Bytes> {
+        let mut last = self.health.lock().await;
+        if let Some((given, answer)) = &*last {
+            if given.elapsed() < HEALTH_KEPT {
+                return answer.clone();
+            }
         }
-        let response_body = json!({
-            "status": "healthy",
-            "backends": backends,
-            "version": env!("CARGO_PKG_VERSION"),
-            "uptime_seconds": self.started.elapsed().as_secs(),
-            "statistics": statistics,
-        });
-        Ok(Response::builder()
-            .status(StatusCode::OK)
-            .header("content-type", "application/json")
-            .body(Bytes::from(serde_json::to_vec(&response_body)?))?)
+        let answer = self.ask_everybody().await;
+        *last = Some((Instant::now(), answer.clone()));
+        answer
     }
 
-    /// Create service unavailable response
-    fn service_unavailable_response(&self) -> Response<Bytes> {
-        let body = json!({
-            "error": "Service temporarily unavailable",
-            "message": "The backend service is experiencing issues. Please try again later."
+    /// All are asked at once, so one that is down does not hold up the answer.
+    async fn ask_everybody(&self) -> Response<Bytes> {
+        let checks = self.services.iter().map(|service| async move {
+            // The node speaks STOQ, not HTTP/3; it is asked on its own socket.
+            let began = Instant::now();
+            let latency = tokio::time::timeout(HEALTH_TIMEOUT, async {
+                if service.name == "blockmatrix" {
+                    let up = self.entry.node_is_up().await;
+                    return up.then(|| began.elapsed()).ok_or_else(|| anyhow!("down"));
+                }
+                service.proxy.probe().await
+            });
+            let latency = latency.await.ok().and_then(Result::ok);
+            let status = if latency.is_some() { "up" } else { "down" };
+            let latency_ms = latency.map(|l| l.as_millis() as u64);
+            let found = json!({ "status": status, "latency_ms": latency_ms });
+            (service.name.to_string(), found)
         });
+        let backends: serde_json::Map<_, _> = futures::future::join_all(checks)
+            .await
+            .into_iter()
+            .collect();
+        // Nodes join through the node behind this gateway: without it, nobody gets in.
+        let node_is_up = backends["blockmatrix"]["status"] == "up";
+        let works = node_is_up || !self.entry.lets_nodes_in();
+        answer(
+            StatusCode::OK,
+            &json!({
+                "status": if works { "healthy" } else { "degraded" },
+                "lets_nodes_in": node_is_up && self.entry.lets_nodes_in(),
+                "backends": backends,
+                "version": env!("CARGO_PKG_VERSION"),
+                "uptime_seconds": self.started.elapsed().as_secs(),
+            }),
+        )
+    }
+}
 
-        Response::builder()
-            .status(StatusCode::SERVICE_UNAVAILABLE)
-            .header("content-type", "application/json")
-            .body(Bytes::from(serde_json::to_vec(&body).unwrap_or_default()))
-            .expect("response builder with valid status and headers should not fail")
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_path_belongs_to_one_service_or_none() {
+        let config = GatewayConfig::default();
+        let router = GatewayRouter::new(&config).await.expect("test: router");
+        let found = |path: &str| {
+            let mut services = router.services.iter();
+            services.find_map(|service| Some((service.name, service.path(path)?)))
+        };
+        let whole = "/api/v1/trustchain/status".to_string();
+        assert_eq!(found(&whole), Some(("trustchain", whole.clone())));
+        assert_eq!(found("/api/v1/stoq/x"), Some(("blockmatrix", "/x".into())));
+        assert_eq!(found("/api/v1/caesar"), Some(("caesar", "/".into())));
+        assert_eq!(found("/api/v1/caesarean"), None);
+        assert_eq!(found("/elsewhere"), None);
     }
 
-    /// Create gateway error response
-    fn gateway_error_response(&self, error: anyhow::Error) -> Response<Bytes> {
-        let body = json!({
-            "error": "Gateway error",
-            "message": error.to_string()
-        });
-
-        Response::builder()
-            .status(StatusCode::BAD_GATEWAY)
-            .header("content-type", "application/json")
-            .body(Bytes::from(serde_json::to_vec(&body).unwrap_or_default()))
-            .expect("response builder with valid status and headers should not fail")
+    #[test]
+    fn only_lookups_are_read_and_passed_on() {
+        assert!(only_reads(&Method::GET, "/api/v1/trustchain/status"));
+        assert!(only_reads(&Method::POST, LOOKUPS[0]) && takes_body(&Method::POST, LOOKUPS[0]));
+        assert!(!only_reads(
+            &Method::POST,
+            "/api/v1/trustchain/dns/register"
+        ));
+        assert!(!takes_body(&Method::GET, LOOKUPS[0]));
     }
 }

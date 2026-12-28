@@ -2,7 +2,7 @@
 
 A sovereign distributed computing platform with post-quantum cryptography, Block-MATRIX topology, and bilateral Proof of State authentication.
 
-**14 workspace crates** (+ UI, desktop and mobile shells) | **933 Rust source files** | **290,635 lines of Rust** | **4,386 test functions** (counted, not a pass result; 8 known to fail as of 2026-12-27, PLAN.md) | **212 of 815 tracked features working**
+**14 workspace crates** (+ UI, desktop and mobile shells) | **933 Rust source files** | **289,511 lines of Rust** | **4,348 test functions** (counted, not a pass result; 8 known to fail as of 2026-12-27, PLAN.md) | **215 of 815 tracked features working**
 
 ---
 
@@ -130,7 +130,7 @@ For musl static builds (deployment): `rustup target add x86_64-unknown-linux-mus
 | [catalog](catalog/) | The types that assets are of, kept on each node's chain; packages, DHT and `catalog-server` are not live |
 | [caesar](caesar/) | Gold-denominated Ephemeral Value Protocol: types and CLI live; mint, route and settle run only in tests |
 | [caesar-sdk](caesar-sdk/) | UPI adapter traits for Caesar payment rails |
-| [gateway](gateway/) | HTTP/3 gateway: lets nodes into its network, passes lookups on to TrustChain, onboarding page and `/health`; DNS-over-HTTPS, domain routing, rate limiting and load balancing are library code the binary does not call |
+| [gateway](gateway/) | HTTP/3 gateway: lets nodes into its network, passes lookups on to TrustChain, onboarding page and `/health`, limits what a caller may ask; domain routing and load balancing are library code the binary does not call |
 | [ngauge](ngauge/) | Reed-Solomon sharding for the store path, DMS placement decisions, metrics ingestion; analytics and marketplace not on a live path |
 | [hypermesh-sdk](hypermesh-sdk/) | Rust SDK: write assets, send them into the matrix, control who sees them ([guide](docs/guides/SDK.md)) |
 | [hypermesh-ffi](hypermesh-ffi/) | C FFI bindings for cross-language integration |
@@ -224,7 +224,7 @@ The public bootstrap node at `35.208.78.211:9292` (GCP, Debian 12), recorded as 
 
 ## Project Status
 
-> Source of truth: each crate's `crate-status.toml`, generated into `scripts/output/status.ts` by `./scripts/sync-status.sh`. As of 2026-12-27, 212 of 815 tracked features are working: 57 are shown by separate daemon processes on one host (the beta gate, PLAN.md), the rest at component level, none on a deployed host; the rest are in development or planned. The public status board reads the generated file from the `main` branch.
+> Source of truth: each crate's `crate-status.toml`, generated into `scripts/output/status.ts` by `./scripts/sync-status.sh`. As of 2026-12-27, 215 of 815 tracked features are working: 60 are shown by separate daemon processes on one host (the beta gate, PLAN.md), the rest at component level, none on a deployed host; the rest are in development or planned. The public status board reads the generated file from the `main` branch.
 
 ### What Works
 

@@ -2,7 +2,7 @@
 
 HTTP/3 + STOQ gateway for `*.hypermesh.online`, serving as the clearnet entry point and inter-network bridge for the HyperMesh ecosystem.
 
-**Status**: alpha, 8 of 45 tracked features working | 28 files | ~10,400 lines | 276 tests
+**Status**: alpha, 11 of 45 tracked features working | 25 files | ~8,400 lines | 207 tests
 
 ## Four Roles
 
@@ -37,15 +37,14 @@ HTTP/3 listens on port 8443. An optional STOQ accept loop (port 8444 by default,
 
 ## 22 Modules
 
-`config`, `dashboard_server`, `domain_router`, `entry`, `error`, `federation`, `gateway_mode`, `health`, `load_balancer`, `middleware`, `onboarding`, `outbound`, `pool`, `proxy`, `rate_limiter`, `remote_proxy`, `router`, `scope_router`, `sse_ngauge`, `stoq_bridge`, `stoq_listener`, `tls`
+`config`, `dashboard_server`, `domain_router`, `entry`, `error`, `federation`, `gateway_mode`, `limits`, `load_balancer`, `middleware`, `onboarding`, `outbound`, `pool`, `proxy`, `remote_proxy`, `router`, `scope_router`, `server`, `sse_ngauge`, `stoq_bridge`, `stoq_listener`, `tls`
 
 ## Key Features
 
-The gateway binary currently uses the resilience stack and path routing below and loads its certificate from files. `TlsProvider`, SNI routing (`DomainRouter`), rate limiting, load balancing, cross-scope routing and federation are library modules with tests that `main.rs` does not call; `crate-status.toml` lists the state of each.
+The gateway binary uses the limits, the resilience stack and the path routing below. SNI routing (`DomainRouter`), load balancing, cross-scope routing and federation are library modules with tests that `main.rs` does not call; `crate-status.toml` lists the state of each.
 
 ### TLS
-- `TlsProvider` supports three certificate sources: File (PEM/DER), TrustChain (currently falls back to a self-signed certificate), SelfSigned (rcgen)
-- Multi-domain SNI routing for `*.hypermesh.online` wildcard
+- Certificate and key from files (`cert_path`, `key_path`); a file that is missing or empty is named and stops the start
 
 ### Authentication
 - Optional bilateral PoS handshake on the STOQ listener (`StoqAuthMode::FullStoqPos`); the default `HttpProxy` mode accepts connections without one
@@ -55,10 +54,19 @@ The gateway binary currently uses the resilience stack and path routing below an
 - `ScopeRouter` routes between Device and Network blockchain scopes
 - `RouteDecision`: Direct | ViaGateway | ViaFederation | Denied
 
-### Rate Limiting and DDoS Protection
-- Token bucket algorithm: per-IP (100 rps, 200 burst), per-identity (200 rps, 400 burst), global (10K rps)
-- Payload limit: 10 MB
-- Connection limit: 50 per IP
+### Limits
+`[limits]` in `config/gateway.toml`. A caller is an IPv4 address or an IPv6 /64, because one home has a whole /64.
+
+| Limit | Shipped | Beyond it |
+|---|---|---|
+| Requests per caller | 20 a second, 100 at once | `429`, `Retry-After: 1` |
+| Requests of all callers | 2,000 a second | `429` |
+| Connections per caller, of all | 32, 2,000 | refused; from half of either on, an address first has to show that it is its own |
+| Body, head | 16 KiB, 16 KiB | `413`, `431` |
+| Time to finish a request | 10 s | `408` |
+| A connection that asks nothing | 60 s | closed |
+
+A caller's own share is counted first, so one that asks for too much takes nothing from the others. Refusals are logged as one number every ten seconds.
 
 ### Load Balancing
 - RoundRobin, LeastConnections, WeightedRoundRobin, HealthAware
@@ -68,10 +76,10 @@ The gateway binary currently uses the resilience stack and path routing below an
 - Max peers limit, policy gates per trust level
 
 ### Resilience
-- Connection pool (up to 10 pooled connections per backend; a cached connection is reused without a liveness check, so `/health` can report a stopped backend as up)
+- One connection per backend, kept alive; when the backend goes away, the next request connects again
 - Circuit breaker (opens after 5 failures, 30s cooldown)
 - Automatic retry with exponential backoff (3 attempts)
-- CORS middleware and request ID propagation
+- Request ID propagation; other websites may read the answers only if named under `[cors]`, none by default
 
 ## Domain Routing
 
@@ -83,7 +91,7 @@ The gateway binary currently uses the resilience stack and path routing below an
 | `/api/v1/catalog` | Catalog |
 | `/api/v1/ngauge` | NGauge |
 | `/`, `/index.html`, `/dashboard*` | Gateway internal (onboarding page) |
-| `/health` | Gateway internal: asks all backends at once, answers within about 2 s |
+| `/health` | Gateway internal: greets every backend and asks the node, at most every 2 s; `degraded` when no node can join |
 | `/api/v1/bootstrap` | Gateway internal: the way into the network, read from the node beside it |
 
 Only TrustChain speaks HTTP/3 behind the gateway today; the other backends give no answer. The binary routes by path prefix only; `DomainRouter` (routing by SNI or Host) is not wired in.
@@ -103,9 +111,10 @@ Set `node_socket` and `stoq_public_endpoint` in `config/gateway.toml`. A node th
 hypermesh --gateway <host>:8443 connect public
 ```
 
-It checks the gateway's certificate, takes the network and node id from the answer, and connects to no other node than the one named. Details: [docs/guides/PUBLIC_ENDPOINTS.md](../docs/guides/PUBLIC_ENDPOINTS.md#joining-through-the-gateway). `tests/e2e/run.sh` runs this and the forwarding (scenarios `gateway`, `backends`).
+It checks the gateway's certificate, takes the network and node id from the answer, and connects to no other node than the one named. Details: [docs/guides/PUBLIC_ENDPOINTS.md](../docs/guides/PUBLIC_ENDPOINTS.md#joining-through-the-gateway). `tests/e2e/run.sh` runs this and the forwarding (scenarios `gateway`, `backends`, `limits`).
 
 ## Recent Changes
+- **Limits** (2026-12-27): see above; an orderly stop on SIGTERM; lookups work again after TrustChain was restarted; the invented measurements of `/api/v1/ngauge/stream` are gone (`503`)
 - **Way in** (2026-12-27): `GET /api/v1/bootstrap` replaces the unused token handler; forwarding no longer panics and passes on lookups only
 - **STOQ bridge wired into main.rs**: optional STOQ accept loop next to HTTP/3 (connections are accepted and logged; nothing is forwarded yet)
 - **Real PoS authentication**: bilateral PoS handshake on the STOQ listener in `full-stoq-pos` mode, using the node's FALCON-1024 identity
@@ -114,7 +123,7 @@ It checks the gateway's certificate, takes the network and node id from the answ
 ## Configuration
 
 - `GatewayMode`: Bootstrap | InboundProxy | OutboundProxy | InterNetwork (library type; not a `GatewayConfig` field)
-- `CertificateSource`: File | TrustChain | SelfSigned (used by `TlsProvider`; `GatewayConfig` takes `cert_path` and `key_path`)
+- An unknown name anywhere in `gateway.toml` stops the start
 - Outbound proxy allowlist rules (`OutboundRule`; library only: `OutboundProxy` checks requests but forwards nothing)
 - Privacy-mode-aware route decisions (`ScopeRouter` denies cross-scope routing in Anonymous mode)
 

@@ -22,6 +22,7 @@ class Gateway:
         cert, key = (node.home / f"server.{kind}" for kind in ("crt", "key"))
         for path in (cert, key):
             path.write_bytes((gate.work / path.name).read_bytes())
+        self.command = [str(self.host.programs / "gateway")]
         self.env = {"PATH": os.environ["PATH"], "HOME": str(node.home), "GATEWAY_LISTEN_ADDR": ADDRESS,
                     "CERT_PATH": str(cert), "KEY_PATH": str(key), "STOQ_LISTEN_ADDR": "none",
                     "NODE_SOCKET": str(node.home / "ctl.sock"), "STOQ_PUBLIC_ENDPOINT": f"[{ADDR['a']}]:{PORT}"}
@@ -36,7 +37,7 @@ class Gateway:
         return cert
 
     def start(self):
-        self.proc = self.host.popen([str(self.host.programs / "gateway")], self.env, self.log)
+        self.proc = self.host.popen(self.command, self.env, self.log)
         return wait(lambda: "Gateway ready" in self.log.read_text(errors="replace"), 5)
 
     def stop(self):
@@ -109,9 +110,13 @@ def backends(gate):
     """The shipped TrustChain server behind the shipped gateway, asked with curl over HTTP/3."""
     way_in = Gateway(gate, gate.node("a", ["none"]))  # The node is not started: it is not what is asked for.
     way_in.env["TRUSTCHAIN_ADDR"] = "[::1]:50053"  # Where TrustChain listens unless told otherwise.
-    trustchain = subprocess.Popen([str(gate.binary.parent / "trustchain-http3-server")], stderr=subprocess.STDOUT,
-                                  env={"PATH": os.environ["PATH"], "HOME": str(gate.work), "RUST_LOG": "info"},
-                                  stdout=open(gate.work / "trustchain.log", "wb"))
+
+    def serve():
+        return subprocess.Popen([str(gate.binary.parent / "trustchain-http3-server")], stderr=subprocess.STDOUT,
+                                env={"PATH": os.environ["PATH"], "HOME": str(gate.work), "RUST_LOG": "info"},
+                                stdout=open(gate.work / "trustchain.log", "ab"))
+
+    trustchain = serve()
 
     env = {"PATH": os.environ["PATH"], "HOME": str(gate.work), "TRUSTCHAIN_CONFIG": str(gate.work / "open.toml")}
     shipped = pathlib.Path(__file__).parents[2] / "trustchain" / "config" / "trustchain-http3.toml"
@@ -137,6 +142,12 @@ def backends(gate):
         check("a lookup reaches TrustChain", code == "200" and "node_id" in status["data"], status)
         code, found = ask("/api/v1/trustchain/dns/resolve", "-d", '{"domain": "trust", "record_type": "AAAA"}')
         check("with its body", code == "200" and found["data"]["domain"] == "trust", found)
+        trustchain.kill()
+        trustchain.wait(10)
+        trustchain = serve()
+        came_back = time.time()
+        check("TrustChain crashes and comes back: lookups work again",
+              wait(lambda: ask("/api/v1/trustchain/status")[0] == "200", 15), f"after {time.time() - came_back:.1f}s")
         for path in ("certificates/issue", "certificates/revoke", "dns/register"):
             code, said = ask(f"/api/v1/trustchain/{path}", "-d", "{}")
             check(f"nobody reaches {path} from outside", code == "403", said)

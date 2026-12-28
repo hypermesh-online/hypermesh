@@ -38,7 +38,7 @@
 
 ### **GitHub Organization**: [hypermesh-online](https://github.com/hypermesh-online)
 
-Working / total tracked features per `crate-status.toml` (2026-12-27; 57 working entries marked [integrated] come from the beta gate `tests/e2e/run.sh`, the rest are component level; regenerate with `./scripts/sync-status.sh`):
+Working / total tracked features per `crate-status.toml` (2026-12-27; 60 working entries marked [integrated] come from the beta gate `tests/e2e/run.sh`, the rest are component level; regenerate with `./scripts/sync-status.sh`):
 
 | Component | Repository | Status | Critical Gap |
 |-----------|------------|--------|--------------|
@@ -47,7 +47,7 @@ Working / total tracked features per `crate-status.toml` (2026-12-27; 57 working
 | **Caesar-SDK** | `/caesar-sdk` | ⚡ **0% (0/7)** | No adapter implemented outside the SDK except Catalog's EgressAdapter |
 | **Catalog** | `/catalog` | ⚡ **14% (5/36)** | Types live in every node; packages, install and the separate `catalog-server` (no registry attached) are not |
 | **NGauge** | `/ngauge` | ⚡ **28% (8/29)** | Metrics feed into BlockMatrix starved (W2-31); analytics and marketplace unreachable |
-| **Gateway** | `/gateway` | ⚡ **18% (8/45)** | Lets nodes in and passes lookups to TrustChain; nothing behind it authenticates a caller, so writes get 403; SNI, rate limiting, load balancing and federation not wired into the binary |
+| **Gateway** | `/gateway` | ⚡ **24% (11/45)** | Lets nodes in and passes lookups to TrustChain; nothing behind it authenticates a caller, so writes get 403; SNI, load balancing and federation not wired into the binary |
 | **Hypermesh-eBPF** | `/hypermesh-ebpf` | ⚡ **3% (1/31)** | AF_XDP redirect never fires, not zero-copy; two disconnected orchestrators; optional at runtime; the Step 03/04 kernel binding gate and admission lifecycle (guest-qualified only) are called by nothing in stoq or blockmatrix |
 | **Node** | `/node` | ⚡ **55% (6/11)** | Builds the `hypermesh` program; not run between two machines |
 | **Lib** | `/lib` | ⚡ **41% (17/41)** | Several canonical types have no consumer outside lib |
@@ -206,7 +206,7 @@ pub struct ContainerAssetAdapter;
 - ✅ Real Proof of State validation — WireSignedProof envelope with FALCON-1024 sign/verify
 - ✅ Asset system with blockchain registration
 - ⚡ Network scope sync — presented asset chains (default on); gossip has never sent anything; no shared genesis and no block exchange
-- ⚡ Gateway crate — `GET /api/v1/bootstrap` (joining), lookups passed on to TrustChain, onboarding page and `/health` work on one host; scope routing, federation, rate limiting, load balancing and SNI are library code the binary never calls
+- ⚡ Gateway crate — `GET /api/v1/bootstrap` (joining), lookups passed on to TrustChain, onboarding page, `/health` and limits per caller work on one host; scope routing, federation, load balancing and SNI are library code the binary never calls
 - ⚡ Cross-network asset transfers — infrastructure present (ScopeBridge, TAG_TRANSFER, Lock/Registration/Release block entries), Lock→Transfer→Unlock lifecycle not e2e integrated
 - ✅ IPC daemon (JSON-RPC 2.0, Unix socket), DNS-as-asset, dashboard deploy/list/info as chain assets (nothing serves deployed bundles yet; the gateway serves only its built-in onboarding page)
 - ⚡ Domain naming — domains are recorded as assets; no Network-scope chain is created or joined
@@ -270,7 +270,8 @@ pub struct ContainerAssetAdapter;
 - Path-based router with circuit breaker and retry; it serves the built-in onboarding page and `/health` and passes requests on to backends. Only requests that change nothing are passed on, the rest get 403: TrustChain's HTTP/3 server authenticates nobody. Of the backends only TrustChain speaks HTTP/3
 - `GET /api/v1/bootstrap` (`hypermesh_lib::GatewayEntry`), read from the node beside it: `hypermesh --gateway host:port` checks the gateway's certificate and then connects only to the node named in the answer
 - `StoqAuthMode` (HttpProxy default, FullStoqPos) with the FALCON-1024 PoS handshake on accept
-- Not wired: TLS via TlsProvider, cross-scope routing via ScopeRouter, federation bridge (Full/Conditional/Untrusted), rate limiting, load balancing, multi-domain SNI routing, privacy-mode-aware forwarding
+- `[limits]` in `gateway.toml` (`gateway/src/limits.rs`, `server.rs`): requests, connections, sizes and time per caller and in all
+- Not wired: cross-scope routing via ScopeRouter, federation bridge (Full/Conditional/Untrusted), load balancing, multi-domain SNI routing, privacy-mode-aware forwarding
 
 **Gateway Nodes**:
 - Bridge between Device and Network chains
@@ -566,7 +567,7 @@ Every node carries a Catalog on its own chain (`node/src/types.rs`): it writes t
 - ❌ **HTTP/REST APIs**: REMOVED from the node - node-to-node traffic runs through STOQ; the gateway and `trustchain-http3-server` still serve HTTP/3 for browsers and SDK clients
 - ❌ **Lua VM Integration**: REMOVED - Remote execution on HyperMesh nodes only
 
-**Current Phase**: Alpha development; 212 of 815 tracked features working (2026-12-27), 4,386 Rust test functions in the 14 workspace crates (counted, not a pass result; 8 known to fail as of 2026-12-27, PLAN.md)
+**Current Phase**: Alpha development; 215 of 815 tracked features working (2026-12-27), 4,348 Rust test functions in the 14 workspace crates (counted, not a pass result; 8 known to fail as of 2026-12-27, PLAN.md)
 **Next Milestone**: Harden network sync, cross-network asset transfers, multi-host deployment
 
 **Critical Understanding**:

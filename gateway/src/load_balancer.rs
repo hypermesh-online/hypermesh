@@ -9,9 +9,10 @@ use dashmap::DashMap;
 use tracing::{debug, warn};
 
 /// Load balancing strategy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum LoadBalanceStrategy {
     /// Cycle through healthy backends sequentially.
+    #[default]
     RoundRobin,
     /// Select the backend with the fewest active connections.
     LeastConnections,
@@ -19,12 +20,6 @@ pub enum LoadBalanceStrategy {
     WeightedRoundRobin,
     /// Combine health signals with least-connections.
     HealthAware,
-}
-
-impl Default for LoadBalanceStrategy {
-    fn default() -> Self {
-        Self::RoundRobin
-    }
 }
 
 /// Public view of a backend tracked by the load balancer.

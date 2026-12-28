@@ -55,6 +55,16 @@ impl NetworkEntry {
         }
     }
 
+    /// Whether the node behind this gateway answers.
+    pub async fn node_is_up(&self) -> bool {
+        self.node().await.is_ok()
+    }
+
+    /// Whether this gateway is set up to let nodes in.
+    pub fn lets_nodes_in(&self) -> bool {
+        self.stoq_endpoint.is_some()
+    }
+
     async fn node(&self) -> Result<(String, String), SdkError> {
         let socket_path = self.node_socket.clone();
         let node = HyperMeshClient::connect(ConnectionMode::Local { socket_path }).await?;

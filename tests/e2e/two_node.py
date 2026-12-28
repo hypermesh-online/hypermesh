@@ -22,6 +22,7 @@ write    typed assets, private or public, for the network or this device; b read
 peers    a peer is dropped, stays out across a restart, and is connected to again
 gateway  a node that knows only a gateway joins, and connects to no other node than the one it names
 backends the gateway passes lookups on to TrustChain, and nothing that changes something
+limits   a gateway among callers that ask for too much, and what it tells and keeps to itself
 sdk      the examples of hypermesh-sdk, built next to the binary, against two nodes
 
 Run through run.sh, which supplies the namespace. Only the shipped binary is driven. In every
@@ -38,6 +39,7 @@ import time
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # -I leaves it out.
 from abuse_scenarios import anonymous, hostile, silent  # noqa: E402
 from asset_scenarios import peers, sdk, types, write  # noqa: E402
+from gateway_limits import limits  # noqa: E402
 from gateway_scenario import backends, gateway  # noqa: E402
 from harness import ADDR, ALPN, PORT, T0, Gate, check, results, sha, wait  # noqa: E402
 
@@ -297,7 +299,7 @@ def offline(gate):
 
 
 SCENARIOS = {scenario.__name__: scenario for scenario in (
-    startup, transport, silent, hostile, anonymous, share, keys, sync, absent, restart, crash, offline, types, write, peers, sdk, gateway, backends)}
+    startup, transport, silent, hostile, anonymous, share, keys, sync, absent, restart, crash, offline, types, write, peers, sdk, gateway, backends, limits)}
 
 
 def main():

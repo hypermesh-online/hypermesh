@@ -173,6 +173,11 @@ Earlier:
 
 2026-12-27, each shown by the beta gate unless noted:
 
+- After TrustChain was restarted, or 30 quiet seconds, the gateway kept using the dead connection and
+  lookups failed until the gateway itself was restarted
+- The gateway stops in order on SIGTERM; `/health` no longer reports a stopped backend as up, and says
+  `degraded` when no node can join; an unknown path is 404 instead of 502
+- `/api/v1/ngauge/stream` showed invented measurements; it answers 503 until there are real ones
 - A typing error in `config.toml` started a node with the defaults, and the next `config set` wrote
   them over the file; `config set` accepted settings that do not exist. Both are refused now
 - A node lost its certificate at the first restart after meeting a peer, and made a new one
@@ -220,6 +225,10 @@ Earlier:
 
 ### Security
 
+- The gateway took any number of requests, connections and bytes from anybody. It now holds each caller
+  (an IPv4 address or an IPv6 /64) and all together to the `[limits]` of `gateway.toml` (2026-12-27)
+- The gateway told the public its inner error text and the state of its connections, and gave every
+  website leave to read its answers with the visitor's credentials (2026-12-27)
 - One 41-byte message from a linked peer ended a node built for release: the length in it was added up
   before it was checked. Three more message types did the same with text cut in the middle of a
   character. A hostile peer now runs in the beta gate (2026-12-27)
