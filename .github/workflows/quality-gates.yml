@@ -20,7 +20,6 @@ env:
   MIN_TEST_COVERAGE: 60
   MAX_SECURITY_ISSUES: 0
   PERFORMANCE_REGRESSION_THRESHOLD: 20
-  BUILD_TIMEOUT_MINUTES: 10
   MAX_CLIPPY_WARNINGS: 0
 
 jobs:
@@ -28,7 +27,8 @@ jobs:
   compilation-gate:
     name: Compilation Gate
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Without a cache, a check and a release build of all crates; a run that is cut off saves no cache.
+    timeout-minutes: 40
     outputs:
       status: ${{ steps.compile.outcome }}
     steps:

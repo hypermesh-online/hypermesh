@@ -47,6 +47,7 @@ jobs:
     name: Test Suite
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false # one crate's failure must not hide what the others say
       matrix:
         component:
           - hypermesh-lib
