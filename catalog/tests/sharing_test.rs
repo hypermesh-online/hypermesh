@@ -450,41 +450,23 @@ async fn test_mirror_manager_update_popularity() {
     assert!(result.is_ok(), "update_popularity should succeed");
 }
 
-// ===========================================================================
-// Legacy tests (gated behind future-tests feature)
-// ===========================================================================
+/// Sharing one package is counted once.
+#[tokio::test]
+async fn test_sharing_workflow() {
+    let config = SharingConfig {
+        node_id: "test-node".to_string(),
+        auto_mirror_popular: true,
+        enable_incentives: true,
+        ..Default::default()
+    };
+    let manager = SharingManager::new(config, create_test_registry())
+        .await
+        .unwrap();
 
-#[cfg(feature = "future-tests")]
-mod future_sharing_tests {
-    use catalog::assets::AssetPackage;
-    use catalog::sharing::{SharePermission, SharingConfig, SharingManager};
-    use std::time::Duration;
-
-    mod common {
-        pub use crate::common::*;
-    }
-
-    fn create_test_package(name: &str, version: &str) -> AssetPackage {
-        common::create_test_package(name, version)
-    }
-
-    #[tokio::test]
-    async fn test_sharing_workflow() {
-        let config = SharingConfig {
-            node_id: "test-node".to_string(),
-            auto_mirror_popular: true,
-            enable_incentives: true,
-            ..Default::default()
-        };
-        let manager = SharingManager::new(config).await.unwrap();
-
-        let package = create_test_package("workflow-test", "1.0.0");
-        let result = manager
-            .share_package(&package, SharePermission::Public)
-            .await;
-        assert!(result.is_ok(), "Failed to share package");
-
-        let stats = manager.get_stats().await;
-        assert_eq!(stats.packages_shared, 1);
-    }
+    let package = common::create_test_package("workflow-test", "1.0.0");
+    manager
+        .share_package(&package, SharePermission::Public)
+        .await
+        .unwrap();
+    assert_eq!(manager.get_stats().await.packages_shared, 1);
 }

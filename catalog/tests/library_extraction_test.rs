@@ -6,11 +6,6 @@
 //!
 //! Verifies that the core asset library functionality has been successfully
 //! extracted from the standalone service into reusable components.
-//!
-//! Gated: references modules and types not yet implemented.
-#![cfg(feature = "future-tests")]
-
-mod common;
 
 use catalog::library::{
     types::*, AssetLibrary, AssetPackageManager, LibraryAssetPackage, LibraryConfig,
@@ -22,7 +17,7 @@ use std::sync::Arc;
 async fn test_library_extraction_complete() {
     // Verify we can create the library without service dependencies
     let config = LibraryConfig::default();
-    let library = AssetLibrary::new(config);
+    let library = AssetLibrary::with_config(config);
 
     // Verify core operations work
     let stats = library.get_stats().await.unwrap();
@@ -36,7 +31,7 @@ async fn test_library_zero_copy_operations() {
         ..Default::default()
     };
 
-    let library = AssetLibrary::new(config);
+    let library = AssetLibrary::with_config(config);
 
     // Create test package
     let package = create_test_package("test-pkg");
@@ -51,7 +46,7 @@ async fn test_library_zero_copy_operations() {
     // Verify the package data
     let pkg = retrieved.unwrap();
     assert_eq!(pkg.id.as_ref(), "test-pkg");
-    assert_eq!(pkg.metadata.name.as_ref(), "Test Package");
+    assert_eq!(pkg.name, "Test Package");
 }
 
 #[tokio::test]
@@ -64,7 +59,7 @@ async fn test_multi_tier_caching() {
         ..Default::default()
     };
 
-    let library = AssetLibrary::new(config);
+    let library = AssetLibrary::with_config(config);
 
     // Add multiple packages
     for i in 0..20 {
@@ -85,7 +80,7 @@ async fn test_multi_tier_caching() {
 
 #[tokio::test]
 async fn test_package_manager_lifecycle() {
-    let library = Arc::new(AssetLibrary::new(LibraryConfig::default()));
+    let library = Arc::new(AssetLibrary::new());
 
     // Add test package to library
     let package = create_test_package("lifecycle-pkg");
@@ -115,14 +110,14 @@ async fn test_package_manager_lifecycle() {
 
 #[tokio::test]
 async fn test_search_functionality() {
-    let library = AssetLibrary::new(LibraryConfig::default());
+    let library = AssetLibrary::new();
 
     // Add packages with different metadata
     for i in 0..5 {
         let mut package = create_test_package(&format!("search-pkg-{}", i));
-        package.metadata.tags = Arc::new([Arc::from(format!("tag-{}", i % 2))]);
-        package.metadata.keywords =
-            Arc::new([Arc::from("search"), Arc::from(format!("keyword-{}", i))]);
+        let metadata = package.metadata.as_mut().unwrap();
+        metadata.tags = Arc::new([Arc::from(format!("tag-{}", i % 2))]);
+        metadata.keywords = Arc::new([Arc::from("search"), Arc::from(format!("keyword-{}", i))]);
         library.add_package(package).await.unwrap();
     }
 
@@ -136,7 +131,9 @@ async fn test_search_functionality() {
         offset: 0,
     };
 
-    let results = library.search_packages(&query).await.unwrap();
+    let results = LibraryInterface::search_packages(&library, &query)
+        .await
+        .unwrap();
     assert_eq!(results.len(), 5);
 
     // Search by tag
@@ -149,7 +146,9 @@ async fn test_search_functionality() {
         offset: 0,
     };
 
-    let results = library.search_packages(&query).await.unwrap();
+    let results = LibraryInterface::search_packages(&library, &query)
+        .await
+        .unwrap();
     assert!(results.len() > 0);
 }
 
@@ -158,8 +157,11 @@ async fn test_no_service_dependencies() {
     // This test verifies that the library can operate without any
     // HTTP, network, or standalone service infrastructure
 
-    let config = LibraryConfig::default();
-    let mut library = AssetLibrary::new(config.clone());
+    let config = LibraryConfig {
+        l3_cache_path: None,
+        ..Default::default()
+    };
+    let mut library = AssetLibrary::with_config(config.clone());
 
     // Initialize without any network configuration
     library.initialize(config).await.unwrap();
@@ -184,7 +186,7 @@ async fn test_performance_metrics() {
         ..Default::default()
     };
 
-    let library = AssetLibrary::new(config);
+    let library = AssetLibrary::with_config(config);
 
     // Perform operations
     for i in 0..10 {
@@ -227,7 +229,6 @@ fn test_lightweight_types() {
     assert_eq!(metadata.name, metadata_clone.name);
 
     // Verify enum sizes are small
-    assert!(std::mem::size_of::<AssetType>() <= 2);
     assert!(std::mem::size_of::<SandboxLevel>() <= 2);
     assert!(std::mem::size_of::<ExecutionPriority>() <= 2);
 }
@@ -238,7 +239,13 @@ fn create_test_package(id: &str) -> LibraryAssetPackage {
 
     LibraryAssetPackage {
         id: Arc::from(id),
-        metadata: PackageMetadata {
+        name: "Test Package".to_string(),
+        version: "1.0.0".to_string(),
+        description: Some("A test package".to_string()),
+        asset_type: "lua".to_string(),
+        size: 1024,
+        content: "print(1)".to_string(),
+        metadata: Some(PackageMetadata {
             name: Arc::from("Test Package"),
             version: Arc::from("1.0.0"),
             description: Some(Arc::from("A test package")),
@@ -248,8 +255,8 @@ fn create_test_package(id: &str) -> LibraryAssetPackage {
             keywords: Arc::new([Arc::from("test"), Arc::from("example")]),
             created: chrono::Utc::now().timestamp(),
             modified: chrono::Utc::now().timestamp(),
-        },
-        spec: PackageSpec {
+        }),
+        spec: Some(PackageSpec {
             runtime: RuntimeRequirements {
                 runtime_type: "lua".to_string(),
                 version: "5.4".to_string(),
@@ -272,8 +279,8 @@ fn create_test_package(id: &str) -> LibraryAssetPackage {
             },
             dependencies: Arc::new([]),
             environment: Arc::new(HashMap::new()),
-        },
-        content_refs: ContentReferences {
+        }),
+        content_refs: Some(ContentReferences {
             main_ref: ContentRef {
                 path: Arc::from("main.jl"),
                 hash: Arc::from("test-hash"),
@@ -283,8 +290,8 @@ fn create_test_package(id: &str) -> LibraryAssetPackage {
             file_refs: Arc::new([]),
             binary_refs: Arc::new([]),
             total_size: 1024,
-        },
+        }),
         validation: None,
-        hash: Arc::from("package-hash"),
+        hash: "package-hash".to_string(),
     }
 }

@@ -53,6 +53,8 @@ pub struct P2PDistribution {
 /// Distribution configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DistributionConfig {
+    /// UDP port to listen on; 0 takes a free one
+    pub listen_port: u16,
     /// Local storage directory
     pub storage_dir: PathBuf,
     /// Maximum concurrent transfers
@@ -612,6 +614,7 @@ impl ContentStorage for FileBasedStorage {
 impl Default for DistributionConfig {
     fn default() -> Self {
         Self {
+            listen_port: stoq::DEFAULT_PORT,
             storage_dir: PathBuf::from("~/.catalog/p2p"),
             max_concurrent_transfers: 10,
             chunk_size: 1024 * 1024, // 1MB chunks

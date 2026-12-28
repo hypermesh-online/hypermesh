@@ -7,9 +7,6 @@
 //! Comprehensive tests for OS abstraction layer with asset adapter integration
 //! across Linux, Windows, BSD, and macOS platforms.
 //!
-//! Gated: duplicated test names, missing .await, field mismatches with current API.
-#![cfg(feature = "future-tests")]
-//!
 //! Test Coverage:
 //! - Hardware detection (CPU, GPU, Memory, Storage)
 //! - Asset adapter integration with OS abstraction
@@ -21,13 +18,13 @@
 
 use blockmatrix::os_integration::{
     create_os_abstraction,
-    types::{CpuInfo, GpuInfo, MemoryInfo, ResourceUsage, StorageInfo},
-    OsAbstraction,
+    types::{CpuInfo, GpuInfo, MemoryInfo, StorageInfo},
 };
 
 use blockmatrix::assets::adapters::{
     CpuAssetAdapter, GpuAssetAdapter, MemoryAssetAdapter, StorageAssetAdapter,
 };
+use blockmatrix::assets::core::AssetAdapter;
 
 use std::time::Instant;
 
@@ -295,8 +292,8 @@ fn test_storage_detection_finds_root_filesystem() {
         println!("[{}] {} @ {}", i, device.device, device.mount_point);
         println!(
             "    Size: {:.2} GB, Used: {:.2} GB ({:.1}%)",
-            device.total_bytes as f64 / (1024 * 1024 * 1024),
-            device.used_bytes as f64 / (1024 * 1024 * 1024),
+            device.total_bytes as f64 / (1024.0 * 1024.0 * 1024.0),
+            device.used_bytes as f64 / (1024.0 * 1024.0 * 1024.0),
             device.usage_percent
         );
     }
@@ -368,7 +365,7 @@ fn test_resource_usage_detection() {
         .expect("Failed to get resource usage");
 
     println!("Current Resource Usage:");
-    println!("  CPU: {:.2}%", usage.cpu_usage_percent);
+    println!("  CPU: {:.2?}%", usage.cpu_usage_percent);
     println!("  Memory: {:.2}%", usage.memory_usage_percent);
 
     if let Some(load) = usage.load_average {
@@ -384,7 +381,9 @@ fn test_resource_usage_detection() {
 
     // Validations
     assert!(
-        usage.cpu_usage_percent >= 0.0 && usage.cpu_usage_percent <= 100.0,
+        usage
+            .cpu_usage_percent
+            .is_none_or(|cpu| (0.0..=100.0).contains(&cpu)),
         "CPU usage should be 0-100%"
     );
     assert!(
@@ -841,7 +840,7 @@ fn test_full_system_profile() {
     match os.get_resource_usage() {
         Ok(usage) => {
             println!("\nCurrent Resource Usage:");
-            println!("  CPU: {:.2}%", usage.cpu_usage_percent);
+            println!("  CPU: {:.2?}%", usage.cpu_usage_percent);
             println!("  Memory: {:.2}%", usage.memory_usage_percent);
             if let Some(load) = usage.load_average {
                 println!("  Load Avg: {:.2}, {:.2}, {:.2}", load[0], load[1], load[2]);
@@ -857,273 +856,29 @@ fn test_full_system_profile() {
 }
 
 // ======================
-// 14. ASSET ADAPTER INTEGRATION VALIDATION
+// 14. ASSET ADAPTERS ON THIS MACHINE
 // ======================
 
-#[test]
-fn test_cpu_adapter_uses_real_os_metrics() {
-    println!("\n=== CPU Asset Adapter Integration Test ===");
-
+#[tokio::test]
+async fn test_adapters_start_from_the_real_hardware() {
     let os = create_os_abstraction().expect("Failed to create OS abstraction");
+    let cores = os.detect_cpu().expect("CPU detection failed").cores;
 
-    // Get real CPU metrics
-    let cpu_info = os.detect_cpu().expect("CPU detection failed");
-    let usage = os.get_resource_usage().expect("Resource usage failed");
-
-    // Create CPU adapter
-    let cpu_adapter = CpuAssetAdapter::new();
-
-    // Adapter should use real OS metrics
-    let adapter_metrics = cpu_adapter.get_metrics();
-
-    println!(
-        "OS CPU Info: {} cores @ {}MHz",
-        cpu_info.cores,
-        cpu_info.frequency_mhz.unwrap_or(0)
-    );
-    println!("OS CPU Usage: {:.2}%", usage.cpu_usage_percent);
-    println!("Adapter CPU metrics: {:?}", adapter_metrics);
-
-    // Verify adapter reflects OS state
+    let cpu = CpuAssetAdapter::new().await;
     assert_eq!(
-        adapter_metrics.core_count, cpu_info.cores,
-        "Adapter should report correct core count"
+        cpu.get_capabilities().max_concurrent_allocations,
+        Some(cores as u32),
+        "The adapter offers the cores this machine has"
     );
 
-    // CPU usage should be reasonable
-    assert!(
-        usage.cpu_usage_percent >= 0.0 && usage.cpu_usage_percent <= 100.0,
-        "CPU usage should be between 0-100%"
+    let (memory, storage, gpu) = (
+        MemoryAssetAdapter::new().await,
+        StorageAssetAdapter::new().await,
+        GpuAssetAdapter::new().await,
     );
-}
-
-#[test]
-fn test_memory_adapter_tracks_real_pressure() {
-    println!("\n=== Memory Asset Adapter Integration Test ===");
-
-    let os = create_os_abstraction().expect("Failed to create OS abstraction");
-
-    // Get baseline memory
-    let mem_before = os.detect_memory().expect("Memory detection failed");
-
-    // Create memory adapter
-    let mem_adapter = MemoryAssetAdapter::new();
-
-    // Allocate significant memory to create pressure
-    let _large_vec: Vec<u8> = vec![0xFF; 100 * 1024 * 1024]; // 100MB
-
-    // Get updated memory
-    let mem_after = os.detect_memory().expect("Memory detection failed");
-
-    println!(
-        "Memory before: {} MB used / {} MB total",
-        mem_before.used_bytes / (1024 * 1024),
-        mem_before.total_bytes / (1024 * 1024)
-    );
-    println!(
-        "Memory after: {} MB used / {} MB total",
-        mem_after.used_bytes / (1024 * 1024),
-        mem_after.total_bytes / (1024 * 1024)
-    );
-
-    // Adapter should reflect memory pressure
-    let adapter_metrics = mem_adapter.get_metrics();
-    println!("Adapter memory metrics: {:?}", adapter_metrics);
-
-    // Memory usage should have increased
-    assert!(
-        mem_after.used_bytes > mem_before.used_bytes,
-        "Memory usage should increase after allocation"
-    );
-
-    // Adapter should track this
-    assert!(
-        adapter_metrics.used_mb > 0,
-        "Adapter should report memory usage"
-    );
-}
-
-#[test]
-fn test_storage_adapter_monitors_real_io() {
-    println!("\n=== Storage Asset Adapter Integration Test ===");
-
-    let os = create_os_abstraction().expect("Failed to create OS abstraction");
-
-    // Get initial storage info
-    let storage_info = os.detect_storage().expect("Storage detection failed");
-
-    // Create storage adapter
-    let storage_adapter = StorageAssetAdapter::new();
-
-    println!("Storage devices detected: {}", storage_info.len());
-    for device in &storage_info {
-        println!(
-            "  Device {}: {} MB total, {} MB free",
-            device.mount_point.display(),
-            device.total_bytes / (1024 * 1024),
-            device.free_bytes / (1024 * 1024)
-        );
+    let adapters: [&dyn AssetAdapter; 4] = [&cpu, &memory, &storage, &gpu];
+    for adapter in adapters {
+        let health = adapter.health_check().await;
+        assert!(health.is_ok(), "{:?}: {health:?}", adapter.asset_type());
     }
-
-    // Get initial I/O stats
-    let usage_before = os.get_resource_usage().expect("Resource usage failed");
-
-    // Generate some disk I/O
-    use std::fs::File;
-    use std::io::Write;
-    let temp_file = std::env::temp_dir().join("hypermesh_test.tmp");
-    {
-        let mut file = File::create(&temp_file).expect("Failed to create test file");
-        let data = vec![0xAB; 1024 * 1024]; // 1MB
-        for _ in 0..10 {
-            file.write_all(&data).expect("Failed to write test data");
-        }
-        file.sync_all().expect("Failed to sync file");
-    }
-
-    // Get updated I/O stats
-    std::thread::sleep(std::time::Duration::from_millis(500));
-    let usage_after = os.get_resource_usage().expect("Resource usage failed");
-
-    // Clean up
-    let _ = std::fs::remove_file(temp_file);
-
-    println!(
-        "Disk I/O before: {} bytes written",
-        usage_before.disk_bytes_written
-    );
-    println!(
-        "Disk I/O after: {} bytes written",
-        usage_after.disk_bytes_written
-    );
-
-    // Adapter should track I/O
-    let adapter_metrics = storage_adapter.get_metrics();
-    println!("Adapter storage metrics: {:?}", adapter_metrics);
-
-    // Should have some disk activity
-    if usage_after.disk_bytes_written > usage_before.disk_bytes_written {
-        println!("✅ Storage adapter correctly tracking disk I/O");
-    } else {
-        println!("⚠️  Could not verify disk I/O tracking (may be cached)");
-    }
-}
-
-#[test]
-fn test_gpu_adapter_handles_no_gpu_gracefully() {
-    println!("\n=== GPU Asset Adapter Error Handling Test ===");
-
-    let os = create_os_abstraction().expect("Failed to create OS abstraction");
-
-    // Detect GPUs (may be none on CI/headless)
-    let gpu_info = os.detect_gpu().expect("GPU detection failed");
-
-    // Create GPU adapter
-    let gpu_adapter = GpuAssetAdapter::new();
-
-    if gpu_info.is_empty() {
-        println!("No GPUs detected - verifying graceful handling");
-
-        // Adapter should handle no GPU case
-        let adapter_metrics = gpu_adapter.get_metrics();
-        println!("Adapter GPU metrics (no GPU): {:?}", adapter_metrics);
-
-        // Should not panic or error
-        assert!(
-            adapter_metrics.gpu_count == 0,
-            "Adapter should report 0 GPUs when none present"
-        );
-    } else {
-        println!("GPUs detected: {}", gpu_info.len());
-        for gpu in &gpu_info {
-            println!("  GPU: {} ({} MB memory)", gpu.name, gpu.memory_mb);
-        }
-
-        // Adapter should track GPUs
-        let adapter_metrics = gpu_adapter.get_metrics();
-        println!("Adapter GPU metrics: {:?}", adapter_metrics);
-
-        assert_eq!(
-            adapter_metrics.gpu_count,
-            gpu_info.len(),
-            "Adapter should report correct GPU count"
-        );
-    }
-}
-
-#[test]
-fn test_all_adapters_handle_os_errors_gracefully() {
-    println!("\n=== Asset Adapter Error Recovery Test ===");
-
-    // Create adapters
-    let cpu_adapter = CpuAssetAdapter::new();
-    let mem_adapter = MemoryAssetAdapter::new();
-    let storage_adapter = StorageAssetAdapter::new();
-    let gpu_adapter = GpuAssetAdapter::new();
-
-    // Even if OS abstraction has issues, adapters shouldn't panic
-    let cpu_metrics = cpu_adapter.get_metrics();
-    let mem_metrics = mem_adapter.get_metrics();
-    let storage_metrics = storage_adapter.get_metrics();
-    let gpu_metrics = gpu_adapter.get_metrics();
-
-    println!("All adapters returned metrics without panicking:");
-    println!("  CPU: {:?}", cpu_metrics);
-    println!("  Memory: {:?}", mem_metrics);
-    println!("  Storage: {:?}", storage_metrics);
-    println!("  GPU: {:?}", gpu_metrics);
-
-    // Basic validation
-    assert!(
-        cpu_metrics.core_count >= 0,
-        "CPU cores should be non-negative"
-    );
-    assert!(mem_metrics.total_mb >= 0, "Memory should be non-negative");
-    assert!(
-        storage_metrics.device_count >= 0,
-        "Storage devices should be non-negative"
-    );
-    assert!(
-        gpu_metrics.gpu_count >= 0,
-        "GPU count should be non-negative"
-    );
-}
-
-#[test]
-fn test_adapter_integration_performance() {
-    println!("\n=== Asset Adapter Performance Test ===");
-
-    let os = create_os_abstraction().expect("Failed to create OS abstraction");
-
-    // Create all adapters
-    let cpu_adapter = CpuAssetAdapter::new();
-    let mem_adapter = MemoryAssetAdapter::new();
-    let storage_adapter = StorageAssetAdapter::new();
-    let gpu_adapter = GpuAssetAdapter::new();
-
-    let start = Instant::now();
-
-    // Collect metrics from all adapters
-    for _ in 0..100 {
-        let _ = cpu_adapter.get_metrics();
-        let _ = mem_adapter.get_metrics();
-        let _ = storage_adapter.get_metrics();
-        let _ = gpu_adapter.get_metrics();
-
-        // Also query OS
-        let _ = os.get_resource_usage();
-    }
-
-    let duration = start.elapsed();
-    let ops_per_sec = 500.0 / duration.as_secs_f64();
-
-    println!("500 adapter operations in {:?}", duration);
-    println!("Throughput: {:.2} ops/sec", ops_per_sec);
-
-    // Should be fast
-    assert!(
-        duration.as_millis() < 5000,
-        "Adapter operations too slow: {:?} for 500 ops",
-        duration
-    );
 }

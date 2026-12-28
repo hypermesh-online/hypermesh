@@ -94,7 +94,7 @@ scripts/deploy/deploy-all.sh              # One-command deployment
 - ✅ Byzantine fault tolerance code implemented (needs verification)
 
 ### **3. Production Infrastructure**
-- ⚡ CI configured (six workflows in `.github/workflows/`). At 012e30bd it was red: three `stoq/tests/ebpf_integration.rs` cases failed with EADDRINUSE, 23 hypermesh-ebpf Clippy errors, `blockmatrix/tests/extension_loading_test.rs` compiles against stale APIs. The port-collision fix (47698752) and the Clippy fix (888d0503) are merged on this branch; `extension_loading_test.rs` is unchanged and is still compiled by the all-features Quality Gates job; no CI run on this branch is recorded, so CI is not shown green
+- ⚡ CI configured (six workflows in `.github/workflows/`). What made it red at 012e30bd is fixed on this branch, and since 2026-12-28 every test compiles with all features; no CI run on this branch is recorded, so CI is not shown green
 - ⚡ Storage backends implemented, optimization needed
 - ❌ Load balancing and auto-scaling not deployed
 - ⚡ eBPF metrics collection built in hypermesh-ebpf and STOQ; nothing on a shipped path records into it
@@ -568,7 +568,7 @@ Every node carries a Catalog on its own chain (`node/src/types.rs`): it writes t
 - ❌ **HTTP/REST APIs**: REMOVED from the node - node-to-node traffic runs through STOQ; the gateway and `trustchain-http3-server` still serve HTTP/3 for browsers and SDK clients
 - ❌ **Lua VM Integration**: REMOVED - Remote execution on HyperMesh nodes only
 
-**Current Phase**: Alpha development; 248 of 822 tracked features working (2026-12-28), 4,358 Rust test functions in the 14 workspace crates (counted, not a pass result)
+**Current Phase**: Alpha development; 248 of 822 tracked features working (2026-12-28), 4,301 Rust test functions in the 14 workspace crates (counted, not a pass result)
 **Next Milestone**: Harden network sync, cross-network asset transfers, multi-host deployment
 
 **Critical Understanding**:

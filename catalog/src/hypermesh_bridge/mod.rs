@@ -22,7 +22,7 @@ use crate::assets::{
 };
 use crate::library::{AssetLibrary, LibraryAssetPackage, LibraryConfig, LibraryInterface};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use blockmatrix::assets::core::{
     AssetAllocationRequest, AssetManager, AssetType, ResourceRequirements, StateProof,
 };
@@ -211,7 +211,7 @@ impl HyperMeshAssetRegistry {
         let cpu_str = &spec.resources.cpu_limit;
         if !cpu_str.is_empty() {
             let cores = if cpu_str.ends_with('m') {
-                (cpu_str.trim_end_matches('m').parse::<f64>()? / 1000.0) as u32
+                (cpu_str.trim_end_matches('m').parse::<f64>()? / 1000.0).ceil() as u32
             } else {
                 cpu_str.parse::<u32>()?
             };
@@ -257,21 +257,24 @@ impl HyperMeshAssetRegistry {
         Ok(requirements)
     }
 
-    /// Parse memory/storage size string (e.g., "1GB", "512MB")
-    fn _parse_memory_string(&self, size_str: &str) -> Result<u64> {
-        let size_str = size_str.to_uppercase();
-        if let Some(gb_str) = size_str.strip_suffix("GB") {
-            let gb: f64 = gb_str.parse()?;
-            Ok((gb * 1024.0 * 1024.0 * 1024.0) as u64)
-        } else if let Some(mb_str) = size_str.strip_suffix("MB") {
-            let mb: f64 = mb_str.parse()?;
-            Ok((mb * 1024.0 * 1024.0) as u64)
-        } else if let Some(kb_str) = size_str.strip_suffix("KB") {
-            let kb: f64 = kb_str.parse()?;
-            Ok((kb * 1024.0) as u64)
-        } else {
-            Ok(size_str.parse()?)
-        }
+    /// Bytes in a size such as "1GB", "512Mi" or "1024"; every unit is a power of 1,024.
+    fn _parse_memory_string(&self, size: &str) -> Result<u64> {
+        let size = size.trim();
+        let digits = size.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+        let factor: u64 = match size[digits.len()..].to_ascii_uppercase().as_str() {
+            "" | "B" => 1,
+            "K" | "KB" | "KI" | "KIB" => 1 << 10,
+            "M" | "MB" | "MI" | "MIB" => 1 << 20,
+            "G" | "GB" | "GI" | "GIB" => 1 << 30,
+            "T" | "TB" | "TI" | "TIB" => 1 << 40,
+            unit => anyhow::bail!("'{size}' is no size: there is no unit '{unit}'"),
+        };
+        let number: f64 = digits
+            .trim()
+            .parse()
+            .with_context(|| format!("'{size}' is no size"))?;
+        anyhow::ensure!(number.is_finite() && number >= 0.0, "'{size}' is no size");
+        Ok((number * factor as f64) as u64)
     }
 
     /// Publish an asset package through HyperMesh
@@ -539,36 +542,4 @@ impl HyperMeshAssetRegistry {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::registry::{AssetDiscovery, SearchQuery, SortCriteria};
-
-    #[tokio::test]
-    async fn test_hypermesh_bridge_creation() {
-        let asset_manager = Arc::new(AssetManager::new());
-        let config = BridgeConfig::default();
-
-        let registry = HyperMeshAssetRegistry::_new(asset_manager, config)
-            .await
-            .expect("test: expected success");
-
-        // Test empty search
-        let query = SearchQuery {
-            query: "".to_string(),
-            asset_type: None,
-            tags: vec![],
-            author: None,
-            version: None,
-            date_range: None,
-            sort_by: SortCriteria::Relevance,
-            limit: 10,
-            offset: 0,
-        };
-
-        let results = registry
-            .search(&query)
-            .await
-            .expect("test: async operation");
-        assert_eq!(results.total_count, 0);
-    }
-}
+mod tests;

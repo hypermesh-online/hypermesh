@@ -206,7 +206,7 @@ impl StoqTransportLayer {
         // Build real STOQ TransportConfig from distribution settings
         let stoq_config = stoq::TransportConfig {
             bind_address: Ipv6Addr::UNSPECIFIED,
-            port: stoq::DEFAULT_PORT,
+            port: dist_config.listen_port,
             max_connections: Some(dist_config.max_concurrent_transfers as u32),
             // 0-RTT disabled by default in STOQ for security (replay attack risk)
             enable_0rtt: false,
@@ -224,7 +224,7 @@ impl StoqTransportLayer {
         // Create transport layer configuration
         let config = TransportLayerConfig {
             bind_addr: Ipv6Addr::UNSPECIFIED,
-            port: stoq::DEFAULT_PORT,
+            port: dist_config.listen_port,
             max_connections: dist_config.max_concurrent_transfers,
             connection_timeout: Duration::from_secs(30),
             max_buffer_size: 16 * 1024 * 1024, // 16MB

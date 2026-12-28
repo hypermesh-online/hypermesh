@@ -4,11 +4,7 @@
 
 // Multi-Node Simulation Tests for Sprint 3
 // Tests HyperMesh's ability to manage multiple nodes with OS abstraction
-//
-// Gated: references struct fields (ResourceUsage.cpu_percent, CpuInfo.core_count)
-// that no longer exist in the current API.
-#![cfg(feature = "future-tests")]
-// Priority: HIGH - Required for Option 2 (Distributed System)
+// These "nodes" are readers in one process; real nodes: tests/e2e/run.sh
 
 #[cfg(test)]
 mod multi_node_tests {
@@ -30,10 +26,14 @@ mod multi_node_tests {
     #[derive(Debug, Clone, Default)]
     struct NodeMetrics {
         cpu_usage: f64,
-        memory_used_mb: u64,
-        network_bytes: u64,
+        memory_percent: f64,
+        network_bytes_per_sec: u64,
         last_update: Option<Instant>,
         sample_count: u64,
+    }
+
+    fn network_rate(usage: &ResourceUsage) -> u64 {
+        usage.network_rx_bytes_per_sec.unwrap_or(0) + usage.network_tx_bytes_per_sec.unwrap_or(0)
     }
 
     impl SimulatedNode {
@@ -66,10 +66,9 @@ mod multi_node_tests {
                     match os.get_resource_usage() {
                         Ok(usage) => {
                             let mut m = metrics.lock().unwrap();
-                            m.cpu_usage = usage.cpu_percent;
-                            m.memory_used_mb = usage.memory_used_mb;
-                            m.network_bytes =
-                                usage.network_bytes_sent + usage.network_bytes_received;
+                            m.cpu_usage = usage.cpu_usage_percent.unwrap_or(0.0);
+                            m.memory_percent = usage.memory_usage_percent;
+                            m.network_bytes_per_sec = network_rate(&usage);
                             m.last_update = Some(Instant::now());
                             m.sample_count += 1;
                         }
@@ -100,7 +99,7 @@ mod multi_node_tests {
     }
 
     #[test]
-    #[ignore = "Multi-node support not implemented - simulated only. See STUB_INVENTORY.md"]
+    #[ignore = "simulated nodes in one process; tests/e2e/run.sh runs real ones"]
     fn test_create_multiple_nodes() {
         let mut nodes = Vec::new();
 
@@ -115,7 +114,7 @@ mod multi_node_tests {
                 .detect_cpu()
                 .expect(&format!("Node {} CPU detection failed", i));
 
-            assert!(cpu_info.core_count > 0, "Node {} invalid CPU info", i);
+            assert!(cpu_info.cores > 0, "Node {} invalid CPU info", i);
 
             nodes.push(node);
         }
@@ -125,7 +124,7 @@ mod multi_node_tests {
     }
 
     #[test]
-    #[ignore = "Multi-node support not implemented - simulated only. See STUB_INVENTORY.md"]
+    #[ignore = "simulated nodes in one process; tests/e2e/run.sh runs real ones"]
     fn test_parallel_metric_collection() {
         let mut nodes = Vec::new();
         let mut stop_channels = Vec::new();
@@ -171,7 +170,7 @@ mod multi_node_tests {
     }
 
     #[test]
-    #[ignore = "Multi-node support not implemented - simulated only. See STUB_INVENTORY.md"]
+    #[ignore = "simulated nodes in one process; tests/e2e/run.sh runs real ones"]
     fn test_aggregate_metrics_across_nodes() {
         let mut nodes = Vec::new();
 
@@ -187,9 +186,9 @@ mod multi_node_tests {
                 .expect("Failed to get resource usage");
 
             let mut metrics = node.metrics.lock().unwrap();
-            metrics.cpu_usage = usage.cpu_percent;
-            metrics.memory_used_mb = usage.memory_used_mb;
-            metrics.network_bytes = usage.network_bytes_sent + usage.network_bytes_received;
+            metrics.cpu_usage = usage.cpu_usage_percent.unwrap_or(0.0);
+            metrics.memory_percent = usage.memory_usage_percent;
+            metrics.network_bytes_per_sec = network_rate(&usage);
             drop(metrics);
 
             nodes.push(node);
@@ -197,30 +196,33 @@ mod multi_node_tests {
 
         // Aggregate metrics
         let mut total_cpu = 0.0;
-        let mut total_memory = 0;
+        let mut total_memory = 0.0;
         let mut total_network = 0;
 
         for node in &nodes {
             let metrics = node.get_metrics();
             total_cpu += metrics.cpu_usage;
-            total_memory += metrics.memory_used_mb;
-            total_network += metrics.network_bytes;
+            total_memory += metrics.memory_percent;
+            total_network += metrics.network_bytes_per_sec;
         }
 
         let avg_cpu = total_cpu / nodes.len() as f64;
 
         println!("Cluster aggregate metrics:");
         println!("  Average CPU: {:.2}%", avg_cpu);
-        println!("  Total Memory: {} MB", total_memory);
-        println!("  Total Network: {} bytes", total_network);
+        println!(
+            "  Average memory: {:.1}%",
+            total_memory / nodes.len() as f64
+        );
+        println!("  Total Network: {} bytes/s", total_network);
 
         // Verify reasonable values
         assert!(avg_cpu >= 0.0 && avg_cpu <= 100.0, "Invalid average CPU");
-        assert!(total_memory > 0, "No memory usage detected");
+        assert!(total_memory > 0.0, "No memory usage detected");
     }
 
     #[test]
-    #[ignore = "Multi-node support not implemented - simulated only. See STUB_INVENTORY.md"]
+    #[ignore = "simulated nodes in one process; tests/e2e/run.sh runs real ones"]
     fn test_node_failure_handling() {
         let mut nodes = Vec::new();
         let mut stop_channels = Vec::new();
@@ -268,7 +270,7 @@ mod multi_node_tests {
     }
 
     #[test]
-    #[ignore = "Multi-node support not implemented - simulated only. See STUB_INVENTORY.md"]
+    #[ignore = "simulated nodes in one process; tests/e2e/run.sh runs real ones"]
     fn test_node_resource_heterogeneity() {
         // Simulate nodes with different capabilities
         let node_configs = vec![
@@ -287,19 +289,20 @@ mod multi_node_tests {
             println!("Node {} capabilities:", name);
             println!(
                 "  CPU: {} cores @ {} MHz",
-                cpu.core_count, cpu.frequency_mhz
+                cpu.cores,
+                cpu.frequency_mhz.unwrap_or(0)
             );
-            println!("  Memory: {} MB total", mem.total_mb);
+            println!("  Memory: {} MB total", mem.total_bytes / (1024 * 1024));
 
             // In reality, all nodes have same hardware in test
             // But verify detection works consistently
-            assert!(cpu.core_count > 0, "Invalid CPU count");
-            assert!(mem.total_mb > 0, "Invalid memory size");
+            assert!(cpu.cores > 0, "Invalid CPU count");
+            assert!(mem.total_bytes / (1024 * 1024) > 0, "Invalid memory size");
         }
     }
 
     #[test]
-    #[ignore = "Multi-node support not implemented - simulated only. See STUB_INVENTORY.md"]
+    #[ignore = "simulated nodes in one process; tests/e2e/run.sh runs real ones"]
     fn test_concurrent_node_operations() {
         let nodes: Vec<_> = (0..5)
             .map(|i| {
@@ -356,7 +359,7 @@ mod multi_node_tests {
     }
 
     #[test]
-    #[ignore = "Multi-node support not implemented - simulated only. See STUB_INVENTORY.md"]
+    #[ignore = "simulated nodes in one process; tests/e2e/run.sh runs real ones"]
     fn test_node_coordination_protocol() {
         // Simulate coordinator selecting best node for workload
         let mut nodes = Vec::new();
@@ -368,8 +371,8 @@ mod multi_node_tests {
             let usage = node.os.get_resource_usage().expect("Failed to get usage");
 
             let mut metrics = node.metrics.lock().unwrap();
-            metrics.cpu_usage = usage.cpu_percent;
-            metrics.memory_used_mb = usage.memory_used_mb;
+            metrics.cpu_usage = usage.cpu_usage_percent.unwrap_or(0.0);
+            metrics.memory_percent = usage.memory_usage_percent;
             drop(metrics);
 
             nodes.push(node);
@@ -397,7 +400,7 @@ mod multi_node_tests {
     }
 
     #[test]
-    #[ignore = "Multi-node support not implemented - simulated only. See STUB_INVENTORY.md"]
+    #[ignore = "simulated nodes in one process; tests/e2e/run.sh runs real ones"]
     fn test_cluster_wide_resource_limits() {
         let nodes: Vec<_> = (0..3)
             .map(|i| SimulatedNode::new(format!("node-{}", i)).unwrap())
@@ -405,17 +408,17 @@ mod multi_node_tests {
 
         // Set cluster-wide resource limits
         let max_cluster_cpu_percent = 80.0 * nodes.len() as f64; // 80% per node
-        let max_cluster_memory_mb = 100000; // 100GB total
+        let max_cluster_memory_percent = 95.0 * nodes.len() as f64;
 
         // Collect current usage
         let mut total_cpu = 0.0;
-        let mut total_memory = 0;
+        let mut total_memory = 0.0;
 
         for node in &nodes {
             let usage = node.os.get_resource_usage().expect("Failed to get usage");
 
-            total_cpu += usage.cpu_percent;
-            total_memory += usage.memory_used_mb;
+            total_cpu += usage.cpu_usage_percent.unwrap_or(0.0);
+            total_memory += usage.memory_usage_percent;
         }
 
         println!("Cluster resource usage:");
@@ -424,25 +427,25 @@ mod multi_node_tests {
             total_cpu, max_cluster_cpu_percent
         );
         println!(
-            "  Total Memory: {} MB / {} MB",
-            total_memory, max_cluster_memory_mb
+            "  Total Memory: {:.2}% / {:.2}%",
+            total_memory, max_cluster_memory_percent
         );
 
         // Check if within limits
         let cpu_headroom = max_cluster_cpu_percent - total_cpu;
-        let mem_headroom = max_cluster_memory_mb - total_memory as u64;
+        let mem_headroom = max_cluster_memory_percent - total_memory;
 
         assert!(cpu_headroom > 0.0, "Cluster CPU over limit");
-        assert!(mem_headroom > 0, "Cluster memory over limit");
+        assert!(mem_headroom > 0.0, "Cluster memory over limit");
 
         println!(
-            "Cluster has {:.2}% CPU and {} MB memory headroom",
+            "Cluster has {:.2}% CPU and {:.2}% memory headroom",
             cpu_headroom, mem_headroom
         );
     }
 
     #[test]
-    #[ignore = "Multi-node support not implemented - simulated only. See STUB_INVENTORY.md"]
+    #[ignore = "simulated nodes in one process; tests/e2e/run.sh runs real ones"]
     fn test_rolling_node_updates() {
         let mut nodes = Vec::new();
         let mut stop_channels = Vec::new();

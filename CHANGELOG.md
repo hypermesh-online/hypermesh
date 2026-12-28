@@ -220,6 +220,9 @@ Earlier:
 
 2026-12-28:
 
+- Every test of the workspace compiles with all features again. Repairing them showed that Catalog's older
+  bridge could not read sizes such as `256Mi`, that Catalog's older package distribution could only listen
+  on STOQ's own port, and that the Linux check for eBPF rights said yes to everybody
 - A node could hear of a package before the package's files, and an install at that moment failed:
   assets are now presented in the order they were written.
 - An older version of a type was described with the newest one's text, licence and dependencies
