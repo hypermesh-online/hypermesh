@@ -26,7 +26,7 @@ pub(super) fn stoq_listener_config(cli: &Cli) -> stoq::TransportConfig {
 }
 
 pub(super) fn node_kernel_acceleration_allowed(cli: &Cli) -> bool {
-    !cli.stoq_bind_address.is_loopback()
+    cli.kernel_filter && !cli.stoq_bind_address.is_loopback()
 }
 
 pub(super) fn uses_physical_interface(config: &stoq::TransportConfig) -> bool {

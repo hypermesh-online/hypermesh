@@ -27,7 +27,6 @@ dialling anyone, so the other scenarios still report while `startup` fails.
 import json
 import os
 import pathlib
-import shutil
 import subprocess
 import sys
 import time
@@ -57,9 +56,8 @@ def transport(gate):
         return
 
     def connects(groups):
-        run = subprocess.run(["openssl", "s_client", "-quic", "-alpn", ALPN, "-groups", groups, "-connect",
-                              f"[{ADDR['a']}]:{PORT}"], stdin=subprocess.DEVNULL, capture_output=True,
-                             text=True, timeout=20)
+        run = gate.host("b").run(["openssl", "s_client", "-quic", "-alpn", ALPN, "-groups", groups, "-connect",
+                                  f"[{ADDR['a']}]:{PORT}"], {"PATH": os.environ["PATH"]}, 20)
         return "New, TLSv1.3, Cipher is TLS_" in run.stdout
 
     for groups in ("X25519MLKEM768", "X25519:X25519MLKEM768"):
@@ -138,7 +136,8 @@ def keys(gate):
     check("node c starts", c.start() and wait(lambda: c.peers() >= 1, 8))
     maps = c.home / "data" / "shard_maps"
     maps.mkdir(exist_ok=True)
-    shutil.copy(b.home / "data" / "shard_maps" / f"{asset}.json", maps)  # The map leaks; the key must not.
+    leaked = (b.home / "data" / "shard_maps" / f"{asset}.json").read_bytes()
+    (maps / f"{asset}.json").write_bytes(leaked)  # The map leaks; the key must not.
     ok, detail = c.fetches(asset, want, "unshared")
     check("a refuses the key to c, which it did not share with", not ok and "not shared" in detail, detail)
 
@@ -244,13 +243,15 @@ def offline(gate):
         check("an asset the daemon stored is fetched without it", *a.fetches(online, want, "after"))
 
 
+SCENARIOS = {scenario.__name__: scenario for scenario in (
+    startup, transport, share, keys, sync, absent, restart, offline, types, write, peers, sdk, gateway, backends)}
+
+
 def main():
     binary, work, mode, name = sys.argv[1:5]
     gate = Gate(binary, work, mode)
     try:
-        {"startup": startup, "transport": transport, "share": share, "keys": keys, "sync": sync,
-         "absent": absent, "restart": restart, "offline": offline, "types": types,
-         "write": write, "peers": peers, "sdk": sdk, "gateway": gateway, "backends": backends}[name](gate)
+        SCENARIOS[name](gate)
     finally:
         gate.finish()
     print(f"{sum(results)}/{len(results)} checks passed: {mode} {name}, {time.time() - T0:.0f}s")

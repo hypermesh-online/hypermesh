@@ -97,6 +97,31 @@ any of this: the first cannot be reached, the other two refuse without a Corresp
 
 Claude Opus 5.6 - f3a1ec55
 
+## Carrying out the beta plan — from 2026-12-27, fourth entry (branch `pdl/trunk-integration`)
+
+Owner, 2026-12-27: "execute", on the fourteen-item plan. Local commits only; pushing, merging,
+releasing and deleting unused code each wait for a yes of their own.
+
+| Item | State |
+|---|---|
+| 1. Save the work | done, `20029686` to `cb81c11c` |
+| 2. Pin dependencies | done, `Cargo.lock` tracked (`6b17aa40`) |
+| 3. Kernel packet filter off by default | done; needs a reviewer other than me |
+| 4. Unused code | measured, list to the owner, nothing deleted |
+| 12. Scenarios between machines | between three VMs done; a second physical machine is open |
+
+**Evidence for item 3 and 12:** `tests/e2e/two_host.py` boots three VMs on one host, each with its own
+kernel, network card, disk and root user, and runs twelve scenarios in private and public mode. In
+`packet_filter` the compiled filter lies where the node looks for it: a node loads nothing and is
+reached; with `--kernel-filter` the filter is on the card and the other node stays out; without it
+the other node is back. Logs: `/usr/lib/hypermesh/verification/beta_baseline-d12a44f2/vm1/`. This is
+evidence between kernels, not between physical machines, and nothing here is deployed.
+
+This closes the way "Step 05" below could break a deployed node. STOQ still sends no binding claim,
+so the filter protects nothing yet.
+
+Claude Opus 5.6 - f3a1ec55
+
 ## Branch `pdl/stoq-first-contact` — Steps 01–04 recorded (2026-12-17, `15f1dabc`)
 
 This section records what this branch demonstrates, level by level, and supersedes the

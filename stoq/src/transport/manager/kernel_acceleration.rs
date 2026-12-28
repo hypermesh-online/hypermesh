@@ -150,11 +150,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_and_disabled_kernel_acceleration() {
+    fn kernel_acceleration_is_off_by_default() {
         let mut config = TransportConfig::default();
-        assert!(config.enable_kernel_acceleration);
+        assert!(!config.enable_kernel_acceleration);
         assert!(!config.require_kernel_acceleration);
-        config.enable_kernel_acceleration = false;
         config.bind_address = Ipv6Addr::LOCALHOST;
         config.port = 0;
         assert_eq!(config.bind_address, Ipv6Addr::LOCALHOST);
@@ -169,7 +168,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_serialized_setting_defaults_to_enabled() {
+    fn missing_serialized_setting_defaults_to_off() {
         let mut value = serde_json::to_value(TransportConfig::default()).expect("serialize config");
         value
             .as_object_mut()
@@ -180,7 +179,7 @@ mod tests {
             .expect("config object")
             .remove("require_kernel_acceleration");
         let config: TransportConfig = serde_json::from_value(value).expect("deserialize config");
-        assert!(config.enable_kernel_acceleration);
+        assert!(!config.enable_kernel_acceleration);
         assert!(!config.require_kernel_acceleration);
     }
 }

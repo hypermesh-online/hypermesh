@@ -75,7 +75,8 @@ that with `--valid-for`, or end it with `hypermesh share revoke`. See
 [Post-Quantum Key Distribution](docs/PQKD.md).
 
 `tests/e2e/run.sh <hypermesh-binary>` runs these against real daemons on one host, in about 40
-seconds and without root.
+seconds and without root. `tests/e2e/two_host.py <hypermesh-binary> <workdir>` runs them with every
+node on a machine of its own: three throwaway VMs it boots itself (Linux with KVM), or hosts you name.
 
 Not yet working against a running daemon:
 
@@ -121,7 +122,7 @@ For musl static builds (deployment): `rustup target add x86_64-unknown-linux-mus
 |-------|-------------|
 | [hypermesh-lib](lib/) | Shared canonical types — single source of truth for all crates |
 | [base](base/) | Sovereign addressing and link/carrier management beneath the kernel |
-| [stoq](stoq/) | QUIC/IPv6 transport with the Proof of State handshake; eBPF acceleration optional; STOQ sends no binding claim, so with the Step 03 kernel gate attached its handshake is dropped (both guest qualifications FAILED, PLAN.md) |
+| [stoq](stoq/) | QUIC/IPv6 transport with the Proof of State handshake; eBPF acceleration optional; STOQ sends no binding claim, so the kernel packet filter, off by default, keeps other nodes out when `--kernel-filter` turns it on |
 | [hypermesh-ebpf](hypermesh-ebpf/) | Kernel-level XDP packet processing; the IPv6/UDP 9292 binding gate and its Rust admission lifecycle are qualified in a guest kernel only and called by nothing in stoq or blockmatrix; AF_XDP path in development |
 | [trustchain](trustchain/) | Certificate authority (X.509 signed with ECDSA via rcgen), DNS, FALCON-1024 identity and proof signing; threshold signing, federation and OCSP/CRL propagation in development |
 | [node](node/) | The `hypermesh` program: puts the crates of this table together; start-up and command line |
@@ -249,7 +250,7 @@ Evidence level is component unless stated. Items the status record keeps in deve
 - **PoS magnitude guard** (`scripts/check-no-pos-magnitude.sh`): passes when run by hand; no workflow runs it (root crate-status.toml)
 - **Asset transfer between two installations**: one asset resolved through network-scoped Catalog, authorized with contextual four-proof PoS and reconstructed byte-identical over STOQ between two independently installed IPv6 nodes. This is the next demonstration gate ([PLAN.md](PLAN.md))
 - **Contextual authorization**: the authenticated authority producer from Catalog creator and delegation binding; the S2.2 scoped-grant and replay-table slices (947d9882, 7f504cb3, 6c52870d, 4e9d0d3b, 93a8b53a, d316f73d, b3a1e0cf) are merged on this branch; nothing outside tests constructs the authority or the replay table (PLAN.md Step 02)
-- **Network sync between installations**: nodes present their asset chains to each other by default (integrated on one host, `tests/e2e/run.sh`); not yet run between two machines
+- **Network sync between installations**: nodes present their asset chains to each other by default (integrated on one host, `tests/e2e/run.sh`, and between three VMs with their own kernels, `tests/e2e/two_host.py`); not yet run between two physical machines
 - **STOQ**: eBPF/AF_XDP acceleration
 - **Catalog packages, Caesar settlement, cross-network transfers, TrustChain federation and threshold signing**: built and unit-tested, not called by the shipped binaries
 - **UI and language SDK data path**: nothing behind the gateway answers `/api/v1/*` except TrustChain

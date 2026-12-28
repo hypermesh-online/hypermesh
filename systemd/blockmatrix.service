@@ -19,21 +19,14 @@ Environment=RUST_LOG=info
 RuntimeDirectory=hypermesh
 Environment=HYPERMESH_SOCK=/run/hypermesh/ctl.sock
 
-# eBPF kernel gate (default security feature): the node loads/attaches its XDP
-# program (hypermesh_xdp.o) so the kernel DROP mirrors the userspace PoS reject.
-# Loading needs CAP_BPF + CAP_PERFMON (the verifier refuses the program's variable
-# packet-pointer arithmetic without CAP_PERFMON) and XDP attach CAP_NET_ADMIN.
-# Attachment verification reads only descriptors the node holds, so no
-# CAP_SYS_ADMIN. Granted as ambient caps to the otherwise-unprivileged hypermesh
-# user (NOT full root). If the kernel/NIC does not support attach, the loader
-# degrades gracefully to the userspace-only gate.
-AmbientCapabilities=CAP_BPF CAP_NET_ADMIN CAP_PERFMON
-CapabilityBoundingSet=CAP_BPF CAP_NET_ADMIN CAP_PERFMON
+# No kernel capabilities: the packet filter is off unless the node is started with
+# --kernel-filter, which needs CAP_BPF, CAP_PERFMON and CAP_NET_ADMIN.
+CapabilityBoundingSet=
 
 # Security hardening
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/hypermesh/blockmatrix /var/log/hypermesh /sys/fs/bpf
+ReadWritePaths=/var/lib/hypermesh/blockmatrix /var/log/hypermesh
 PrivateTmp=true
 NoNewPrivileges=true
 

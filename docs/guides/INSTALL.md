@@ -13,7 +13,7 @@ packaging fixture. Startup and platform support remain unverified here.
 ## Prerequisites
 
 - **OS**: Linux x86\_64 with systemd
-- **Kernel**: 5.15 or later (required for eBPF/XDP support)
+- **Kernel**: 5.15 or later (only the optional, experimental kernel packet filter needs it)
 - **Network ports**:
   - `8443` — HTTP/3 gateway (public-facing)
   - `8444` — TrustChain HTTP/3 CA (internal; the gateway connects here)

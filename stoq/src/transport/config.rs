@@ -148,8 +148,9 @@ pub struct TransportConfig {
     pub enable_falcon_crypto: bool,
     /// FALCON variant to use
     pub falcon_variant: FalconVariant,
-    /// Enable optional eBPF/XDP and AF_XDP acceleration.
-    #[serde(default = "kernel_acceleration_enabled_by_default")]
+    /// Attach the eBPF/XDP packet filter and AF_XDP socket. Off unless asked for: the filter
+    /// drops every packet without a binding claim, and STOQ sends none.
+    #[serde(default)]
     pub enable_kernel_acceleration: bool,
     /// Fail startup unless strict kernel XDP attachment succeeds.
     #[serde(default)]
@@ -182,10 +183,6 @@ pub struct TransportConfig {
     pub public_ipv6: Option<std::net::Ipv6Addr>,
     /// Timeout in milliseconds for connection migration detection (default 3000)
     pub connection_migration_timeout_ms: u64,
-}
-
-fn kernel_acceleration_enabled_by_default() -> bool {
-    true
 }
 
 impl Default for TransportConfig {
@@ -221,7 +218,7 @@ impl Default for TransportConfig {
             enable_large_send_offload: true, // LSO for large transfers
             enable_falcon_crypto: true,      // Quantum-resistant FALCON cryptography
             falcon_variant: FalconVariant::Falcon1024, // Maximum security level
-            enable_kernel_acceleration: true,
+            enable_kernel_acceleration: false,
             require_kernel_acceleration: false,
             ebpf_interface: None,        // Auto-detect from bind_address
             interface: None,             // Substrate-injected by the node binary

@@ -86,7 +86,7 @@ STOQ is the OS-level transport protocol. It runs QUIC over IPv6, with optional e
 
 **Crate**: `hypermesh-ebpf/` | **9,211 lines** | **144 test functions** | **Status**: alpha, 1 of 31 tracked features working
 
-Single source of truth for all eBPF packet processing. The C XDP program (`programs/hypermesh_xdp.c`) gates IPv6/UDP traffic on port 9292 (a claim passes only in conjugate equilibrium with the bound state; claimless packets spend a zero bootstrap budget; qualified in a guest kernel only); STOQ attaches it on non-loopback binds when the compiled object is present. Three designed execution paths at XDP:
+Single source of truth for all eBPF packet processing. The C XDP program (`programs/hypermesh_xdp.c`) gates IPv6/UDP traffic on port 9292 (a claim passes only in conjugate equilibrium with the bound state; claimless packets spend a zero bootstrap budget; qualified in a guest kernel only); it is off by default, because STOQ sends no claim and the gate would drop every other node: `hypermesh --kernel-filter` attaches it on a non-loopback bind when the compiled object is present. Three designed execution paths at XDP:
 
 - **AF_XDP**: redirect to STOQ (mmap UMEM, 4-ring setup)
 - **Delegate**: XDP_TX to matrix neighbor

@@ -12,14 +12,15 @@ fn bind_selection_controls_kernel_and_physical_interface() {
     let config = stoq_listener_config(&default);
     assert_eq!(config.bind_address, Ipv6Addr::UNSPECIFIED);
     assert_eq!(config.port, 9292);
-    assert!(config.enable_kernel_acceleration);
-    assert!(node_kernel_acceleration_allowed(&default));
+    assert!(!config.enable_kernel_acceleration);
+    assert!(!node_kernel_acceleration_allowed(&default));
     assert!(uses_physical_interface(&config));
 
     let local = Cli::try_parse_from([
         "hypermesh",
         "--stoq-bind-address",
         "::1",
+        "--kernel-filter",
         "--stoq-port",
         "9443",
     ])
@@ -32,8 +33,13 @@ fn bind_selection_controls_kernel_and_physical_interface() {
     assert!(!uses_physical_interface(&config));
     assert!(config.interface.is_none());
 
-    let remote =
-        Cli::try_parse_from(["hypermesh", "--stoq-bind-address", "2001:db8::1234"]).unwrap();
+    let remote = Cli::try_parse_from([
+        "hypermesh",
+        "--kernel-filter",
+        "--stoq-bind-address",
+        "2001:db8::1234",
+    ])
+    .unwrap();
     let config = stoq_listener_config(&remote);
     assert_eq!(
         config.bind_address,

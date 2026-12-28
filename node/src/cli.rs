@@ -89,6 +89,10 @@ pub struct Cli {
     #[clap(long, default_value = "::")]
     pub stoq_bind_address: std::net::Ipv6Addr,
 
+    /// EXPERIMENTAL: load the kernel packet filter. It drops other nodes' connections for now.
+    #[clap(long)]
+    pub kernel_filter: bool,
+
     /// Run as a reflector (public peer that accepts and relays)
     #[clap(long)]
     pub reflector: bool,

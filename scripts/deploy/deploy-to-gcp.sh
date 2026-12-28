@@ -68,27 +68,10 @@ echo "Uploading binaries..."
 $SCP "$RELEASE_DIR/gateway" "$RELEASE_DIR/trustchain-http3-server" "$RELEASE_DIR/trustchain-stoq-server" "$RELEASE_DIR/hypermesh" "$RELEASE_DIR/catalog-server" "$RELEASE_DIR/caesar" \
     "$REMOTE_USER@$HOST:/tmp/"
 
-# 3b. Upload the compiled XDP kernel object so the node's eBPF gate can attach
-# (blockmatrix.service grants CAP_BPF+CAP_NET_ADMIN+CAP_PERFMON by default).
-if [ -f "$REPO_ROOT/target/bpf/hypermesh_xdp.o" ]; then
-    $SCP "$REPO_ROOT/target/bpf/hypermesh_xdp.o" "$REMOTE_USER@$HOST:/tmp/hypermesh_xdp.o"
-    $SSH "$REMOTE_USER@$HOST" bash -s <<'REMOTE'
-set -euo pipefail
-# Reference copy under /usr/local/lib/hypermesh (documentation / manual attach).
-sudo install -d -m 755 /usr/local/lib/hypermesh
-sudo install -m 644 /tmp/hypermesh_xdp.o /usr/local/lib/hypermesh/hypermesh_xdp.o
-# Loader copy: the node (blockmatrix.service, WorkingDirectory=/var/lib/hypermesh/blockmatrix)
-# searches for "target/bpf/hypermesh_xdp.o" relative to its CWD. Install there so the
-# XDP program is actually found and the kernel gate attaches instead of degrading to
-# userspace-only. Owned by hypermesh:hypermesh to match the service user.
-sudo install -d -o hypermesh -g hypermesh -m 755 /var/lib/hypermesh/blockmatrix/target/bpf
-sudo install -o hypermesh -g hypermesh -m 644 /tmp/hypermesh_xdp.o /var/lib/hypermesh/blockmatrix/target/bpf/hypermesh_xdp.o
-rm -f /tmp/hypermesh_xdp.o
-echo "XDP kernel object installed (reference + loader search path)."
-REMOTE
-else
-    echo "WARNING: target/bpf/hypermesh_xdp.o not found — kernel eBPF gate will fall back to userspace-only."
-fi
+# The kernel packet filter (hypermesh_xdp.o) is not installed: it drops STOQ's handshakes, and the
+# node loads it only when started with --kernel-filter. Remove a copy left by an earlier deploy.
+$SSH "$REMOTE_USER@$HOST" sudo rm -f /usr/local/lib/hypermesh/hypermesh_xdp.o \
+    /var/lib/hypermesh/blockmatrix/target/bpf/hypermesh_xdp.o
 
 $SSH "$REMOTE_USER@$HOST" bash -s <<'REMOTE'
 set -euo pipefail

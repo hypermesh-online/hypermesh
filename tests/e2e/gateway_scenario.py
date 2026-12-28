@@ -3,7 +3,6 @@
 """A node that knows nothing but the address of a gateway joins the network behind it."""
 import json
 import os
-import shutil
 import subprocess
 import time
 
@@ -17,23 +16,26 @@ class Gateway:
 
     def __init__(self, gate, node):
         self.gate, self.proc, self.log = gate, None, gate.work / "gateway.log"
-        cert, key = self.certificate("server"), gate.work / "server.key"
-        self.cert, self.other_cert = cert, self.certificate("other")
-        self.env = {"PATH": os.environ["PATH"], "HOME": str(gate.work), "GATEWAY_LISTEN_ADDR": ADDRESS,
+        self.host = node.host
+        self.cert, self.other_cert = self.certificate("server"), self.certificate("other")
+        cert, key = (node.home / f"server.{kind}" for kind in ("crt", "key"))
+        for path in (cert, key):
+            path.write_bytes((gate.work / path.name).read_bytes())
+        self.env = {"PATH": os.environ["PATH"], "HOME": str(node.home), "GATEWAY_LISTEN_ADDR": ADDRESS,
                     "CERT_PATH": str(cert), "KEY_PATH": str(key), "STOQ_LISTEN_ADDR": "none",
-                    "NODE_SOCKET": str(node.sock), "STOQ_PUBLIC_ENDPOINT": f"[{ADDR['a']}]:{PORT}"}
+                    "NODE_SOCKET": str(node.home / "ctl.sock"), "STOQ_PUBLIC_ENDPOINT": f"[{ADDR['a']}]:{PORT}"}
 
     def certificate(self, name):
         cert = self.gate.work / f"{name}.crt"
+        an_hour_ago, tomorrow = (time.strftime("%Y%m%d%H%M%SZ", time.gmtime(time.time() + s)) for s in (-3600, 86400))
         subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
-                        "-days", "1", "-subj", f"/CN={name}", "-addext", f"subjectAltName=IP:{ADDR['a']}",
+                        "-not_before", an_hour_ago, "-not_after", tomorrow, "-subj", f"/CN={name}", "-addext", f"subjectAltName=IP:{ADDR['a']}",
                         "-addext", "basicConstraints=critical,CA:FALSE", "-out", str(cert),
                         "-keyout", str(self.gate.work / f"{name}.key")], check=True, capture_output=True)
         return cert
 
     def start(self):
-        self.proc = subprocess.Popen([str(self.gate.binary.parent / "gateway")], env=self.env,
-                                     stdout=open(self.log, "ab"), stderr=subprocess.STDOUT)
+        self.proc = self.host.popen([str(self.host.programs / "gateway")], self.env, self.log)
         return wait(lambda: "Gateway ready" in self.log.read_text(errors="replace"), 5)
 
     def stop(self):
@@ -45,7 +47,9 @@ class Gateway:
 def joins_through(node, cert, network=None):
     """Start the node with these options from now on, and no peer."""
     data_and_port = node.base[:node.base.index("-s") + 2]
-    node.base = data_and_port + ["--stoq-bind-address", ADDR[node.name], "--gateway", ADDRESS, "--gateway-cert", str(cert)]
+    trusted = node.home / "gateway.crt"
+    trusted.write_bytes(cert.read_bytes())
+    node.base = data_and_port + ["--stoq-bind-address", ADDR[node.name], "--gateway", ADDRESS, "--gateway-cert", str(trusted)]
     if network:
         node.base += ["--network-id", network]
 
@@ -89,7 +93,7 @@ def gateway(gate):
     way_in.stop()
     check("b restarts without the gateway", b.stop() and b.start() and wait(lambda: b.peers() == 1, 8))
     check("b stops, and a", b.stop() and a.stop())
-    shutil.move(a.home / "data", a.home / "data-before")
+    a.host.move(a.home / "data", a.home / "data-before")
     check("another node starts at a's address", a.start() and a.ok("status")["node_id"] != ident)
     check("b starts", b.start())
     check("b does not connect to it", not wait(lambda: b.peers() or a.peers(), 6), f"a={a.peers()} b={b.peers()}")

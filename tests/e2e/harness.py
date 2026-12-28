@@ -12,6 +12,8 @@ import subprocess
 import sys
 import time
 
+from hosts import Here
+
 ADDR = {"a": "fd00:be7a::1", "b": "fd00:be7a::2", "c": "fd00:be7a::3"}
 PORT = 9292
 ALPN = "stoq/1.0"
@@ -42,20 +44,20 @@ def sha(path):
 
 class Node:
     def __init__(self, gate, name, peers):
-        self.name, self.home = name, gate.work / name
-        self.sock, self.log = self.home / "ctl.sock", gate.work / f"{name}.log"
+        self.name, self.host = name, gate.host(name)
+        self.home, self.log = self.host.path(name), gate.work / f"{name}.log"
         self.home.mkdir(parents=True)
-        self.env = {"HOME": str(self.home), "HYPERMESH_SOCK": str(self.sock),
-                    "PATH": os.environ["PATH"], "TMPDIR": str(gate.work)}
-        self.base = [str(gate.binary), "--data-dir", str(self.home / "data"), "-s", str(PORT),
+        self.sock = self.host.socket(self.home / "ctl.sock")
+        self.env = {"HOME": str(self.home), "HYPERMESH_SOCK": str(self.home / "ctl.sock"),
+                    "PATH": os.environ["PATH"], "TMPDIR": str(self.host.work)}
+        self.base = [str(self.host.programs / gate.program), "--data-dir", str(self.home / "data"), "-s", str(PORT),
                      "--network-id", "beta-gate", "--stoq-bind-address", ADDR[name]]
         for peer in peers:
             self.base += ["-b", f"[{ADDR[peer]}]:{PORT}" if peer in ADDR else peer]
         self.mode, self.proc = gate.mode, None
 
     def launch(self):
-        self.proc = subprocess.Popen(self.base + ["connect", self.mode, "--foreground"],
-                                     env=self.env, stdout=open(self.log, "ab"), stderr=subprocess.STDOUT)
+        self.proc = self.host.popen(self.base + ["connect", self.mode, "--foreground"], self.env, self.log)
 
     def ready(self, secs):
         end = time.time() + secs
@@ -96,12 +98,12 @@ class Node:
 
     def cli(self, *args):
         """What a command prints: its answer, then its log and errors."""
-        run = subprocess.run(self.base + list(args), env=self.env, capture_output=True, text=True, timeout=45)
+        run = self.host.run(self.base + list(args), self.env, 45)
         return run.stdout + run.stderr
 
     def ask(self, *args):
         """A command's JSON answer, or {} with what it printed under "said"."""
-        run = subprocess.run(self.base + ["--json", *args], env=self.env, capture_output=True, text=True, timeout=45)
+        run = self.host.run(self.base + ["--json", *args], self.env, 45)
         try:
             return json.loads(run.stdout)
         except ValueError:
@@ -130,14 +132,21 @@ class Node:
 
 
 class Gate:
-    def __init__(self, binary, work, mode):
+    """`hosts` says where nodes run, by name; without it they all run here, on addresses added to lo."""
+
+    def __init__(self, binary, work, mode, hosts=None):
         self.binary, self.work, self.mode, self.nodes = pathlib.Path(binary).resolve(), pathlib.Path(work), mode, []
+        self.program, self.hosts = self.binary.name, hosts
         if not str(self.work.resolve()).startswith("/usr/lib/persist/"):
             sys.exit("workdir must be a throwaway folder under /usr/lib/persist/")
         shutil.rmtree(self.work, ignore_errors=True)
         self.work.mkdir(parents=True)
-        for addr in ADDR.values():
+        self.here = Here(self.binary.parent, self.work)
+        for addr in [] if hosts else ADDR.values():
             subprocess.run(["ip", "-6", "addr", "add", f"{addr}/128", "dev", "lo", "nodad"], check=True)
+
+    def host(self, name):
+        return self.hosts[name] if self.hosts else self.here
 
     def node(self, name, peers):
         self.nodes.append(Node(self, name, peers))

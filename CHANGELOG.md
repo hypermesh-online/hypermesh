@@ -12,31 +12,32 @@ current state of each feature is in the `crate-status.toml` files and PLAN.md.
 
 ### Added
 
+- `tests/e2e/two_host.py`: the beta gate's scenarios with every node on a machine of its own, over
+  SSH; without hosts it boots three throwaway VMs, without root (2026-12-27)
 - `tests/e2e/run.sh`: the beta gate. Drives real `hypermesh` daemons through starting together,
   store, fetch, share, message, DNS, sync, restart and offline use in private and public mode
-  (2026-12-27, uncommitted)
+  (2026-12-27)
 - Sync by default: each node presents the chains of the assets it stored to every connected peer of
-  its network, and peers keep and serve them while the owner is away (2026-12-27, uncommitted)
+  its network, and peers keep and serve them while the owner is away (2026-12-27)
 - Post-quantum key distribution, `docs/PQKD.md`: STOQ accepts X25519MLKEM768 and nothing else; the
   key of a shared asset is handed over to a one-time ML-KEM-1024 key, expires, and is renewed;
-  `share send --valid-for` and `share revoke` (2026-12-27, uncommitted)
+  `share send --valid-for` and `share revoke` (2026-12-27)
 - Catalog in every node, on the node's own chain: twelve system types written before the hardware,
   `catalog publish`, `browse`, `search` and `info`, types known to connected peers, values held to
-  their JSON Schema (2026-12-27, uncommitted)
+  their JSON Schema (2026-12-27)
 - Typed assets: `asset write`, `read`, `list`, `info`; `--privacy` and `--scope` per asset, for
-  `store` too; the reply says which shard went to which cell of the matrix (2026-12-27, uncommitted)
-- A public asset can be fetched by any peer that learned of it, without an invite (2026-12-27,
-  uncommitted)
+  `store` too; the reply says which shard went to which cell of the matrix (2026-12-27)
+- A public asset can be fetched by any peer that learned of it, without an invite (2026-12-27)
 - `peer list`, `connect` and `disconnect` on a running node; a dropped peer stays out until
-  connected to again (2026-12-27, uncommitted)
+  connected to again (2026-12-27)
 - Joining through a gateway: `hypermesh --gateway host:port`, answered by `GET /api/v1/bootstrap`;
   the node connects only to the node the gateway named. `--bootstrap <node id>@[address]:port` does
-  the same by hand (2026-12-27, uncommitted)
+  the same by hand (2026-12-27)
 - `hypermesh-sdk` works against the daemon: every typed call is run by the beta gate through its two
-  examples; `docs/guides/SDK.md` (2026-12-27, uncommitted)
+  examples; `docs/guides/SDK.md` (2026-12-27)
 - `fetch` and `dns.register` IPC methods; `message.send`, `inbox`, `history` and `read` on real
   delivery; receipts for share invites and messages; each node's Kyber key, signed, in the
-  handshake metadata (2026-12-27, uncommitted)
+  handshake metadata (2026-12-27)
 - Real FALCON-1024 signed state proofs and a bilateral Proof of State handshake over QUIC;
   network sync between nodes (shared `network_id`, block propagation, cross-genesis sync);
   PoS-gated peer access; shard distribution to peers (March)
@@ -101,11 +102,15 @@ current state of each feature is in the `crate-status.toml` files and PLAN.md.
 
 ### Changed
 
-2026-12-27, uncommitted. The first two mean that nodes built before and after do not connect:
+2026-12-27. The first two mean that nodes built before and after do not connect:
 
 - STOQ handshake 2.0.0: the FALCON-1024 signatures cover the TLS session, so a relayed handshake is
   refused
 - STOQ no longer accepts a classical key exchange
+- The kernel packet filter is off by default, in the node and in every other STOQ server; `hypermesh
+  --kernel-filter` turns it on. Switched on it keeps other nodes out, because STOQ sends no binding
+  claim. The deploy script no longer installs it and `systemd/blockmatrix.service` grants no
+  capabilities
 - Share invites carry no key. Invites received before this and not yet accepted must be sent again
 - Only the owner of an encrypted asset can share it
 - The `hypermesh` program is a crate of its own, `node/`: build it with `-p hypermesh-node`
@@ -146,7 +151,7 @@ Earlier:
 ### Removed
 
 - Exchange of whole blocks between nodes, which would have shown peers the messages, invites and
-  names a node recorded for itself (2026-12-27, uncommitted)
+  names a node recorded for itself (2026-12-27)
 - HTTP listener in the node; IPC handlers bridge to the STOQ API (March)
 - Mock UI API client and 80 unused UI files (March)
 - Redundant Kyber-AES tunnel over STOQ (May)
@@ -156,7 +161,7 @@ Earlier:
 
 ### Fixed
 
-2026-12-27, uncommitted, each shown by the beta gate unless noted:
+2026-12-27, each shown by the beta gate unless noted:
 
 - Two nodes that dial each other no longer deadlock at startup; a restarted node is reconnected to
 - Shards, invites and other peer messages over 64 KB arrive (cap now 16 MiB)
@@ -192,9 +197,9 @@ Earlier:
 
 - Share invites, direct messages, gossip and metrics are taken only from authenticated peers; an
   invite or message must come from the sender it names, be addressed to this node, carry a valid
-  signature and not reuse an id (2026-12-27, uncommitted)
+  signature and not reuse an id (2026-12-27)
 - A peer-supplied asset id can no longer name a file outside the shard-map directory, and a
-  peer-supplied shard index can no longer panic the decoder (2026-12-27, uncommitted)
+  peer-supplied shard index can no longer panic the decoder (2026-12-27)
 - Bilateral Proof of State verification enforced on peer connections (March)
 - Handshake proof signer bound to the peer identity; `localhost-testing` removed from release
   builds (July)
