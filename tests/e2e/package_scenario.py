@@ -3,6 +3,8 @@
 """Packages: one node publishes folders of files, another installs them with what they need."""
 import os
 import shutil
+import threading
+import time
 
 from harness import check, wait
 from lend_scenario import restart
@@ -65,6 +67,23 @@ def bad_ones(a, ident):
     refuses("nor a package that needs what nobody has", publish(a, write_package(a, "lost", "1.0.0", {"ghost": "1"})), f"ghost@{ident}")
 
 
+def as_soon_as_heard_of(a, b, ident):
+    """b installs each version the moment it hears of it, while a goes on publishing."""
+    versions = [f"0.{n}.0" for n in range(1, 13)]
+    folders = [write_package(a, "quick", version) for version in versions]
+    publisher = threading.Thread(target=lambda: [publish(a, folder) for folder in folders])
+    publisher.start()
+    quick, tried, end = f"quick@{ident}", {}, time.time() + 25
+    while len(tried) < len(versions) and time.time() < end:
+        for version in versions:
+            if version not in tried and knows(b, quick, version):
+                tried[version] = install(b, b.home / "quick" / version, quick, "--version", f"={version}")
+        time.sleep(0.02)
+    publisher.join()
+    wrong = [said for version, said in tried.items() if said != {"quick": version}]
+    check("every version b hears of can be installed at once", len(tried) == len(versions) and not wrong, wrong[:1] or len(tried))
+
+
 def changed_by_hand(b, into, tool, everything):
     """A file that somebody edited is not overwritten."""
     script = tool / "run.sh"
@@ -115,6 +134,7 @@ def package(gate):
     refuses("a version that does not go with the app is refused", clash, "does not go with")
     changed_by_hand(b, into, there / "tool", both)
     bad_ones(a, ident)
+    as_soon_as_heard_of(a, b, ident)
 
     a.stop()
     wait(lambda: b.peers() == 0, 8)

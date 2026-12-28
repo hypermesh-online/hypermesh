@@ -38,6 +38,12 @@ impl PresentedAssetChain {
         }
     }
 
+    /// The chain up to its entry `seq`, without what was written since.
+    pub fn up_to(mut self, seq: u64) -> Self {
+        self.entries.retain(|entry| entry.asset_seq() <= seq);
+        self
+    }
+
     /// Number of entries presented.
     pub fn len(&self) -> usize {
         self.entries.len()

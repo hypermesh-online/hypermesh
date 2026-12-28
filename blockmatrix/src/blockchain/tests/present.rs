@@ -103,14 +103,17 @@ async fn a_peer_accepts_what_is_presented_and_serves_its_shards() {
 }
 
 #[tokio::test]
-async fn assets_are_presented_in_the_order_they_were_written() {
+async fn assets_are_presented_in_the_order_of_their_newest_entries() {
     let (ours, us) = node();
     let (reflector, _) = node();
-    let written: Vec<[u8; 32]> = (20..40u8).rev().map(|n| [n; 32]).collect();
+    let mut written: Vec<[u8; 32]> = (20..40u8).rev().map(|n| [n; 32]).collect();
+    // The first one again: a new version, which needs what came in between
+    written.push(written[0]);
     for asset in &written {
         let added = ours.add_block(vec![entry(asset[0], &us, sharded(), application())]);
         added.await.expect("test: add");
     }
+    written.remove(0);
     let order = |heads: Vec<([u8; 32], u64)>| {
         let assets = heads.into_iter().map(|(asset, _)| asset);
         assets

@@ -33,12 +33,10 @@ fn coordinate() -> MatrixCoordinate {
     MatrixCoordinate::new(0, 0, 0).expect("test: coordinate")
 }
 
-/// A presenter for a node that has stored one asset.
-async fn presenter(folder: &std::path::Path) -> AssetPresenter {
-    let identity = Arc::new(FalconIdentity::generate());
-    let chain = NodeBlockchain::new(coordinate()).with_signer(identity.clone());
+/// Write `ASSET` on `chain`, or its next version.
+async fn write(chain: &NodeBlockchain, node_id: &str) {
     let mut proof = StateProof::new_for_testing();
-    proof.stake_proof.stake_holder_id = identity.node_id.clone();
+    proof.stake_proof.stake_holder_id = node_id.to_string();
     let storage = StoragePointer::Sharded {
         shard_hashes: vec![[9; 32]],
         placements: vec![],
@@ -46,6 +44,13 @@ async fn presenter(folder: &std::path::Path) -> AssetPresenter {
     let registration = AssetRegistration::genesis(coordinate());
     let entry = BlockAssetEntry::new_bound(ASSET, &proof, storage, registration);
     chain.add_block(vec![entry]).await.expect("test: add");
+}
+
+/// A presenter for a node that has stored one asset.
+async fn presenter() -> AssetPresenter {
+    let identity = Arc::new(FalconIdentity::generate());
+    let chain = NodeBlockchain::new(coordinate()).with_signer(identity.clone());
+    write(&chain, &identity.node_id).await;
 
     let signer: Arc<dyn hypermesh_lib::NodeSigner> = identity.clone();
     let proofs = Arc::new(crate::proof_of_state::BlockMatrixProofProvider::new(
@@ -127,8 +132,7 @@ async fn quiet(presenter: &mut AssetPresenter, connection: &stoq::Connection) ->
 
 #[tokio::test]
 async fn a_chain_is_presented_until_answered_and_again_after_a_reconnect() {
-    let folder = tempfile::tempdir().expect("test: folder");
-    let mut presenter = presenter(folder.path()).await;
+    let mut presenter = presenter().await;
     let theirs = NodeBlockchain::new(coordinate());
 
     let first = link(&presenter, "net").await;
@@ -148,8 +152,26 @@ async fn a_chain_is_presented_until_answered_and_again_after_a_reconnect() {
 
 #[tokio::test]
 async fn a_peer_of_another_network_is_shown_nothing() {
-    let folder = tempfile::tempdir().expect("test: folder");
-    let mut presenter = presenter(folder.path()).await;
+    let mut presenter = presenter().await;
     let connection = link(&presenter, "another").await;
     assert!(quiet(&mut presenter, &connection).await);
+}
+
+#[tokio::test]
+async fn a_version_written_during_a_round_waits_for_the_next() {
+    let mut presenter = presenter().await;
+    let connection = link(&presenter, "net").await;
+    let (peer, ours) = presenter.network.linked_peers().await.remove(0);
+    let theirs = NodeBlockchain::new(coordinate());
+    let heads = presenter.blockchain.asset_heads(Presents::Own).await;
+    let us = presenter.network.get_node_id();
+    write(&presenter.blockchain, &us).await;
+
+    let mut shown = Shown::default();
+    let sending = presenter.show(&peer, &ours, &heads, &mut shown);
+    tokio::join!(sending, take(&connection, Some(&theirs)));
+    assert_eq!(theirs.asset_lineage(&ASSET).await.entries.len(), 1);
+
+    tokio::join!(presenter.round(), take(&connection, Some(&theirs)));
+    assert_eq!(theirs.asset_lineage(&ASSET).await.entries.len(), 2);
 }

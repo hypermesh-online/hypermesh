@@ -25,8 +25,8 @@ impl NodeBlockchain {
     /// Every asset that could be presented, with the sequence number of its
     /// newest entry. Cheap: nothing is judged or copied yet.
     ///
-    /// They are in the order they were first written, so that a peer hears of
-    /// a package's files before it hears of the package.
+    /// They are in the order of their newest entries, so that a peer hears of
+    /// the files of a package's version before it hears of the version.
     pub async fn asset_heads(&self, presents: Presents) -> Vec<([u8; 32], u64)> {
         let index = self.asset_index.read().await;
         let mut own: Vec<_> = index
@@ -34,8 +34,8 @@ impl NodeBlockchain {
             .filter_map(|asset| Some((*asset, index.asset_high_water(asset)?.seq)))
             .collect();
         own.sort_by_cached_key(|(asset, _)| {
-            let first = index.asset_history(asset).first();
-            first.map(|entry| (entry.block_index, entry.entry_ix))
+            let newest = index.asset_head(asset);
+            newest.map(|entry| (entry.block_index, entry.entry_ix))
         });
         if presents == Presents::Own {
             return own;
@@ -46,10 +46,9 @@ impl NodeBlockchain {
             .filter(|asset| !index.has_ever_seen_asset(asset));
         let mut others: Vec<_> = others
             .filter_map(|asset| {
-                let entries = received.entries(asset);
-                let written = &entries.first()?.state_proof.time_proof;
-                let head = (*asset, entries.last()?.asset_seq());
-                Some((written.time_verification_timestamp, head))
+                let newest = received.entries(asset).last()?;
+                let written = newest.state_proof.time_proof.time_verification_timestamp;
+                Some((written, (*asset, newest.asset_seq())))
             })
             .collect();
         others.sort();

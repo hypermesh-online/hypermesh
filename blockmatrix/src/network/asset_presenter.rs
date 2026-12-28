@@ -111,6 +111,9 @@ impl AssetPresenter {
                 head.is_some_and(|entry| author(entry) == peer.node_id)
             };
             if let Some(chain) = chain.filter(|chain| !theirs(chain)) {
+                // What was written since `heads` was read may need an asset
+                // that is not in `heads`: it waits for the next round.
+                let chain = chain.up_to(*seq);
                 match present_asset_chain(connection, &chain).await {
                     Ok(Receipt::Accepted) => info!(
                         "Peer {} has the chain of asset {}",
