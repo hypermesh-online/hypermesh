@@ -29,6 +29,7 @@ fn peer(node_id: &str, x: i64, y: i64, z: i64) -> NetworkNode {
         node_id: node_id.to_string(),
         privacy_mode: PrivacyMode::PUBLIC,
         connection: None,
+        load: None,
     }
 }
 

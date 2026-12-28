@@ -33,9 +33,9 @@ pub mod gossip;
 pub mod hash_bucket;
 pub mod keeping;
 pub mod lending;
+pub mod load;
 pub mod locality;
 pub mod message_handlers;
-pub mod metrics_reporter;
 mod peer_admission;
 pub mod peer_auth;
 mod peer_connection_setup;
@@ -149,6 +149,7 @@ impl NetworkManager {
             encryption_key: None,
             dropped: DroppedPeers::default(),
             kept_links: std::sync::Mutex::default(),
+            measured: std::sync::Mutex::default(),
             peer_ctx: std::sync::OnceLock::new(),
         })
     }
@@ -256,10 +257,7 @@ pub const CONN_TYPE_PEER_MESSAGE: u8 = 0x01;
 pub const MAX_PEER_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 
 use message_handlers::run_peer_message_loop;
-pub use message_handlers::TAG_GOSSIP;
-
-// Re-export MetricsReporter at the same path for backwards compatibility.
-pub use metrics_reporter::MetricsReporter;
+pub use message_handlers::{TAG_GOSSIP, TAG_METRICS};
 
 #[cfg(test)]
 mod tests {

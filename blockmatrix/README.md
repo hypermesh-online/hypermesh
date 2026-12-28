@@ -33,7 +33,7 @@ Node Boot
 - **Network sync** -- SyncManager, ReflectorPool, SyncDispatcher, BlockTransport trait
 - **eBPF security** -- XDP attachment and policy enforcement through `EBPFSecurityManager`, which delegates to `hypermesh-ebpf`
 - **Cross-platform** -- OsAbstraction for Linux/macOS/BSD/Windows with hardware detection
-- **FALCON-1024 signed state proofs** -- WireSignedProof envelope, signature verified on received block entries (an entry without one is rejected unless `HYPERMESH_ACCEPT_UNSIGNED_BLOCKS` is set)
+- **FALCON-1024 signed state proofs** -- WireSignedProof envelope, signature verified on received block entries (an entry without one is rejected)
 - **Block fetching protocol** -- `TransportSyncDriver` requests missing blocks from reflectors over STOQ; the receiving side drops these requests today (they arrive on an unauthenticated standalone connection), so catch-up sync is inert
 - **Metrics emission** -- capacity frames pushed to connected peers over STOQ streams every 30s
 - **Identity as blockchain asset** -- FALCON keypair registered in genesis block, key rotation entries

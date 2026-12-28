@@ -38,16 +38,16 @@
 
 ### **GitHub Organization**: [hypermesh-online](https://github.com/hypermesh-online)
 
-Working / total tracked features per `crate-status.toml` (2026-12-28; 72 working entries marked [integrated] come from the beta gate `tests/e2e/run.sh`, the rest are component level; regenerate with `./scripts/sync-status.sh`):
+Working / total tracked features per `crate-status.toml` (2026-12-28; 77 working entries marked [integrated] come from the beta gate `tests/e2e/run.sh`, the rest are component level; regenerate with `./scripts/sync-status.sh`):
 
 | Component | Repository | Status | Critical Gap |
 |-----------|------------|--------|--------------|
-| **BlockMatrix** | `/blockmatrix` | ⚡ **48% (107/225)** | Sync not run between two machines; cross-network transfers not end to end; 6 CLI service methods unregistered (Caesar, NGauge) |
+| **BlockMatrix** | `/blockmatrix` | ⚡ **49% (110/225)** | Sync not run between two machines; cross-network transfers not end to end; 3 CLI service methods unregistered (Caesar) |
 | **Caesar** | `/caesar` | ⚡ **8% (3/39)** | Shipped binary only reads protocol state; mint, route and settle run only in tests; transmission-only bridge unfinished |
 | **Caesar-SDK** | `/caesar-sdk` | ⚡ **0% (0/7)** | No adapter implemented outside the SDK except Catalog's EgressAdapter |
 | **Catalog** | `/catalog` | ⚡ **14% (5/36)** | Types live in every node; packages, install and the separate `catalog-server` (no registry attached) are not |
-| **NGauge** | `/ngauge` | ⚡ **28% (8/29)** | Metrics feed into BlockMatrix starved (W2-31); analytics and marketplace unreachable |
-| **Gateway** | `/gateway` | ⚡ **26% (12/46)** | Lets nodes in and answers TrustChain lookups from the node beside it; nothing behind it authenticates a caller, so writes get 403; SNI, load balancing and federation not wired into the binary |
+| **NGauge** | `/ngauge` | ⚡ **30% (9/30)** | Nodes tell each other how busy they are; analytics and marketplace unreachable |
+| **Gateway** | `/gateway` | ⚡ **28% (13/46)** | Lets nodes in and answers TrustChain lookups from the node beside it; nothing behind it authenticates a caller, so writes get 403; SNI, load balancing and federation not wired into the binary |
 | **Hypermesh-eBPF** | `/hypermesh-ebpf` | ⚡ **3% (1/31)** | AF_XDP redirect never fires, not zero-copy; two disconnected orchestrators; optional at runtime; the Step 03/04 kernel binding gate and admission lifecycle (guest-qualified only) are called by nothing in stoq or blockmatrix |
 | **Node** | `/node` | ⚡ **55% (6/11)** | Builds the `hypermesh` program; not run between two machines |
 | **Lib** | `/lib` | ⚡ **41% (17/41)** | Several canonical types have no consumer outside lib |
@@ -568,7 +568,7 @@ Every node carries a Catalog on its own chain (`node/src/types.rs`): it writes t
 - ❌ **HTTP/REST APIs**: REMOVED from the node - node-to-node traffic runs through STOQ; the gateway and `trustchain-http3-server` still serve HTTP/3 for browsers and SDK clients
 - ❌ **Lua VM Integration**: REMOVED - Remote execution on HyperMesh nodes only
 
-**Current Phase**: Alpha development; 227 of 821 tracked features working (2026-12-28), 4,353 Rust test functions in the 14 workspace crates (counted, not a pass result)
+**Current Phase**: Alpha development; 232 of 822 tracked features working (2026-12-28), 4,323 Rust test functions in the 14 workspace crates (counted, not a pass result)
 **Next Milestone**: Harden network sync, cross-network asset transfers, multi-host deployment
 
 **Critical Understanding**:

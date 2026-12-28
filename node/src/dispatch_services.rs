@@ -88,24 +88,11 @@ pub(crate) async fn dispatch_trustchain(action: TrustchainAction, json: bool) ->
 }
 
 pub(crate) async fn dispatch_ngauge(action: NGaugeAction, json: bool) -> Result<()> {
-    match action {
-        NGaugeAction::Capacity => {
-            service_ipc_call("ngauge.capacity", serde_json::json!({}), json).await?;
-        }
-        NGaugeAction::Traffic => {
-            service_ipc_call("ngauge.traffic", serde_json::json!({}), json).await?;
-        }
-        NGaugeAction::Marketplace => {
-            service_ipc_call("ngauge.marketplace", serde_json::json!({}), json).await?;
-        }
-        NGaugeAction::Metrics => {
-            service_ipc_call("ngauge.node_metrics", serde_json::json!({}), json).await?;
-        }
-        NGaugeAction::Leases => {
-            service_ipc_call("ngauge.leases", serde_json::json!({}), json).await?;
-        }
-    }
-    Ok(())
+    let method = match action {
+        NGaugeAction::Capacity => "ngauge.capacity",
+        NGaugeAction::Traffic => "ngauge.traffic",
+    };
+    service_ipc_call(method, serde_json::json!({}), json).await
 }
 
 pub(crate) async fn dispatch_catalog(action: CatalogAction, json: bool) -> Result<()> {

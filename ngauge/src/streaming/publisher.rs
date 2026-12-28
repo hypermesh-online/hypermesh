@@ -13,8 +13,8 @@ use crate::capacity::CapacityMetrics;
 
 use super::privacy_filter::DifferentialPrivacyFilter;
 use super::protocol::{
-    CapacitySnapshot, CongestionSnapshot, EconomicSnapshot, MetricsFrame, MetricsPayload,
-    RoutingSnapshot,
+    CapacitySnapshot, CongestionSnapshot, EconomicSnapshot, LoadSnapshot, MetricsFrame,
+    MetricsPayload, RoutingSnapshot,
 };
 
 // ---------------------------------------------------------------------------
@@ -119,6 +119,16 @@ impl MetricsPublisher {
             self.invoke_transport(f);
         }
         filtered
+    }
+
+    /// Publish how busy this node is.
+    ///
+    /// Returns `None` if the privacy filter suppresses the frame.
+    pub fn publish_load(&mut self, snapshot: LoadSnapshot) -> Option<MetricsFrame> {
+        let frame = self.build_frame(MetricsPayload::Load(snapshot));
+        let filtered = self.filter.filter_frame(frame)?;
+        self.invoke_transport(&filtered);
+        Some(filtered)
     }
 
     /// Return and increment the per-source sequence counter.

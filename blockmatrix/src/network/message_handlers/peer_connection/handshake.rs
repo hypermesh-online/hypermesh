@@ -51,6 +51,7 @@ pub(super) async fn handle_handshake_connection(
             node_id: peer_node_id.clone(),
             privacy_mode: PrivacyMode::PUBLIC,
             connection: Some(connection.clone()),
+            load: None,
         },
         pubkey: result.peer_pubkey.clone(),
         proof: result.peer_proof.clone(),

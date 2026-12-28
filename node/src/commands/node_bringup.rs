@@ -16,6 +16,7 @@ use blockmatrix::bootstrap::{NodeBootstrap, PrivacyMode};
 use blockmatrix::matrix::coordinate::MatrixCoordinate;
 use blockmatrix::network::asset_presenter::AssetPresenter;
 use blockmatrix::network::keeping::ShardKeeper;
+use blockmatrix::network::load::LoadReporter;
 use blockmatrix::network::received_files::ReceivedChainFiles;
 use blockmatrix::network::shard_store::ShardStore;
 use blockmatrix::network::shard_transport::StoqShardTransport;
@@ -303,8 +304,6 @@ impl PeerContextBuild<'_> {
             rotation_chains: Some(std::sync::Arc::new(tokio::sync::RwLock::new(
                 std::collections::HashMap::new(),
             ))),
-            ngauge_analytics: Some(self.acceleration.analytics.clone()),
-            ngauge_ingestion: Some(self.acceleration.ingestion.clone()),
             transfer_coordinator: None,
             ebpf: self.acceleration.ebpf.clone(),
         })
@@ -348,18 +347,15 @@ async fn spawn_base_loops(
     ctx: &std::sync::Arc<blockmatrix::network::PeerContext>,
 ) {
     spawn_peer_report_loop(network.clone());
-    spawn_peer_upkeep(
-        PeerUpkeep {
-            reflector_pool: blocks.reflector_pool.clone(),
-            blockchain: ctx.blockchain.clone(),
-            network: network.clone(),
-            peer_coords: core.connected_coords.clone(),
-            network_id: ctx.network_id.clone(),
-            is_reflector: cli.reflector,
-            shard_store: shards.store.clone(),
-        },
-        ctx.node_id.clone(),
-    );
+    spawn_peer_upkeep(PeerUpkeep {
+        reflector_pool: blocks.reflector_pool.clone(),
+        blockchain: ctx.blockchain.clone(),
+        load: LoadReporter::new(network.clone(), shards.store.clone()).await,
+        network: network.clone(),
+        peer_coords: core.connected_coords.clone(),
+        network_id: ctx.network_id.clone(),
+        is_reflector: cli.reflector,
+    });
     spawn_gossip_loop(
         core.gossip.clone(),
         network.clone(),
@@ -419,12 +415,10 @@ async fn spawn_replication(
         privacy_mode,
         swarm_demand_tracker: core.demand_tracker.clone(),
         ngauge_analytics: acceleration.analytics.clone(),
-        block_propagator: blocks.block_propagator.clone(),
         network: network.clone(),
         sync_manager: blocks.sync_manager.clone(),
         shard_location_index: shards.location_index.clone(),
         shard_transport: shards.transport.clone(),
-        ebpf: acceleration.ebpf.clone(),
         blockchain: ctx.blockchain.clone(),
         shard_store: shards.store.clone(),
         consumer_provider: shards.consumer_provider.clone(),

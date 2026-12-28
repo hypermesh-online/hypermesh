@@ -73,6 +73,8 @@ pub enum MetricsPayload {
     Economic(EconomicSnapshot),
     /// Spatial verification results from PoSPing probes.
     Verification(VerificationSnapshot),
+    /// How busy a node is, and how much it keeps and would keep for others.
+    Load(LoadSnapshot),
 }
 
 // ---------------------------------------------------------------------------
@@ -170,6 +172,33 @@ pub struct VerificationSnapshot {
     pub consistency_ratio: f64,
     /// Epoch number these results cover.
     pub epoch: u64,
+}
+
+/// What a node measured of itself just now. What it could not measure is `None`, never zero.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LoadSnapshot {
+    /// Share of the processors' time in use (0.0 - 1.0).
+    pub cpu: Option<f64>,
+    /// Share of the memory in use (0.0 - 1.0).
+    pub memory: Option<f64>,
+    /// Bytes it keeps for others.
+    pub kept_bytes: u64,
+    /// Bytes it would still keep for others. Zero is exact: it keeps nothing more.
+    pub lendable_bytes: u64,
+    /// Seconds since it started.
+    pub uptime_secs: u64,
+}
+
+impl LoadSnapshot {
+    /// The same, with shares that are shares: what comes from another node may be anything.
+    pub fn within_bounds(self) -> Self {
+        let share = |value: f64| value.is_finite().then(|| value.clamp(0.0, 1.0));
+        Self {
+            cpu: self.cpu.and_then(share),
+            memory: self.memory.and_then(share),
+            ..self
+        }
+    }
 }
 
 // ===========================================================================
@@ -474,5 +503,35 @@ mod tests {
                 "sequence must be monotonically increasing"
             );
         }
+    }
+
+    #[test]
+    fn a_load_says_what_was_not_measured_and_its_shares_are_shares() {
+        let load = LoadSnapshot {
+            cpu: None,
+            memory: Some(1e300),
+            kept_bytes: 5,
+            lendable_bytes: 0,
+            uptime_secs: 7,
+        };
+        let frame = MetricsFrame {
+            payload: MetricsPayload::Load(load.clone()),
+            ..capacity_frame()
+        };
+        let text = frame.encode().expect("test: encode");
+        assert!(String::from_utf8_lossy(&text).contains("\"cpu\":null"));
+        let decoded = MetricsFrame::decode(&text).expect("test: decode");
+        let MetricsPayload::Load(got) = decoded.payload else {
+            unreachable!("test: a load went in");
+        };
+        assert_eq!(got, load);
+        assert_eq!(got.within_bounds().memory, Some(1.0));
+        let nonsense = LoadSnapshot {
+            cpu: Some(f64::NAN),
+            memory: Some(-3.0),
+            ..load
+        };
+        let bounded = nonsense.within_bounds();
+        assert_eq!((bounded.cpu, bounded.memory), (None, Some(0.0)));
     }
 }

@@ -454,7 +454,7 @@ fn get_resource_usage_macos() -> Result<ResourceUsage> {
     let load_average = parse_load_average_macos();
 
     Ok(ResourceUsage {
-        cpu_usage_percent: 0.0, // Proper calculation requires two samples over time
+        cpu_usage_percent: None, // Proper calculation requires two samples over time
         memory_usage_percent: memory.usage_percent,
         load_average,
         network_rx_bytes_per_sec: None,

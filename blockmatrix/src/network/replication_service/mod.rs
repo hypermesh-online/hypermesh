@@ -5,12 +5,8 @@
 //! Replication / placement service — the intelligence-driven background loops
 //! that keep hot shards replicated and steer where new replicas land.
 //!
-//! This is a **mechanical extraction** (P8) of the loops that previously lived
-//! inline in the `connect` command's `start_network`. Behaviour is byte-for-byte
-//! identical: same intervals (H3 demand feed 10s, H4/H5 propagation-weight +
-//! replication-signal 15s, E.2 replication-poll 30s), same `DEFAULT_NETWORK`
-//! defaults, same flat per-network replication, same dispersion source
-//! selection.
+//! H3 feeds demand into the analytics every 10 s; E.2 polls them every 30 s and
+//! fetches the replicas they ask for.
 //!
 //! The service takes every handle it needs as an explicit field on
 //! [`ReplicationService`] (the analytics/index/transport inputs)
@@ -26,7 +22,6 @@ use std::sync::{Arc, Mutex};
 
 use hypermesh_lib::NetworkId;
 
-use crate::blockchain::propagation::BlockPropagator;
 use crate::blockchain::sync_manager::SyncManager;
 use crate::blockchain::NodeBlockchain;
 use crate::bootstrap::PrivacyMode;
@@ -41,7 +36,6 @@ mod executor;
 mod feed;
 mod handoff;
 mod poll;
-mod propagation;
 
 pub use executor::StoqDmsExecutor;
 pub use handoff::{
@@ -65,8 +59,6 @@ pub struct ReplicationService {
     pub swarm_demand_tracker: Arc<SwarmDemandTracker>,
     /// Shared swarm analytics — the single source the loops read/write.
     pub ngauge_analytics: Arc<Mutex<ngauge::SwarmAnalytics>>,
-    /// Block propagator whose weights H4 adjusts from routing intelligence.
-    pub block_propagator: Arc<tokio::sync::Mutex<BlockPropagator>>,
     /// Live network manager — connected-peer/coordinate source.
     pub network: Arc<NetworkManager>,
     /// Sync manager — the source of the node's joined Network memberships. The
@@ -80,9 +72,6 @@ pub struct ReplicationService {
     pub shard_location_index: Arc<ShardLocationIndex>,
     /// Shard transport used to pull extra replicas in the E.2 loop.
     pub shard_transport: Arc<StoqShardTransport>,
-    /// Optional shared eBPF orchestrator (kernel-map feedback); `None` in the
-    /// userspace-only tier.
-    pub ebpf: Option<Arc<hypermesh_ebpf::HyperMeshEbpf>>,
     /// The live per-node blockchain — the DMS handoff observer reads asset-chain
     /// heads (arriving via block propagation) from this, and ONLY this, to seed
     /// each version's on-chain `StoragePointer::Sharded` set. No catalog handle.
@@ -98,13 +87,9 @@ pub struct ReplicationService {
 impl ReplicationService {
     /// Spawn the three background loops.
     ///
-    /// Order and await points match the original inline code: the H3 feed and
-    /// H4/H5 propagation loops are fire-and-forget `tokio::spawn`s; the E.2
-    /// replication-poll loop is `async` + fallible to match, so the single `?`
-    /// here is the same one that previously propagated out of `start_network`.
+    /// The feed and the handoff run on their own; starting the poll can fail.
     pub async fn spawn(self) -> anyhow::Result<()> {
         feed::spawn(&self);
-        propagation::spawn(&self);
         handoff::spawn(&self);
         poll::spawn(&self).await?;
         Ok(())

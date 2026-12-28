@@ -87,6 +87,8 @@ let capacity = CapacityMetrics::new(bytes_served, compute_delivered, storage_byt
 let frame = publisher.publish_capacity(&capacity);
 ```
 
+What a node publishes itself is a `LoadSnapshot` (`publish_load`): how busy it is, what it keeps for others and what it would still keep. `blockmatrix/src/network/load.rs` measures, sends and reads it.
+
 ## Dependencies
 
 - `hypermesh-lib` -- canonical types (NodeId, PrivacyMode, MarketTier)

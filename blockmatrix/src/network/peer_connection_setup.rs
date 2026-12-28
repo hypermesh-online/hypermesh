@@ -98,6 +98,7 @@ impl NetworkManager {
                 node_id: node_id.clone(),
                 privacy_mode: PrivacyMode::PUBLIC, // Will be negotiated later
                 connection: Some(connection.clone()),
+                load: None,
             },
             kyber_pubkey: theirs
                 .encryption_key

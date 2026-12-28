@@ -204,8 +204,9 @@ impl LinuxAbstraction {
         let mut fields = line.split_whitespace();
         let (device, mount_point, filesystem) = (fields.next()?, fields.next()?, fields.next()?);
         let stat = nix::sys::statvfs::statvfs(mount_point).ok()?;
-        let total_bytes = stat.blocks() * stat.block_size();
-        let available_bytes = stat.blocks_available() * stat.block_size();
+        // Blocks are counted in fragments, which some filesystems have smaller than their blocks.
+        let total_bytes = stat.blocks() * stat.fragment_size();
+        let available_bytes = stat.blocks_available() * stat.fragment_size();
         let used_bytes = total_bytes - available_bytes;
         Some(StorageInfo {
             device: device.to_string(),
@@ -240,27 +241,22 @@ impl LinuxAbstraction {
         StorageType::Unknown
     }
 
-    /// Get resource usage from /proc
+    /// Get resource usage from /proc. CPU and network are measured since the call before.
     pub(super) fn get_current_resource_usage(&self) -> Result<ResourceUsage> {
-        let cpu_percent = self.get_cpu_usage()?;
+        let usage = self.meter.read();
         let memory_info = self.parse_meminfo()?;
         let load_average = self.get_load_average()?;
 
         Ok(ResourceUsage {
-            cpu_usage_percent: cpu_percent,
+            cpu_usage_percent: usage.cpu_percent,
             memory_usage_percent: memory_info.usage_percent,
             load_average: Some(load_average),
-            network_rx_bytes_per_sec: Some(0),
-            network_tx_bytes_per_sec: Some(0),
-            disk_read_bytes_per_sec: Some(0),
-            disk_write_bytes_per_sec: Some(0),
+            network_rx_bytes_per_sec: usage.received_per_sec,
+            network_tx_bytes_per_sec: usage.sent_per_sec,
+            disk_read_bytes_per_sec: None,
+            disk_write_bytes_per_sec: None,
             process_count: None,
         })
-    }
-
-    /// Get CPU usage percentage
-    fn get_cpu_usage(&self) -> Result<f64> {
-        Ok(0.0)
     }
 
     /// Get load average from /proc/loadavg

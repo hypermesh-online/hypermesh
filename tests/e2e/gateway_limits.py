@@ -91,8 +91,21 @@ def too_much(callers):
           and "aborted" not in said, (code, said))
     said = callers.curl(STRANGER, "/health", "-D", "-", "-o", "/dev/null", "-H", "Origin: http://localhost:5173")
     check("no other website may read the answers", "access-control" not in said.lower(), said)
-    code = callers.code(STRANGER, "/api/v1/ngauge/stream", "-m", "3")
-    check("measurements nobody took are not shown", code == "503", code)
+
+
+def too_many_streams(callers):
+    """Each stream lasts until its caller hangs up."""
+    path, code = "/api/v1/ngauge/stream", lambda source: callers.code(source, "/api/v1/ngauge/stream", "-m", "2")
+    if callers.way_in.gate.mode == "private":
+        return check("a private node's load is not shown", code(STRANGER) == "503", code(STRANGER))
+    check("a public node's load is streamed", wait(lambda: code(STRANGER) == "200", 10), code(STRANGER))
+    watching = [callers.curl(FLOOD, path, "-N", "-m", "5", wait_for=False) for _ in range(4)]
+    time.sleep(1)
+    check("one address watches only so many streams", code(FLOOD) == "429", code(FLOOD))
+    check("meanwhile another may watch", code(STRANGER) == "200")
+    said = [stream.communicate()[0] for stream in watching]
+    check("the ones that were let in get their events", all("data: " in s for s in said), [s[-100:] for s in said])
+    check("and those that hung up are not counted any more", wait(lambda: code(FLOOD) == "200", 5), code(FLOOD))
 
 
 def too_many_connections(callers):
@@ -116,6 +129,7 @@ def limits(gate):
     try:
         too_many_requests(callers, a, b)
         too_much(callers)
+        too_many_streams(callers)
         too_many_connections(callers)
         check("/health says that nodes can join", '"healthy"' in callers.curl(STRANGER, "/health"))
         a.stop()

@@ -90,6 +90,7 @@ async fn link(presenter: &AssetPresenter, network_id: &str) -> Arc<stoq::Connect
         node_id: "peer".into(),
         privacy_mode: PrivacyMode::PRIVATE,
         connection: Some(ours),
+        load: None,
     };
     let mut nodes = presenter.network.nodes.write().await;
     nodes.insert("peer".into(), node);

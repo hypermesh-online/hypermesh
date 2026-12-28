@@ -227,12 +227,17 @@ impl Lending {
         if bytes == 0 {
             return true; // It is here anyway.
         }
-        let within = lent.checked_add(bytes).is_some_and(|sum| sum <= self.limit);
-        within
-            && self.disk.as_ref().and_then(storage).is_none_or(|disk| {
-                let kept_free = (disk.total_bytes / 100 * KEPT_FREE_PERCENT).min(KEPT_FREE_AT_MOST);
-                disk.available_bytes >= kept_free.saturating_add(bytes)
-            })
+        bytes <= self.room(lent)
+    }
+
+    /// How many bytes more may be kept for others, with `lent` bytes lent already.
+    pub(super) fn room(&self, lent: u64) -> u64 {
+        let promised = self.limit.saturating_sub(lent);
+        let Some(disk) = self.disk.as_ref().and_then(storage) else {
+            return promised;
+        };
+        let kept_free = (disk.total_bytes / 100 * KEPT_FREE_PERCENT).min(KEPT_FREE_AT_MOST);
+        promised.min(disk.available_bytes.saturating_sub(kept_free))
     }
 }
 
@@ -294,6 +299,7 @@ mod tests {
         assert_eq!(lending.grants(&friend, 41, 60), Err(Refusal::Full));
         assert_eq!(lending.grants(&friend, u64::MAX, 60), Err(Refusal::Full));
         assert_eq!(lending.grants("cd", 0, 1), Err(Refusal::NotForYou));
+        assert_eq!((lending.room(40), lending.room(500)), (60, 0));
         assert!(
             lending.has_room(500, 0),
             "what is here anyway takes nothing"

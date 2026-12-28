@@ -3,10 +3,10 @@
 // See the LICENSE file in the repository root for full license text.
 
 //! What the node beside this gateway has to say to the outside: how to join its
-//! network, and what anybody may know of its certificates and names.
+//! network, and what anybody may know of its certificates, names and load.
 //!
 //! The node is asked each time, so an answer is never about one that is not
-//! there. What is public, it decides itself (`trustchain.public`).
+//! there. What is public, it decides itself (`trustchain.public`, `ngauge.public`).
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -16,6 +16,7 @@ use bytes::Bytes;
 use http::{Method, Response, StatusCode};
 use hypermesh_lib::GatewayEntry;
 use hypermesh_sdk::{ConnectionMode, HyperMeshClient, SdkError};
+use ngauge::streaming::MetricsFrame;
 use serde_json::{json, Value};
 use tracing::warn;
 
@@ -84,6 +85,13 @@ impl NetworkEntry {
                 unavailable("the node behind this gateway does not answer")
             }
         }
+    }
+
+    /// What the node tells anybody about how busy it is, if it does.
+    pub async fn load(&self) -> Option<MetricsFrame> {
+        let node = self.connect().await.ok()?;
+        let mut said = node.raw_call("ngauge.public", json!({})).await.ok()?;
+        serde_json::from_value(said["frame"].take()).ok()
     }
 
     /// Whether the node behind this gateway answers.

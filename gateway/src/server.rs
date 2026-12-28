@@ -22,7 +22,7 @@ use tracing::{debug, info, warn};
 use crate::config::GatewayConfig;
 use crate::limits::{Held, Limits};
 use crate::router::{refusal, takes_body, GatewayRouter};
-use crate::sse_ngauge::{SseHandshake, SseResponse};
+use crate::sse_ngauge::SseResponse;
 use crate::tls::load_from_files;
 
 /// Largest head of a request.
@@ -174,12 +174,17 @@ impl Server {
         let answer = if !self.limits.request(address) {
             let answer = too_many_requests();
             return timeout(deadline, send(&mut stream, answer)).await?;
-        } else if let Some(handshake) = self.router.try_ngauge_sse(&request) {
-            match handshake {
-                SseHandshake::Error(answer) => answer,
-                SseHandshake::Stream(events) => {
-                    return send_events(&mut stream, events, deadline).await;
-                }
+        } else if self.router.wants_events(&request) {
+            let Some(held) = self.limits.stream(address) else {
+                return timeout(deadline, send(&mut stream, too_many_requests())).await?;
+            };
+            match self.router.events(request.headers(), held).await {
+                Some(events) => return send_events(&mut stream, events, deadline).await,
+                None => refusal(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "No measurements",
+                    "The node behind this gateway does not tell how busy it is.",
+                ),
             }
         } else if takes_body(&method, &path) {
             let reading = read_body(&mut stream, self.limits.body_bytes());

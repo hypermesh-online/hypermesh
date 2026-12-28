@@ -36,29 +36,26 @@ pub trait HardwareProbe: Send + Sync {
 // RealHardwareProbe
 // ---------------------------------------------------------------------------
 
-/// Reads hardware metrics from `/proc` (Linux) via [`crate::metrics::hardware`].
+/// Reads the hardware via [`crate::os_integration`].
 pub struct RealHardwareProbe;
 
 impl HardwareProbe for RealHardwareProbe {
     fn assess(&self) -> Result<HardwareCapabilities, String> {
-        let metrics = crate::metrics::hardware::collect()
-            .map_err(|e| format!("hardware collection failed: {e}"))?;
+        let failed = |e: anyhow::Error| format!("hardware assessment failed: {e}");
+        let os = crate::os_integration::create_os_abstraction().map_err(failed)?;
+        let memory = os.detect_memory().map_err(failed)?;
+        let storage = os.storage_of(std::path::Path::new("/"));
 
         // Estimate CPU clock from /proc/cpuinfo if available, else use 0.
         let cpu_clock_mhz = estimate_cpu_clock_mhz();
 
-        // Network bandwidth estimation: use total bytes seen as a lower bound.
-        // A real implementation would run an iperf-like self-test.
-        let network_bandwidth_bps = (metrics.network.total_rx_bytes
-            + metrics.network.total_tx_bytes)
-            .max(HardwareCapabilities::MIN_NETWORK_BPS);
-
         Ok(HardwareCapabilities {
-            cpu_cores: metrics.cpu.core_count as u16,
+            cpu_cores: std::thread::available_parallelism().map_or(1, |n| n.get() as u16),
             cpu_clock_mhz,
-            ram_bytes: metrics.memory.total_bytes,
-            storage_bytes: metrics.storage.total_bytes,
-            network_bandwidth_bps,
+            ram_bytes: memory.total_bytes,
+            storage_bytes: storage.map_or(0, |disk| disk.total_bytes),
+            // Nothing measures it, so R13's floor is assumed.
+            network_bandwidth_bps: HardwareCapabilities::MIN_NETWORK_BPS,
             gpu_available: false, // GPU detection deferred
             gpu_vram_bytes: None,
         })

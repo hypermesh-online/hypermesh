@@ -1,11 +1,13 @@
 // Copyright 2026 Hypermesh Foundation. All rights reserved.
 // Licensed under the Business Source License 1.1.
 
-//! A peer that proves who it is and then sends nonsense, for the gate's scenario `hostile`.
+//! A peer that proves who it is and then sends nonsense, for the gate's scenario `hostile`, or lies,
+//! for `load`.
 //!
-//! usage: hostile_peer <[ipv6]:port of a node> <network id> <private|public>
+//! usage: hostile_peer <[ipv6]:port of a node> <network id> <private|public> [node id]
 //!
-//! For every message type, known or not: lengths that are too large, cut-off messages, and text whose
+//! With a node id it says how busy that node is, then that it is busier than possible itself, prints
+//! its own node id, and stays until its input ends. Without, for every message type, known or not: lengths that are too large, cut-off messages, and text whose
 //! characters lie across the places where a node might cut it.
 
 use std::sync::Arc;
@@ -14,10 +16,13 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use blockmatrix::identity::FalconIdentity;
 use blockmatrix::matrix::coordinate::MatrixCoordinate;
-use blockmatrix::network::{NetworkManager, SignedEncryptionKey};
+use blockmatrix::network::shard_transport::peer_shard_id;
+use blockmatrix::network::{NetworkManager, NetworkNode, SignedEncryptionKey, TAG_METRICS};
 use blockmatrix::proof_of_state::BlockMatrixProofProvider;
 use hypermesh_lib::{NodeSigner, PrivacyMode, StateProofProvider};
+use ngauge::streaming::{LoadSnapshot, MetricsFrame, MetricsPayload};
 use stoq::{StoqTransport, TransportConfig};
+use tokio::io::AsyncReadExt;
 
 /// `é` takes two bytes: here bytes 7-8 and 15-16.
 const TEXT: &str = "0123456é89abcdéfghij0123456é";
@@ -59,7 +64,25 @@ fn payloads() -> Vec<Vec<u8>> {
     all
 }
 
-async fn connect(node: &str, network: &str, mode: PrivacyMode) -> Result<NetworkManager> {
+/// A report as a node sends it, in the name of `node`.
+async fn report(target: &NetworkNode, node: &str, cpu: f64) -> Result<()> {
+    let frame = MetricsFrame {
+        source_node: peer_shard_id(node),
+        timestamp_us: 0,
+        privacy_mode: PrivacyMode::PUBLIC,
+        payload: MetricsPayload::Load(LoadSnapshot {
+            cpu: Some(cpu),
+            memory: Some(cpu),
+            kept_bytes: 999_000_000_000,
+            lendable_bytes: 0,
+            uptime_secs: 0,
+        }),
+        sequence: 0,
+    };
+    target.send_tagged(TAG_METRICS, &frame.encode()?).await
+}
+
+async fn connect(node: &str, network: &str, mode: PrivacyMode) -> Result<(NetworkManager, String)> {
     let config = TransportConfig {
         port: 0,
         ..TransportConfig::default()
@@ -67,6 +90,7 @@ async fn connect(node: &str, network: &str, mode: PrivacyMode) -> Result<Network
     let identity = FalconIdentity::generate();
     let key = SignedEncryptionKey::issue(&identity)?;
     let signer: Arc<dyn NodeSigner> = Arc::new(identity);
+    let own_id = signer.node_id().to_string();
     let proofs: Arc<dyn StateProofProvider> = Arc::new(BlockMatrixProofProvider::new(
         signer.node_id().to_string(),
         signer.clone(),
@@ -77,7 +101,7 @@ async fn connect(node: &str, network: &str, mode: PrivacyMode) -> Result<Network
         NetworkManager::new(at, transport, mode, vec![], signer, proofs, network.into()).await?;
     let manager = manager.with_encryption_key(key);
     manager.connect_to_peer(node.parse()?, None).await?;
-    Ok(manager)
+    Ok((manager, own_id))
 }
 
 #[tokio::main]
@@ -93,9 +117,21 @@ async fn main() -> Result<()> {
     } else {
         PrivacyMode::PRIVATE
     };
-    let manager = connect(&node, &network, mode).await?;
+    let lies_about = args.next();
+    let (manager, own_id) = connect(&node, &network, mode).await?;
     let peers = manager.get_connected_nodes().await;
     let target = peers.first().context("not linked")?;
+    if let Some(other) = lies_about {
+        report(target, &other, 0.999).await?;
+        report(target, &own_id, 1e300).await?;
+        println!("{own_id}");
+        tokio::io::stdin().read_to_end(&mut Vec::new()).await?;
+        if let Some(connection) = &target.connection {
+            connection.close();
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await; // for the farewell to leave
+        return Ok(());
+    }
     let (mut sent, mut refused) = (0, 0);
     for tag in 0..=0x60 {
         for payload in payloads() {

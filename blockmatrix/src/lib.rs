@@ -253,9 +253,6 @@ pub use persistence::{
     TopologyBackup,
 };
 
-// Real hardware metrics collection from /proc filesystem
-pub mod metrics;
-
 // Performance monitoring, regression detection, and production readiness
 pub mod performance;
 

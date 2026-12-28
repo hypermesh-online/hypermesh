@@ -6,7 +6,6 @@
 
 use tracing::{debug, info};
 
-use blockmatrix::create_os_abstraction;
 use blockmatrix::matrix::coordinate::MatrixCoordinate;
 use blockmatrix::network::reflector_pool::ReflectorPool;
 use blockmatrix::network::shard_store::ShardStore;
@@ -24,9 +23,8 @@ pub(super) fn spawn_peer_report_loop(network: std::sync::Arc<NetworkManager>) {
     });
 }
 
-pub(super) fn spawn_peer_upkeep(upkeep: PeerUpkeep, metrics_node_id: String) {
-    tokio::spawn(upkeep.run(metrics_node_id));
-    info!("Peer upkeep started (interval=5s, metrics_interval=30s)");
+pub(super) fn spawn_peer_upkeep(upkeep: PeerUpkeep) {
+    tokio::spawn(upkeep.run());
 }
 
 async fn send_reflector_heartbeat(

@@ -21,11 +21,11 @@ items = [
     "[integrated] Answers to the public — no inner error text, 404 for what is not there, and only websites named in [cors] may read them, none by default (tests/e2e/run.sh limits)",
     "[component] TLS certificate and key from files — a missing file, or one without a certificate or key, is named and stops the start",
     "[integrated] TrustChain lookups from the node beside it — root and size of the log, the log, one certificate and whether it was revoked, and names of public assets under /api/v1/trustchain; 503 while the node is away, never a made-up answer (tests/e2e/run.sh certificate, backends)",
+    "[integrated] NGauge event stream — GET /api/v1/ngauge/stream and /api/v1/blockmatrix/ngauge/stream send the load of the node beside the gateway as it last told its peers, if it is a public node, else 503; the node is asked once in 5 s however many watch, and streams are limited per caller and in all (tests/e2e/run.sh load, limits, 2026-12-28)",
 ]
 
 [features.in_development]
 items = [
-    "NGauge SSE stream — GET /api/v1/ngauge/stream and /api/v1/blockmatrix/ngauge/stream answer 503 until something publishes real measurements; the invented figures are gone (2026-12-27)",
     "TLS certificates from TrustChain and renewal without a restart — not built; the certbot hook restarts the gateway",
     "Production StoqStreamForwarder — wire MockStreamForwarder replacement that opens a real STOQ stream via Connection::open_stream and round-trips request bytes; depends on gateway-side NetworkManager handle reaching remote_proxy",
     "Cross-scope routing — ScopeRouter returns route decisions (Direct / ViaGateway / ViaFederation / Denied) and has unit and integration tests, but nothing in the gateway binary calls it, so no Device/Network traffic is bridged",

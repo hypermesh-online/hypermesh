@@ -9,15 +9,15 @@
 //!
 //! Privacy behavior per [`PrivacyMode`]:
 //! - **Anonymous** -- no metrics shared (returns `None`).
-//! - **Private** -- Capacity, Congestion, and Verification only, with noise.
+//! - **Private** -- Capacity, Congestion, Verification and Load only, with noise.
 //! - **Public** -- all payloads passed through with noise.
 
 use hypermesh_lib::PrivacyMode;
 use rand::Rng;
 
 use super::protocol::{
-    CapacitySnapshot, CongestionSnapshot, EconomicSnapshot, MetricsFrame, MetricsPayload,
-    RoutingSnapshot, VerificationSnapshot,
+    CapacitySnapshot, CongestionSnapshot, EconomicSnapshot, LoadSnapshot, MetricsFrame,
+    MetricsPayload, RoutingSnapshot, VerificationSnapshot,
 };
 
 // ---------------------------------------------------------------------------
@@ -51,7 +51,7 @@ impl DifferentialPrivacyFilter {
     /// Filter a frame according to the source node's privacy mode.
     ///
     /// - Anonymous: returns `None` (no metrics shared).
-    /// - Private: passes Capacity and Congestion only, with Laplace noise.
+    /// - Private: passes Capacity, Congestion, Verification and Load only, with Laplace noise.
     /// - Public: passes all payloads with Laplace noise.
     pub fn filter_frame(&self, frame: MetricsFrame) -> Option<MetricsFrame> {
         if frame.privacy_mode == PrivacyMode::ANONYMOUS {
@@ -80,6 +80,7 @@ impl DifferentialPrivacyFilter {
                 // Anonymous was already filtered out above.
                 MetricsPayload::Verification(self.noise_verification(v))
             }
+            MetricsPayload::Load(l) => MetricsPayload::Load(self.noise_load(l)),
         };
 
         Some(MetricsFrame {
@@ -165,6 +166,21 @@ impl DifferentialPrivacyFilter {
             .clamp(0.0, 1.0);
         // epoch is not noised — it is a logical identifier, not a measurement.
         v
+    }
+
+    fn noise_load(&self, l: LoadSnapshot) -> LoadSnapshot {
+        let share = |value: f64| self.add_laplace_noise(value, 0.01).clamp(0.0, 1.0);
+        LoadSnapshot {
+            cpu: l.cpu.map(share),
+            memory: l.memory.map(share),
+            kept_bytes: self.noise_u64(l.kept_bytes, 1_000_000.0),
+            // That a node keeps nothing more shows anyway: it refuses.
+            lendable_bytes: match l.lendable_bytes {
+                0 => 0,
+                bytes => self.noise_u64(bytes, 1_000_000.0),
+            },
+            uptime_secs: self.noise_u64(l.uptime_secs, 60.0),
+        }
     }
 
     // -- integer noise helpers ---------------------------------------------
@@ -384,5 +400,31 @@ mod tests {
             stddev > 30.0 && stddev < 500.0,
             "stddev {stddev} outside expected range for Laplace(0, 100)"
         );
+    }
+
+    #[test]
+    fn a_load_is_blurred_and_a_full_node_stays_full() {
+        let load = LoadSnapshot {
+            cpu: Some(0.5),
+            memory: None,
+            kept_bytes: 1_000_000_000,
+            lendable_bytes: 0,
+            uptime_secs: 100_000,
+        };
+        let filter = DifferentialPrivacyFilter::new(1.0);
+        let blur = |mode| {
+            let frame = make_frame(mode, MetricsPayload::Load(load.clone()));
+            filter.filter_frame(frame).map(|frame| frame.payload)
+        };
+        assert!(blur(PrivacyMode::ANONYMOUS).is_none());
+        for mode in [PrivacyMode::PRIVATE, PrivacyMode::PUBLIC] {
+            let Some(MetricsPayload::Load(got)) = blur(mode) else {
+                unreachable!("test: {mode:?} may tell its load");
+            };
+            assert_eq!((got.memory, got.lendable_bytes), (None, 0));
+            assert_ne!(got.kept_bytes, load.kept_bytes);
+            // Exceeded once in e^40 draws.
+            assert!(got.kept_bytes.abs_diff(load.kept_bytes) < 40_000_000);
+        }
     }
 }

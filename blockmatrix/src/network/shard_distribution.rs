@@ -145,6 +145,7 @@ mod tests {
             node_id: id.into(),
             privacy_mode: PrivacyMode::PUBLIC,
             connection: None,
+            load: None,
         }
     }
 

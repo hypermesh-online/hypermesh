@@ -22,6 +22,8 @@
 //!   proximity provider (P3, [`crate::network::locality`]). Peers we have not
 //!   measured fall back to their announced matrix coordinate — deterministic,
 //!   never fabricated.
+//! - **ORDER** — a peer that said it keeps nothing more ([`crate::network::load`]) is chosen only
+//!   when there is no other. It is asked all the same then: what it said may be out of date.
 //! - **execute** — the octant optimizer places shards within the eligible pool.
 //!
 //! ## Cold start (documented deterministic fallback)
@@ -73,6 +75,17 @@ fn peer_coordinate(locality: &ngauge::LocalityProvider, peer: &NetworkNode) -> M
     }
 }
 
+/// The peers that did not say they are too full for these shards, or all if every one did.
+fn those_with_room(peers: &[NetworkNode], shards: &[Shard]) -> Vec<NetworkNode> {
+    let largest = shards.iter().map(|shard| shard.data.len()).max();
+    let has_room = |peer: &&NetworkNode| !peer.says_it_is_full(largest.unwrap_or(0));
+    let with_room: Vec<NetworkNode> = peers.iter().filter(has_room).cloned().collect();
+    if with_room.is_empty() {
+        return peers.to_vec();
+    }
+    with_room
+}
+
 /// Choose a live, PoS-eligible peer for each of an asset's shards, by proximity.
 ///
 /// Returns one [`ShardPlacement`] per shard, at the matrix cell of the chosen
@@ -91,6 +104,7 @@ pub async fn place_shards(
     }
 
     let tier = privacy_tier(privacy_mode);
+    let peers = &those_with_room(peers, shards);
 
     // WHERE: proximity coordinates for each live peer (P3).
     let locality = provider_from_nodes(peers);
@@ -161,6 +175,7 @@ mod tests {
             // No live connection → proximity is unmeasured → announced
             // coordinate is used (cold-start-per-peer fallback).
             connection: None,
+            load: None,
         }
     }
 

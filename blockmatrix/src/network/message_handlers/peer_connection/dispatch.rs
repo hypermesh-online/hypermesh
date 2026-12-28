@@ -200,7 +200,9 @@ async fn dispatch_auxiliary(
             handle_transfer_rollback(&data[1..], peer_node_id, ctx).await;
         }
         Handler::Gossip => ingest_gossip(&data[1..], Some(ctx)).await,
-        Handler::Metrics => ingest_metrics(&data[1..], Some(ctx)),
+        Handler::Metrics => {
+            crate::network::load::hear(&data[1..], peer_node_id, &ctx.connected_nodes).await;
+        }
         _ => unreachable!("handler already dispatched by the preceding tables"),
     }
 }

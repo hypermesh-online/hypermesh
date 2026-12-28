@@ -22,8 +22,8 @@ pub mod subscriber;
 pub use aggregator::{RegionalAggregate, RegionalAggregator};
 pub use privacy_filter::DifferentialPrivacyFilter;
 pub use protocol::{
-    CapacitySnapshot, CongestionSnapshot, EconomicSnapshot, MetricsFrame, MetricsPayload,
-    ProtocolError, RoutingSnapshot, VerificationSnapshot,
+    CapacitySnapshot, CongestionSnapshot, EconomicSnapshot, LoadSnapshot, MetricsFrame,
+    MetricsPayload, ProtocolError, RoutingSnapshot, VerificationSnapshot,
 };
 pub use publisher::MetricsPublisher;
 pub use sse_bridge::{SseFrameBridge, DEFAULT_CHANNEL_CAPACITY};

@@ -81,6 +81,7 @@ fn peer(node_id: &str, coord: MatrixCoordinate) -> NetworkNode {
         node_id: node_id.to_string(),
         privacy_mode: PrivacyMode::PRIVATE,
         connection: None,
+        load: None,
     }
 }
 

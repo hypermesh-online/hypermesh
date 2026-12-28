@@ -62,6 +62,7 @@ The gateway binary uses the limits, the resilience stack and the path routing be
 | Requests per caller | 20 a second, 100 at once | `429`, `Retry-After: 1` |
 | Requests of all callers | 2,000 a second | `429` |
 | Connections per caller, of all | 32, 2,000 | refused; from half of either on, an address first has to show that it is its own |
+| Streams of measurements per caller, of all | 4, 200 | `429` |
 | Body, head | 16 KiB, 16 KiB | `413`, `431` |
 | Time to finish a request | 10 s | `408` |
 | A connection that asks nothing | 60 s | closed |
@@ -115,6 +116,7 @@ hypermesh --gateway <host>:8443 connect public
 It checks the gateway's certificate, takes the network and node id from the answer, and connects to no other node than the one named. Details: [docs/guides/PUBLIC_ENDPOINTS.md](../docs/guides/PUBLIC_ENDPOINTS.md#joining-through-the-gateway). `tests/e2e/run.sh` runs this and the forwarding (scenarios `gateway`, `backends`, `limits`).
 
 ## Recent Changes
+- **Measurements** (2026-12-28): `/api/v1/ngauge/stream` sends how busy the node beside the gateway is, if that node is public; otherwise `503`
 - **TrustChain lookups** (2026-12-27): the root, the certificate log, single certificates and names come from the node beside the gateway; before, they came from a server that made them up or had none
 - **Limits** (2026-12-27): see above; an orderly stop on SIGTERM; lookups work again after TrustChain was restarted; the invented measurements of `/api/v1/ngauge/stream` are gone (`503`)
 - **Way in** (2026-12-27): `GET /api/v1/bootstrap` replaces the unused token handler; forwarding no longer panics and passes on lookups only

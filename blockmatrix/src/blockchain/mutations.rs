@@ -15,20 +15,6 @@ use crate::assets::core::AssetRegistration;
 use crate::proof_of_state::validation_service::StateProofValidationService;
 use trustchain::proof_of_state::StateProof;
 
-/// H3 one-release migration flag: tolerate a received entry that carries NO
-/// `signed_proof` envelope (legacy pre-H3 block) instead of rejecting it.
-///
-/// Default is REJECT-UNSIGNED — the secure end state. Set
-/// `HYPERMESH_ACCEPT_UNSIGNED_BLOCKS=1` for a single migration release to let
-/// legacy `None` entries through (they still pass the existing structural
-/// checks). A PRESENT-but-INVALID or MIS-BOUND envelope is ALWAYS rejected,
-/// flag or not — the flag only governs absence.
-fn accept_unsigned_blocks() -> bool {
-    std::env::var("HYPERMESH_ACCEPT_UNSIGNED_BLOCKS")
-        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-        .unwrap_or(false)
-}
-
 /// H3 accept-path binding: the FALCON key that signed the envelope must be the
 /// SAME identity the entry claims as author. The collapsed-identity model sets
 /// `stake_proof.stake_holder_id = BLAKE3(falcon_pubkey)` hex (== node_id), so
@@ -509,41 +495,23 @@ impl NodeBlockchain {
             //   2. verifies under FALCON-1024 against its embedded pubkey,
             //   3. is signed by the SAME identity the proof claims as author
             //      (BLAKE3(signer_pubkey) == stake_holder_id).
-            // Absent envelope → rejected UNLESS the one-release compat flag is
-            // set (legacy migration). Present-but-invalid/mis-bound → ALWAYS
-            // rejected.
-            match &entry.signed_proof {
-                Some(_) => {
-                    let signer_pubkey = entry.verify_signed_proof().map_err(|e| {
-                        format!(
-                            "Block {} entry {i} signed_proof invalid — mirror rejected: {e}",
-                            block.index,
-                        )
-                    })?;
-                    if !signer_binds_to_author(&signer_pubkey, entry) {
-                        return Err(format!(
-                            "Block {} entry {i} signed_proof signer does not match \
-                             claimed author (BLAKE3(pubkey) != stake_holder_id) \
-                             — mirror rejected",
-                            block.index,
-                        ));
-                    }
-                }
-                None => {
-                    if !accept_unsigned_blocks() {
-                        return Err(format!(
-                            "Block {} entry {i} has no FALCON signed_proof envelope \
-                             — mirror rejected (set HYPERMESH_ACCEPT_UNSIGNED_BLOCKS=1 \
-                             for one-release legacy migration)",
-                            block.index,
-                        ));
-                    }
-                    tracing::warn!(
-                        "Block {} entry {i}: accepting UNSIGNED legacy entry \
-                         (HYPERMESH_ACCEPT_UNSIGNED_BLOCKS set) — H3 migration only",
-                        block.index,
-                    );
-                }
+            if entry.signed_proof.is_none() {
+                return Err(format!(
+                    "Block {} entry {i} has no FALCON signed_proof envelope — mirror rejected",
+                    block.index,
+                ));
+            }
+            let signer_pubkey = entry.verify_signed_proof().map_err(|e| {
+                format!(
+                    "Block {} entry {i} signed_proof invalid — mirror rejected: {e}",
+                    block.index,
+                )
+            })?;
+            if !signer_binds_to_author(&signer_pubkey, entry) {
+                return Err(format!(
+                    "Block {} entry {i} signed_proof signer does not match claimed author                      (BLAKE3(pubkey) != stake_holder_id) — mirror rejected",
+                    block.index,
+                ));
             }
 
             // S3.4: an entry carrying a `state_proof.mirror_seal` is accepted
@@ -1463,29 +1431,5 @@ mod tests {
             "error should cite the author-binding violation",
         );
         assert_eq!(chain.get_height().await, 0, "chain untouched");
-    }
-
-    /// H3: the one-release compat flag lets a legacy UNSIGNED entry through.
-    /// Guarded so it does not race other tests on the shared env var — it sets
-    /// and clears the flag within its own scope. (Serial via a process-wide
-    /// mutex is overkill for a single flag test; we simply set/remove around
-    /// the single call.)
-    #[tokio::test]
-    async fn test_h3_compat_flag_accepts_unsigned() {
-        let coord = MatrixCoordinate::new(44, 44, 44).expect("test: valid coordinate");
-        let chain = NodeBlockchain::new(coord);
-        let genesis = chain.get_head().await.expect("test: genesis");
-
-        std::env::set_var("HYPERMESH_ACCEPT_UNSIGNED_BLOCKS", "1");
-        let block = Block::new(1, vec![test_entry(coord)], genesis.hash.clone());
-        let result = chain.insert_received_block(block).await;
-        std::env::remove_var("HYPERMESH_ACCEPT_UNSIGNED_BLOCKS");
-
-        result.expect("test: compat flag must accept a legacy unsigned block");
-        assert_eq!(
-            chain.get_height().await,
-            1,
-            "legacy block accepted under flag"
-        );
     }
 }

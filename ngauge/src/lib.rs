@@ -14,7 +14,6 @@
 //! - [`organic_detection`] -- Organic vs speculative traffic pattern classification.
 //! - [`throttle`] -- Governor feedback signals (band/demurrage modifiers).
 //! - [`capacity`] -- Per-node capacity metrics (bytes served, compute, uptime).
-//! - [`metrics_source`] -- Real system metrics collection (MetricsSource trait).
 //! - [`ingestion`] -- MetricsIngestionPipeline for processing MetricsFrame payloads.
 //! - [`placement`] -- The identity/location boundary (`PlacementLease`): durable
 //!   identity vs elastic, demand-driven coordinate (VISION.md §5.5).
@@ -31,7 +30,6 @@ pub mod compliance;
 pub mod ingestion;
 pub mod marketplace;
 pub mod metrics;
-pub mod metrics_source;
 pub mod min_spec;
 pub mod node_metrics;
 pub mod organic_detection;
@@ -56,7 +54,6 @@ pub use marketplace::{
     ContentPushManager, LeaseContract, LeaseManager, PricingEngine, ResourcePool,
 };
 pub use metrics::{ActivityScore, MetricsCollector, MetricsSnapshot};
-pub use metrics_source::{MetricsSource, MockMetricsSource, SystemMetricsSource};
 pub use min_spec::{MinSpecProfiler, ResourceUsage};
 pub use node_metrics::{
     assess_capacity, CapacityLevel, HardwareSummary, PeerMetrics, SelfMetrics, TransportSummary,

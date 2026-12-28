@@ -36,6 +36,8 @@ pub struct NetworkNode {
     pub privacy_mode: PrivacyMode,
     /// STOQ connection (not Debug-able)
     pub connection: Option<Arc<stoq::Connection>>,
+    /// What the peer said of its load last.
+    pub load: Option<super::load::HeardLoad>,
 }
 
 // Custom Debug implementation that skips connection
@@ -106,16 +108,6 @@ pub struct PeerContext {
     /// Key rotation chains per node (node_id -> list of rotation entries).
     /// Used for key continuity verification and split-brain detection.
     pub rotation_chains: Option<Arc<RwLock<HashMap<String, Vec<serde_json::Value>>>>>,
-    /// ngauge SwarmAnalytics for processing received metrics and demand data.
-    /// When `Some`, `ingest_metrics` feeds frames into this pipeline
-    /// and the NGaugeBridge reads analytics for propagation weight computation.
-    #[cfg(feature = "intelligence")]
-    pub ngauge_analytics: Option<Arc<std::sync::Mutex<ngauge::SwarmAnalytics>>>,
-    /// ngauge MetricsIngestionPipeline for processing received MetricsFrame payloads.
-    /// When `Some`, incoming metrics frames are routed through differential privacy
-    /// filtering and stored for trending analysis.
-    #[cfg(feature = "intelligence")]
-    pub ngauge_ingestion: Option<Arc<std::sync::Mutex<ngauge::MetricsIngestionPipeline>>>,
     /// Phase G.2 — cross-network transfer coordinator.
     ///
     /// When `Some`, incoming `TAG_TRANSFER_REGISTER_REQ` messages are
@@ -169,6 +161,8 @@ pub struct NetworkManager {
     pub(crate) dropped: super::DroppedPeers,
     /// The addresses that are kept linked, one task each.
     pub(super) kept_links: std::sync::Mutex<std::collections::HashSet<SocketAddr>>,
+    /// What this node measured of itself last.
+    pub(super) measured: std::sync::Mutex<Option<super::load::Measured>>,
     /// What a dialled peer's messages are handled with.
     pub(super) peer_ctx: std::sync::OnceLock<Arc<PeerContext>>,
 }

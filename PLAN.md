@@ -227,6 +227,21 @@ with this one, finds out who keeps its older assets within a minute and still op
 both modes, not in the gate). Step C had left Catalog's tests not compiling, unnoticed because only the
 seven crates touched were run then: the published DNS type did not name the `asset` field. It does now.
 
+**Step E, measurements (2026-12-28):** nodes sent a report about themselves every half minute that no
+node could read, and it said 0 % processor. Now each measures its processor, memory and network
+interfaces, what it keeps for others and what it would still keep; tells its linked peers through
+NGauge's privacy filter; and asks a peer without room last. One figure decides that order, room: to
+pass over busy peers would have put all shards on the few idle ones. The same report goes to everyone,
+so that asking often does not average the noise out; an anonymous node tells nobody; a peer can speak
+only for itself. A gateway beside a public node streams that node's report. New scenario `load`; it, and
+the changed `anonymous` and `limits`, fail on the build before. Taken out: four places that read the
+same files under /proc, the loop that weighed blocks nobody sends, IPC methods and commands that
+answered invented figures or nothing. Windows, macOS and BSD say `null` or the memory only for what is
+not measured there; that code was not compiled. A unit test failed once
+in a parallel run and led to `HYPERMESH_ACCEPT_UNSIGNED_BLOCKS`, a switch from the alpha that let entries
+without a signature through; it is gone. Gate 54 of 54, 939 checks, debug build, one host; all 134 test
+programs of the workspace pass (4,114 tests).
+
 **Open, seen on the way:** `PosTokenValidator` (called by no program) keeps its answer by token id
 only, so a forged token with a known id would pass; to be fixed or removed before it is used.
 

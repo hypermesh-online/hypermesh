@@ -2,7 +2,7 @@
 
 A sovereign distributed computing platform with post-quantum cryptography, Block-MATRIX topology, and bilateral Proof of State authentication.
 
-**14 workspace crates** (+ UI, desktop and mobile shells) | **962 Rust source files** | **293,171 lines of Rust** | **4,353 test functions** (counted, not a pass result) | **227 of 821 tracked features working**
+**14 workspace crates** (+ UI, desktop and mobile shells) | **959 Rust source files** | **291,534 lines of Rust** | **4,323 test functions** (counted, not a pass result) | **232 of 822 tracked features working**
 
 ---
 
@@ -80,7 +80,7 @@ node on a machine of its own: three throwaway VMs it boots itself (Linux with KV
 
 Not yet working against a running daemon:
 
-- `hypermesh caesar|ngauge`: 5 of the 11 actions reach a method the daemon registers (caesar `balance`, `transactions`, `rewards`; ngauge `capacity`, `traffic`).
+- `hypermesh caesar`: 3 of the 6 actions reach a method the daemon registers (`balance`, `transactions`, `rewards`), and those answer only in a build with the `caesar` feature.
 
 To do the same from a Rust program, see [Writing Assets with the Rust SDK](docs/guides/SDK.md).
 
@@ -131,7 +131,7 @@ For musl static builds (deployment): `rustup target add x86_64-unknown-linux-mus
 | [caesar](caesar/) | Gold-denominated Ephemeral Value Protocol: types and CLI live; mint, route and settle run only in tests |
 | [caesar-sdk](caesar-sdk/) | UPI adapter traits for Caesar payment rails |
 | [gateway](gateway/) | HTTP/3 gateway: lets nodes into its network, passes lookups on to TrustChain, onboarding page and `/health`, limits what a caller may ask; domain routing and load balancing are library code the binary does not call |
-| [ngauge](ngauge/) | Reed-Solomon sharding for the store path, DMS placement decisions, metrics ingestion; analytics and marketplace not on a live path |
+| [ngauge](ngauge/) | Reed-Solomon sharding for the store path, DMS placement decisions, how busy nodes are; analytics and marketplace not on a live path |
 | [hypermesh-sdk](hypermesh-sdk/) | Rust SDK: write assets, send them into the matrix, control who sees them ([guide](docs/guides/SDK.md)) |
 | [hypermesh-ffi](hypermesh-ffi/) | C FFI bindings for cross-language integration |
 | [ui](ui/) | React 19 dashboard: components call `/api/v1/*`, which nothing in this checkout answers end to end (see `ui/crate-status.toml`) |
@@ -187,14 +187,11 @@ The `DirectMessage` type carries a Kyber-1024 encrypted body, a FALCON-1024 sign
 
 TrustChain issues X.509 certificates signed with ECDSA through rcgen (`trustchain/src/ca/trustchain_ca.rs:634`). Shamir secret sharing (3-of-5) for splitting a FALCON-1024 key, federation key-share storage, and CRL/OCSP propagation across federated CAs are built and unit-tested, but the shipped daemon sets its federation manager and threshold coordinator to `None`, so certificate requests are always self-signed.
 
-### Intelligence Loop
+### Measurements
 
-ngauge is wired to monitor network health and feed back into routing, but the loop is starved: MetricsReporter frames do not deserialize into `ngauge::MetricsFrame` (hex `NodeId` against `[u8; 32]`, audit W2-31), so ingestion receives nothing and routing weights stay neutral. The wiring:
-- MetricsReporter → ngauge ingestion (every 30s)
-- SwarmDemandTracker → SwarmAnalytics (every 10s)
-- RoutingIntelligence → PropagationWeights (every 15s)
-- ReplicationTrigger checks against live analytics
-- 9-test simulation harness (10-50 nodes)
+Every node measures its processor, memory and the storage it lends, and tells its linked peers every half minute, with noise from NGauge's privacy filter; an anonymous node tells nobody. A peer that has no room left is asked last to keep a shard. Nothing a peer says of itself changes how far it is trusted. `hypermesh n-gauge capacity` and `traffic` show the figures; a gateway beside a public node streams that node's own (`/api/v1/ngauge/stream`).
+
+Demand for shards is counted (SwarmDemandTracker → SwarmAnalytics, every 10 s) and read by the replication loop every 30 s; the count never decays, so it grows with time and not with demand.
 
 ---
 
@@ -224,7 +221,7 @@ The public bootstrap node at `35.208.78.211:9292` (GCP, Debian 12), recorded as 
 
 ## Project Status
 
-> Source of truth: each crate's `crate-status.toml`, generated into `scripts/output/status.ts` by `./scripts/sync-status.sh`. As of 2026-12-28, 227 of 821 tracked features are working: 72 are shown by separate daemon processes on one host (the beta gate, PLAN.md), the rest at component level, none on a deployed host; the rest are in development or planned. The public status board reads the generated file from the `main` branch.
+> Source of truth: each crate's `crate-status.toml`, generated into `scripts/output/status.ts` by `./scripts/sync-status.sh`. As of 2026-12-28, 232 of 822 tracked features are working: 77 are shown by separate daemon processes on one host (the beta gate, PLAN.md), the rest at component level, none on a deployed host; the rest are in development or planned. The public status board reads the generated file from the `main` branch.
 
 ### What Works
 

@@ -285,7 +285,7 @@ pub enum Commands {
         action: TrustchainAction,
     },
 
-    /// NGauge analytics operations
+    /// Measurements of this node and its peers
     NGauge {
         #[clap(subcommand)]
         action: NGaugeAction,
@@ -468,16 +468,10 @@ pub enum TrustchainAction {
 
 #[derive(Subcommand, Debug)]
 pub enum NGaugeAction {
-    /// Show capacity metrics
+    /// How busy this node and its peers are, and what they keep for others
     Capacity,
-    /// Show traffic analysis
+    /// What passes this machine's network and the links to its peers
     Traffic,
-    /// List marketplace offerings
-    Marketplace,
-    /// Show node metrics
-    Metrics,
-    /// List active leases
-    Leases,
 }
 
 #[derive(Subcommand, Debug)]

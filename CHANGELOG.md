@@ -12,6 +12,9 @@ current state of each feature is in the `crate-status.toml` files and PLAN.md.
 
 ### Added
 
+- Nodes measure how busy they are and tell their linked peers; a peer without room is asked last to
+  keep a shard; `n-gauge capacity` and `traffic` show measured figures, and a gateway beside a public
+  node streams that node's (`[limits]` `streams`) (2026-12-28)
 - A node sees to it that peers keep the shards of its assets: it asks them, lets them prove it, and
   gives what one has lost, or kept until it was gone (`network.gone_after`, 24 h), to another. What was
   stored without a peer goes out when one connects. `asset info` shows who keeps each shard
@@ -174,6 +177,11 @@ Earlier:
 
 ### Removed
 
+- `ngauge.throttle`, `ngauge.routing` and `stoq.performance`, which answered invented figures, and
+  `ngauge marketplace`, `metrics` and `leases`, which asked for methods that do not exist
+  (2026-12-28)
+- `HYPERMESH_ACCEPT_UNSIGNED_BLOCKS`, which let received entries through without a signature
+  (2026-12-28)
 - 42,310 lines that nothing used, after a file-by-file review, and about 4,500 lines of module files
   that only held them together; all are kept on the branch
   `archive/unused-2026-12`, with the tests and examples that covered nothing else (2026-12-27)
@@ -191,6 +199,12 @@ Earlier:
   `caesar/sqlite::memory:` (`2d0fa211`)
 
 ### Fixed
+
+2026-12-28:
+
+- The reports nodes sent about their load could not be read by any node, and said 0 % processor on
+  Linux; `ngauge.capacity`, `ngauge.traffic`, `stoq.stats` and `stoq.connections` showed zeros nobody
+  had measured
 
 2026-12-27, each shown by the beta gate unless noted:
 

@@ -7,6 +7,7 @@ fn node(node_id: &str) -> NetworkNode {
         address: "[::1]:1".parse().unwrap(),
         privacy_mode: crate::bootstrap::PrivacyMode::ANONYMOUS,
         connection: None,
+        load: None,
     }
 }
 fn coord() -> MatrixCoordinate {

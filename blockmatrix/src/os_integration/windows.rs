@@ -442,11 +442,9 @@ impl OsAbstraction for WindowsAbstraction {
                     .lock()
                     .expect("mutex should not be poisoned");
 
-                let usage = if let Some(ref prev_sample) = *prev_guard {
-                    self.calculate_cpu_usage(prev_sample, &current_sample)
-                } else {
-                    0.0 // First sample, no delta available
-                };
+                let usage = prev_guard
+                    .as_ref()
+                    .map(|prev_sample| self.calculate_cpu_usage(prev_sample, &current_sample));
 
                 *prev_guard = Some(current_sample);
                 usage
@@ -621,11 +619,11 @@ mod tests {
     fn test_windows_cpu_usage_tracking() {
         let windows = WindowsAbstraction::new().expect("Failed to create Windows abstraction");
 
-        // First call - should return 0 (no previous sample)
+        // First call - nothing to compare with
         let usage1 = windows
             .get_resource_usage()
             .expect("Failed to get resource usage");
-        assert_eq!(usage1.cpu_usage_percent, 0.0, "First CPU usage should be 0");
+        assert_eq!(usage1.cpu_usage_percent, None);
 
         // Wait a bit for delta calculation
         std::thread::sleep(std::time::Duration::from_millis(100));
@@ -634,14 +632,8 @@ mod tests {
         let usage2 = windows
             .get_resource_usage()
             .expect("Failed to get resource usage");
-        assert!(
-            usage2.cpu_usage_percent >= 0.0,
-            "CPU usage should be non-negative"
-        );
-        assert!(
-            usage2.cpu_usage_percent <= 100.0,
-            "CPU usage should not exceed 100%"
-        );
+        let cpu = usage2.cpu_usage_percent.expect("CPU usage is measured");
+        assert!((0.0..=100.0).contains(&cpu), "{cpu}");
     }
 
     #[test]

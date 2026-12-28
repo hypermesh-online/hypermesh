@@ -275,26 +275,18 @@ impl PeerCore {
 
 pub(super) struct Acceleration {
     pub(super) analytics: Arc<std::sync::Mutex<ngauge::SwarmAnalytics>>,
-    pub(super) ingestion: Arc<std::sync::Mutex<ngauge::MetricsIngestionPipeline>>,
     pub(super) ebpf: Option<Arc<hypermesh_ebpf::HyperMeshEbpf>>,
 }
 
 impl Acceleration {
     pub(super) fn new(enable_kernel_acceleration: bool) -> Self {
         let analytics = Arc::new(std::sync::Mutex::new(ngauge::SwarmAnalytics::new()));
-        let ingestion = Arc::new(std::sync::Mutex::new(
-            ngauge::MetricsIngestionPipeline::with_defaults(),
-        ));
         let ebpf = if enable_kernel_acceleration {
             Self::try_initialize_kernel()
         } else {
             None
         };
-        Self {
-            analytics,
-            ingestion,
-            ebpf,
-        }
+        Self { analytics, ebpf }
     }
 
     fn try_initialize_kernel() -> Option<Arc<hypermesh_ebpf::HyperMeshEbpf>> {

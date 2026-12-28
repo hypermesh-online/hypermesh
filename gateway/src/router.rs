@@ -7,6 +7,7 @@ use bytes::Bytes;
 use http::{HeaderMap, Method, Request, Response, StatusCode};
 use serde_json::json;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 use tracing::{error, warn};
@@ -15,7 +16,7 @@ use crate::config::{GatewayConfig, RetryConfig};
 use crate::middleware::{CircuitBreaker, CorsMiddleware, RequestIdMiddleware};
 use crate::pool::ConnectionPool;
 use crate::proxy::{transform_backend_path, Http3Proxy};
-use crate::sse_ngauge::{is_sse_path, NGaugeStream, SseHandshake};
+use crate::sse_ngauge::{is_sse_path, NGaugeStream, SseResponse};
 
 use crate::dashboard_server::{DashboardScope, DashboardServer};
 use crate::entry::NetworkEntry;
@@ -65,12 +66,11 @@ impl Service {
 /// Gateway router for routing requests to backend services
 pub struct GatewayRouter {
     services: Vec<Service>,
-    entry: NetworkEntry,
+    entry: Arc<NetworkEntry>,
     dashboard: DashboardServer,
     cors: CorsMiddleware,
     retry_config: RetryConfig,
-    /// Measurements to show, once something here takes them.
-    ngauge_stream: Option<NGaugeStream>,
+    ngauge_stream: Arc<NGaugeStream>,
     started: Instant,
     /// The last answer about health, and when it was given.
     health: Mutex<Option<(Instant, Response<Bytes>)>>,
@@ -163,42 +163,36 @@ impl GatewayRouter {
             )
             .await;
 
+        let entry = Arc::new(NetworkEntry::new(
+            config.node_socket.clone(),
+            config.stoq_public_endpoint.clone(),
+        ));
         Ok(Self {
             services,
-            entry: NetworkEntry::new(
-                config.node_socket.clone(),
-                config.stoq_public_endpoint.clone(),
-            ),
+            ngauge_stream: NGaugeStream::new(entry.clone()),
+            entry,
             dashboard,
             cors: CorsMiddleware::new(&config.cors)?,
             retry_config: config.retry.clone(),
-            ngauge_stream: None,
             started: Instant::now(),
             health: Mutex::default(),
         })
     }
 
-    /// Attempt to handle a request as an ngauge SSE stream.
-    ///
-    /// Returns `Some(handshake)` when the path matches the SSE endpoint and
-    /// the method is `GET`. Returns `None` to let the regular request flow
-    /// proceed (including for non-GET methods on the SSE path).
-    pub fn try_ngauge_sse(&self, req: &Request<()>) -> Option<SseHandshake> {
-        if req.method() != Method::GET || !is_sse_path(req.uri().path()) {
-            return None;
-        }
-        let Some(stream) = &self.ngauge_stream else {
-            return Some(SseHandshake::Error(refusal(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "No measurements",
-                "Nothing behind this gateway takes measurements yet.",
-            )));
-        };
-        let mut handshake = stream.handle(req.headers());
-        if let SseHandshake::Stream(events) = &mut handshake {
-            self.apply_cors(req.headers(), &mut events.parts.headers);
-        }
-        Some(handshake)
+    /// Whether a request asks for the node's load as it changes ([`Self::events`]).
+    pub fn wants_events(&self, req: &Request<()>) -> bool {
+        req.method() == Method::GET && is_sse_path(req.uri().path())
+    }
+
+    /// The node's load as it changes, if it tells it. `held` is let go of at the end.
+    pub async fn events(
+        &self,
+        asked: &HeaderMap,
+        held: impl Send + 'static,
+    ) -> Option<SseResponse> {
+        let mut events = self.ngauge_stream.open(held).await?;
+        self.apply_cors(asked, &mut events.parts.headers);
+        Some(events)
     }
 
     fn apply_cors(&self, asked: &HeaderMap, answer: &mut HeaderMap) {

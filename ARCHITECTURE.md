@@ -6,7 +6,7 @@ HyperMesh is a sovereign distributed computing platform. Each node runs as a sys
 
 The workspace holds 14 Rust crates, layered bottom-up across 9 layers. A React dashboard (`ui/`), a Tauri desktop shell (`desktop/`) and a React Native mobile shell (`mobile/`) sit outside the workspace.
 
-**14 workspace members** | **962 Rust source files** | **293,171 lines** | **4,353 test functions** (counted in the tree, not a pass result) | **227 of 821 tracked features working** (the `crate-status.toml` files, 2026-12-28)
+**14 workspace members** | **959 Rust source files** | **291,534 lines** | **4,323 test functions** (counted in the tree, not a pass result) | **232 of 822 tracked features working** (the `crate-status.toml` files, 2026-12-28)
 
 ## Design Philosophy
 
@@ -69,7 +69,7 @@ No circular dependencies. All other crates depend on hypermesh-lib.
 
 ### STOQ
 
-**Crate**: `stoq/` | **18,689 lines** | **340 test functions** | **Status**: alpha, 16 of 53 tracked features working
+**Crate**: `stoq/` | **18,718 lines** | **340 test functions** | **Status**: alpha, 16 of 53 tracked features working
 
 STOQ is the OS-level transport protocol. It runs QUIC over IPv6, with optional eBPF/XDP packet classification.
 
@@ -115,7 +115,7 @@ Manages decentralized identity through a Certificate Authority. X.509 certificat
 
 ## Layer 4 -- BlockMatrix (Matrix)
 
-**Crate**: `blockmatrix/` | **135,460 lines** | **2,083 test functions** | **Status**: alpha, 107 of 225 tracked features working
+**Crate**: `blockmatrix/` | **134,298 lines** | **2,057 test functions** | **Status**: alpha, 110 of 225 tracked features working
 
 The largest crate. Assigns every node a position in a 3D coordinate space (the Block-MATRIX) and manages the entire asset lifecycle.
 
@@ -192,9 +192,9 @@ Extracted SDK traits with zero Caesar-internal dependencies:
 
 ## Layer 6 -- ngauge (Analytics)
 
-**Crate**: `ngauge/` | **13,826 lines** | **268 test functions** | **Status**: alpha, 8 of 29 tracked features working
+**Crate**: `ngauge/` | **13,561 lines** | **266 test functions** | **Status**: alpha, 9 of 30 tracked features working
 
-Resource dispatch is NGauge's mandate (VISION.md §3). It owns Reed-Solomon sharding (`Sharder`, used by the BlockMatrix store path; reconstruction returns padded data when the last data shard is missing, `ngauge/src/sharding.rs:224-229`) and the DMS placement decisions BlockMatrix executes. Live metrics surface: MetricsFrame ingestion over UDP `[::1]:9297` with differential privacy, and the `ngauge-server` QUIC API on `[::1]:9296`. Detail: `ngauge/crate-status.toml`.
+Resource dispatch is NGauge's mandate (VISION.md §3). It owns Reed-Solomon sharding (`Sharder`, used by the BlockMatrix store path) and the DMS placement decisions BlockMatrix executes. Every node tells its linked peers how busy it is in an NGauge report (`blockmatrix/src/network/load.rs`). The separate `ngauge-server` takes MetricsFrames over UDP `[::1]:9297` with differential privacy, and the `ngauge-server` QUIC API on `[::1]:9296`. Detail: `ngauge/crate-status.toml`.
 
 Built and unit-tested, but unreachable from a shipped caller:
 
@@ -231,7 +231,7 @@ The types that assets are of. Every node carries a Catalog on its own chain: it 
 
 ## Layer 8 -- Gateway (Entry Point)
 
-**Crate**: `gateway/` | **8,497 lines** | **207 test functions** | **Status**: alpha, 12 of 46 tracked features working
+**Crate**: `gateway/` | **8,320 lines** | **205 test functions** | **Status**: alpha, 13 of 46 tracked features working
 
 HTTP/3 + STOQ dual-listener for `trust.hypermesh.online`. 4 operational roles:
 

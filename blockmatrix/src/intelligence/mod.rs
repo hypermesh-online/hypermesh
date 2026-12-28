@@ -25,7 +25,6 @@
 // Sub-modules for integration layer
 #[cfg(feature = "intelligence")]
 pub mod ebpf_feedback;
-pub mod metrics_bridge;
 pub mod ngauge_bridge;
 pub mod performance;
 pub mod validation;

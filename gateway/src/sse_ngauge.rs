@@ -2,362 +2,132 @@
 // Licensed under the Business Source License 1.1.
 // See the LICENSE file in the repository root for full license text.
 
-//! NGauge SSE streaming endpoint (Phase M.6b).
+//! How busy the node beside this gateway is, as a stream of server-sent events.
 //!
-//! This module hosts the gateway-side Server-Sent Events stream for ngauge
-//! telemetry. Clients connect via `GET /api/v1/blockmatrix/ngauge/stream`
-//! (or the alias `/api/v1/ngauge/stream`) carrying an `X-HyperMesh-Capability`
-//! header (validated only when capability tokens land; in alpha we accept
-//! anonymous reads).
+//! `GET /api/v1/ngauge/stream`, or `/api/v1/blockmatrix/ngauge/stream`. Each event is a
+//! [`MetricsFrame`] in JSON. The node decides what it tells (`ngauge.public`): a public node its own
+//! load, blurred by NGauge's privacy filter, every other node nothing, and then the answer is 503.
 //!
-//! ## Design rationale
-//!
-//! The ngauge daemon currently speaks a custom QUIC stream protocol (JSON
-//! request/response over `quinn` bidi streams) and does **not** speak HTTP/3.
-//! Forwarding HTTP/SSE through the existing `Http3Proxy` would require ngauge
-//! to terminate HTTP, which it does not.
-//!
-//! The gateway therefore hosts the SSE endpoint itself, on an [`ngauge::streaming::SseFrameBridge`].
-//! Nothing publishes measurements into it yet, so the gateway answers 503 instead of streaming.
-//!
-//! Streaming semantics:
-//! - Each `MetricsFrame` is encoded as `data: <json>\n\n`.
-//! - A heartbeat comment is emitted every 15s to keep the connection alive.
-//! - The handler returns a [`SseResponse`] that the HTTP/3 transport layer
-//!   pumps chunk-by-chunk into the response body.
+//! However many are watching, the node is asked once in [`EVERY`]. The stream ends when the node
+//! says nothing any more; a browser then connects again by itself.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use anyhow::Result;
 use bytes::Bytes;
-use http::{header, HeaderMap, Response, StatusCode};
-use hypermesh_lib::{NodeId, PrivacyMode};
+use http::{header, Response, StatusCode};
 use ngauge::streaming::{MetricsFrame, SseFrameBridge};
-use tokio::sync::broadcast::{self, error::RecvError};
-use tracing::{debug, info, warn};
+use tokio::sync::{mpsc, Mutex};
 
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
+use crate::entry::NetworkEntry;
 
-/// SSE path under `/api/v1/blockmatrix` (the spec-mandated location).
-pub const SSE_PATH_BLOCKMATRIX: &str = "/api/v1/blockmatrix/ngauge/stream";
-/// Alias under `/api/v1/ngauge` (convenience for direct consumers).
-pub const SSE_PATH_NGAUGE: &str = "/api/v1/ngauge/stream";
-
-/// Header consulted for capability tokens.
-pub const CAPABILITY_HEADER: &str = "x-hypermesh-capability";
-
-/// Period at which measurements are published.
-const PUBLISH_INTERVAL: Duration = Duration::from_secs(5);
-/// Period at which the gateway emits SSE keep-alive comments.
-const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
-
-// ---------------------------------------------------------------------------
-// Public types
-// ---------------------------------------------------------------------------
+const PATHS: [&str; 2] = ["/api/v1/blockmatrix/ngauge/stream", "/api/v1/ngauge/stream"];
+/// How often the node is asked.
+const EVERY: Duration = Duration::from_secs(5);
+/// How often something is sent, so that a caller who is gone is noticed.
+const ALIVE: Duration = Duration::from_secs(15);
 
 /// Returns true if `path` targets the ngauge SSE endpoint.
 pub fn is_sse_path(path: &str) -> bool {
-    path == SSE_PATH_BLOCKMATRIX || path == SSE_PATH_NGAUGE
+    PATHS.contains(&path)
 }
 
-/// Outcome of an SSE handshake: either the streaming response (headers + a
-/// receiver yielding `text/event-stream` chunks) or an error response.
-pub enum SseHandshake {
-    /// Successful handshake — start streaming.
-    Stream(SseResponse),
-    /// Error response — send back and close.
-    Error(Response<Bytes>),
-}
-
-/// A streaming SSE response composed of HTTP response parts and a chunk receiver.
-///
-/// The HTTP transport must:
-/// 1. Send `parts` as the response head.
-/// 2. Loop receiving from `chunks` and writing each `Bytes` to the body.
-/// 3. Stop when the receiver closes (None) or the client disconnects.
+/// The head of the answer, and its body bit by bit until there is no more.
 pub struct SseResponse {
     pub parts: http::response::Parts,
-    pub chunks: tokio::sync::mpsc::Receiver<Bytes>,
+    pub chunks: mpsc::Receiver<Bytes>,
 }
 
-// ---------------------------------------------------------------------------
-// NGaugeStream
-// ---------------------------------------------------------------------------
-
-/// Shared ngauge SSE streaming state held by the gateway router.
-///
-/// Holds a single [`SseFrameBridge`]. Cloning is cheap (Arc-wrapped).
-#[derive(Clone)]
+/// What the node said last, for everybody who is watching.
 pub struct NGaugeStream {
-    bridge: SseFrameBridge,
-    require_capability: Arc<std::sync::atomic::AtomicBool>,
+    node: Arc<NetworkEntry>,
+    said: Mutex<Option<(Instant, Option<MetricsFrame>)>>,
 }
 
 impl NGaugeStream {
-    /// Build a new ngauge SSE stream backed by an internal bridge.
-    ///
-    /// In alpha, `require_capability` is `false` (anonymous reads accepted).
-    /// When the capability-token system lands, callers can flip this to true.
-    pub fn new(node_id: NodeId, privacy_mode: PrivacyMode) -> Self {
-        let bridge = SseFrameBridge::new(node_id, privacy_mode, 1.0, PUBLISH_INTERVAL.as_secs());
-        Self {
-            bridge,
-            require_capability: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        }
+    pub fn new(node: Arc<NetworkEntry>) -> Arc<Self> {
+        let said = Mutex::default();
+        Arc::new(Self { node, said })
     }
 
-    /// Build a stream from an externally-provided bridge (useful for tests
-    /// or when the daemon supplies its own publisher).
-    pub fn from_bridge(bridge: SseFrameBridge) -> Self {
-        Self {
-            bridge,
-            require_capability: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        }
-    }
-
-    /// Toggle capability-token enforcement.
-    pub fn set_require_capability(&self, required: bool) {
-        self.require_capability
-            .store(required, std::sync::atomic::Ordering::Relaxed);
-    }
-
-    /// Returns the underlying bridge so producers (e.g. ngauge integration)
-    /// can publish frames into the stream.
-    pub fn bridge(&self) -> &SseFrameBridge {
-        &self.bridge
-    }
-
-    /// Handle an incoming SSE connection. Validates auth, opens a subscriber
-    /// on the broadcast channel, and returns an [`SseResponse`] that the
-    /// HTTP transport must drain into the wire.
-    pub fn handle(&self, headers: &HeaderMap) -> SseHandshake {
-        // Capability-token enforcement (alpha: off by default).
-        if self
-            .require_capability
-            .load(std::sync::atomic::Ordering::Relaxed)
-        {
-            let cap = headers
-                .get(CAPABILITY_HEADER)
-                .and_then(|v| v.to_str().ok())
-                .map(str::trim)
-                .filter(|v| !v.is_empty());
-            if cap.is_none() {
-                return SseHandshake::Error(error_response(
-                    StatusCode::UNAUTHORIZED,
-                    "missing X-HyperMesh-Capability header",
-                ));
+    async fn latest(&self) -> Option<MetricsFrame> {
+        let mut said = self.said.lock().await;
+        match &*said {
+            Some((at, frame)) if at.elapsed() < EVERY => frame.clone(),
+            _ => {
+                let frame = self.node.load().await;
+                *said = Some((Instant::now(), frame.clone()));
+                frame
             }
         }
+    }
 
-        let rx = self.bridge.subscribe();
-
-        // Bounded buffer of pre-encoded SSE chunks. 64 is plenty: the producer
-        // emits every 5s, the keep-alive every 15s; a slow consumer will see
-        // backpressure long before we approach this.
-        let (chunk_tx, chunk_rx) = tokio::sync::mpsc::channel::<Bytes>(64);
-
-        tokio::spawn(pump_frames(rx, chunk_tx));
-
-        let response = Response::builder()
+    /// Begin a stream; `None` if the node tells nothing. `held` is let go of when the stream ends.
+    pub async fn open(self: &Arc<Self>, held: impl Send + 'static) -> Option<SseResponse> {
+        let first = self.latest().await?;
+        let (chunks, taken) = mpsc::channel(4);
+        let stream = self.clone();
+        tokio::spawn(async move {
+            stream.pass_on(first, chunks).await;
+            drop(held);
+        });
+        let head = Response::builder()
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, "text/event-stream")
-            .header(header::CACHE_CONTROL, "no-cache, no-transform")
-            .header("x-accel-buffering", "no")
-            .header(header::CONNECTION, "keep-alive")
+            .header(header::CACHE_CONTROL, "no-store")
             .body(())
-            .expect("static SSE headers always build");
-
-        let (parts, _) = response.into_parts();
-
-        info!(
-            "ngauge SSE subscriber connected, total={}",
-            self.bridge.subscriber_count()
-        );
-
-        SseHandshake::Stream(SseResponse {
-            parts,
-            chunks: chunk_rx,
+            .ok()?;
+        Some(SseResponse {
+            parts: head.into_parts().0,
+            chunks: taken,
         })
     }
-}
 
-// ---------------------------------------------------------------------------
-// Internal helpers
-// ---------------------------------------------------------------------------
-
-/// Pump frames from a broadcast receiver into an mpsc chunk sender, encoding
-/// each frame as an SSE `data:` event. Emits keep-alive comments on a timer.
-async fn pump_frames(
-    mut rx: broadcast::Receiver<MetricsFrame>,
-    chunk_tx: tokio::sync::mpsc::Sender<Bytes>,
-) {
-    // Initial comment so clients see "open" immediately even if no frame yet.
-    if chunk_tx
-        .send(Bytes::from(SseFrameBridge::encode_keepalive()))
-        .await
-        .is_err()
-    {
-        return;
-    }
-
-    let mut keepalive = tokio::time::interval(KEEPALIVE_INTERVAL);
-    // Skip the immediate first tick; the open comment above already primed
-    // the connection.
-    keepalive.tick().await;
-
-    loop {
-        tokio::select! {
-            recv = rx.recv() => match recv {
-                Ok(frame) => {
-                    if let Some(payload) = SseFrameBridge::encode_sse(&frame) {
-                        if chunk_tx.send(Bytes::from(payload)).await.is_err() {
-                            debug!("ngauge SSE: client disconnected, ending pump");
-                            return;
-                        }
-                    }
-                }
-                Err(RecvError::Lagged(skipped)) => {
-                    warn!("ngauge SSE subscriber lagged by {skipped} frames");
-                    // Emit a comment hinting the client to expect a gap.
-                    let comment = format!(": lag {skipped}\n\n");
-                    if chunk_tx.send(Bytes::from(comment)).await.is_err() {
-                        return;
-                    }
-                }
-                Err(RecvError::Closed) => {
-                    debug!("ngauge SSE: broadcast channel closed");
+    async fn pass_on(&self, mut frame: MetricsFrame, chunks: mpsc::Sender<Bytes>) {
+        let mut event = SseFrameBridge::encode_sse(&frame);
+        let mut sent = Instant::now();
+        loop {
+            if let Some(event) = event.take() {
+                if chunks.send(event.into()).await.is_err() {
                     return;
                 }
-            },
-            _ = keepalive.tick() => {
-                if chunk_tx
-                    .send(Bytes::from(SseFrameBridge::encode_keepalive()))
-                    .await
-                    .is_err()
-                {
-                    debug!("ngauge SSE: client disconnected during keepalive");
-                    return;
-                }
+                sent = Instant::now();
+            }
+            tokio::select! {
+                () = tokio::time::sleep(EVERY) => {}
+                () = chunks.closed() => return,
+            }
+            let Some(next) = self.latest().await else {
+                return;
+            };
+            if next.timestamp_us != frame.timestamp_us {
+                event = SseFrameBridge::encode_sse(&next);
+                frame = next;
+            } else if sent.elapsed() >= ALIVE {
+                event = Some(SseFrameBridge::encode_keepalive());
             }
         }
     }
 }
-
-fn error_response(status: StatusCode, message: &str) -> Response<Bytes> {
-    let body = serde_json::json!({ "error": message });
-    Response::builder()
-        .status(status)
-        .header(header::CONTENT_TYPE, "application/json")
-        .body(Bytes::from(serde_json::to_vec(&body).unwrap_or_default()))
-        .unwrap_or_else(|_| Response::new(Bytes::from_static(b"{}")))
-}
-
-/// Helper for constructing a `Result<()>` indicating SSE handshake completion.
-/// (Re-exported for the HTTP transport layer.)
-pub fn into_response_head(parts: http::response::Parts) -> Result<Response<()>> {
-    Ok(Response::from_parts(parts, ()))
-}
-
-// ===========================================================================
-// Tests
-// ===========================================================================
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use http::HeaderValue;
-    use ngauge::capacity::CapacityMetrics;
-
-    fn make_stream() -> NGaugeStream {
-        NGaugeStream::new(NodeId::from_public_key(b"gw-test"), PrivacyMode::PUBLIC)
-    }
 
     #[test]
-    fn path_detection_matches_blockmatrix_and_alias() {
+    fn both_paths_are_known_and_no_other() {
         assert!(is_sse_path("/api/v1/blockmatrix/ngauge/stream"));
         assert!(is_sse_path("/api/v1/ngauge/stream"));
-        assert!(!is_sse_path("/api/v1/blockmatrix/ngauge/foo"));
-        assert!(!is_sse_path("/api/v1/blockmatrix"));
-        assert!(!is_sse_path("/"));
-    }
-
-    #[tokio::test]
-    async fn handshake_accepts_when_capability_not_required() {
-        let stream = make_stream();
-        let headers = HeaderMap::new();
-        match stream.handle(&headers) {
-            SseHandshake::Stream(resp) => {
-                assert_eq!(resp.parts.status, StatusCode::OK);
-                assert_eq!(
-                    resp.parts.headers.get(header::CONTENT_TYPE),
-                    Some(&HeaderValue::from_static("text/event-stream"))
-                );
-            }
-            SseHandshake::Error(_) => unreachable!("test: should accept anonymous in alpha"),
+        for other in ["/api/v1/ngauge", "/api/v1/ngauge/stream/x", "/"] {
+            assert!(!is_sse_path(other), "{other}");
         }
     }
 
     #[tokio::test]
-    async fn handshake_rejects_when_capability_required_and_missing() {
-        let stream = make_stream();
-        stream.set_require_capability(true);
-        let headers = HeaderMap::new();
-        match stream.handle(&headers) {
-            SseHandshake::Error(resp) => {
-                assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
-            }
-            SseHandshake::Stream(_) => unreachable!("test: should reject without capability"),
-        }
-    }
-
-    #[tokio::test]
-    async fn handshake_accepts_with_capability_header() {
-        let stream = make_stream();
-        stream.set_require_capability(true);
-        let mut headers = HeaderMap::new();
-        headers.insert(CAPABILITY_HEADER, HeaderValue::from_static("test-token"));
-        match stream.handle(&headers) {
-            SseHandshake::Stream(_) => {}
-            SseHandshake::Error(_) => unreachable!("test: should accept with capability header"),
-        }
-    }
-
-    #[tokio::test]
-    async fn stream_emits_initial_keepalive_then_published_frame() {
-        let stream = make_stream();
-        let headers = HeaderMap::new();
-        let mut resp = match stream.handle(&headers) {
-            SseHandshake::Stream(r) => r,
-            SseHandshake::Error(_) => unreachable!("test: should accept"),
-        };
-
-        // Initial keepalive should arrive promptly.
-        let first = tokio::time::timeout(Duration::from_millis(100), resp.chunks.recv())
-            .await
-            .expect("test: keepalive within 100ms")
-            .expect("test: chunk present");
-        let s = std::str::from_utf8(&first).expect("test: utf8");
-        assert!(s.starts_with(":"), "first chunk should be SSE comment");
-
-        // Now publish a frame and expect it on the channel.
-        let metrics = CapacityMetrics::new(1, 1, 1, 1, 0.5);
-        stream
-            .bridge()
-            .publish_capacity(&metrics)
-            .expect("test: frame published");
-
-        let next = tokio::time::timeout(Duration::from_millis(100), resp.chunks.recv())
-            .await
-            .expect("test: frame within 100ms")
-            .expect("test: chunk");
-        let payload = std::str::from_utf8(&next).expect("test: utf8");
-        assert!(
-            payload.starts_with("data: "),
-            "frame chunk should start with `data: `"
-        );
-        assert!(payload.ends_with("\n\n"));
+    async fn without_a_node_there_is_no_stream() {
+        let nowhere = tempfile::tempdir().expect("test: folder");
+        let socket = nowhere.path().join("ctl.sock");
+        let node = Arc::new(NetworkEntry::new(Some(socket), None));
+        assert!(NGaugeStream::new(node).open(()).await.is_none());
     }
 }

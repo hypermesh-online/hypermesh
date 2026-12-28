@@ -21,7 +21,7 @@ use super::distributed_ca::{
     handle_ca_key_share, handle_ca_sign_request, handle_ca_sign_response, handle_crl_request,
     handle_crl_response,
 };
-use super::message_utils::{ingest_gossip, ingest_metrics};
+use super::message_utils::ingest_gossip;
 use super::protocol::{
     TAG_ASSET_CHAIN, TAG_CA_KEY_SHARE, TAG_CA_SIGN_REQUEST, TAG_CA_SIGN_RESPONSE, TAG_CERTIFICATE,
     TAG_CRL_REQUEST, TAG_CRL_RESPONSE, TAG_DIRECT_MESSAGE, TAG_GOSSIP, TAG_KEY_REQUEST,

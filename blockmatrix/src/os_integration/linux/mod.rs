@@ -22,6 +22,7 @@
 
 mod ebpf;
 mod hardware;
+mod usage;
 
 use super::types::*;
 use super::OsAbstraction;
@@ -41,6 +42,9 @@ pub struct LinuxAbstraction {
 
     /// Kernel version for feature detection
     kernel_version: (u32, u32, u32),
+
+    /// How busy the machine is, between two questions
+    meter: usage::Meter,
 }
 
 /// State of an active eBPF program
@@ -61,6 +65,7 @@ impl LinuxAbstraction {
             next_handle: Arc::new(AtomicU64::new(1)),
             ebpf_programs: Arc::new(std::sync::Mutex::new(HashMap::new())),
             kernel_version,
+            meter: usage::Meter::default(),
         })
     }
 

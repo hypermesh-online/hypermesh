@@ -26,6 +26,10 @@ pub struct LimitsConfig {
     pub connections: u32,
     /// Connections of all callers together.
     pub connections_total: u32,
+    /// Streams of measurements a caller may watch.
+    pub streams: u32,
+    /// Streams of all callers together.
+    pub streams_total: u32,
     /// Size of a request's body.
     pub body_bytes: usize,
     /// Time to finish a handshake, to send a request, and to take the answer.
@@ -42,6 +46,8 @@ impl Default for LimitsConfig {
             requests_per_second_total: 2_000,
             connections: 32,
             connections_total: 2_000,
+            streams: 4,
+            streams_total: 200,
             body_bytes: 16 * 1024,
             deadline_secs: 10,
             idle_secs: 60,
@@ -85,17 +91,25 @@ impl Allowance {
     }
 }
 
+/// What is counted for as long as it lasts.
+#[derive(Debug, Clone, Copy)]
+enum Lasting {
+    Connection,
+    Stream,
+}
+
 #[derive(Debug)]
 struct Caller {
     requests: Allowance,
-    connections: u32,
+    /// Of each [`Lasting`].
+    holds: [u32; 2],
 }
 
 impl Caller {
     /// Nothing is lost by forgetting this caller.
     fn is_like_new(&mut self) -> bool {
         self.requests.refill();
-        self.connections == 0 && self.requests.left >= self.requests.most
+        self.holds == [0, 0] && self.requests.left >= self.requests.most
     }
 }
 
@@ -117,7 +131,8 @@ pub struct Limits {
     config: LimitsConfig,
     callers: DashMap<IpAddr, Caller>,
     requests: Mutex<Allowance>,
-    connections: AtomicUsize,
+    /// Of each [`Lasting`], by all callers.
+    held: [AtomicUsize; 2],
     refused: AtomicU64,
 }
 
@@ -127,7 +142,7 @@ impl Limits {
         Arc::new(Self {
             callers: DashMap::new(),
             requests: Mutex::new(Allowance::full(total, total)),
-            connections: AtomicUsize::new(0),
+            held: Default::default(),
             refused: AtomicU64::new(0),
             config,
         })
@@ -155,7 +170,7 @@ impl Limits {
             .entry(caller(address))
             .or_insert_with(|| Caller {
                 requests: Allowance::full(burst, requests_per_second),
-                connections: 0,
+                holds: [0, 0],
             })
     }
 
@@ -175,22 +190,38 @@ impl Limits {
     /// Half of the connections are taken, this address's or all. From here on an address has to
     /// show that it is its own before it counts, or others could fill it up in its name.
     pub fn crowded(&self, address: IpAddr) -> bool {
-        let all = self.connections.load(Relaxed);
+        let kind = Lasting::Connection as usize;
+        let all = self.held[kind].load(Relaxed);
         let own = self.callers.get(&caller(address));
         all >= self.config.connections_total as usize / 2
-            || own.is_some_and(|c| c.connections >= self.config.connections / 2)
+            || own.is_some_and(|c| c.holds[kind] >= self.config.connections / 2)
     }
 
     /// Count a connection for as long as the answer is kept; `None` is one too many.
     pub fn connection(self: &Arc<Self>, address: IpAddr) -> Option<Held> {
+        let (own, all) = (self.config.connections, self.config.connections_total);
+        self.hold(Lasting::Connection, address, own, all)
+    }
+
+    /// The same for a stream of measurements.
+    pub fn stream(self: &Arc<Self>, address: IpAddr) -> Option<Held> {
+        let (own, all) = (self.config.streams, self.config.streams_total);
+        self.hold(Lasting::Stream, address, own, all)
+    }
+
+    fn hold(self: &Arc<Self>, kind: Lasting, address: IpAddr, own: u32, all: u32) -> Option<Held> {
         let held = Held {
             limits: self.clone(),
+            kind: kind as usize,
             address,
         };
-        self.caller(address).connections += 1;
-        let all = self.connections.fetch_add(1, Relaxed) + 1;
-        let own = self.caller(address).connections;
-        if own > self.config.connections || all > self.config.connections_total as usize {
+        let of_all = self.held[held.kind].fetch_add(1, Relaxed) + 1;
+        let of_own = {
+            let mut caller = self.caller(address);
+            caller.holds[held.kind] += 1;
+            caller.holds[held.kind]
+        };
+        if of_own > own || of_all > all as usize {
             self.refused.fetch_add(1, Relaxed);
             return None; // `held` gives both back.
         }
@@ -204,17 +235,18 @@ impl Limits {
     }
 }
 
-/// One counted connection.
+/// One counted connection or stream.
 #[derive(Debug)]
 pub struct Held {
     limits: Arc<Limits>,
+    kind: usize,
     address: IpAddr,
 }
 
 impl Drop for Held {
     fn drop(&mut self) {
-        self.limits.connections.fetch_sub(1, Relaxed);
-        self.limits.caller(self.address).connections -= 1;
+        self.limits.held[self.kind].fetch_sub(1, Relaxed);
+        self.limits.caller(self.address).holds[self.kind] -= 1;
         let key = caller(self.address);
         let callers = &self.limits.callers;
         callers.remove_if_mut(&key, |_, caller| caller.is_like_new());
@@ -283,11 +315,25 @@ mod tests {
         let other = limits.connection(ip("192.0.2.2"));
         assert!(other.is_some() && limits.connection(ip("192.0.2.3")).is_none());
         drop((first, second, other));
-        assert_eq!(limits.connections.load(Relaxed), 0);
+        assert_eq!(limits.held[0].load(Relaxed), 0);
         assert!(
             limits.callers.is_empty(),
             "callers that are gone cost nothing"
         );
+    }
+
+    #[test]
+    fn streams_are_counted_apart_from_connections() {
+        let limits = limits(|c| {
+            c.streams = 1;
+            c.connections = 1;
+        });
+        let home = ip("2001:db8::1");
+        let (connection, stream) = (limits.connection(home), limits.stream(home));
+        assert!(connection.is_some() && stream.is_some());
+        assert!(limits.stream(ip("2001:db8::2")).is_none());
+        drop(stream);
+        assert!(limits.stream(home).is_some() && limits.connection(home).is_none());
     }
 
     #[test]

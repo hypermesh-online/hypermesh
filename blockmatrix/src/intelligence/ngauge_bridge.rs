@@ -3,13 +3,10 @@
 
 //! NGauge intelligence bridge.
 //!
-//! Connects blockmatrix subsystems to ngauge's swarm analytics and routing
-//! intelligence when the `intelligence` feature is enabled. Provides:
+//! Connects blockmatrix subsystems to ngauge's swarm analytics when the `intelligence` feature is enabled. Provides:
 //!
 //! - [`feed_swarm_analytics`]: pushes [`SwarmDemandTracker`] data into
 //!   ngauge's [`SwarmAnalytics`] for popularity tracking and replication.
-//! - [`compute_propagation_weights`]: converts ngauge [`TensorWeightModifier`]s
-//!   into [`PropagationWeight`]s for the block propagator.
 //! - [`apply_path_recommendation`]: translates ngauge [`PathPolicyRecommendation`]
 //!   into a strategy name string suitable for STOQ's `PathSelector::apply_recommendation`.
 
@@ -20,11 +17,9 @@ use hypermesh_lib::{MatrixPosition, NetworkId, NodeId};
 #[cfg(feature = "intelligence")]
 use ngauge::{
     PathPolicyRecommendation, ReplicationConfig, ReplicationSignal, ReplicationTrigger,
-    SwarmAnalytics, TensorWeightModifier,
+    SwarmAnalytics,
 };
 
-use crate::blockchain::propagation::PropagationWeight;
-use crate::matrix::coordinate::MatrixCoordinate;
 use crate::network::SwarmDemandTracker;
 
 /// Feed demand data from the [`SwarmDemandTracker`] into ngauge's
@@ -57,27 +52,6 @@ pub async fn feed_swarm_analytics(
         "Fed {} shard demand entries into SwarmAnalytics",
         snapshot.len(),
     );
-}
-
-/// Convert ngauge [`TensorWeightModifier`]s into [`PropagationWeight`]s
-/// for the block propagator.
-///
-/// Requires a mapping from `NodeId` to `MatrixCoordinate`. Nodes without
-/// a known coordinate are silently skipped.
-#[cfg(feature = "intelligence")]
-pub fn compute_propagation_weights(
-    modifiers: &[TensorWeightModifier],
-    node_coords: &std::collections::HashMap<NodeId, MatrixCoordinate>,
-) -> Vec<PropagationWeight> {
-    modifiers
-        .iter()
-        .filter_map(|m| {
-            node_coords.get(&m.node_id).map(|coord| PropagationWeight {
-                coordinate: *coord,
-                weight: m.weight_factor,
-            })
-        })
-        .collect()
 }
 
 /// Translate an ngauge [`PathPolicyRecommendation`] into the
@@ -238,39 +212,6 @@ mod tests {
         assert_eq!(name2, "Redundant");
     }
 
-    #[test]
-    fn compute_weights_skips_unknown_nodes() {
-        let mods = vec![ngauge::TensorWeightModifier {
-            node_id: NodeId::from_public_key(b"unknown"),
-            weight_factor: 1.5,
-            reason: ngauge::routing_intel::WeightReason::LowCongestion,
-        }];
-
-        let coords = std::collections::HashMap::new();
-        let weights = compute_propagation_weights(&mods, &coords);
-        assert!(weights.is_empty());
-    }
-
-    #[test]
-    fn compute_weights_maps_known_nodes() {
-        let node_id = NodeId::from_public_key(b"known-node");
-        let coord = MatrixCoordinate::new(5, 10, 15).expect("test: valid coord");
-
-        let mods = vec![ngauge::TensorWeightModifier {
-            node_id,
-            weight_factor: 0.3,
-            reason: ngauge::routing_intel::WeightReason::HighCongestion,
-        }];
-
-        let mut coords = std::collections::HashMap::new();
-        coords.insert(node_id, coord);
-
-        let weights = compute_propagation_weights(&mods, &coords);
-        assert_eq!(weights.len(), 1);
-        assert_eq!(weights[0].coordinate, coord);
-        assert!((weights[0].weight - 0.3).abs() < 1e-6);
-    }
-
     #[tokio::test]
     async fn feed_swarm_analytics_processes_demand() {
         let tracker = SwarmDemandTracker::new();
@@ -339,44 +280,6 @@ mod tests {
         let pop = guard.get_popularity(&hash).expect("test: should have data");
         assert_eq!(pop.unique_consumers, 3);
         assert!(pop.request_count >= 3);
-    }
-
-    /// H4 test: compute_propagation_weights produces non-empty weights when
-    /// demand data exists and RoutingIntelligence computes modifiers.
-    #[test]
-    fn test_propagation_weights_from_routing_intelligence() {
-        use ngauge::RoutingAdvisor;
-
-        let node_a = NodeId::from_public_key(b"node-alpha");
-        let node_b = NodeId::from_public_key(b"node-beta");
-        let coord_a = MatrixCoordinate::new(1, 2, 3).expect("test: coord");
-        let coord_b = MatrixCoordinate::new(4, 5, 6).expect("test: coord");
-
-        let mut node_coords = std::collections::HashMap::new();
-        node_coords.insert(node_a, coord_a);
-        node_coords.insert(node_b, coord_b);
-
-        let candidates = vec![node_a, node_b];
-        let ri = ngauge::RoutingIntelligence::new(30);
-        let source_pos = MatrixPosition {
-            x: 0.0,
-            y: 0.0,
-            z: 0.0,
-        };
-
-        let modifiers = ri.compute_weight_adjustments(&source_pos, &source_pos, &candidates);
-        assert_eq!(
-            modifiers.len(),
-            2,
-            "should get modifiers for both candidates"
-        );
-
-        let weights = compute_propagation_weights(&modifiers, &node_coords);
-        assert_eq!(weights.len(), 2, "both candidates have known coordinates");
-        // Default weight factor is 1.0 (neutral) when no metrics ingested.
-        for w in &weights {
-            assert!((w.weight - 1.0).abs() < 1e-6, "neutral weight expected");
-        }
     }
 
     /// H5 test: ReplicationTrigger detects shards needing replication when

@@ -221,6 +221,8 @@ impl RoutingIntelligence {
             MetricsPayload::Capacity(c) => weight_from_capacity(c),
             MetricsPayload::Economic(e) => weight_from_economic(e),
             MetricsPayload::Verification(v) => weight_from_verification(v),
+            // How busy a node is does not say how good the way to it is.
+            MetricsPayload::Load(_) => (1.0, WeightReason::NoData),
         };
 
         TensorWeightModifier {

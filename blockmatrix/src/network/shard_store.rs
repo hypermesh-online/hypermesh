@@ -154,6 +154,12 @@ impl ShardStore {
         (self.shelf.read().lent, self.lending.limit())
     }
 
+    /// How many bytes more this node would keep for others.
+    pub fn lendable(&self) -> u64 {
+        let lent = self.shelf.read().lent;
+        self.lending.room(lent)
+    }
+
     /// Change the entry of a shard, if there is one or `fresh` bytes to make one from, and put its
     /// bytes where they then belong. An entry nobody holds any more is removed.
     fn change<R>(

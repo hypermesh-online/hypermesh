@@ -57,8 +57,7 @@ pub fn required_capability(method: &str) -> Capability {
         // NGauge reads
         | "ngauge.capacity"
         | "ngauge.traffic"
-        | "ngauge.routing"
-        | "ngauge.throttle"
+        | "ngauge.public"
         // TrustChain reads
         | "trustchain.identity"
         | "trustchain.status"
@@ -73,7 +72,6 @@ pub fn required_capability(method: &str) -> Capability {
         // STOQ stats
         | "stoq.stats"
         | "stoq.connections"
-        | "stoq.performance"
         // DNS / asset / dashboard / share / message reads
         | "dns.resolve"
         | "dns.list"

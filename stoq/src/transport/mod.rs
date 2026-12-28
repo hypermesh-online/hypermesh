@@ -17,6 +17,7 @@ pub mod operations;
 pub mod pq_tls;
 mod silence;
 pub mod stats;
+mod traffic;
 
 pub mod multipath;
 
@@ -46,6 +47,7 @@ pub use min_spec::{
 };
 pub use multipath::{MultiPathConnection, MultiPathMetrics, PathInfo, PathPolicy, PathScheduler};
 pub use stats::{ConnectionPoolStats, PerformanceStats};
+pub use traffic::Traffic;
 
 #[cfg(test)]
 mod tests {

@@ -27,7 +27,7 @@ pub(crate) const TAG_TRANSFER: u8 = 0x07;
 /// Gossip protocol message.
 pub const TAG_GOSSIP: u8 = 0x20;
 /// ngauge metrics frame (JSON), pushed to linked peers.
-pub(crate) const TAG_METRICS: u8 = 0x21;
+pub const TAG_METRICS: u8 = 0x21;
 /// CA key share distribution (distributed CA).
 pub(crate) const TAG_CA_KEY_SHARE: u8 = 0x30;
 /// Threshold signing request (distributed CA).

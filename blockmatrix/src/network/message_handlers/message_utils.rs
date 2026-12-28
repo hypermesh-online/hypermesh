@@ -2,7 +2,7 @@
 // Licensed under the Business Source License 1.1.
 // See the LICENSE file in the repository root for full license text.
 
-//! Utility handlers — sync reply, metrics, gossip.
+//! Utility handlers — sync reply, gossip.
 
 use tracing::debug;
 
@@ -26,58 +26,6 @@ pub(super) async fn send_sync_reply(stream: &mut stoq::Stream, reply_msg: &Matri
     if let Err(e) = stream.send(&tagged).await {
         debug!("Failed to send sync reply: {}", e);
     }
-}
-
-// ── Metrics handler ─────────────────────────────────────────────
-
-/// Feed one received metrics frame into the ngauge ingestion pipeline.
-pub(super) fn ingest_metrics(data: &[u8], peer_ctx: Option<&PeerContext>) {
-    // Validate it's parseable JSON (MetricsFrame format)
-    let frame_json = match serde_json::from_slice::<serde_json::Value>(data) {
-        Ok(frame) => {
-            let source = frame
-                .get("source_node")
-                .and_then(|v| v.as_str())
-                .unwrap_or("unknown");
-            debug!(
-                "Received metrics frame from {} ({} bytes)",
-                hypermesh_lib::shorten(source, 8),
-                data.len(),
-            );
-            Some(frame)
-        }
-        Err(e) => {
-            debug!("Invalid metrics frame ({} bytes): {}", data.len(), e);
-            None
-        }
-    };
-
-    // Feed into ngauge ingestion pipeline when available (H2).
-    #[cfg(feature = "intelligence")]
-    if let (Some(ctx), Some(_json)) = (&peer_ctx, &frame_json) {
-        if let Some(ref ingestion) = ctx.ngauge_ingestion {
-            // Try to deserialize the JSON into an ngauge MetricsFrame.
-            // MetricsReporter builds JSON manually, so this may fail for
-            // older formats — log and continue rather than crashing.
-            match serde_json::from_value::<ngauge::MetricsFrame>(_json.clone()) {
-                Ok(metrics_frame) => match ingestion.lock() {
-                    Ok(mut pipeline) => {
-                        pipeline.ingest(metrics_frame);
-                        debug!("Ingested metrics frame into ngauge pipeline");
-                    }
-                    Err(e) => {
-                        debug!("Failed to lock ingestion pipeline: {e}");
-                    }
-                },
-                Err(e) => {
-                    debug!("Metrics frame not ngauge-compatible (ok for alpha): {e}");
-                }
-            }
-        }
-    }
-
-    // Suppress unused warnings when intelligence feature is off.
-    let _ = (&peer_ctx, &frame_json);
 }
 
 // ── Gossip handler ──────────────────────────────────────────────

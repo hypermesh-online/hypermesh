@@ -8,6 +8,7 @@ import threading
 import time
 
 from harness import ADDR, ALPN, PORT, check, wait
+from load_scenario import loads
 
 
 def one_way(target):
@@ -63,16 +64,16 @@ def anonymous(gate):
     """An anonymous node tells its peers nothing about itself: no assets, no metrics."""
     a, b, c = gate.node("a", ["none"]), gate.node("b", ["a"]), gate.node("c", ["b"])
     a.mode = "anonymous"
-    b.base.append("--debug")
     if not check("the nodes start, a as an anonymous one", a.start() and b.start() and c.start()):
         return
     linked = lambda: a.peers() == 1 and b.peers() == 2 and c.peers() == 1
     if not check("b is linked to a and to c", wait(linked, 10), (a.peers(), b.peers(), c.peers())):
         return
     asset, _ = gate.store(a, 20_000, alone=True)
-    names = {node.name: node.ok("status")["node_id"][:8] for node in (a, c)}
-    lines = lambda: b.log.read_text(errors="replace").splitlines()
-    said = lambda name: any(f"from {names[name]}" in line and ("metrics" in line or "Gossip" in line) for line in lines())
-    # Metrics go out every 30 s, so a's silence means something once c has reported.
-    check("b hears c's metrics", wait(lambda: said("c"), 40))
-    check("and nothing from a, not even of its asset", not said("a") and not b.knows(asset))
+    ident_a, ident_c = a.ok("status")["node_id"], c.ok("status")["node_id"]
+    # Every node measures itself in the same rounds, so a's silence means something once c has reported.
+    check("b hears how busy c is", wait(lambda: ident_c in loads(b), 15), loads(b))
+    time.sleep(6)
+    check("and nothing from a, not even of its asset", ident_a not in loads(b) and not b.knows(asset), loads(b))
+    check("a knows its own load", a.ok("ngauge.capacity")["load"])
+    check("and tells it to nobody who asks", a.ok("ngauge.public") == {"found": False}, a.ok("ngauge.public"))
