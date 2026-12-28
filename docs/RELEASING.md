@@ -52,16 +52,19 @@ establishes provenance of the binaries.
 ### 2. Watch the matrix build
 
 The `Release` workflow (`.github/workflows/release.yml`) fires on the tag
-push. It runs four jobs; the first three produce the node binary release (the
-fourth, `desktop`, is covered under Desktop shell bundles):
+push. It runs five jobs; the first four produce the node binary release (the
+fifth, `desktop`, is covered under Desktop shell bundles):
 
-1. **`create-release`** — opens the GitHub Release record with auto-generated
-   release notes from the commit log.
+1. **`create-release`** — makes a draft of the GitHub Release, with notes from the
+   commit log. Only maintainers see a draft, and the installer does not choose it.
 2. **`build`** — builds `hypermesh`, and for Linux `gateway`, and packs them with
    `scripts/release/package.sh`, across:
    - `x86_64-unknown-linux-musl` (primary; the intended deploy target for
      trust.hypermesh.online, whose alpha is unverified since 2026-11-09)
-   - `aarch64-unknown-linux-musl` (Raspberry Pi, ARM cloud)
+   - `aarch64-unknown-linux-musl` (Raspberry Pi, ARM cloud; tested under emulation,
+     not on ARM hardware)
+
+   and, which may fail without holding up the release:
    - `x86_64-apple-darwin` *(experimental, see eBPF Feature Gating below)*
    - `aarch64-apple-darwin` *(experimental)*
    - `x86_64-pc-windows-msvc` *(experimental)*
@@ -70,6 +73,9 @@ fourth, `desktop`, is covered under Desktop shell bundles):
    typedef. Both the per-target archive and the unsigned manifest are
    uploaded to the GitHub Release. The node's hash is listed under the target,
    the gateway's under `gateway-<target>`.
+4. **`publish`** — shows the release, when both Linux archives and the manifest are
+   in it. If one of them failed, it stays a draft: fix the cause and run the failed
+   jobs again, or delete the draft.
 
 A Linux archive holds `hypermesh`, `gateway`, `gateway.toml`, the units
 `systemd/blockmatrix.service` and `systemd/gateway.service`, `install.sh` and
@@ -205,7 +211,7 @@ eBPF without AF_XDP → userspace" model).
 | Target | Build status | Features included | Notes |
 |--------|--------------|-------------------|-------|
 | `x86_64-unknown-linux-musl`     | **stable**       | default | Primary deploy target |
-| `aarch64-unknown-linux-musl`    | **stable**       | default | Raspberry Pi, ARM cloud |
+| `aarch64-unknown-linux-musl`    | **stable**       | default | Raspberry Pi, ARM cloud; tested under emulation only |
 | `x86_64-apple-darwin`           | **experimental** | default               | hypermesh-ebpf compiles; broader cross-platform work pending (C.2.5) |
 | `aarch64-apple-darwin`          | **experimental** | default               | Same as above |
 | `x86_64-pc-windows-msvc`        | **experimental** | default               | Same as above |
