@@ -59,6 +59,7 @@ jobs:
           - caesar-sdk
           - caesar
           - blockmatrix
+          - hypermesh-sdk
           - hypermesh-ebpf
           - gateway
           - ngauge

@@ -122,7 +122,7 @@ obtain_binary() {
     if have rustup; then
         rustup target add "$TARGET" >/dev/null 2>&1 || true
     fi
-    (cd "$REPO_ROOT" && cargo build --release --target "$TARGET" -p blockmatrix --bin hypermesh) || die 'cargo build failed'
+    (cd "$REPO_ROOT" && cargo build --release --target "$TARGET" -p hypermesh-node --bin hypermesh) || die 'cargo build failed'
     SOURCE=$REPO_ROOT/target/$TARGET/release/hypermesh
     [ -f "$SOURCE" ] || die 'build artifact missing'
 }

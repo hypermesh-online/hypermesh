@@ -11,7 +11,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$REPO_ROOT"
 
-CRATES="-p gateway -p trustchain -p blockmatrix -p catalog -p ngauge -p caesar"
+CRATES="-p gateway -p trustchain -p hypermesh-node -p catalog -p ngauge -p caesar"
 MODE="${1:---portable}"
 
 case "$MODE" in
