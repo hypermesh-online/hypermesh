@@ -66,8 +66,8 @@ pub fn packet_from_record(record: &PacketRecord) -> crate::evp::CaesPacket {
         tier: record.tier,
         initial_value: record.initial_value,
         demurrage_rate: record.demurrage_rate,
-        sender: record.sender.clone(),
-        recipient: record.recipient.clone(),
+        sender: record.sender,
+        recipient: record.recipient,
         created_at: record.created_at,
         last_transition: record.updated_at,
         fee: GoldGrams::zero(), // fee already deducted at mint

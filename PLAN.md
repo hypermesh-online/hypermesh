@@ -108,9 +108,11 @@ releasing and deleting unused code each wait for a yes of their own.
 | 2. Pin dependencies | done, `Cargo.lock` tracked (`6b17aa40`) |
 | 3. Kernel packet filter off by default | done; needs a reviewer other than me |
 | 4. Unused code | reviewed case by case, 144,600 lines; 42,310 of the 50,220 for the archive have moved, 7,910 follow with the step that reworks the files still using them; the rest is integrated, finished or kept (owner, below) |
-| Build order for item 4 | A (gateway limits) and B (storage you lend) done; C to G open |
+| Build order for item 4 | A to G done, each with its entry below |
+| 5. Lints | done 2026-12-28: the exact command of `ci.yml` passes |
+| 6. Tests that do not compile | done 2026-12-28 (`316e9f37`) |
 | 7. Failing tests | done; the last 8 tested a client nothing answered and are replaced by those of step C |
-| 8. CI honest | done but for the lint gate, which waits for item 4; no run on GitHub yet |
+| 8. CI honest | done, the lint gate too; no run on GitHub yet |
 | 9. Identity gaps | done, with one more found on the way; needs a reviewer other than me |
 | 10. Format number | done; needs a reviewer other than me |
 | 12. Scenarios between machines | between three VMs done; a second physical machine is open |
@@ -270,6 +272,27 @@ HTTP parts of the five language SDKs still ask for Caesar endpoints that nothing
 protocol (`protocol`, `governor`, `settlement`, `holding`, `conservation` and others) is used by no node
 and waits for the owner's word. New scenario `payment`, which fails on the build before. Gate 58 of 58,
 1,079 checks, debug build, one host; all 134 test programs of the workspace pass (4,149 tests).
+
+**Items 5 and 6, lints and tests that did not compile (2026-12-28):** tests whose code went to the
+archive went with it, among them the plug-in suite `blockmatrix/tests/integration/` and
+`multi_node_integration.rs`; the rest is repaired. `test_multi_node.rs` compiles, but its nodes are
+simulated in one process, so it stays ignored and `tests/e2e/run.sh` is what counts. Of the 252 lints
+most were noise. Three were not: a method that held a lock while it waited (no program could start it;
+the node has its own loop), a DNS text record that could not be longer than 255 bytes, and names left
+over from archived code. CI tested neither `base`, `hypermesh-ffi` nor the root `tests/`, and its
+doc-test step could not pass for the node; both are changed, neither has run on GitHub. By hand, as in
+`ci.yml`: formatting, lints and doc tests pass; with all features 132 test programs, 4,267 passed, 0
+failed, 29 ignored.
+
+**Packages before their files, the rest of it (2026-12-28):** step G fixed this for the first version of
+a package only. The gate failed on it once (1,076 of 1,079 checks): a peer heard of a new version up to
+2 s before its files, or for good if the publisher stopped in between. Measured on the build before: of 48
+versions installed the moment they were heard of, 44 failed; now none, in four runs. Two causes, both in
+`asset_presenter.rs` and `present.rs`: an asset kept the place of its first entry, and a chain was read
+later than the list it was on. The `package` scenario now installs every version as soon as it is heard
+of, and fails on the build before.
+Shipped features: 131 test programs, 4,212 passed, 0 failed. Gate 58 of 58, 1,081 checks, debug build,
+one host.
 
 **Open, seen on the way:** `PosTokenValidator` (called by no program) keeps its answer by token id
 only, so a forged token with a known id would pass; to be fixed or removed before it is used.

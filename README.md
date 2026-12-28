@@ -2,7 +2,7 @@
 
 A sovereign distributed computing platform with post-quantum cryptography, Block-MATRIX topology, and bilateral Proof of State authentication.
 
-**14 workspace crates** (+ UI, desktop and mobile shells) | **998 Rust source files** | **295,981 lines of Rust** | **4,301 test functions** (counted, not a pass result) | **248 of 822 tracked features working**
+**14 workspace crates** (+ UI, desktop and mobile shells) | **998 Rust source files** | **295,828 lines of Rust** | **4,302 test functions** (counted, not a pass result) | **248 of 822 tracked features working**
 
 ---
 
@@ -248,13 +248,13 @@ Evidence level is component unless stated. Items the status record keeps in deve
 - **Cross-network transfers, TrustChain federation and threshold signing**: built and unit-tested, not called by the shipped binaries
 - **UI and language SDK data path**: nothing behind the gateway answers `/api/v1/*` except TrustChain
 - **Public alpha** at trust.hypermesh.online: unverified since 2026-11-09
-- **CI**: red at `012e30bd`; the port-collision and Clippy fixes are merged on this branch (47698752, 888d0503); no CI run on this branch is recorded, so CI is not shown green
+- **CI**: red at `012e30bd`. On this branch the commands of `ci.yml` for formatting, lints, tests, doc tests and the gate pass by hand (2026-12-28); no CI run on GitHub is recorded, so CI is not shown green
 
 ### Remaining Work
 
 - Multi-node E2E integration test suite
 - Production security audit
-- Reproducible locked builds (`Cargo.lock` is not tracked; CI uses a moving stable toolchain)
+- Reproducible locked builds (`Cargo.lock` is tracked; CI still uses a moving stable toolchain)
 - Verified online installation: published release artifacts for each target, with a manifest
 - UI unit tests (two Vitest files today; 25 Storybook stories exist)
 

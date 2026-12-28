@@ -380,7 +380,7 @@ impl TopologyBackup {
             }
         }
 
-        backups.sort_by(|a, b| b.created.cmp(&a.created));
+        backups.sort_by_key(|backup| std::cmp::Reverse(backup.created));
         Ok(backups)
     }
 

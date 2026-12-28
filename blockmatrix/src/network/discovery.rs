@@ -100,7 +100,7 @@ impl MdnsDiscovery {
 
         // Create the multicast socket
         let socket = Self::create_multicast_socket()?;
-        let socket = Arc::new(tokio::net::UdpSocket::from_std(socket.into())?);
+        let socket = Arc::new(tokio::net::UdpSocket::from_std(socket)?);
 
         // Spawn announcement task
         let announce_socket = socket.clone();

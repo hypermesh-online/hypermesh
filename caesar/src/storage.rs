@@ -316,7 +316,7 @@ impl CaesarStorage {
         self.node_statuses
             .write()
             .await
-            .insert(status.node_id.clone(), status);
+            .insert(status.node_id, status);
         Ok(())
     }
 

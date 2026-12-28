@@ -211,7 +211,7 @@ pub async fn run_connect(
 
     let daemon_shard_store = match shard_store_ref {
         Some(store) => store,
-        None => open_shard_store(cli, &data_dir, nid)?,
+        None => open_shard_store(cli, data_dir, nid)?,
     };
 
     let packages = crate::config::load_config(cli)?.packages;
@@ -239,11 +239,6 @@ pub async fn run_connect(
             std::sync::Arc::new(blockmatrix::intelligence::ngauge_bridge::NGaugeBridge::new(
                 eb.demand_tracker,
                 eb.analytics,
-                hypermesh_lib::MatrixPosition {
-                    x: coord.x as f64,
-                    y: coord.y as f64,
-                    z: coord.z as f64,
-                },
                 hypermesh_lib::NetworkId::from_wire_str(&cli.network_id),
             ))
         }),

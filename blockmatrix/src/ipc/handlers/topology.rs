@@ -84,7 +84,7 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
             Box::pin(async move {
                 let parse = |prefix: &str| -> Result<MatrixCoordinate, RpcError> {
                     let x = params
-                        .get(&format!("{prefix}_x"))
+                        .get(format!("{prefix}_x"))
                         .and_then(|v| v.as_i64())
                         .ok_or_else(|| RpcError {
                             code: INVALID_PARAMS,
@@ -92,7 +92,7 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                             data: None,
                         })?;
                     let y = params
-                        .get(&format!("{prefix}_y"))
+                        .get(format!("{prefix}_y"))
                         .and_then(|v| v.as_i64())
                         .ok_or_else(|| RpcError {
                             code: INVALID_PARAMS,
@@ -100,7 +100,7 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                             data: None,
                         })?;
                     let z = params
-                        .get(&format!("{prefix}_z"))
+                        .get(format!("{prefix}_z"))
                         .and_then(|v| v.as_i64())
                         .ok_or_else(|| RpcError {
                             code: INVALID_PARAMS,
@@ -137,7 +137,7 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
             Box::pin(async move {
                 let parse = |prefix: &str| -> Result<MatrixCoordinate, RpcError> {
                     let x = params
-                        .get(&format!("{prefix}_x"))
+                        .get(format!("{prefix}_x"))
                         .and_then(|v| v.as_i64())
                         .ok_or_else(|| RpcError {
                             code: INVALID_PARAMS,
@@ -145,7 +145,7 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                             data: None,
                         })?;
                     let y = params
-                        .get(&format!("{prefix}_y"))
+                        .get(format!("{prefix}_y"))
                         .and_then(|v| v.as_i64())
                         .ok_or_else(|| RpcError {
                             code: INVALID_PARAMS,
@@ -153,7 +153,7 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                             data: None,
                         })?;
                     let z = params
-                        .get(&format!("{prefix}_z"))
+                        .get(format!("{prefix}_z"))
                         .and_then(|v| v.as_i64())
                         .ok_or_else(|| RpcError {
                             code: INVALID_PARAMS,

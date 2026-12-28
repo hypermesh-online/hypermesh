@@ -90,7 +90,7 @@ impl MessageStore {
             .filter(|m| m.recipient_node_id == node_id)
             .cloned()
             .collect();
-        items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        items.sort_by_key(|message| std::cmp::Reverse(message.created_at));
         items
     }
 
@@ -106,7 +106,7 @@ impl MessageStore {
             })
             .cloned()
             .collect();
-        items.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+        items.sort_by_key(|a| a.created_at);
         items
     }
 

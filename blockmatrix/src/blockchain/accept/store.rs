@@ -243,9 +243,7 @@ impl ReceivedAssetStore {
     /// Drop the chain held for `asset_hash`; returns how many entries went.
     pub fn forget(&mut self, asset_hash: &[u8; 32]) -> usize {
         let dropped = self.chains.remove(asset_hash);
-        let released = dropped
-            .as_deref()
-            .map_or(0, |entries| chain_footprint_bytes(entries));
+        let released = dropped.as_deref().map_or(0, chain_footprint_bytes);
         self.bytes_held = self.bytes_held.saturating_sub(released);
         self.debug_assert_accounting();
         dropped.map_or(0, |c| c.len())

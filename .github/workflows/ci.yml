@@ -50,6 +50,7 @@ jobs:
       matrix:
         component:
           - hypermesh-lib
+          - base
           - stoq
           - trustchain
           - catalog
@@ -58,9 +59,11 @@ jobs:
           - blockmatrix
           - hypermesh-node
           - hypermesh-sdk
+          - hypermesh-ffi
           - hypermesh-ebpf
           - gateway
           - ngauge
+          - web3 # tests/, across the crates
     steps:
       - uses: actions/checkout@v4
 
@@ -81,8 +84,18 @@ jobs:
       - name: Run tests for ${{ matrix.component }}
         run: cargo test -p ${{ matrix.component }} --all-features --verbose
 
-      - name: Run doc tests for ${{ matrix.component }}
-        run: cargo test -p ${{ matrix.component }} --doc --all-features
+  # In one run: cargo refuses --doc for a package that has no library
+  doc-test:
+    name: Doc Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run doc tests
+        run: cargo test --workspace --doc --all-features
 
   gate:
     name: Beta Gate
@@ -132,11 +145,12 @@ jobs:
   build:
     name: Build Components
     runs-on: ubuntu-latest
-    needs: [lint, test, gate]
+    needs: [lint, test, doc-test, gate]
     strategy:
       matrix:
         component:
           - hypermesh-lib
+          - base
           - stoq
           - trustchain
           - catalog
@@ -145,6 +159,7 @@ jobs:
           - blockmatrix
           - hypermesh-node
           - hypermesh-sdk
+          - hypermesh-ffi
           - hypermesh-ebpf
           - gateway
           - ngauge

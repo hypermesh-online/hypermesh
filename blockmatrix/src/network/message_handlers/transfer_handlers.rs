@@ -61,7 +61,7 @@ pub(super) async fn handle_transfer_lock(data: &[u8], peer_node_id: &str, _ctx: 
 ///
 /// Phase G.2: when `ctx.transfer_coordinator` is `Some`, dispatches the
 /// request through the coordinator (which writes the registration entry
-/// + receipt to the local chain) and writes the resulting ack back over
+/// and receipt to the local chain) and writes the resulting ack back over
 /// the same stream as the request was received on.
 ///
 /// When the coordinator is absent (alpha-default), logs and drops.

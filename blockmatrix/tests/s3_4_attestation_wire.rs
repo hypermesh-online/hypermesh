@@ -295,7 +295,7 @@ fn s3_4_attestation_wire_survives_a_real_fuzz_pass() {
         for body in [0usize, 1, 4, 37] {
             let mut short = vec![MIRROR_ATTEST_TAG];
             short.extend_from_slice(&declared.to_le_bytes());
-            short.extend(std::iter::repeat(0xABu8).take(body));
+            short.extend(std::iter::repeat_n(0xABu8, body));
             note(decode_mirror_attestation(&short).is_ok());
         }
     }
@@ -661,10 +661,12 @@ fn s3_4_the_pool_bound_is_a_byte_budget_that_fits_r13() {
 
     // R13: 4 GB RAM. The budget is well under 1 % of it.
     const R13_RAM: usize = 4 * 1024 * 1024 * 1024;
-    assert!(
-        MAX_ATTESTATION_POOL_BYTES * 100 / R13_RAM < 1,
-        "the pool must not claim 1 % of a minimum-spec device's RAM"
-    );
+    const {
+        assert!(
+            MAX_ATTESTATION_POOL_BYTES * 100 / R13_RAM < 1,
+            "the pool must not claim 1 % of a minimum-spec device's RAM"
+        );
+    }
 
     // And the budget BINDS: it is reached before the count cap, for honest and
     // for worst-case material alike. A byte budget that never fires is
@@ -750,7 +752,7 @@ fn s3_4_pool_byte_budget_refuses_and_evicts_nothing() {
     too_fat
         .signature
         .proof_bytes
-        .extend(std::iter::repeat(0u8).take(headroom + 1));
+        .extend(std::iter::repeat_n(0u8, headroom + 1));
     assert!(
         matches!(pool.try_insert(too_fat), Err(PoolFull::Bytes { .. })),
         "a replacement that grows past the budget must be refused"
@@ -761,7 +763,7 @@ fn s3_4_pool_byte_budget_refuses_and_evicts_nothing() {
     exact
         .signature
         .proof_bytes
-        .extend(std::iter::repeat(0u8).take(headroom));
+        .extend(std::iter::repeat_n(0u8, headroom));
     let before_growth = pool.bytes_held();
     assert!(pool
         .try_insert(exact)

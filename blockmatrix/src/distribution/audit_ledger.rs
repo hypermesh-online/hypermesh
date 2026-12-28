@@ -80,7 +80,7 @@ impl BoundedAuditLedger {
             .get(asset_id)
             .map(|q| q.iter().cloned().collect())
             .unwrap_or_default();
-        records.sort_by(|a, b| a.timestamp.cmp(&b.timestamp));
+        records.sort_by_key(|a| a.timestamp);
         records
     }
 

@@ -297,7 +297,7 @@ impl LibraryMetrics {
             0.0
         };
 
-        let avg_latency = if ops > 0 { total_latency / ops } else { 0 };
+        let avg_latency = total_latency.checked_div(ops).unwrap_or(0);
 
         LibraryStats {
             total_packages: 0, // Will be filled by implementation

@@ -469,7 +469,7 @@ impl SecurityIntegratedCA {
         let ca_metrics = CAMetrics {
             certificates_issued: issued,
             validation_requests: validations,
-            avg_issuance_time_ms: if issued > 0 { total_time / issued } else { 0 },
+            avg_issuance_time_ms: total_time.checked_div(issued).unwrap_or(0),
             success_rate: if total_ops > 0 {
                 issued as f64 / total_ops as f64
             } else {

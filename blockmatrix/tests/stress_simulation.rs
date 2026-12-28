@@ -71,11 +71,7 @@ impl SimulatedMesh {
             for (cohort_idx, &cohort_size) in cohort_sizes.iter().enumerate() {
                 let cohort_share =
                     (batch as f64 * (cohort_size as f64 / providers as f64)).ceil() as u64;
-                let per_node = if cohort_size > 0 {
-                    cohort_share / cohort_size
-                } else {
-                    0
-                };
+                let per_node = cohort_share.checked_div(cohort_size).unwrap_or(0);
                 // Record serves for representative node of this cohort.
                 let key = cohort_idx as u64;
                 *self.serve_counts.entry(key).or_insert(0) += per_node;

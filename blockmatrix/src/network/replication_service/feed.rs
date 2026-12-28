@@ -25,8 +25,6 @@ pub(super) fn spawn(svc: &ReplicationService) {
         z: svc.coord.z as f64,
     };
     // Spawn periodic feed: every 10 seconds, feed demand data into SwarmAnalytics.
-    // We implement the loop here instead of calling run_periodic_feed() because
-    // the std::sync::MutexGuard held by that method is not Send-safe across await.
     let feed_tracker = svc.swarm_demand_tracker.clone();
     let feed_analytics = svc.ngauge_analytics.clone();
     let feed_position = bridge_position;

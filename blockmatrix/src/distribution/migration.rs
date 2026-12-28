@@ -122,10 +122,11 @@ impl<T: ShardTransport> MigrationExecutor<T> {
 
         let bytes_len = data.len();
 
-        if let Err(_) = self
+        if self
             .transport
             .send_shard(&plan.destination, &plan.shard_id, &data)
             .await
+            .is_err()
         {
             plan.status = MigrationStatus::Failed;
             return MigrationResult {

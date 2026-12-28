@@ -129,7 +129,7 @@ mod tests {
     fn dedup_policy_clone_and_copy() {
         let a = DedupPolicy::Full;
         let b = a;
-        let c = a.clone();
+        let c = a;
         assert_eq!(a, b);
         assert_eq!(a, c);
     }
@@ -261,7 +261,8 @@ mod tests {
         let shard = make_test_shard(data);
 
         // HashOnly: detects existing but does NOT bump refcount
-        let results_ho = dedup_shards(&[shard.clone()], &store, DedupPolicy::HashOnly).await;
+        let results_ho =
+            dedup_shards(std::slice::from_ref(&shard), &store, DedupPolicy::HashOnly).await;
         assert!(matches!(
             results_ho[0],
             ShardStatus::AlreadyStored { ref_count: 1 }
@@ -269,7 +270,8 @@ mod tests {
         assert_eq!(store.ref_count(&content_hash).await, Some(1));
 
         // Full: detects existing AND bumps refcount via acquire()
-        let results_full = dedup_shards(&[shard.clone()], &store, DedupPolicy::Full).await;
+        let results_full =
+            dedup_shards(std::slice::from_ref(&shard), &store, DedupPolicy::Full).await;
         assert!(matches!(
             results_full[0],
             ShardStatus::AlreadyStored { ref_count: 2 }

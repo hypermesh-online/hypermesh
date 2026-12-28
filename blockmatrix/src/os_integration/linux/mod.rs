@@ -286,15 +286,13 @@ mod tests {
 
         let program = vec![0x95, 0, 0, 0, 0, 0, 0, 0];
 
-        let handle = linux.load_ebpf_program(&program);
-
-        if handle.is_err() {
-            println!("Skipping eBPF load test: insufficient permissions");
-            println!("Error: {}", handle.unwrap_err());
-            return;
-        }
-
-        let handle = handle.expect("test: load ebpf program");
+        let handle = match linux.load_ebpf_program(&program) {
+            Ok(handle) => handle,
+            Err(e) => {
+                println!("Skipping eBPF load test: {e}");
+                return;
+            }
+        };
         println!("Loaded eBPF program: {handle:?}");
 
         let attach_result = linux.attach_ebpf_monitor(
@@ -305,8 +303,8 @@ mod tests {
             },
         );
 
-        if attach_result.is_err() {
-            println!("Skipping eBPF attach test: {}", attach_result.unwrap_err());
+        if let Err(e) = attach_result {
+            println!("Skipping eBPF attach test: {e}");
         } else {
             println!("Attached eBPF program successfully");
 

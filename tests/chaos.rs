@@ -358,7 +358,7 @@ async fn simulate_single_node_failure() -> Result<bool> {
 }
 
 async fn simulate_multiple_node_failures() -> Result<bool> {
-    let mut active = vec![true; 10];
+    let mut active = [true; 10];
     // 30% node failure
     active[0] = false;
     active[1] = false;
@@ -493,7 +493,7 @@ async fn simulate_bandwidth_saturation() -> Result<bool> {
 }
 
 async fn simulate_client_connection(id: usize) -> Result<()> {
-    if id % 500 == 0 && id > 0 {
+    if id.is_multiple_of(500) && id > 0 {
         return Err(anyhow::anyhow!("Simulated client disconnect"));
     }
     Ok(())

@@ -369,7 +369,7 @@ async fn s3_1_rebuild_from_blocks_equals_incremental_index() {
 ///    from it.
 #[tokio::test]
 async fn s3_1_lineage_id_is_authority_locator_is_a_throwaway_cache() {
-    let (chain, assets, _) = populate(0xD1_CAC4E_0001, 40).await;
+    let (chain, assets, _) = populate(0xD1CA_C4E0_0001, 40).await;
     assert!(!assets.is_empty(), "fixture must register assets");
 
     let blocks = chain.get_chain().await;

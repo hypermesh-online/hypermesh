@@ -245,7 +245,7 @@ async fn validate_cryptography() -> bool {
         Err(_) => return false,
     };
     let verified = <blockmatrix::identity::FalconIdentity as NodeSigner>::verify_signature(
-        &identity.public_key_bytes(),
+        identity.public_key_bytes(),
         msg,
         &sig,
     )
@@ -254,7 +254,7 @@ async fn validate_cryptography() -> bool {
     let tampered_msg = b"hypermesh-tampered-payload";
     let tamper_rejected =
         !(<blockmatrix::identity::FalconIdentity as NodeSigner>::verify_signature(
-            &identity.public_key_bytes(),
+            identity.public_key_bytes(),
             tampered_msg,
             &sig,
         )
@@ -306,7 +306,7 @@ async fn measure_trustchain_latency() -> f64 {
     let msg = b"hypermesh-trustchain-latency-test";
     let sig = identity.sign(msg).expect("sign");
     let _ = <blockmatrix::identity::FalconIdentity as NodeSigner>::verify_signature(
-        &identity.public_key_bytes(),
+        identity.public_key_bytes(),
         msg,
         &sig,
     )

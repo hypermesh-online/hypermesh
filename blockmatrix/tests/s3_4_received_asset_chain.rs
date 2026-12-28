@@ -590,11 +590,12 @@ async fn s3_4_the_store_bound_is_a_byte_budget_that_fits_r13() {
         MAX_RECEIVED_STORE_BYTES < counts_only,
         "the byte budget must bind before the count caps ever could"
     );
-    assert!(
-        MAX_RECEIVED_STORE_BYTES <= R13_MIN_RAM_BYTES / 32,
-        "the off-spine store must not claim more than ~3% of a minimum-spec node's RAM; \
-         {MAX_RECEIVED_STORE_BYTES} vs {R13_MIN_RAM_BYTES}"
-    );
+    const {
+        assert!(
+            MAX_RECEIVED_STORE_BYTES <= R13_MIN_RAM_BYTES / 32,
+            "the off-spine store must not claim more than ~3% of a minimum-spec node's RAM"
+        );
+    }
 
     // And it is ENFORCED at the byte boundary, not merely declared.
     let store = ReceivedAssetStore::new();

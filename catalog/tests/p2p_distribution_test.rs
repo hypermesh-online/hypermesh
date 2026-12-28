@@ -17,7 +17,7 @@ use tempfile::TempDir;
 #[tokio::test]
 async fn test_p2p_distribution_creation() {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = local_config(&temp_dir);
+    let config = local_config(&temp_dir);
 
     let distribution = P2PDistribution::new(create_test_registry(), config).await;
     assert!(
@@ -73,7 +73,7 @@ async fn test_package_publishing() {
 #[tokio::test]
 async fn test_package_search() {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = local_config(&temp_dir);
+    let config = local_config(&temp_dir);
 
     let distribution = P2PDistribution::new(create_test_registry(), config)
         .await
@@ -98,7 +98,7 @@ async fn test_package_search() {
 #[tokio::test]
 async fn test_transfer_status() {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = local_config(&temp_dir);
+    let config = local_config(&temp_dir);
 
     let distribution = P2PDistribution::new(create_test_registry(), config)
         .await
@@ -220,7 +220,7 @@ async fn test_nat_traversal() {
     config.nat_traversal.enable_stun = true;
     config.nat_traversal.enable_relay = true;
 
-    let distribution = P2PDistribution::new(create_test_registry(), config)
+    let _distribution = P2PDistribution::new(create_test_registry(), config)
         .await
         .unwrap();
 

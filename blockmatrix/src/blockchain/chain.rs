@@ -768,8 +768,9 @@ impl NodeBlockchain {
         let mut stored_headers = self.headers.write().await;
         let mut count = 0;
         for header in headers {
-            if !stored_headers.contains_key(&header.index) {
-                stored_headers.insert(header.index, header);
+            if let std::collections::hash_map::Entry::Vacant(e) = stored_headers.entry(header.index)
+            {
+                e.insert(header);
                 count += 1;
             }
         }

@@ -83,7 +83,7 @@ fn decode_hex32(s: &str) -> Option<[u8; 32]> {
         return None;
     }
     let mut out = [0u8; 32];
-    for (i, chunk) in s.as_bytes().chunks_exact(2).enumerate() {
+    for (i, chunk) in s.as_bytes().as_chunks::<2>().0.iter().enumerate() {
         let hi = hex_nibble(chunk[0])?;
         let lo = hex_nibble(chunk[1])?;
         out[i] = (hi << 4) | lo;
@@ -170,7 +170,7 @@ mod tests {
         assert_eq!(refs.len(), 1, "scanner should find the embedded ref");
 
         let mut bytes = [0u8; 32];
-        for (i, chunk) in target_hex.as_bytes().chunks_exact(2).enumerate() {
+        for (i, chunk) in target_hex.as_bytes().as_chunks::<2>().0.iter().enumerate() {
             bytes[i] = u8::from_str_radix(std::str::from_utf8(chunk).expect("test: utf8"), 16)
                 .expect("test: hex");
         }
@@ -218,7 +218,7 @@ mod tests {
         let schema_bytes = serde_json::to_vec(&schema).expect("test: vec");
 
         let mut bytes = [0u8; 32];
-        for (i, chunk) in self_hex.as_bytes().chunks_exact(2).enumerate() {
+        for (i, chunk) in self_hex.as_bytes().as_chunks::<2>().0.iter().enumerate() {
             bytes[i] = u8::from_str_radix(std::str::from_utf8(chunk).expect("test: utf8"), 16)
                 .expect("test: hex");
         }

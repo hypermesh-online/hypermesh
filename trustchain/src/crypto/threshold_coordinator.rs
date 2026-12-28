@@ -173,7 +173,7 @@ impl ThresholdSignCoordinator {
 
         // Hard-cap the wait at `deadline`.
         let needed = threshold as usize;
-        let responses = match timeout(
+        let responses = timeout(
             deadline,
             self.transport.await_responses(
                 request_id,
@@ -182,10 +182,7 @@ impl ThresholdSignCoordinator {
             ),
         )
         .await
-        {
-            Ok(rs) => rs,
-            Err(_) => Vec::new(),
-        };
+        .unwrap_or_default();
         for resp in responses {
             if resp.request_id != request_id {
                 debug!("threshold-sign: ignoring response with mismatched request_id");

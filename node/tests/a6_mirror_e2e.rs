@@ -383,12 +383,26 @@ async fn a6_mirror_torrent_flow_three_nodes() {
         .await
         .expect("test: A did not become ready");
 
-    let node_b = spawn_node(&bin, "B", wd, port_b, network_id, &[addr_a.clone()]);
+    let node_b = spawn_node(
+        &bin,
+        "B",
+        wd,
+        port_b,
+        network_id,
+        std::slice::from_ref(&addr_a),
+    );
     wait_ready(&node_b)
         .await
         .expect("test: B did not become ready");
 
-    let node_c = spawn_node(&bin, "C", wd, port_c, network_id, &[addr_b.clone()]);
+    let node_c = spawn_node(
+        &bin,
+        "C",
+        wd,
+        port_c,
+        network_id,
+        std::slice::from_ref(&addr_b),
+    );
     wait_ready(&node_c)
         .await
         .expect("test: C did not become ready");

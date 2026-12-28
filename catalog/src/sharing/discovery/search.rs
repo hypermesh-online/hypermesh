@@ -70,7 +70,7 @@ impl super::DiscoveryService {
         let index = self.local_index.read().await;
         let mut results = Vec::new();
 
-        for (_asset_id, entry) in index.iter() {
+        for entry in index.values() {
             let (matches, highlights) = self.full_text_match(entry, query);
             if matches {
                 results.push(SearchResult {
@@ -98,7 +98,7 @@ impl super::DiscoveryService {
         let index = self.local_index.read().await;
         let mut results = Vec::new();
 
-        for (_asset_id, entry) in index.iter() {
+        for entry in index.values() {
             if let Some(distance) = self.fuzzy_distance(&entry.metadata.name, query) {
                 if distance <= max_distance {
                     let relevance = 1.0 - (distance as f64 / max_distance as f64);
@@ -264,7 +264,7 @@ impl super::DiscoveryService {
         &self,
         mut results: Vec<(AssetRegistration, PackageSpecMetadata)>,
     ) -> Vec<(AssetRegistration, PackageSpecMetadata)> {
-        results.sort_by(|a, b| a.0.to_hex_string().cmp(&b.0.to_hex_string()));
+        results.sort_by_key(|a| a.0.to_hex_string());
         results.dedup_by(|a, b| a.0 == b.0);
         results
     }

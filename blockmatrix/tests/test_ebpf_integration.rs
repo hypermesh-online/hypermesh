@@ -12,7 +12,7 @@
 #[cfg(target_os = "linux")]
 #[cfg(test)]
 mod ebpf_integration_tests {
-    use anyhow::Result;
+
     use blockmatrix::os_integration::{create_os_abstraction, types::*};
     use std::fs;
     use std::process::Command;
@@ -28,7 +28,7 @@ mod ebpf_integration_tests {
     // Helper to check if we have required privileges
     fn has_ebpf_privileges() -> bool {
         // Check for CAP_BPF capability or root
-        let output = Command::new("capsh").args(&["--print"]).output().ok();
+        let output = Command::new("capsh").args(["--print"]).output().ok();
 
         if let Some(output) = output {
             let caps = String::from_utf8_lossy(&output.stdout);
@@ -75,8 +75,8 @@ mod ebpf_integration_tests {
 
         // Generate some network traffic on loopback
         Command::new("ping")
-            .args(&["-c", "5", "-i", "0.1", "127.0.0.1"])
-            .spawn()
+            .args(["-c", "5", "-i", "0.1", "127.0.0.1"])
+            .status()
             .expect("test: generate test traffic");
 
         thread::sleep(Duration::from_secs(1));
@@ -195,7 +195,7 @@ mod ebpf_integration_tests {
         // Generate mixed activity
         thread::spawn(|| {
             let _ = Command::new("ping")
-                .args(&["-c", "10", "-i", "0.1", "127.0.0.1"])
+                .args(["-c", "10", "-i", "0.1", "127.0.0.1"])
                 .spawn();
         });
 
@@ -412,7 +412,7 @@ mod ebpf_integration_tests {
         for i in 0..100 {
             let handle = os
                 .load_ebpf_program(&xdp_program)
-                .expect(&format!("test: load program iteration {}", i));
+                .unwrap_or_else(|_| panic!("test: load program iteration {}", i));
 
             // Optional: attach and detach every 10th iteration
             if i % 10 == 0 {
@@ -420,7 +420,7 @@ mod ebpf_integration_tests {
             }
 
             os.unload_ebpf_program(handle)
-                .expect(&format!("test: unload program iteration {}", i));
+                .unwrap_or_else(|_| panic!("test: unload program iteration {}", i));
         }
 
         let duration = start.elapsed();

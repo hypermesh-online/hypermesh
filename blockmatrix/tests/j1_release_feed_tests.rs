@@ -9,7 +9,7 @@
 //!   2.  FALCON-1024 signature verification (positive + negative paths)
 //!   3.  Subscriber `latest_for_channel` selection by semver
 //!   4.  Alpha-default inert when no foundation pubkey is configured
-//!   5–6. `system.check_update` IPC behavior in both states
+//!   5.  and 6. `system.check_update` IPC behavior in both states
 //!   7.  A block of a later format is refused by `deserialize_block_verified`
 //!   8.  Block format V1 still works (backward compat)
 //!   9.  Legacy raw-bincode still works (backward compat)

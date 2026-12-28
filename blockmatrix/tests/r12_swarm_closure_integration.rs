@@ -167,16 +167,7 @@ async fn broadcast_with_no_peers_returns_zero() {
 async fn replication_signals_fire_under_synthetic_demand() {
     let tracker = Arc::new(SwarmDemandTracker::new());
     let analytics = Arc::new(std::sync::Mutex::new(SwarmAnalytics::new()));
-    let bridge = NGaugeBridge::new(
-        tracker.clone(),
-        analytics.clone(),
-        MatrixPosition {
-            x: 0.0,
-            y: 0.0,
-            z: 0.0,
-        },
-        DEFAULT_NETWORK,
-    );
+    let bridge = NGaugeBridge::new(tracker.clone(), analytics.clone(), DEFAULT_NETWORK);
 
     // Default ReplicationConfig threshold = 100 requests per replica.
     // 150 unique consumers exceeds this comfortably for a single shard.
@@ -266,16 +257,7 @@ async fn end_to_end_swarm_closure_signal_flow() {
     // --- ngauge demand: synthetic load on B drives replication signal ---
     let tracker = Arc::new(SwarmDemandTracker::new());
     let analytics = Arc::new(std::sync::Mutex::new(SwarmAnalytics::new()));
-    let bridge = NGaugeBridge::new(
-        tracker.clone(),
-        analytics.clone(),
-        MatrixPosition {
-            x: 1.0,
-            y: 2.0,
-            z: 3.0,
-        },
-        DEFAULT_NETWORK,
-    );
+    let bridge = NGaugeBridge::new(tracker.clone(), analytics.clone(), DEFAULT_NETWORK);
     for i in 0..120 {
         tracker
             .record_fetch_in_network(DEFAULT_NETWORK, h, &format!("c-{i}"))

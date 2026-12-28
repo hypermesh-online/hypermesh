@@ -297,8 +297,8 @@ async fn test_stoq_packet_throughput(packet_size: usize) -> f64 {
     let _ = producer.await;
 
     let total_bits = (total_received * 8) as f64;
-    let mbps = (total_bits / elapsed.max(1e-6)) / 1_000_000.0;
-    mbps
+
+    (total_bits / elapsed.max(1e-6)) / 1_000_000.0
 }
 
 async fn test_stoq_tier_detection(expected_speed: f64) -> f64 {
@@ -346,7 +346,7 @@ async fn benchmark_cert_validation() -> f64 {
 
     let start = Instant::now();
     let ok = <blockmatrix::identity::FalconIdentity as NodeSigner>::verify_signature(
-        &identity.public_key_bytes(),
+        identity.public_key_bytes(),
         msg,
         &sig,
     )

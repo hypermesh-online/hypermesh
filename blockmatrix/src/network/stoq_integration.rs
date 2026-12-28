@@ -634,18 +634,11 @@ mod tests {
         assert!(!bytes.is_empty());
 
         let parsed: MatrixMessage = serde_json::from_slice(&bytes).expect("test: deserialize");
-        match parsed {
-            MatrixMessage::ReflectorHeartbeat {
-                network_id,
-                block_height,
-                health_score,
-            } => {
-                assert_eq!(network_id, "test-network");
-                assert_eq!(block_height, 42);
-                assert!((health_score - 1.0).abs() < f64::EPSILON);
-            }
-            _ => assert!(false, "Expected ReflectorHeartbeat variant"),
-        }
+        assert!(matches!(
+            parsed,
+            MatrixMessage::ReflectorHeartbeat { network_id, block_height: 42, health_score }
+                if network_id == "test-network" && (health_score - 1.0).abs() < f64::EPSILON
+        ));
     }
 
     #[tokio::test]

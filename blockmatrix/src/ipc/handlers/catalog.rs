@@ -417,7 +417,7 @@ mod tests {
             node_id: base.node_id.clone(),
             network_id: base.network_id.clone(),
             data_dir: base.data_dir.clone(),
-            privacy_mode: base.privacy_mode.clone(),
+            privacy_mode: base.privacy_mode,
             started_at: base.started_at,
             shutdown_tx,
             dns_resolver: base.dns_resolver.clone(),

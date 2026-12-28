@@ -72,7 +72,7 @@ impl BlockPropagator {
             .await;
 
         // Deduplicate by coordinate
-        targets.sort_by(|a, b| (a.x, a.y, a.z).cmp(&(b.x, b.y, b.z)));
+        targets.sort_by_key(|a| (a.x, a.y, a.z));
         targets.dedup_by(|a, b| a.x == b.x && a.y == b.y && a.z == b.z);
 
         debug!(

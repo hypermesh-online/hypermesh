@@ -10,12 +10,10 @@
 pub(crate) const TAG_SHARD_SEND: u8 = 0x01;
 /// Shard fetch (retrieve a shard from this node).
 pub(crate) const TAG_SHARD_FETCH: u8 = 0x02;
-// 0x03 announced whole blocks. Nodes no longer send or accept them; the value
-// stays unused so that an older node's announcement is not misread.
+// 0x03 announced whole blocks and 0x11 asked for them. Nodes no longer send or
+// accept either; the values stay unused so that an older node is not misread.
 /// Sync / reflector message.
 pub(crate) const TAG_SYNC_MESSAGE: u8 = 0x10;
-/// Block fetch request (pull specific blocks by hash).
-pub(crate) const TAG_BLOCK_FETCH_REQUEST: u8 = 0x11;
 /// Shard availability announcement (consumer-becomes-provider, R12).
 pub(crate) const TAG_SHARD_ANNOUNCE: u8 = 0x04;
 /// Share invite (P2P file sharing).
@@ -46,7 +44,7 @@ pub(crate) const TAG_KEY_ROTATION: u8 = 0x08;
 // ── Phase G.1: cross-network transfer choreography ───────────────────
 //
 // The plan reserved 0x10-0x14, but 0x10 (TAG_SYNC_MESSAGE) and 0x11
-// (TAG_BLOCK_FETCH_REQUEST) are already in use. Phase G.1 instead uses
+// (formerly block requests) are already in use. Phase G.1 instead uses
 // the next free contiguous range, 0x40-0x44, for the five transfer
 // wire tags. Slots 0x40-0x44 are documented in
 // `gateway::transfer_protocol` and routed in `peer_connection.rs`.

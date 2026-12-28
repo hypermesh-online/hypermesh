@@ -90,7 +90,7 @@ async fn dispatch_to_handler(
             handle_asset_chain(data, stream, peer_node_id, &ctx.blockchain, files).await;
         }
         Handler::ShardLocate => {
-            handle_shard_locate(&data, stream, peer_node_id, ctx).await;
+            handle_shard_locate(data, stream, peer_node_id, ctx).await;
         }
         Handler::ShareInvite => {
             handle_share_invite(data, stream, peer_node_id, ctx).await;
@@ -128,17 +128,16 @@ async fn dispatch_shard(
     ctx: &PeerContext,
 ) {
     // Record shard fetch demand for ngauge swarm intelligence.
-    if tag == TAG_SHARD_FETCH {
-        if !super::fetch::prepare_shard_fetch(
+    if tag == TAG_SHARD_FETCH
+        && !super::fetch::prepare_shard_fetch(
             data,
             peer_node_id,
             connection_id,
             &super::fetch::FetchContext::from(ctx),
         )
         .await
-        {
-            return;
-        }
+    {
+        return;
     }
     handle_shard_dispatch(data, stream, peer_node_id, ctx).await;
 }
@@ -152,15 +151,15 @@ async fn dispatch_control(
 ) {
     match handler {
         Handler::CaKeyShare => log_control_result(
-            handle_ca_key_share(&data, peer_node_id, ctx).await,
+            handle_ca_key_share(data, peer_node_id, ctx).await,
             "Failed to handle CA key share: ",
         ),
         Handler::CaSignRequest => log_control_result(
-            handle_ca_sign_request(&data, peer_node_id, ctx).await,
+            handle_ca_sign_request(data, peer_node_id, ctx).await,
             "Failed to handle CA sign request: ",
         ),
         Handler::CaSignResponse => log_control_result(
-            handle_ca_sign_response(&data, peer_node_id, ctx).await,
+            handle_ca_sign_response(data, peer_node_id, ctx).await,
             "Failed to handle CA sign response: ",
         ),
         Handler::CrlRequest => log_control_result(
@@ -209,19 +208,6 @@ async fn dispatch_auxiliary(
         _ => unreachable!("handler already dispatched by the preceding tables"),
     }
 }
-
-/// F6 per-asset shard-fetch authorization.
-///
-/// `data` is a raw SHARD_FETCH message: `tag(1) + shard_id(32)`. Returns
-/// `true` only when BOTH hold:
-///   1. the requester carries a bound PoS proof for our network
-///      (`verify_shard_proof_binding`), and
-///   2. the requested shard belongs to an asset registered on our chain
-///      (`blockchain.authorizes_shard`).
-///
-/// A `false` result causes the caller to drop the request silently (the
-/// requester already logged the reason). SHARD_SEND (peers pushing shards
-/// to us, integrity-checked by BLAKE3 in the store) is NOT gated here.
 
 fn log_control_result(result: Result<()>, message: &str) {
     if let Err(e) = result {

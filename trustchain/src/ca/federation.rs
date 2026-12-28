@@ -275,12 +275,13 @@ impl FederationManager {
                         Some(PeerTrustBand::Full) => {
                             // No demotion; peer keeps requested level.
                         }
-                        Some(PeerTrustBand::Conditional) => {
-                            if peer.trust_level == FederationTrustLevel::Full {
-                                debug!("NGauge signals cap peer '{}' at Conditional", peer.ca_id);
-                                peer.trust_level = FederationTrustLevel::Conditional;
-                            }
+                        Some(PeerTrustBand::Conditional)
+                            if peer.trust_level == FederationTrustLevel::Full =>
+                        {
+                            debug!("NGauge signals cap peer '{}' at Conditional", peer.ca_id);
+                            peer.trust_level = FederationTrustLevel::Conditional;
                         }
+                        Some(PeerTrustBand::Conditional) => {}
                         None => {
                             // No signals yet — leave PoS-derived level alone.
                         }
@@ -520,9 +521,8 @@ impl FederationManager {
     ) -> TrustChainResult<()> {
         if share.key_fingerprint != ca_fingerprint {
             return Err(TrustChainError::InvalidRequest {
-                reason: format!(
-                    "Key share fingerprint mismatch: share fingerprint does not match CA fingerprint"
-                ),
+                reason: "Key share fingerprint mismatch: share fingerprint does not match CA fingerprint"
+                    .to_string(),
             });
         }
         self.held_key_shares

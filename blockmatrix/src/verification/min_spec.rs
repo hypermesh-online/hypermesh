@@ -133,8 +133,7 @@ impl MinSpecValidator {
         }
 
         // 4. Shard budget: max shards that fit in storage.
-        if op.shard_size_bytes > 0 {
-            let max_shards = MinSpec::STORAGE_BYTES / op.shard_size_bytes;
+        if let Some(max_shards) = MinSpec::STORAGE_BYTES.checked_div(op.shard_size_bytes) {
             if (op.shard_count as u64) > max_shards {
                 return MinSpecResult::Fail {
                     reason: format!(

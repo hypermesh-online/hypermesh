@@ -978,12 +978,13 @@ mod tests {
         pub locks: Arc<StdMutex<Vec<TransferLockMessage>>>,
         pub releases: Arc<StdMutex<Vec<TransferRelease>>>,
         pub rollbacks: Arc<StdMutex<Vec<TransferRollback>>>,
-        responder:
-            Arc<StdMutex<Option<Box<dyn Fn(TransferRegisterRequest) -> RegisterReply + Send>>>>,
+        responder: Arc<StdMutex<Option<Responder>>>,
     }
 
+    type Responder = Box<dyn Fn(TransferRegisterRequest) -> RegisterReply + Send>;
+
     pub enum RegisterReply {
-        Ack(TransferRegisterAck),
+        Ack(Box<TransferRegisterAck>),
         Reject(String),
         Silent, // simulate timeout — never returns
     }
@@ -1023,18 +1024,18 @@ mod tests {
                 let guard = self.responder.lock().expect("test: responder lock");
                 match guard.as_ref() {
                     Some(f) => f(req.clone()),
-                    None => RegisterReply::Ack(TransferRegisterAck {
+                    None => RegisterReply::Ack(Box::new(TransferRegisterAck {
                         transfer_id: req.transfer_id.clone(),
                         target_block_hash: format!("tgt-{}", req.transfer_id),
                         state_proof: StateProof::new_for_testing(),
                         accepted: true,
                         reason: None,
                         acked_at: 0,
-                    }),
+                    })),
                 }
             };
             match reply {
-                RegisterReply::Ack(ack) => Ok(ack),
+                RegisterReply::Ack(ack) => Ok(*ack),
                 RegisterReply::Reject(detail) => Ok(TransferRegisterAck {
                     transfer_id: req.transfer_id,
                     target_block_hash: String::new(),

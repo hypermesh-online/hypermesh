@@ -176,28 +176,28 @@ fn register_list(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
 
                 let dashboards: Vec<serde_json::Value> = assets
                     .iter()
-                    .filter_map(|(hash, block_idx)| {
+                    .map(|(hash, block_idx)| {
                         // Try to load manifest from asset store
                         if let Some((manifest_toml, _bundle)) =
                             deploy::load_dashboard_bundle(&s.data_dir, hash)
                         {
                             if let Ok(m) = crate::dashboard::parse_manifest(&manifest_toml) {
-                                return Some(serde_json::json!({
+                                return serde_json::json!({
                                     "name": m.dashboard.name,
                                     "version": m.dashboard.version,
                                     "domain": m.dashboard.domain,
                                     "description": m.dashboard.description,
                                     "hash": hex::encode(hash),
                                     "block": block_idx,
-                                }));
+                                });
                             }
                         }
                         // Asset on chain but bundle not in local store
-                        Some(serde_json::json!({
+                        serde_json::json!({
                             "hash": hex::encode(hash),
                             "block": block_idx,
                             "error": "bundle not in local asset store",
-                        }))
+                        })
                     })
                     .collect();
 

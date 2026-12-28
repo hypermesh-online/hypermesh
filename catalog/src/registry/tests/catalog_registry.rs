@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::registry::asset_type::AssetTypeDefinition;
-use crate::registry::{SearchQuery, SortCriteria};
+use crate::registry::SearchQuery;
 use blockmatrix::proof_of_state::proof_of_state_integration::{
     SpaceProof, StakeProof, TimeProof, WorkProof,
 };

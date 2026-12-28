@@ -397,10 +397,7 @@ mod tests {
         let work_proof = WorkProof::new(
             "owner-1".to_string(),
             "workload-1".to_string(),
-            *blake3::hash(
-                format!("{}:{}", "owner-1".to_string(), "workload-1".to_string()).as_bytes(),
-            )
-            .as_bytes(),
+            *blake3::hash(format!("{}:{}", "owner-1", "workload-1").as_bytes()).as_bytes(),
         );
 
         let time_proof = TimeProof::new(Duration::from_secs(10));

@@ -103,7 +103,7 @@ mod linux_ebpf_tests {
             return Err("Empty program".to_string());
         }
 
-        if program.len() % 8 != 0 {
+        if !program.len().is_multiple_of(8) {
             return Err("Size not multiple of 8".to_string());
         }
 

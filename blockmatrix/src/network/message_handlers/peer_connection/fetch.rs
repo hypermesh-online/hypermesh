@@ -28,6 +28,18 @@ pub(super) fn parse_shard_fetch(data: &[u8]) -> Option<[u8; 32]> {
     Some(shard_id)
 }
 
+/// F6 per-asset shard-fetch authorization.
+///
+/// `data` is a raw SHARD_FETCH message: `tag(1) + shard_id(32)`. Returns
+/// `true` only when BOTH hold:
+///   1. the requester carries a bound PoS proof for our network
+///      (`verify_shard_proof_binding`), and
+///   2. the requested shard belongs to an asset registered on our chain
+///      (`blockchain.authorizes_shard`).
+///
+/// A `false` result causes the caller to drop the request silently (the
+/// requester already logged the reason). SHARD_SEND (peers pushing shards
+/// to us, integrity-checked by BLAKE3 in the store) is NOT gated here.
 pub(super) async fn prepare_shard_fetch(
     data: &[u8],
     peer_node_id: &str,
@@ -68,10 +80,10 @@ pub(super) async fn authorize_shard_fetch(
 ) -> bool {
     // (1) Requester-side proof binding.
     if !peer_auth::verify_shard_proof_binding(
-        &ctx.authenticated_peers,
+        ctx.authenticated_peers,
         peer_node_id,
         connection_id,
-        &ctx.network_id,
+        ctx.network_id,
     )
     .await
     {

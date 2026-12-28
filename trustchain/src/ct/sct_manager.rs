@@ -606,8 +606,8 @@ mod tests {
             .expect("test: async operation");
 
         // Test extension serialization/parsing
-        let extension_data =
-            SCTUtils::serialize_sct_extension(&[sct.clone()]).expect("test: expected success");
+        let extension_data = SCTUtils::serialize_sct_extension(std::slice::from_ref(&sct))
+            .expect("test: expected success");
         let parsed_scts =
             SCTUtils::parse_sct_extension(&extension_data).expect("test: expected success");
 

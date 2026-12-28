@@ -311,7 +311,7 @@ impl SnapshotManager {
     pub async fn list_snapshots(&self) -> Vec<SnapshotMetadata> {
         let snapshots = self.snapshots.read().await;
         let mut list: Vec<_> = snapshots.values().cloned().collect();
-        list.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+        list.sort_by_key(|snapshot| std::cmp::Reverse(snapshot.timestamp));
         list
     }
 

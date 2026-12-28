@@ -133,13 +133,13 @@ impl PacketProcessor {
             });
         }
 
-        let from_node = packet.sender.clone();
+        let from_node = packet.sender;
 
         // Increment hop (may fail if at limit)
         packet.increment_hop()?;
 
         // Record transit node in route for fee distribution
-        packet.route.push(next_node.clone());
+        packet.route.push(next_node);
 
         // Deduct fee from the packet's initial_value
         packet.initial_value = GoldGrams::from_decimal(packet.initial_value.0 - fee.0);

@@ -8,9 +8,9 @@
 
 #[cfg(test)]
 mod multi_node_tests {
-    use anyhow::{anyhow, Result};
+    use anyhow::Result;
     use blockmatrix::os_integration::{create_os_abstraction, types::*, OsAbstraction};
-    use std::collections::HashMap;
+
     use std::sync::{mpsc, Arc, Mutex};
     use std::thread;
     use std::time::{Duration, Instant};
@@ -106,13 +106,13 @@ mod multi_node_tests {
         // Create 3 simulated nodes
         for i in 0..3 {
             let node = SimulatedNode::new(format!("node-{}", i))
-                .expect(&format!("Failed to create node {}", i));
+                .unwrap_or_else(|_| panic!("Failed to create node {}", i));
 
             // Verify node has working OS abstraction
             let cpu_info = node
                 .os
                 .detect_cpu()
-                .expect(&format!("Node {} CPU detection failed", i));
+                .unwrap_or_else(|_| panic!("Node {} CPU detection failed", i));
 
             assert!(cpu_info.cores > 0, "Node {} invalid CPU info", i);
 
@@ -132,7 +132,7 @@ mod multi_node_tests {
         // Create and start 3 nodes
         for i in 0..3 {
             let node = SimulatedNode::new(format!("node-{}", i))
-                .expect(&format!("Failed to create node {}", i));
+                .unwrap_or_else(|_| panic!("Failed to create node {}", i));
 
             let stop_tx = node.start_monitoring(Duration::from_millis(100));
             stop_channels.push(stop_tx);
@@ -177,7 +177,7 @@ mod multi_node_tests {
         // Create 3 nodes and collect initial metrics
         for i in 0..3 {
             let node = SimulatedNode::new(format!("node-{}", i))
-                .expect(&format!("Failed to create node {}", i));
+                .unwrap_or_else(|_| panic!("Failed to create node {}", i));
 
             // Get initial metrics
             let usage = node
@@ -217,7 +217,7 @@ mod multi_node_tests {
         println!("  Total Network: {} bytes/s", total_network);
 
         // Verify reasonable values
-        assert!(avg_cpu >= 0.0 && avg_cpu <= 100.0, "Invalid average CPU");
+        assert!((0.0..=100.0).contains(&avg_cpu), "Invalid average CPU");
         assert!(total_memory > 0.0, "No memory usage detected");
     }
 
@@ -230,7 +230,7 @@ mod multi_node_tests {
         // Create 3 nodes
         for i in 0..3 {
             let node = SimulatedNode::new(format!("node-{}", i))
-                .expect(&format!("Failed to create node {}", i));
+                .unwrap_or_else(|_| panic!("Failed to create node {}", i));
 
             let stop_tx = node.start_monitoring(Duration::from_millis(100));
             stop_channels.push(stop_tx);
@@ -279,9 +279,9 @@ mod multi_node_tests {
             ("balanced", 16, 32000), // 16 cores, 32GB
         ];
 
-        for (name, expected_cores, expected_mem) in node_configs {
+        for (name, _expected_cores, _expected_mem) in node_configs {
             let node = SimulatedNode::new(name.to_string())
-                .expect(&format!("Failed to create node {}", name));
+                .unwrap_or_else(|_| panic!("Failed to create node {}", name));
 
             let cpu = node.os.detect_cpu().expect("CPU detection failed");
             let mem = node.os.detect_memory().expect("Memory detection failed");
@@ -396,7 +396,7 @@ mod multi_node_tests {
         );
 
         // Verify selection is reasonable
-        assert!(lowest_cpu >= 0.0 && lowest_cpu <= 100.0);
+        assert!((0.0..=100.0).contains(&lowest_cpu));
     }
 
     #[test]

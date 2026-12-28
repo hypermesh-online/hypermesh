@@ -242,7 +242,7 @@ impl SyncManager {
         }
 
         // Find deletions
-        for (id, _) in our_packages.iter() {
+        for id in our_packages.keys() {
             if !peer_packages.contains_key(id) {
                 delta.deletions.push(id.clone());
             }

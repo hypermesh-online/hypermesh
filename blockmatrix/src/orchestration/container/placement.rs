@@ -404,12 +404,7 @@ impl CpePlacementEngine {
         // Generate node utilizations map
         let node_utilizations = node_candidates
             .iter()
-            .map(|c| {
-                (
-                    c.node_id.clone(),
-                    c.expected_utilization.overall_utilization,
-                )
-            })
+            .map(|c| (c.node_id, c.expected_utilization.overall_utilization))
             .collect();
 
         Ok(PlacementContext {
@@ -439,7 +434,7 @@ impl CpePlacementEngine {
             .expect("node_candidates should not be empty");
 
         Ok(PlacementDecision {
-            selected_node: best_candidate.node_id.clone(),
+            selected_node: best_candidate.node_id,
             strategy: PlacementStrategy::LoadBalancing,
             confidence: 0.7,
             expected_performance: ExpectedPerformance {
@@ -569,7 +564,7 @@ impl CpePlacementEngine {
         weighted_candidates
             .sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
 
-        Ok(weighted_candidates[0].0.node_id.clone())
+        Ok(weighted_candidates[0].0.node_id)
     }
 
     /// Generate placement reasoning
@@ -646,7 +641,7 @@ impl CpePlacementEngine {
             .filter(|c| c.node_id != *selected_node && c.score > 0.7)
             .take(3)
             .map(|c| AlternativePlacement {
-                node_id: c.node_id.clone(),
+                node_id: c.node_id,
                 score: c.score,
                 rejection_reason: "Lower CPE prediction score".to_string(),
                 potential_benefits: vec![
@@ -678,7 +673,7 @@ impl CpePlacementEngine {
         let placement_record = PlacementRecord {
             timestamp: SystemTime::now(),
             container_spec: spec.clone(),
-            selected_node: decision.selected_node.clone(),
+            selected_node: decision.selected_node,
             placement_context: context.clone(),
             outcome: PlacementOutcome::Success {
                 deployment_time_ms: 2000,

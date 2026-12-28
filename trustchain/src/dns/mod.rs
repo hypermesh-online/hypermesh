@@ -455,7 +455,10 @@ impl DnsResolver {
                 hickory_proto::rr::rdata::MX::new(*priority, Name::from_utf8(exchange)?),
             ),
             DnsRecordData::TXT(text) => {
-                RData::TXT(hickory_proto::rr::rdata::TXT::new(vec![text.clone()]))
+                // A record holds strings of up to 255 bytes, and at least one
+                let empty = text.is_empty().then_some(&[][..]);
+                let strings = text.as_bytes().chunks(255).chain(empty);
+                RData::TXT(hickory_proto::rr::rdata::TXT::try_new(strings)?)
             }
             DnsRecordData::NS(ns) => RData::NS(hickory_proto::rr::rdata::NS(Name::from_utf8(ns)?)),
             DnsRecordData::SOA {

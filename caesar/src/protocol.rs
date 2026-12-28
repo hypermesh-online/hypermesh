@@ -112,8 +112,8 @@ impl CaesarProtocol {
         }
 
         let packet = evp::CaesPacket::mint(
-            sender.clone(),
-            recipient.clone(),
+            sender,
+            recipient,
             value,
             fee,
             tier,
@@ -137,8 +137,8 @@ impl CaesarProtocol {
             created_at: packet.created_at,
             updated_at: packet.last_transition,
             settled_at: None,
-            sender: packet.sender.clone(),
-            recipient: packet.recipient.clone(),
+            sender: packet.sender,
+            recipient: packet.recipient,
             demurrage_rate: packet.demurrage_rate,
         };
 
@@ -183,7 +183,7 @@ impl CaesarProtocol {
 
         let result = self
             .processor
-            .process_handoff(&mut packet, selection.next_hop.clone(), handoff_fee)
+            .process_handoff(&mut packet, selection.next_hop, handoff_fee)
             .map_err(|e| anyhow::anyhow!("{e}"))?;
 
         let updated = models::PacketRecord {

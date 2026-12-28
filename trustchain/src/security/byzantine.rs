@@ -589,7 +589,7 @@ impl ByzantineDetector {
             })
             .collect();
 
-        suspicious_nodes.sort_by(|a, b| b.failed_verifications.cmp(&a.failed_verifications));
+        suspicious_nodes.sort_by_key(|node| std::cmp::Reverse(node.failed_verifications));
         suspicious_nodes.truncate(5);
 
         Ok(ByzantineDetectionSummary {

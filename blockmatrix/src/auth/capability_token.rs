@@ -228,14 +228,8 @@ impl CapabilityToken {
             return false;
         }
         let payload = self.signing_payload();
-        match <FalconIdentity as NodeSigner>::verify_signature(
-            daemon_pubkey,
-            &payload,
-            &self.signature,
-        ) {
-            Ok(ok) => ok,
-            Err(_) => false,
-        }
+        <FalconIdentity as NodeSigner>::verify_signature(daemon_pubkey, &payload, &self.signature)
+            .unwrap_or(false)
     }
 
     /// True if `valid_until` is in the past.
@@ -245,10 +239,7 @@ impl CapabilityToken {
 
     /// Variant of [`is_expired`] testable with an injected reference time.
     pub fn is_expired_at(&self, now: SystemTime) -> bool {
-        match now.duration_since(self.valid_until) {
-            Ok(_) => true,   // now >= valid_until → expired
-            Err(_) => false, // valid_until > now → still good
-        }
+        now.duration_since(self.valid_until).is_ok()
     }
 
     /// True when the token grants the `required` capability.

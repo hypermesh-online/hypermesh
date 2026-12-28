@@ -63,7 +63,7 @@ impl From<Period> for String {
 
 impl fmt::Display for Period {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let whole = UNITS.iter().find(|(_, size)| self.0 % size == 0);
+        let whole = UNITS.iter().find(|(_, size)| self.0.is_multiple_of(*size));
         let (unit, size) = whole.unwrap_or(&('s', 1));
         write!(f, "{}{unit}", self.0 / size)
     }

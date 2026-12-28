@@ -8,7 +8,7 @@
 //! recipient binding.
 
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
 
 use blockmatrix::bootstrap::PrivacyMode;
 use blockmatrix::dns::{

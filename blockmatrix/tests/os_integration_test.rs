@@ -16,10 +16,7 @@
 //! - Error handling and fallback behavior
 //! - Graceful degradation on headless systems
 
-use blockmatrix::os_integration::{
-    create_os_abstraction,
-    types::{CpuInfo, GpuInfo, MemoryInfo, StorageInfo},
-};
+use blockmatrix::os_integration::create_os_abstraction;
 
 use blockmatrix::assets::adapters::{
     CpuAssetAdapter, GpuAssetAdapter, MemoryAssetAdapter, StorageAssetAdapter,
@@ -340,7 +337,7 @@ fn test_storage_detection_on_linux_reads_proc_mounts() {
         // Should have at least root filesystem
         let root_device = storage.iter().find(|s| s.mount_point == "/");
         assert!(
-            root_device.is_some() || storage.len() > 0,
+            root_device.is_some() || !storage.is_empty(),
             "Should find root filesystem or other mounted devices"
         );
 
@@ -519,7 +516,7 @@ fn test_cpu_detection_performance() {
     let os = create_os_abstraction().expect("Failed to create OS abstraction");
 
     let start = Instant::now();
-    let cpu = os.detect_cpu().expect("CPU detection should work");
+    let _cpu = os.detect_cpu().expect("CPU detection should work");
     let duration = start.elapsed();
 
     println!(
@@ -542,7 +539,7 @@ fn test_memory_detection_performance() {
     let os = create_os_abstraction().expect("Failed to create OS abstraction");
 
     let start = Instant::now();
-    let mem = os.detect_memory().expect("Memory detection should work");
+    let _mem = os.detect_memory().expect("Memory detection should work");
     let duration = start.elapsed();
 
     println!(
@@ -564,7 +561,7 @@ fn test_storage_detection_performance() {
     let os = create_os_abstraction().expect("Failed to create OS abstraction");
 
     let start = Instant::now();
-    let storage = os.detect_storage().expect("Storage detection should work");
+    let _storage = os.detect_storage().expect("Storage detection should work");
     let duration = start.elapsed();
 
     println!(

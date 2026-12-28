@@ -63,7 +63,7 @@ impl ContainerMigrator {
             migration_id,
             container_id: *container_id,
             source_node: NodeId::from_public_key(b"source-node"),
-            target_node: target_node.clone(),
+            target_node: *target_node,
             reason,
             strategy,
             plan,

@@ -11,7 +11,7 @@ mod load_tests {
     use std::collections::VecDeque;
     use std::sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
-        Arc, Mutex,
+        Arc,
     };
     use std::thread;
     use std::time::{Duration, Instant};

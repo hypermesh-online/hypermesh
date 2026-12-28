@@ -223,8 +223,13 @@ Earlier:
 - Every test of the workspace compiles with all features again. Repairing them showed that Catalog's older
   bridge could not read sizes such as `256Mi`, that Catalog's older package distribution could only listen
   on STOQ's own port, and that the Linux check for eBPF rights said yes to everybody
-- A node could hear of a package before the package's files, and an install at that moment failed:
-  assets are now presented in the order they were written.
+- The lint command of CI passes for the whole workspace, all targets and all features; it reported 252
+  before. A text record of more than 255 bytes in a TrustChain DNS answer is split as DNS wants it
+- CI runs the tests of `base`, `hypermesh-ffi` and the workspace's own `tests/` too, and the doc tests in
+  one job: cargo refuses them for a package without a library, so the job for the node could not pass
+- A node could hear of a package before the package's files, and an install at that moment failed.
+  Assets are now presented in the order of their newest entries, and a version written while a node is
+  presenting waits for the next round, after its files
 - An older version of a type was described with the newest one's text, licence and dependencies
 - A dashboard with a link or an unreadable file in it was deployed without that file and without a word;
   now it is refused

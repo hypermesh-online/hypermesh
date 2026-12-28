@@ -61,8 +61,9 @@ impl Default for SecurityDashboardData {
 }
 
 /// Real-time security status
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub enum SecurityStatus {
+    #[default]
     Secure,
     Warning {
         reason: String,
@@ -74,12 +75,6 @@ pub enum SecurityStatus {
     Critical {
         reason: String,
     },
-}
-
-impl Default for SecurityStatus {
-    fn default() -> Self {
-        Self::Secure
-    }
 }
 
 /// Live certificate operation with state proof validation

@@ -22,13 +22,13 @@ cargo test --workspace
 cargo build --workspace --release
 
 # Lint (must pass with zero warnings)
-cargo clippy --workspace -- -D warnings
+cargo clippy --workspace --all-targets --all-features -- -D warnings
 ```
 
 ## Code Style
 
 - **Formatting**: `cargo fmt --all` using default rustfmt configuration
-- **Linting**: `cargo clippy --workspace -- -D warnings` must produce zero warnings
+- **Linting**: `cargo clippy --workspace --all-targets --all-features -- -D warnings` must produce zero warnings
 - **File size**: Maximum 500 lines per file. Split into modules if exceeded.
 - **Function size**: Maximum 50 lines per function. Extract subfunctions if exceeded.
 - **Nesting**: Maximum 3 levels of indentation. Abstract into functions or modules.

@@ -262,11 +262,7 @@ impl LatencyTracker {
             return LatencyMetrics::default();
         }
 
-        let avg = if self.sample_count > 0 {
-            self.total_sum / self.sample_count
-        } else {
-            0
-        };
+        let avg = self.total_sum.checked_div(self.sample_count).unwrap_or(0);
 
         let min = *self.samples.iter().min().unwrap_or(&0);
         let max = *self.samples.iter().max().unwrap_or(&0);

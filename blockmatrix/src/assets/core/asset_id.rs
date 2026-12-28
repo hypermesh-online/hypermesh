@@ -630,7 +630,7 @@ impl AssetRegistration {
 
         let category_str = match &self.category {
             AssetCategory::BaseSystem(sys) => format!("sys:{sys:?}").to_lowercase(),
-            AssetCategory::Application(app) => format!("app:{}", &app.domain_name),
+            AssetCategory::Application(app) => format!("app:{}", app.domain_name),
         };
 
         format!(
@@ -721,7 +721,7 @@ impl AssetRegistration {
             NetworkScope::Private(_) => "P",
         };
 
-        format!("{}:{}", scope_prefix, &hex::encode(&self.content_hash[..8]))
+        format!("{}:{}", scope_prefix, hex::encode(&self.content_hash[..8]))
     }
 
     /// Get age since creation

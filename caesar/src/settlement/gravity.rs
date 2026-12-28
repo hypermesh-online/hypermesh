@@ -155,7 +155,7 @@ impl GravityDissolution {
                     Decimal::from_u32(*weight).expect("test: weight should convert to Decimal");
                 let share = residual_value.0 * weight_dec / total_dec;
                 GravityDistribution {
-                    node_id: q.node_id.clone(),
+                    node_id: q.node_id,
                     amount: GoldGrams::from_decimal(share),
                     held_shards: *is_holder,
                 }

@@ -155,7 +155,7 @@ impl IpcServer {
     /// Remove socket and PID files on shutdown.
     fn cleanup(&self) {
         let _ = std::fs::remove_file(&self.socket_path);
-        let _ = std::fs::remove_file(&self.pid_path());
+        let _ = std::fs::remove_file(self.pid_path());
         tracing::debug!("IPC socket and PID file cleaned up");
     }
 }

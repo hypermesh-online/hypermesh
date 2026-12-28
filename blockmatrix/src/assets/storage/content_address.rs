@@ -91,9 +91,10 @@ pub struct RetrievalInstructions {
 }
 
 /// Retrieval strategy
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub enum RetrievalStrategy {
     /// Retrieve from nearest nodes first
+    #[default]
     NearestFirst,
 
     /// Parallel retrieval from all nodes
@@ -107,12 +108,6 @@ pub enum RetrievalStrategy {
         bandwidth_threshold: u64,
         latency_threshold: u64,
     },
-}
-
-impl Default for RetrievalStrategy {
-    fn default() -> Self {
-        Self::NearestFirst
-    }
 }
 
 /// Network hints for optimized retrieval

@@ -9,7 +9,7 @@
 
 use catalog::library::{
     types::*, AssetLibrary, AssetPackageManager, LibraryAssetPackage, LibraryConfig,
-    LibraryInterface, PackageSummary, SearchQuery,
+    LibraryInterface, SearchQuery,
 };
 use std::sync::Arc;
 
@@ -149,7 +149,7 @@ async fn test_search_functionality() {
     let results = LibraryInterface::search_packages(&library, &query)
         .await
         .unwrap();
-    assert!(results.len() > 0);
+    assert!(!results.is_empty());
 }
 
 #[tokio::test]

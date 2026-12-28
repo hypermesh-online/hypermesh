@@ -103,7 +103,7 @@ impl InboxStore {
     pub async fn list(&self) -> Vec<ShareInvite> {
         let map = self.invites.read().await;
         let mut items: Vec<ShareInvite> = map.values().cloned().collect();
-        items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        items.sort_by_key(|invite| std::cmp::Reverse(invite.created_at));
         items
     }
 

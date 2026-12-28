@@ -608,7 +608,7 @@ impl SharingManager {
     async fn broadcast_package_availability(&self, asset_id: &str) -> Result<()> {
         let peers = self.peers.read().await;
 
-        for (node_id, _) in peers.iter() {
+        for node_id in peers.keys() {
             // Notify each peer about the new package
             self.sharing_protocol
                 .notify_availability(node_id, asset_id)

@@ -26,7 +26,7 @@ use sha2::{Digest, Sha256};
 use trustchain::ca::federation::{
     FederatedCA, FederationManager, FederationPolicy, FederationTrustLevel,
 };
-use trustchain::crypto::threshold::{KeyShare, ThresholdConfig, ThresholdSigner};
+use trustchain::crypto::threshold::{ThresholdConfig, ThresholdSigner};
 use trustchain::crypto::threshold_coordinator::{
     MockFederationTransport, ThresholdError, ThresholdSignCoordinator,
 };

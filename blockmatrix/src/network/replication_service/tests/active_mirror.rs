@@ -466,11 +466,11 @@ mod provider_regression_tests {
         let count = u32::from_le_bytes([payload[1], payload[2], payload[3], payload[4]]) as usize;
         assert_eq!(count, 3);
 
-        for i in 0..count {
+        for (i, shard) in shards.iter().enumerate().take(count) {
             let offset = 5 + i * 32;
             let mut h = [0u8; 32];
             h.copy_from_slice(&payload[offset..offset + 32]);
-            assert_eq!(ContentHash(h), shards[i]);
+            assert_eq!(ContentHash(h), *shard);
         }
     }
 }

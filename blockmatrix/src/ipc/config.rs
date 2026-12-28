@@ -52,7 +52,7 @@ pub enum ConnectionMode {
 
 impl ConnectionMode {
     /// Parse a connection mode from a string. Unknown values default to `Auto`.
-    pub fn from_str(s: &str) -> Self {
+    pub fn named(s: &str) -> Self {
         match s.to_lowercase().as_str() {
             "ffi" => Self::Ffi,
             "ipc" => Self::Ipc,
@@ -90,12 +90,12 @@ impl Default for ServicesConfig {
 impl ServicesConfig {
     /// Parse the `mode` field into a [`ConnectionMode`] enum.
     pub fn connection_mode(&self) -> ConnectionMode {
-        ConnectionMode::from_str(&self.mode)
+        ConnectionMode::named(&self.mode)
     }
 }
 
 /// Top-level HyperMesh configuration.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HypermeshConfig {
     #[serde(default)]
@@ -153,20 +153,6 @@ pub struct NetworkConfig {
 pub struct LoggingConfig {
     #[serde(default = "default_log_level")]
     pub level: String,
-}
-
-impl Default for HypermeshConfig {
-    fn default() -> Self {
-        Self {
-            node: NodeConfig::default(),
-            network: NetworkConfig::default(),
-            lend: LendConfig::default(),
-            packages: PackagesConfig::default(),
-            payments: PaymentConfig::default(),
-            logging: LoggingConfig::default(),
-            services: ServicesConfig::default(),
-        }
-    }
 }
 
 impl Default for NodeConfig {

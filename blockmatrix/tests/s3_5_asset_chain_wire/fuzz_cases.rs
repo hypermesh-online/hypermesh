@@ -55,7 +55,7 @@ pub(super) fn lying_lengths(good: &[u8], note: &mut impl FnMut(bool)) {
         for body in [0usize, 1, 4, 37] {
             let mut short = vec![ASSET_CHAIN_TAG];
             short.extend_from_slice(&declared.to_le_bytes());
-            short.extend(std::iter::repeat(0xABu8).take(body));
+            short.extend(std::iter::repeat_n(0xABu8, body));
             note(decode_presented_asset_chain(&short).is_ok());
         }
     }

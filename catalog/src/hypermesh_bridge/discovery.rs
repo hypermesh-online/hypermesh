@@ -306,13 +306,13 @@ impl HyperMeshAssetRegistry {
                 });
             }
             SortCriteria::Published => {
-                results.sort_by(|a, b| b.entry.published_at.cmp(&a.entry.published_at));
+                results.sort_by_key(|found| std::cmp::Reverse(found.entry.published_at));
             }
             SortCriteria::Updated => {
-                results.sort_by(|a, b| b.entry.updated_at.cmp(&a.entry.updated_at));
+                results.sort_by_key(|found| std::cmp::Reverse(found.entry.updated_at));
             }
             SortCriteria::Downloads => {
-                results.sort_by(|a, b| b.entry.download_count.cmp(&a.entry.download_count));
+                results.sort_by_key(|found| std::cmp::Reverse(found.entry.download_count));
             }
             SortCriteria::Rating => {
                 results.sort_by(|a, b| {

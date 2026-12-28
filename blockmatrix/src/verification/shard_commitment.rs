@@ -71,7 +71,7 @@ impl ShardDistributionMap {
                 target_position: e.target_position,
                 shard_hash: e.shard_hash,
                 target_node_id: if tracked {
-                    Some(e.target_node_id.clone())
+                    Some(e.target_node_id)
                 } else {
                     None
                 },

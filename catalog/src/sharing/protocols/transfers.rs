@@ -214,13 +214,11 @@ impl super::SharingProtocol {
                     asset_id: transfer.asset_id.clone(),
                     progress: transfer.bytes_transferred as f64 / transfer.total_size as f64,
                     speed,
-                    estimated_time: if speed > 0 {
-                        Duration::from_secs(
-                            (transfer.total_size - transfer.bytes_transferred) / speed,
-                        )
-                    } else {
-                        Duration::from_secs(0)
-                    },
+                    estimated_time: Duration::from_secs(
+                        (transfer.total_size - transfer.bytes_transferred)
+                            .checked_div(speed)
+                            .unwrap_or(0),
+                    ),
                 },
             );
         }

@@ -178,8 +178,7 @@ mod tests {
         let work = WorkProof::new(
             "owner".to_string(),
             "workload".to_string(),
-            *blake3::hash(format!("{}:{}", "owner".to_string(), "workload".to_string()).as_bytes())
-                .as_bytes(),
+            *blake3::hash(format!("{}:{}", "owner", "workload").as_bytes()).as_bytes(),
         );
 
         StateProof::new(stake, time, space, work)

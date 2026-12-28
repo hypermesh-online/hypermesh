@@ -278,18 +278,16 @@ impl StaticSecurityScanner {
                     });
                 }
             }
-            "json" | "json-schema" => {
-                if !content.is_empty() {
-                    if let Err(e) = serde_json::from_slice::<serde_json::Value>(content) {
-                        issues.push(Vulnerability {
-                            cve: None,
-                            description: format!("Invalid JSON content: {e}"),
-                            severity: SecuritySeverity::Medium,
-                            component: "type-validation".to_string(),
-                            fix_available: false,
-                            fix_version: None,
-                        });
-                    }
+            "json" | "json-schema" if !content.is_empty() => {
+                if let Err(e) = serde_json::from_slice::<serde_json::Value>(content) {
+                    issues.push(Vulnerability {
+                        cve: None,
+                        description: format!("Invalid JSON content: {e}"),
+                        severity: SecuritySeverity::Medium,
+                        component: "type-validation".to_string(),
+                        fix_available: false,
+                        fix_version: None,
+                    });
                 }
             }
             _ => {

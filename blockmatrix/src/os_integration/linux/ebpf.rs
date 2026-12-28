@@ -26,7 +26,7 @@ impl LinuxAbstraction {
             return Err(anyhow::anyhow!("eBPF program is empty"));
         }
 
-        if program.len() % 8 != 0 {
+        if !program.len().is_multiple_of(8) {
             return Err(anyhow::anyhow!(
                 "eBPF program size must be multiple of 8 bytes (instruction size)"
             ));

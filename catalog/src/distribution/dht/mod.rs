@@ -660,8 +660,10 @@ mod tests {
     #[test]
     fn test_routing_table_add_and_evict() {
         let local_id = DhtNodeId { id: [0u8; 32] };
-        let mut config = DhtConfig::default();
-        config.k = 2;
+        let config = DhtConfig {
+            k: 2,
+            ..Default::default()
+        };
         let mut rt = RoutingTable::new(config);
 
         for i in 0..3u8 {
@@ -690,9 +692,11 @@ mod tests {
 
     #[tokio::test]
     async fn test_refresh_routing_table_evicts_stale() {
-        let mut config = DhtConfig::default();
-        config.k = 5;
-        config.node_ttl = Duration::from_secs(1);
+        let config = DhtConfig {
+            k: 5,
+            node_ttl: Duration::from_secs(1),
+            ..Default::default()
+        };
         let rt = Arc::new(RwLock::new(RoutingTable::new(config)));
 
         {

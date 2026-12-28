@@ -53,6 +53,7 @@ jobs:
       matrix:
         component:
           - hypermesh-lib
+          - base
           - stoq
           - trustchain
           - catalog
@@ -60,6 +61,7 @@ jobs:
           - caesar
           - blockmatrix
           - hypermesh-sdk
+          - hypermesh-ffi
           - hypermesh-ebpf
           - gateway
           - ngauge

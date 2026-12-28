@@ -100,20 +100,15 @@ pub enum LightClientError {
 /// - `ThinClient` — reserved for K.2: zero local chain state, all
 ///   reads/writes flow through a remote daemon via capability-token
 ///   authenticated SDK.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum LightMode {
     /// Default: full block hosting + shard storage + pipeline.
+    #[default]
     Full,
     /// Header-only sync, no shard or asset state.
     Light,
     /// Reserved for K.2 — no local chain, remote daemon via SDK.
     ThinClient,
-}
-
-impl Default for LightMode {
-    fn default() -> Self {
-        Self::Full
-    }
 }
 
 impl std::fmt::Display for LightMode {

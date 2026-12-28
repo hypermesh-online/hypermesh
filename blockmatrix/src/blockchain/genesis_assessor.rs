@@ -195,9 +195,9 @@ impl<P: HardwareProbe> GenesisAssessor<P> {
 
         // IPv6 asset address from matrix position + content hash
         let address = AssetAddress::new(
-            self.coordinate.x as i64,
-            self.coordinate.y as i64,
-            self.coordinate.z as i64,
+            self.coordinate.x,
+            self.coordinate.y,
+            self.coordinate.z,
             &content_hash,
         )
         .map_err(|e| format!("address error for {kind}: {e}"))?;
@@ -230,13 +230,8 @@ pub fn build_identity_record(
 ) -> Result<IdentityAssetRecord, String> {
     let content_hash = compute_identity_content_hash(falcon_pubkey, kyber_pubkey);
 
-    let address = AssetAddress::new(
-        coordinate.x as i64,
-        coordinate.y as i64,
-        coordinate.z as i64,
-        &content_hash,
-    )
-    .map_err(|e| format!("address error for Identity: {e}"))?;
+    let address = AssetAddress::new(coordinate.x, coordinate.y, coordinate.z, &content_hash)
+        .map_err(|e| format!("address error for Identity: {e}"))?;
 
     let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -408,7 +403,7 @@ mod tests {
         let h2 = compute_identity_content_hash(&falcon_pk, &kyber_pk);
         assert_eq!(h1, h2, "same keys must produce same hash");
 
-        let h3 = compute_identity_content_hash(&falcon_pk, &vec![0xCC; 128]);
+        let h3 = compute_identity_content_hash(&falcon_pk, &[0xCC; 128]);
         assert_ne!(h1, h3, "different kyber key must produce different hash");
     }
 }

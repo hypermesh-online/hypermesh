@@ -197,7 +197,7 @@ impl SettlementProtocol {
             packet_id: request.packet_id,
             settled_value,
             fee_collected: request.fee,
-            settler_node: request.settler_node.clone(),
+            settler_node: request.settler_node,
             settled_at: receipt.settled_at,
         };
 
@@ -205,14 +205,14 @@ impl SettlementProtocol {
             crate::fee_distribution::FeeDistribution {
                 total_fee: request.fee,
                 egress_payment: crate::fee_distribution::NodePayment {
-                    node_id: request.settler_node.clone(),
+                    node_id: request.settler_node,
                     amount: GoldGrams::zero(),
                 },
                 transit_payments: Vec::new(),
             }
         } else {
             fee_distributor
-                .distribute_fee(request.fee, request.settler_node.clone(), transit_nodes)
+                .distribute_fee(request.fee, request.settler_node, transit_nodes)
                 .map_err(|e| SettlementError::EgressFailed {
                     reason: format!("fee distribution: {e}"),
                 })?

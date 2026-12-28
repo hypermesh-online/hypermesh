@@ -25,6 +25,7 @@
 //!        the signed `binary_hashes`, and atomically renames it over the
 //!        target, preserving all DURABLE state.
 //!     5. Schedules a restart (the daemon handles SIGTERM gracefully).
+//!
 //!   On signature failure or version-incompatibility it returns an error
 //!   and `applied` never becomes `true`.
 //!

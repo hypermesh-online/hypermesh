@@ -202,7 +202,7 @@ impl AssetPipeline {
     /// Process an asset honoring its `PrivacyMode` for the encryption stage.
     ///
     /// Encryption gating (R8/R9): Private assets are encrypted (Kyber-1024 KEM
-    /// + AES-256-GCM whole-blob) so the key must be custodied and wrapped
+    /// and AES-256-GCM whole-blob) so the key must be custodied and wrapped
     /// per-recipient. Public and Anonymous assets are torrent-style —
     /// content-addressed **cleartext** shards protected by BLAKE3 integrity
     /// and PoS-gated fetch, with NO decryption key. This removes the

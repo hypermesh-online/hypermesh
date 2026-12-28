@@ -92,7 +92,7 @@ impl Chunk {
 ///
 /// Returns `None` when no candidate carries a coordinate, so the caller can
 /// fall back to its deterministic last resort.
-pub fn most_central<'a>(candidates: &'a [(String, MatrixCoordinate)]) -> Option<&'a String> {
+pub fn most_central(candidates: &[(String, MatrixCoordinate)]) -> Option<&String> {
     let chunk = Chunk::from_coords(candidates.iter().map(|(_, coord)| *coord).collect());
     let centroid = chunk.centroid()?;
     let target = chunk.nearest_member(&centroid)?;

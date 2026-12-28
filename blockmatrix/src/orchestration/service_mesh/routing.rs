@@ -396,7 +396,7 @@ impl AlmRoutingEngine {
 
         // If same node, direct path
         if source_node == target_node {
-            return Ok(vec![source_node.clone()]);
+            return Ok(vec![*source_node]);
         }
 
         // Use Dijkstra's algorithm for shortest path
@@ -418,9 +418,9 @@ impl AlmRoutingEngine {
 
         // Initialize distances
         for node_id in &unvisited {
-            distances.insert(node_id.clone(), u64::MAX);
+            distances.insert(*node_id, u64::MAX);
         }
-        distances.insert(source.clone(), 0);
+        distances.insert(*source, 0);
 
         while !unvisited.is_empty() {
             // Find unvisited node with minimum distance
@@ -445,8 +445,8 @@ impl AlmRoutingEngine {
                         .saturating_add(edge.latency_us);
 
                     if alt_distance < *distances.get(to).unwrap_or(&u64::MAX) {
-                        distances.insert(to.clone(), alt_distance);
-                        previous.insert(to.clone(), current.clone());
+                        distances.insert(*to, alt_distance);
+                        previous.insert(*to, current);
                     }
                 }
             }
@@ -454,13 +454,13 @@ impl AlmRoutingEngine {
 
         // Reconstruct path
         let mut path = Vec::new();
-        let mut current = target.clone();
+        let mut current = *target;
 
         while let Some(prev) = previous.get(&current) {
-            path.push(current.clone());
-            current = prev.clone();
+            path.push(current);
+            current = *prev;
         }
-        path.push(source.clone());
+        path.push(*source);
         path.reverse();
 
         if path.len() < 2 {
@@ -486,7 +486,7 @@ impl AlmRoutingEngine {
             let from = &path[i];
             let to = &path[i + 1];
 
-            if let Some(edge) = topology.edges.get(&(from.clone(), to.clone())) {
+            if let Some(edge) = topology.edges.get(&(*from, *to)) {
                 total_latency_us += edge.latency_us;
                 min_bandwidth_mbps = min_bandwidth_mbps.min(edge.bandwidth_mbps);
                 reliability_score *= edge.reliability;
@@ -569,7 +569,7 @@ impl AlmRoutingEngine {
                     .service_mappings
                     .entry(service_id.clone())
                     .or_insert_with(HashSet::new)
-                    .insert(node_id.clone());
+                    .insert(*node_id);
             }
         }
 

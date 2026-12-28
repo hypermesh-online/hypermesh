@@ -82,7 +82,7 @@ pub fn segment_count(asset_bytes: u64, segment_size: u32) -> u32 {
     if asset_bytes == 0 {
         return 1; // Even empty assets have one segment
     }
-    ((asset_bytes + segment_size as u64 - 1) / segment_size as u64) as u32
+    asset_bytes.div_ceil(segment_size as u64) as u32
 }
 
 #[cfg(test)]

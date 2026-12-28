@@ -164,10 +164,7 @@ impl<T: ShardTransport> SwarmProtocol<T> {
 
         Err(SwarmError::AllProvidersFailed {
             shard: *shard_id,
-            last_error: format!(
-                "{}",
-                last_err.map_or_else(|| "unknown".to_string(), |e| e.to_string())
-            ),
+            last_error: last_err.map_or_else(|| "unknown".to_string(), |e| e.to_string()),
         })
     }
 

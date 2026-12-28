@@ -73,14 +73,12 @@ pub fn apply_path_recommendation(rec: &PathPolicyRecommendation) -> (bool, &'sta
 // NGaugeBridge — periodic feeder + serialized demand summary
 // ---------------------------------------------------------------------------
 
-/// High-level bridge that owns references to the swarm demand tracker and
-/// analytics, providing periodic feed and serialised demand summaries for
-/// cross-node transmission.
+/// Reads the swarm's demand: which shards want more copies, and a summary to
+/// tell another node. The feed itself is `network/replication_service/feed.rs`.
 #[cfg(feature = "intelligence")]
 pub struct NGaugeBridge {
     tracker: Arc<SwarmDemandTracker>,
     analytics: Arc<std::sync::Mutex<SwarmAnalytics>>,
-    position: MatrixPosition,
     /// The network this bridge attributes demand + replication checks to. Under
     /// a single joined network this is that one canonical [`NetworkId`], so the
     /// bridge feeds/reads the same key the replication loops use.
@@ -93,38 +91,12 @@ impl NGaugeBridge {
     pub fn new(
         tracker: Arc<SwarmDemandTracker>,
         analytics: Arc<std::sync::Mutex<SwarmAnalytics>>,
-        position: MatrixPosition,
         network_id: NetworkId,
     ) -> Self {
         Self {
             tracker,
             analytics,
-            position,
             network_id,
-        }
-    }
-
-    /// Run a periodic loop that feeds swarm demand data into analytics.
-    ///
-    /// Calls [`feed_swarm_analytics`] every `interval_secs` seconds.
-    /// Designed to be spawned via `tokio::spawn`.
-    pub async fn run_periodic_feed(&self, interval_secs: u64) {
-        let interval = std::time::Duration::from_secs(interval_secs);
-        loop {
-            {
-                let mut analytics = self
-                    .analytics
-                    .lock()
-                    .expect("ngauge bridge: analytics lock poisoned");
-                feed_swarm_analytics(
-                    &self.tracker,
-                    &mut analytics,
-                    self.position,
-                    self.network_id,
-                )
-                .await;
-            }
-            tokio::time::sleep(interval).await;
         }
     }
 

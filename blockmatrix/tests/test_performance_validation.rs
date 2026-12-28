@@ -10,9 +10,9 @@
 
 #[cfg(test)]
 mod performance_validation_tests {
-    use blockmatrix::os_integration::{create_os_abstraction, types::*};
-    use criterion::{black_box, Criterion};
-    use std::sync::{Arc, Mutex};
+    use blockmatrix::os_integration::create_os_abstraction;
+
+    use std::sync::Arc;
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -33,7 +33,7 @@ mod performance_validation_tests {
         let gpu_info = os.detect_gpu().expect("GPU detection failed");
         let memory_info = os.detect_memory().expect("Memory detection failed");
         let storage_info = os.detect_storage().expect("Storage detection failed");
-        let resource_usage = os.get_resource_usage().expect("Resource usage failed");
+        let _resource_usage = os.get_resource_usage().expect("Resource usage failed");
 
         // On supported platforms, include eBPF
         #[cfg(target_os = "linux")]
@@ -243,7 +243,7 @@ mod performance_validation_tests {
         let start = Instant::now();
 
         // Spawn 10 threads doing concurrent operations
-        for thread_id in 0..10 {
+        for _thread_id in 0..10 {
             let os_clone = Arc::clone(&os);
             let handle = thread::spawn(move || {
                 let mut local_timings = Vec::new();

@@ -6,7 +6,7 @@ HyperMesh is a sovereign distributed computing platform. Each node runs as a sys
 
 The workspace holds 14 Rust crates, layered bottom-up across 9 layers. A React dashboard (`ui/`), a Tauri desktop shell (`desktop/`) and a React Native mobile shell (`mobile/`) sit outside the workspace.
 
-**14 workspace members** | **998 Rust source files** | **295,981 lines** | **4,301 test functions** (counted in the tree, not a pass result) | **248 of 822 tracked features working** (the `crate-status.toml` files, 2026-12-28)
+**14 workspace members** | **998 Rust source files** | **295,828 lines** | **4,302 test functions** (counted in the tree, not a pass result) | **248 of 822 tracked features working** (the `crate-status.toml` files, 2026-12-28)
 
 ## Design Philosophy
 
@@ -98,7 +98,7 @@ Today only pass and drop occur: no userspace code inserts a socket into `xsk_map
 
 ## Layer 3 -- TrustChain (Trust)
 
-**Crate**: `trustchain/` | **42,987 lines** | **443 test functions** | **Status**: alpha, 19 of 72 tracked features working
+**Crate**: `trustchain/` | **42,980 lines** | **443 test functions** | **Status**: alpha, 19 of 72 tracked features working
 
 Manages decentralized identity through a Certificate Authority. X.509 certificates are signed with ECDSA P-256 through rcgen; FALCON-1024 signs identities, the STOQ handshake and Proof of State.
 
@@ -115,7 +115,7 @@ Manages decentralized identity through a Certificate Authority. X.509 certificat
 
 ## Layer 4 -- BlockMatrix (Matrix)
 
-**Crate**: `blockmatrix/` | **136,433 lines** | **2,016 test functions** | **Status**: alpha, 113 of 227 tracked features working
+**Crate**: `blockmatrix/` | **136,349 lines** | **2,017 test functions** | **Status**: alpha, 113 of 227 tracked features working
 
 The largest crate. Assigns every node a position in a 3D coordinate space (the Block-MATRIX) and manages the entire asset lifecycle.
 
@@ -209,7 +209,7 @@ Built and unit-tested, but unreachable from a shipped caller:
 
 ## Layer 7 -- Catalog (Registry)
 
-**Crate**: `catalog/` | **33,798 lines** | **363 test functions** | **Status**: alpha, 8 of 39 tracked features working
+**Crate**: `catalog/` | **33,741 lines** | **363 test functions** | **Status**: alpha, 8 of 39 tracked features working
 
 The types that assets are of. Every node carries a Catalog on its own chain: it writes the system types before it registers its hardware, holds values to their type (JSON Schema), and shows the types its user publishes to connected peers (`node/src/types.rs`). Packages are folders of files published under a node's name, in versions; the files are one public asset, the name is another whose chain lists the versions (`catalog/src/package/`). Catalog is a **registry and package manager**, not a marketplace and not an execution environment.
 

@@ -77,6 +77,9 @@ impl Drop for ProviderEntry {
     }
 }
 
+/// Who provides a shard: node id -> TTL record.
+type Providers = HashMap<String, ProviderEntry>;
+
 /// Index mapping shard hashes to the node IDs that provide them, each with a
 /// TTL (P6). Populated from `TAG_SHARD_ANNOUNCE` announcements received from
 /// peers and from local consumer-becomes-provider fetches.
@@ -89,7 +92,7 @@ pub struct ShardLocationIndex {
     /// `(network, shard)` -> provider node id -> TTL record. With a single
     /// default network, every key's network is [`DEFAULT_NETWORK`] and lookup /
     /// iteration is identical to the flat `ContentHash`-keyed map.
-    locations: Arc<RwLock<HashMap<(NetworkId, ContentHash), HashMap<String, ProviderEntry>>>>,
+    locations: Arc<RwLock<HashMap<(NetworkId, ContentHash), Providers>>>,
     /// TTL applied to newly-registered / refreshed provider records.
     ttl: Duration,
 }

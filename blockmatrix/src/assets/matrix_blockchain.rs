@@ -340,15 +340,8 @@ impl EntityBlockchain {
                 crate::proof_of_state::proof::WorkProof::new(
                     "genesis-owner".to_string(),
                     "genesis-workload".to_string(),
-                    *blake3::hash(
-                        format!(
-                            "{}:{}",
-                            "genesis-owner".to_string(),
-                            "genesis-workload".to_string()
-                        )
+                    *blake3::hash(format!("{}:{}", "genesis-owner", "genesis-workload").as_bytes())
                         .as_bytes(),
-                    )
-                    .as_bytes(),
                 ),
             ),
             hash: [0u8; 32], // Would be calculated

@@ -447,7 +447,6 @@ impl MatrixPositionValidator {
     }
 
     /// Calculate VDF delay for a matrix position
-
     fn calculate_vdf_delay(&self, coordinate: &MatrixCoordinate) -> u64 {
         // Central positions require longer VDF
         let distance_from_origin = coordinate.euclidean_distance(&MatrixCoordinate::origin());

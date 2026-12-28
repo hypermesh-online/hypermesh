@@ -116,17 +116,17 @@ fn test_set_dotpath() {
 
 #[test]
 fn test_connection_mode_parsing() {
-    assert_eq!(ConnectionMode::from_str("ffi"), ConnectionMode::Ffi);
-    assert_eq!(ConnectionMode::from_str("FFI"), ConnectionMode::Ffi);
-    assert_eq!(ConnectionMode::from_str("ipc"), ConnectionMode::Ipc);
-    assert_eq!(ConnectionMode::from_str("IPC"), ConnectionMode::Ipc);
-    assert_eq!(ConnectionMode::from_str("stoq"), ConnectionMode::Stoq);
-    assert_eq!(ConnectionMode::from_str("STOQ"), ConnectionMode::Stoq);
+    assert_eq!(ConnectionMode::named("ffi"), ConnectionMode::Ffi);
+    assert_eq!(ConnectionMode::named("FFI"), ConnectionMode::Ffi);
+    assert_eq!(ConnectionMode::named("ipc"), ConnectionMode::Ipc);
+    assert_eq!(ConnectionMode::named("IPC"), ConnectionMode::Ipc);
+    assert_eq!(ConnectionMode::named("stoq"), ConnectionMode::Stoq);
+    assert_eq!(ConnectionMode::named("STOQ"), ConnectionMode::Stoq);
     // Legacy: "http" maps to Stoq
-    assert_eq!(ConnectionMode::from_str("http"), ConnectionMode::Stoq);
-    assert_eq!(ConnectionMode::from_str("auto"), ConnectionMode::Auto);
-    assert_eq!(ConnectionMode::from_str("unknown"), ConnectionMode::Auto);
-    assert_eq!(ConnectionMode::from_str(""), ConnectionMode::Auto);
+    assert_eq!(ConnectionMode::named("http"), ConnectionMode::Stoq);
+    assert_eq!(ConnectionMode::named("auto"), ConnectionMode::Auto);
+    assert_eq!(ConnectionMode::named("unknown"), ConnectionMode::Auto);
+    assert_eq!(ConnectionMode::named(""), ConnectionMode::Auto);
 }
 
 #[test]

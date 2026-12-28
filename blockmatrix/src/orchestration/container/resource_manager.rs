@@ -338,7 +338,7 @@ impl IfrResourceManager {
 
         let mut allocations = self.resource_allocations.write().await;
         allocations
-            .entry(node_id.clone())
+            .entry(*node_id)
             .or_insert_with(HashMap::new)
             .insert(allocation_id.clone(), allocation);
 
@@ -509,7 +509,7 @@ impl IfrResourceManager {
     ) -> Result<()> {
         let mut constraints = self.resource_constraints.write().await;
         constraints
-            .entry(node_id.clone())
+            .entry(*node_id)
             .or_insert_with(Vec::new)
             .push(constraint);
 

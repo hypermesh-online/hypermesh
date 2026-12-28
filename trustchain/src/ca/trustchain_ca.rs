@@ -893,11 +893,9 @@ mod tests {
         assert!(ca.ca_key_shares().is_none());
 
         let result = ca.sign_with_threshold(b"msg", &[]);
-        assert!(
-            result.is_err(),
-            "sign_with_threshold without config should fail"
-        );
-        let err_msg = result.err().expect("test: expected error").to_string();
+        let err_msg = result
+            .expect_err("sign_with_threshold without config should fail")
+            .to_string();
         assert!(
             err_msg.contains("Threshold not configured"),
             "Error should mention threshold not configured, got: {err_msg}"

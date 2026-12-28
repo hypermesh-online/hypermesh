@@ -356,7 +356,7 @@ impl SecurityAlertManager {
         let mut recent_alerts: Vec<_> = history.iter().rev().take(limit).cloned().collect();
 
         // Sort by timestamp (newest first)
-        recent_alerts.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+        recent_alerts.sort_by_key(|alert| std::cmp::Reverse(alert.timestamp));
 
         Ok(recent_alerts)
     }

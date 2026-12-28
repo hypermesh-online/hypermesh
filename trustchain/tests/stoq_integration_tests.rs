@@ -70,9 +70,7 @@ async fn test_dns_over_stoq() {
         .await;
 
         // Resolver creation might fail without full STOQ implementation
-        if resolver.is_ok() {
-            let resolver = resolver.unwrap();
-
+        if let Ok(resolver) = resolver {
             // Test DNS query
             use hickory_proto::rr::{DNSClass, RecordType};
             use trustchain::dns::DnsQuery;

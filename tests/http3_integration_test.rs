@@ -24,9 +24,6 @@ async fn test_http3_bridge_initialization() -> Result<()> {
 async fn test_browser_compatibility_requirements() -> Result<()> {
     // Verify that all required components for browser access are in place
 
-    // 1. HTTP/3 over QUIC support
-    assert!(cfg!(feature = "default"), "QUIC support enabled");
-
     // 2. TLS/certificate support for HTTPS
     // Would check for valid certificates in production
 

@@ -10,7 +10,7 @@ fn certificate(nth: u8) -> LoggedCertificate {
     params.subject_alt_names = vec![SanType::URI(uri)];
     let key = KeyPair::generate().expect("test: key");
     let made = params.self_signed(&key).expect("test: certificate");
-    LoggedCertificate::new(made.der(), nth % 2 == 0)
+    LoggedCertificate::new(made.der(), nth.is_multiple_of(2))
 }
 
 fn der(log: &CertificateLog, serial: &str) -> Vec<u8> {

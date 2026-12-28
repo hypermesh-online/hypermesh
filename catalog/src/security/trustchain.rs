@@ -129,34 +129,12 @@ struct CACertificate {
 
 /// TrustChain API request/response types
 #[derive(Debug, Serialize, Deserialize)]
-struct ValidateCertificateRequest {
-    certificate: String,
-    chain: Vec<String>,
-    check_revocation: bool,
-    require_pqc: bool,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct ValidateCertificateResponse {
-    valid: bool,
-    validation: CertificateValidation,
-    certificate_info: Option<Certificate>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
 struct IssueCertificateRequest {
     common_name: String,
     organization: Option<String>,
     san_entries: Vec<String>,
     validity_days: u32,
     use_pqc: bool,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct IssueCertificateResponse {
-    certificate: Certificate,
-    private_key: String, // PEM encoded
-    chain: Vec<String>,
 }
 
 impl TrustChainIntegration {

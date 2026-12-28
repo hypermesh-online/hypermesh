@@ -32,7 +32,7 @@ mod tests {
             assert!(!is_hash(other), "{other}");
         }
         let read = |ids: &[&str]| node_ids(serde_json::json!(ids));
-        assert_eq!(read(&[&good]).expect("test: an id"), [good.clone()]);
+        assert_eq!(read(&[&good]).expect("test: an id"), vec![good.clone()]);
         let said = read(&[&good, "bob"]).expect_err("test: a name");
         assert!(said.to_string().starts_with("'bob' is not a node id"));
     }

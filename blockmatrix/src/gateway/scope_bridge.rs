@@ -613,7 +613,7 @@ mod tests {
         let bridge = ScopeBridge::with_transport(
             Arc::new(DefaultTransferValidator),
             mock_transport.clone(),
-            target_node.clone(),
+            target_node,
         );
 
         let transfer = make_transfer("tx-transport-1");

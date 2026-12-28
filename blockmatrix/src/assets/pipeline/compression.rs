@@ -13,9 +13,10 @@ use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 
 /// Compression algorithm
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum CompressionAlgorithm {
     /// Brotli compression (default) - excellent compression ratio
+    #[default]
     Brotli,
     /// No compression
     None,
@@ -23,12 +24,6 @@ pub enum CompressionAlgorithm {
     Zstd,
     /// Auto-select algorithm based on content type and size
     Auto,
-}
-
-impl Default for CompressionAlgorithm {
-    fn default() -> Self {
-        Self::Brotli
-    }
 }
 
 /// Compression configuration

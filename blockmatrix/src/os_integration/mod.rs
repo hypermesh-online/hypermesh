@@ -100,13 +100,13 @@ pub trait OsAbstraction: Send + Sync {
     /// - macOS: Check for BPF support
     fn is_ebpf_supported(&self) -> bool;
 
-    /// Device-Unique Identity Methods (device-auth invariant)
-    ///
-    /// These read machine-unique identifiers used to authenticate the
-    /// physical device inside the four-proof State Proof. They are NOT
-    /// addresses — assets get IPv6 addresses, devices do not. Default
-    /// implementations return `None`/empty so non-Linux platforms compile;
-    /// Linux overrides them with real `/sys` + `/etc` readers.
+    // Device-Unique Identity Methods (device-auth invariant)
+    //
+    // These read machine-unique identifiers used to authenticate the
+    // physical device inside the four-proof State Proof. They are NOT
+    // addresses — assets get IPv6 addresses, devices do not. Default
+    // implementations return `None`/empty so non-Linux platforms compile;
+    // Linux overrides them with real `/sys` + `/etc` readers.
 
     /// Read the OS machine identifier.
     /// - Linux: `/etc/machine-id`, fallback `/var/lib/dbus/machine-id`

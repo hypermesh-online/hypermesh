@@ -94,7 +94,7 @@ async fn cleanup_peer_registration(
     ctx: &CleanupContext<'_>,
 ) {
     // Clean up peer from authenticated map
-    peer_auth::remove_authenticated_peer(&ctx.authenticated_peers, &peer_node_id, &connection_id)
+    peer_auth::remove_authenticated_peer(ctx.authenticated_peers, peer_node_id, connection_id)
         .await;
 
     crate::network::connected_peer_routes::remove_connection(

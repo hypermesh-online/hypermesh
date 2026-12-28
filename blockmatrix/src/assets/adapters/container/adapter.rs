@@ -51,7 +51,7 @@ impl ContainerAssetAdapter {
     }
 
     async fn generate_container_name(&self, asset_id: &AssetRegistration) -> String {
-        format!("hypermesh-{}", &hex::encode(&asset_id.content_hash[..4]))
+        format!("hypermesh-{}", hex::encode(&asset_id.content_hash[..4]))
     }
 
     async fn create_container(

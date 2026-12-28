@@ -194,7 +194,7 @@ impl MirrorManager {
         let now = SystemTime::now();
         let stale_threshold = Duration::from_secs(300);
 
-        for (_node_id, node) in nodes.iter_mut() {
+        for node in nodes.values_mut() {
             let elapsed = now
                 .duration_since(node.last_health_check)
                 .unwrap_or(Duration::from_secs(0));

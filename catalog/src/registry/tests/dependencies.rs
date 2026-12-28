@@ -232,8 +232,10 @@ async fn test_resolve_dependencies_cycle() {
 
 #[tokio::test]
 async fn test_resolve_dependencies_disabled() {
-    let mut cfg = RegistryConfig::default();
-    cfg.enable_dependency_resolution = false;
+    let cfg = RegistryConfig {
+        enable_dependency_resolution: false,
+        ..Default::default()
+    };
     let registry = CatalogRegistry::new(PrivacyMode::PUBLIC, relaxed_policy(), cfg);
 
     let b = register_named(&registry, "B", json!({"type": "object", "id": "b"}), vec![]).await;
