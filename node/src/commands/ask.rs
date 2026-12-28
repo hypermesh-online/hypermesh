@@ -13,7 +13,7 @@ use blockmatrix::ipc::{self, IpcClient, RequestHandler, RpcRequest};
 
 use super::print_json;
 use crate::cli::Cli;
-use crate::local_node::{daemon_answers, LocalNode};
+use crate::local_node::LocalNode;
 
 /// Ask the daemon, and print what it answers.
 pub(crate) async fn service_ipc_call(method: &str, params: Value, json: bool) -> Result<()> {
@@ -26,10 +26,9 @@ pub(crate) async fn service_ipc_call(method: &str, params: Value, json: bool) ->
 
 /// Ask the daemon, or the node itself when no daemon runs. Only for what a node can do alone.
 pub(crate) async fn ask_node(method: &str, params: Value, cli: &Cli) -> Result<()> {
-    if daemon_answers(cli).await? {
+    let Some(node) = LocalNode::unless_running(cli).await? else {
         return service_ipc_call(method, params, cli.json).await;
-    }
-    let node = LocalNode::open(cli).await?;
+    };
     let mut handler = RequestHandler::new();
     ipc::register_all(&mut handler, Arc::new(node.state(cli)?));
     let response = handler.dispatch(RpcRequest::new(method, params)).await;

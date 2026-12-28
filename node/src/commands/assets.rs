@@ -17,7 +17,7 @@ use super::ask::service_ipc_call;
 use super::print_json;
 use super::store::{run_fetch, run_store};
 use crate::cli::{AssetAction, AssetControls, AssetPrivacy, AssetScope, Cli};
-use crate::local_node::{daemon_answers, LocalNode};
+use crate::local_node::LocalNode;
 
 pub(crate) async fn dispatch(action: AssetAction, json: bool) -> Result<()> {
     let (method, params) = match action {
@@ -54,12 +54,11 @@ fn read_json(path: &Path) -> Result<serde_json::Value> {
 }
 
 pub(crate) async fn store(path: PathBuf, controls: &AssetControls, cli: &Cli) -> Result<()> {
-    if !daemon_answers(cli).await? {
+    if let Some(node) = LocalNode::unless_running(cli).await? {
         ensure!(
             controls.scope != Some(AssetScope::Network),
             "only a running node can store for the network; start one with `hypermesh connect`"
         );
-        let node = LocalNode::open(cli).await?;
         let privacy = match controls.privacy {
             Some(AssetPrivacy::Private) => hypermesh_lib::PrivacyMode::PRIVATE,
             Some(AssetPrivacy::Public) => hypermesh_lib::PrivacyMode::PUBLIC,
@@ -77,8 +76,7 @@ pub(crate) async fn store(path: PathBuf, controls: &AssetControls, cli: &Cli) ->
 
 /// Write the asset to `output`, or its bytes to standard output.
 pub(crate) async fn fetch(asset_id: String, output: Option<PathBuf>, cli: &Cli) -> Result<()> {
-    if !daemon_answers(cli).await? {
-        let node = LocalNode::open(cli).await?;
+    if let Some(node) = LocalNode::unless_running(cli).await? {
         return run_fetch(&asset_id, output.as_deref(), &node.data_dir, &node.id).await;
     }
     let output = output.map(std::path::absolute).transpose()?;

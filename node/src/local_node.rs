@@ -26,7 +26,7 @@ use crate::bootstrap;
 use crate::cli::Cli;
 use crate::commands::node_transport::open_shard_store;
 
-/// A node that was told to stop needs a moment to do so.
+/// A command that has the node open is soon done with it.
 const LOCK_WAIT: Duration = Duration::from_secs(5);
 
 /// A node with a long chain on a slow machine needs longer to start.
@@ -43,18 +43,27 @@ pub(crate) struct LocalNode {
 }
 
 impl LocalNode {
-    /// Open the node in the data folder; the first time, create it.
-    pub(crate) async fn open(cli: &Cli) -> Result<Self> {
+    /// Open the node in the data folder; the first time, create it. `None` if a daemon has it
+    /// open, which is then the one to ask.
+    pub(crate) async fn unless_running(cli: &Cli) -> Result<Option<Self>> {
         let data_dir = data_dir(cli)?;
-        // Keys, lent keys, messages and private assets all live in here.
-        if let Err(e) = hypermesh_lib::private_dir(&data_dir) {
-            bail!(
-                "{} cannot be closed to other users: {e}",
-                data_dir.display()
-            );
+        while !daemon_answers(cli).await? {
+            // Keys, lent keys, messages and private assets all live in here.
+            if let Err(e) = hypermesh_lib::private_dir(&data_dir) {
+                bail!(
+                    "{} cannot be closed to other users: {e}",
+                    data_dir.display()
+                );
+            }
+            // A daemon may have started since it was asked.
+            if let Some(lock) = FolderLock::take(&data_dir)? {
+                return Self::open(cli, data_dir, lock).await.map(Some);
+            }
         }
-        let lock = FolderLock::take(&data_dir, LOCK_WAIT).await?;
+        Ok(None)
+    }
 
+    async fn open(cli: &Cli, data_dir: PathBuf, lock: FolderLock) -> Result<Self> {
         // The identity comes first: the node's folder is named after it. Older
         // versions named both after the matrix cell; what they left is adopted.
         let given = MatrixCoordinate::new(cli.coord_x, cli.coord_y, cli.coord_z)?;
@@ -126,7 +135,7 @@ pub(crate) async fn daemon_answers(cli: &Cli) -> Result<bool> {
     Ok(true)
 }
 
-fn in_use(folder: &Path) -> anyhow::Error {
+pub(crate) fn in_use(folder: &Path) -> anyhow::Error {
     let (client, held) = (IpcClient::new(), FolderLock::socket(folder));
     let elsewhere = held.filter(|socket| socket != client.socket_path());
     let advice = match elsewhere {
@@ -217,29 +226,23 @@ impl FolderLock {
         (!path.is_empty()).then(|| PathBuf::from(path))
     }
 
-    pub(crate) async fn take(data_dir: &Path, wait: Duration) -> Result<Self> {
+    /// `None` if somebody else has the node open.
+    pub(crate) fn take(data_dir: &Path) -> Result<Option<Self>> {
         let path = data_dir.join("lock");
         let mut options = File::options();
         let file = options.create(true).truncate(false).write(true).open(&path);
         let mut file = file.with_context(|| format!("open {}", path.display()))?;
-        let end = Instant::now() + wait;
-        loop {
-            match file.try_lock() {
-                Ok(()) => {
-                    let socket = IpcClient::new().socket_path().display().to_string();
-                    file.set_len(0)?;
-                    file.write_all(socket.as_bytes())?;
-                    return Ok(Self(file));
-                }
-                Err(TryLockError::WouldBlock) if Instant::now() < end => {
-                    tokio::time::sleep(Duration::from_millis(100)).await;
-                }
-                Err(TryLockError::WouldBlock) => return Err(in_use(data_dir)),
-                Err(TryLockError::Error(e)) => {
-                    return Err(e).with_context(|| format!("lock {}", path.display()));
-                }
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => return Ok(None),
+            Err(TryLockError::Error(e)) => {
+                return Err(e).with_context(|| format!("lock {}", path.display()));
             }
         }
+        let socket = IpcClient::new().socket_path().display().to_string();
+        file.set_len(0)?;
+        file.write_all(socket.as_bytes())?;
+        Ok(Some(Self(file)))
     }
 }
 

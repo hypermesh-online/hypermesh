@@ -66,11 +66,10 @@ pub(crate) async fn dispatch_command(mut cli: Cli) -> Result<()> {
 
 /// Be the daemon, until told to stop.
 async fn run_node(mut cli: Cli) -> Result<()> {
-    if daemon_answers(&cli).await? {
+    let Some(node) = LocalNode::unless_running(&cli).await? else {
         println!("Daemon already running.");
         return Ok(());
-    }
-    let node = LocalNode::open(&cli).await?;
+    };
     gateway_entry::enter(&mut cli, &node.data_dir).await?;
     connect::run_connect(&cli, node).await
 }
@@ -87,12 +86,8 @@ async fn disconnect() -> Result<()> {
 }
 
 async fn status(cli: &Cli) -> Result<()> {
-    if daemon_answers(cli).await? {
-        service_ipc_call("status", json!({}), cli.json).await?;
-        return tell_of_update().await;
-    }
     let folder = data_dir(cli)?;
-    if !folder.exists() {
+    if !folder.exists() && !daemon_answers(cli).await? {
         let socket = IpcClient::new().socket_path().display().to_string();
         bail!(
             "no daemon answers at {socket}, and there is no node in {}. Start one with \
@@ -100,7 +95,10 @@ async fn status(cli: &Cli) -> Result<()> {
             folder.display()
         );
     }
-    let node = LocalNode::open(cli).await?;
+    let Some(node) = LocalNode::unless_running(cli).await? else {
+        service_ipc_call("status", json!({}), cli.json).await?;
+        return tell_of_update().await;
+    };
     print_json(&json!({
         "online": false,
         "node_id": node.id,

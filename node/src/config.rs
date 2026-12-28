@@ -9,7 +9,7 @@ use anyhow::{Context, Result};
 use blockmatrix::ipc;
 
 use crate::cli::{Cli, ConfigCommand};
-use crate::local_node::{data_dir, FolderLock};
+use crate::local_node::{data_dir, in_use, FolderLock};
 
 /// Load config from `--config` path or the default location.
 pub(crate) fn load_config(cli: &Cli) -> Result<ipc::HypermeshConfig> {
@@ -107,7 +107,9 @@ pub(crate) async fn handle_destroy(chaotic: bool, cli: &Cli) -> Result<()> {
         return Ok(());
     }
 
-    let _lock = FolderLock::take(&data_dir, std::time::Duration::ZERO).await?;
+    let Some(_lock) = FolderLock::take(&data_dir)? else {
+        return Err(in_use(&data_dir));
+    };
 
     // D5: node state may live under a legacy coordinate key (`node_{x}_{y}_{z}`)
     // OR the identity key (device-id hex, a dir carrying a `blockchain/`

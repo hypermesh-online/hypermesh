@@ -4,26 +4,22 @@
 
 use super::*;
 
-#[tokio::test]
-async fn a_folder_belongs_to_one_node_at_a_time() {
+#[test]
+fn a_folder_belongs_to_one_node_at_a_time() {
     let folder = tempfile::tempdir().expect("test: a folder");
-    let take = |wait| FolderLock::take(folder.path(), Duration::from_millis(wait));
+    let take = || FolderLock::take(folder.path()).expect("test: the folder can be locked");
 
     assert!(!FolderLock::is_held(folder.path()));
-    let first = take(0).await.expect("test: the first has it");
-    let refused = take(0).await.err().expect("test: the second has not");
-    assert!(refused.to_string().contains("does not answer at"));
+    let first = take().expect("test: the first has it");
+    assert!(take().is_none());
     assert!(FolderLock::is_held(folder.path()));
     let socket = FolderLock::socket(folder.path()).expect("test: it says where it answers");
     assert_eq!(socket, IpcClient::new().socket_path());
+    assert!(in_use(folder.path())
+        .to_string()
+        .contains("does not answer at"));
 
-    // One that is being stopped is waited for.
-    let stopping = async {
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        drop(first);
-    };
-    let ((), next) = tokio::join!(stopping, take(5_000));
-    assert!(next.is_ok());
-    drop(next);
+    drop(first);
     assert!(!FolderLock::is_held(folder.path()));
+    assert!(take().is_some());
 }
