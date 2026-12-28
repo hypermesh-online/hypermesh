@@ -36,7 +36,7 @@ pub(crate) async fn dispatch_message(
         // `verify_peer_access` already logged the rejection.
         Route::DropUnauthenticated => {}
         Route::Unknown => {
-            let short_id = &peer_node_id[..8.min(peer_node_id.len())];
+            let short_id = hypermesh_lib::shorten(peer_node_id, 8);
             warn!("Unknown message tag 0x{:02x} from peer {}", tag, short_id);
         }
         Route::Handler(handler) => {

@@ -19,7 +19,6 @@ use super::receipt::Receipt;
 use super::{NetworkManager, NetworkNode};
 use crate::blockchain::present::{author, Presents};
 use crate::blockchain::{NodeBlockchain, PresentedAssetChain};
-use crate::bootstrap::PrivacyMode;
 
 const INTERVAL: Duration = Duration::from_secs(2);
 /// How long one peer may hold up a round. What is left goes in the next one.
@@ -60,7 +59,7 @@ impl AssetPresenter {
         let mut interval = tokio::time::interval(INTERVAL);
         loop {
             interval.tick().await;
-            if *self.network.privacy_mode.read().await != PrivacyMode::ANONYMOUS {
+            if !self.network.is_anonymous().await {
                 self.round().await;
             }
         }

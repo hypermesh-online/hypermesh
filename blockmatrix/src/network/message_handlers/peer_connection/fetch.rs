@@ -82,7 +82,7 @@ pub(super) async fn authorize_shard_fetch(
     // on our chain. This binds the fetch to the asset's on-chain,
     // content-bound StateProof rather than to coarse membership.
     if !ctx.blockchain.authorizes_shard(shard_id).await {
-        let short_id = &peer_node_id[..8.min(peer_node_id.len())];
+        let short_id = hypermesh_lib::shorten(peer_node_id, 8);
         warn!(
             "F6: shard {} not authorized for {} (no registered asset on our chain)",
             hex::encode(&shard_id[..8]),

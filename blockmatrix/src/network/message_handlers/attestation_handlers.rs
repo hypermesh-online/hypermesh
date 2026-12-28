@@ -69,7 +69,7 @@ pub(super) async fn handle_mirror_attestation(
     peer_node_id: &str,
     ctx: &PeerContext,
 ) -> bool {
-    let short_id = &peer_node_id[..8.min(peer_node_id.len())];
+    let short_id = hypermesh_lib::shorten(peer_node_id, 8);
 
     let attestation = match decode_mirror_attestation(data) {
         Ok(attestation) => attestation,

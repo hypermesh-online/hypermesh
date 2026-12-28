@@ -170,6 +170,9 @@ Earlier:
 
 2026-12-27, each shown by the beta gate unless noted:
 
+- A typing error in `config.toml` started a node with the defaults, and the next `config set` wrote
+  them over the file; `config set` accepted settings that do not exist. Both are refused now
+- A node lost its certificate at the first restart after meeting a peer, and made a new one
 - Connections that are closed are released; before, a node kept a record of every one it ever had
   (unit test)
 - Dialling gives up after `connection_timeout`, 10 s by default, instead of the idle time (unit test)
@@ -214,6 +217,11 @@ Earlier:
 
 ### Security
 
+- One 41-byte message from a linked peer ended a node built for release: the length in it was added up
+  before it was checked. Three more message types did the same with text cut in the middle of a
+  character. A hostile peer now runs in the beta gate (2026-12-27)
+- An anonymous node sent its id, chain height and number of shards to every peer every 30 seconds,
+  marked public. It now reports nothing (2026-12-27)
 - A caller that began a connection and fell silent kept every other node out for as long as it
   liked, without a key. Each caller's handshake now runs by itself; with many under way, a caller
   must first show that it receives replies; who has not proven an identity after 10 s is cut off

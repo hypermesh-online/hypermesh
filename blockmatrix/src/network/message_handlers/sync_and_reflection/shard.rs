@@ -31,7 +31,7 @@ pub(in crate::network::message_handlers) async fn handle_shard_announce(
     let count = u32::from_le_bytes([data[1], data[2], data[3], data[4]]) as usize;
     let expected_len = 5 + count * 32;
     if data.len() < expected_len {
-        let short_id = &peer_node_id[..8.min(peer_node_id.len())];
+        let short_id = hypermesh_lib::shorten(peer_node_id, 8);
         warn!(
             "Shard announce from {} truncated: expected {} bytes, got {}",
             short_id,
@@ -62,7 +62,7 @@ pub(in crate::network::message_handlers) async fn handle_shard_announce(
             .await;
         debug!(
             "Shard announce from {}: {} shard(s) registered",
-            &peer_node_id[..8.min(peer_node_id.len())],
+            hypermesh_lib::shorten(peer_node_id, 8),
             count,
         );
     }
@@ -76,7 +76,7 @@ pub(in crate::network::message_handlers) async fn handle_shard_locate(
 ) {
     use crate::network::swarm_provider::{build_shard_locate_response, parse_shard_locate_request};
 
-    let short = &peer_node_id[..8.min(peer_node_id.len())];
+    let short = hypermesh_lib::shorten(peer_node_id, 8);
 
     let content_hash = match parse_shard_locate_request(data) {
         Some(h) => h,

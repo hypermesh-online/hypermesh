@@ -64,7 +64,6 @@ impl NetworkManager {
             coordinate: self.local_coordinate,
             signer: self.signer.clone(),
             proof_provider: self.proof_provider.clone(),
-            cert_manager: self.transport.cert_manager.clone(),
             encryption_key: self.encryption_key.clone(),
         };
         tokio::spawn(async move {

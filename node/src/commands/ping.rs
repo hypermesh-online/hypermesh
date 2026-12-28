@@ -75,7 +75,7 @@ pub async fn run_ping(target: &str, count: u32, cli: &Cli) -> Result<()> {
                 rtts.push(ms);
                 println!(
                     "PONG from {} at ({},{},{}) -- {:.2}ms (proof={}B, pubkey={}B) seq={}",
-                    &result.peer_node_id[..12.min(result.peer_node_id.len())],
+                    hypermesh_lib::shorten(&result.peer_node_id, 12),
                     result.peer_coord.0,
                     result.peer_coord.1,
                     result.peer_coord.2,

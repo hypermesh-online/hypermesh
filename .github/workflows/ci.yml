@@ -100,7 +100,9 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build the programs
-        run: cargo build --locked -p hypermesh-node -p gateway -p trustchain -p hypermesh-sdk --bins --examples
+        run: |
+          cargo build --locked -p hypermesh-node -p gateway -p trustchain -p hypermesh-sdk --bins --examples
+          cargo build --locked -p blockmatrix --example hostile_peer
 
       - name: Run every scenario in both privacy modes
         run: tests/e2e/run.sh target/debug/hypermesh gate-logs

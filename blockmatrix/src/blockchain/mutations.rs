@@ -83,8 +83,8 @@ fn check_entry_lineage(
             return Err(format!(
                 "Block {block_index} entry {entry_ix} asset lineage broken: claims predecessor \
                  {} but our recorded head for this asset is {} — mirror rejected",
-                &claimed[..16.min(claimed.len())],
-                &head_id[..16.min(head_id.len())],
+                hypermesh_lib::shorten(claimed, 16),
+                hypermesh_lib::shorten(&head_id, 16),
             ));
         }
         None => {
@@ -586,9 +586,9 @@ impl NodeBlockchain {
                             "Block {} previous_hash {} does not match block {}'s hash {} \
                              — rejecting foreign/forked block (no chain graft)",
                             block.index,
-                            &block.previous_hash[..16.min(block.previous_hash.len())],
+                            hypermesh_lib::shorten(&block.previous_hash, 16),
                             block.index - 1,
-                            &prev.hash[..16.min(prev.hash.len())],
+                            hypermesh_lib::shorten(&prev.hash, 16),
                         ));
                     }
                     true
@@ -625,7 +625,7 @@ impl NodeBlockchain {
                     warn!(
                         "Orphan buffer at capacity ({}) — evicting oldest orphan (prev={})",
                         super::chain::MAX_ORPHANS,
-                        &oldest_key[..16.min(oldest_key.len())],
+                        hypermesh_lib::shorten(&oldest_key, 16),
                     );
                     orphans.remove(&oldest_key);
                 }
@@ -634,7 +634,7 @@ impl NodeBlockchain {
             warn!(
                 "Block {} predecessor unknown — buffering as orphan (prev={})",
                 block.index,
-                &block.previous_hash[..16.min(block.previous_hash.len())],
+                hypermesh_lib::shorten(&block.previous_hash, 16),
             );
             orphans.insert(block.previous_hash.clone(), (block, now));
             return Ok(());
@@ -694,7 +694,7 @@ impl NodeBlockchain {
                 Ok(()) => {
                     info!(
                         "Linked buffered orphan into chain (prev={})",
-                        &parent_hash[..16.min(parent_hash.len())]
+                        hypermesh_lib::shorten(&parent_hash, 16)
                     );
                     parent_hash = orphan_hash;
                 }

@@ -73,27 +73,9 @@ pub(super) async fn handle_handshake_connection(
         return Ok(());
     }
 
-    finish_accepted_peer(
-        connection,
-        peer_node_id,
-        coordinate,
-        peer_ctx,
-        local,
-        &result,
-    )
-    .await;
+    finish_accepted_peer(connection, peer_node_id, coordinate, peer_ctx, &result).await;
 
     Ok(())
-}
-
-/// Spawn CA enrollment on the acceptor side after a successful handshake.
-fn spawn_acceptor_ca_enrollment(
-    cert_manager: Arc<stoq::transport::certificates::CertificateManager>,
-    node_id: String,
-) {
-    tokio::spawn(async move {
-        enroll_acceptor_ca(cert_manager, node_id).await;
-    });
 }
 
 async fn finish_accepted_peer(
@@ -101,12 +83,11 @@ async fn finish_accepted_peer(
     peer_node_id: String,
     coordinate: MatrixCoordinate,
     peer_ctx: Option<Arc<PeerContext>>,
-    local: LocalNode,
     result: &stoq::protocol::bilateral::HandshakeResult,
 ) {
     info!(
         "Bilateral verification complete — added authenticated node {} (proof={} bytes, pubkey={} bytes)",
-        &peer_node_id[..8.min(peer_node_id.len())],
+        hypermesh_lib::shorten(&peer_node_id, 8),
         result.peer_proof.len(),
         result.peer_pubkey.len(),
     );
@@ -120,27 +101,9 @@ async fn finish_accepted_peer(
         mirror_peer_auth_to_kernel(ctx, &connection);
     }
 
-    // Request CA certificate in background (Phase 2 bootstrap)
-    spawn_acceptor_ca_enrollment(local.cert_manager, local.signer.node_id().to_string());
-
     if let Some(ctx) = peer_ctx {
         tokio::spawn(async move {
             run_peer_message_loop(connection, peer_node_id, coordinate, ctx).await;
         });
     }
-}
-
-async fn enroll_acceptor_ca(
-    cert_manager: Arc<stoq::transport::certificates::CertificateManager>,
-    node_id: String,
-) {
-    let state_proof = match crate::network::ca_enrollment::generate_node_state_proof(&node_id).await
-    {
-        Ok(sp) => sp,
-        Err(e) => {
-            warn!("CA enrollment (acceptor): state proof generation failed: {e}");
-            return;
-        }
-    };
-    crate::network::ca_enrollment::spawn_ca_enrollment(cert_manager, node_id, state_proof);
 }

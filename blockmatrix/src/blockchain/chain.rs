@@ -750,7 +750,7 @@ impl NodeBlockchain {
 
         info!(
             "Adopted foreign genesis block (hash: {}...)",
-            &genesis.hash[..8.min(genesis.hash.len())],
+            hypermesh_lib::shorten(&genesis.hash, 8),
         );
 
         Ok(())

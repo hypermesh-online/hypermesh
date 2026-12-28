@@ -295,7 +295,7 @@ impl TransferCoordinator {
         let transfer_id = format!(
             "tx-{}-{}",
             chrono::Utc::now().timestamp_millis(),
-            &asset_id.to_string()[..8.min(asset_id.to_string().len())]
+            hypermesh_lib::shorten(&asset_id.to_string(), 8)
         );
 
         // 2. Lock locally — write TransferLockEntry to the source chain.

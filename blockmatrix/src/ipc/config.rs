@@ -4,7 +4,9 @@
 //! TOML-based configuration for HyperMesh nodes.
 //!
 //! Config file lives at `~/.hypermesh/config.toml` by default. Every field
-//! has a sensible default so the file can be absent or partial.
+//! has a sensible default so the file can be absent or partial. A file that
+//! cannot be read, or names a setting that does not exist, is an error: taking
+//! the defaults instead would start another node than the one asked for.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -57,6 +59,7 @@ impl ConnectionMode {
 
 /// Service endpoint and connection configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ServicesConfig {
     /// Connection mode: "auto" | "ffi" | "ipc" | "stoq".
     /// auto = try FFI -> IPC -> STOQ in order.
@@ -86,6 +89,7 @@ impl ServicesConfig {
 
 /// Top-level HyperMesh configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct HypermeshConfig {
     #[serde(default)]
     pub node: NodeConfig,
@@ -99,6 +103,7 @@ pub struct HypermeshConfig {
 
 /// Node identity and data directory settings.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct NodeConfig {
     #[serde(default)]
     pub coord_x: i64,
@@ -112,6 +117,7 @@ pub struct NodeConfig {
 
 /// Network and STOQ transport settings.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct NetworkConfig {
     #[serde(default = "default_stoq_port")]
     pub stoq_port: u16,
@@ -125,6 +131,7 @@ pub struct NetworkConfig {
 
 /// Logging settings.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct LoggingConfig {
     #[serde(default = "default_log_level")]
     pub level: String,
@@ -180,19 +187,30 @@ impl HypermeshConfig {
             .join("config.toml")
     }
 
-    /// Load config from the default path. Returns defaults if the file is
-    /// missing or unreadable.
-    pub fn load() -> Self {
+    /// Load config from the default path, or the defaults if there is no file.
+    pub fn load() -> Result<Self, String> {
         Self::load_from(&Self::default_path())
     }
 
-    /// Load config from a specific path. Returns defaults if the file is
-    /// missing or unreadable.
-    pub fn load_from(path: &Path) -> Self {
-        match std::fs::read_to_string(path) {
-            Ok(contents) => toml::from_str(&contents).unwrap_or_default(),
-            Err(_) => Self::default(),
+    /// Load config from a specific path, or the defaults if there is no file.
+    pub fn load_from(path: &Path) -> Result<Self, String> {
+        let contents = match std::fs::read_to_string(path) {
+            Ok(contents) => contents,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
+        };
+        toml::from_str(&contents).map_err(|e| format!("{} is not valid: {e}", path.display()))
+    }
+
+    /// This config with the setting `key` (`section.name`) changed to `value`.
+    pub fn with(&self, key: &str, value: serde_json::Value) -> Result<Self, String> {
+        let mut changed =
+            serde_json::to_value(self).map_err(|e| format!("failed to serialize config: {e}"))?;
+        if get_dotpath(&changed, key).is_none() {
+            return Err(format!("there is no setting '{key}'"));
         }
+        set_dotpath(&mut changed, key, value)?;
+        serde_json::from_value(changed).map_err(|e| format!("'{key}' cannot take that value: {e}"))
     }
 
     /// Save config to the default path, creating parent directories as needed.
@@ -277,7 +295,8 @@ mod tests {
     #[test]
     fn test_load_missing_file_returns_defaults() {
         let config =
-            HypermeshConfig::load_from(Path::new("/tmp/nonexistent_hypermesh_config.toml"));
+            HypermeshConfig::load_from(Path::new("/tmp/nonexistent_hypermesh_config.toml"))
+                .expect("test: a missing file is no error");
         assert_eq!(config.network.stoq_port, 9292);
         assert_eq!(config.node.data_dir, "~/.blockmatrix");
     }
@@ -293,7 +312,7 @@ mod tests {
         config.network.bootstrap_nodes = vec!["[::1]:9292".to_string()];
         config.save_to(&path).expect("test: save config");
 
-        let loaded = HypermeshConfig::load_from(&path);
+        let loaded = HypermeshConfig::load_from(&path).expect("test: load config");
         assert_eq!(loaded.node.coord_x, 42);
         assert_eq!(loaded.network.stoq_port, 9999);
         assert_eq!(loaded.network.bootstrap_nodes, vec!["[::1]:9292"]);
@@ -302,6 +321,33 @@ mod tests {
 
         // Cleanup
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_faulty_file_or_an_unknown_setting_is_an_error() {
+        let dir = tempfile::tempdir().expect("test: folder");
+        let path = dir.path().join("config.toml");
+        for faulty in [
+            "[network\nstoq_port = 1",
+            "[network]\nstoq_prot = 9999",
+            "[netwrok]\n",
+        ] {
+            std::fs::write(&path, faulty).expect("test: write");
+            let said = HypermeshConfig::load_from(&path).expect_err("test: must be refused");
+            assert!(said.contains("config.toml"), "{said}");
+        }
+        let config = HypermeshConfig::default();
+        assert!(config
+            .with("network.stoq_prot", serde_json::json!(1))
+            .is_err());
+        assert!(config
+            .with("network.stoq_port", serde_json::json!("x"))
+            .is_err());
+        let changed = config.with("network.stoq_port", serde_json::json!(9999));
+        assert_eq!(
+            changed.expect("test: a real setting").network.stoq_port,
+            9999
+        );
     }
 
     #[test]
@@ -430,7 +476,7 @@ gateway_url = "stoq://my-gateway.local"
         config.services.gateway_url = "stoq://my-gateway.local".to_string();
         config.save_to(&path).expect("test: save config");
 
-        let loaded = HypermeshConfig::load_from(&path);
+        let loaded = HypermeshConfig::load_from(&path).expect("test: load config");
         assert_eq!(loaded.services.mode, "ipc");
         assert_eq!(loaded.services.gateway_url, "stoq://my-gateway.local");
         assert_eq!(loaded.services.connection_mode(), ConnectionMode::Ipc);

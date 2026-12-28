@@ -527,7 +527,7 @@ impl Block {
             Ok(os) => {
                 let node_id = device_node_id.map(|s| s.to_string()).unwrap_or_else(|| {
                     let fp = os.device_fingerprint();
-                    format!("genesis_{}", &fp.hex()[..16.min(fp.hex().len())])
+                    format!("genesis_{}", hypermesh_lib::shorten(&fp.hex(), 16))
                 });
                 let hw = HardwareAssessment::from_os(os.as_ref(), &node_id, coordinate);
                 generate_genesis_proof(&hw, epoch)
@@ -673,7 +673,7 @@ impl fmt::Display for Block {
             "Block #{} | {} entries | Hash: {}...{}",
             self.index,
             self.entries.len(),
-            &self.hash[..8.min(self.hash.len())],
+            hypermesh_lib::shorten(&self.hash, 8),
             &self.hash[self.hash.len().saturating_sub(8)..]
         )
     }

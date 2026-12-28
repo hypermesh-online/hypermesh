@@ -3,7 +3,7 @@
 
 //! Network manager data types and small connection/query methods.
 
-use super::{ca_enrollment, swarm_provider};
+use super::swarm_provider;
 use crate::blockchain::node_chain::NodeBlockchain;
 use crate::blockchain::propagation::BlockPropagator;
 use crate::blockchain::sync_manager::SyncManager;
@@ -302,30 +302,14 @@ impl NetworkManager {
         self.authenticated_peers.clone()
     }
 
+    /// An anonymous node tells its peers nothing about itself or what it holds.
+    pub async fn is_anonymous(&self) -> bool {
+        *self.privacy_mode.read().await == PrivacyMode::ANONYMOUS
+    }
+
     /// Get local node ID
     pub(crate) fn get_node_id(&self) -> String {
         self.signer.node_id().to_string()
-    }
-
-    /// Spawn a background CA certificate enrollment task.
-    ///
-    /// After a successful bilateral PoS handshake, this replaces the
-    /// self-signed bootstrap cert with a TrustChain CA-issued cert.
-    /// Failure is non-fatal; the node continues with its bootstrap cert.
-    pub(super) fn spawn_ca_enrollment_if_needed(&self) {
-        let node_id = self.signer.node_id().to_string();
-        let cert_manager = self.transport.cert_manager.clone();
-
-        tokio::spawn(async move {
-            let state_proof = match ca_enrollment::generate_node_state_proof(&node_id).await {
-                Ok(sp) => sp,
-                Err(e) => {
-                    warn!("CA enrollment: failed to generate state proof: {e}");
-                    return;
-                }
-            };
-            ca_enrollment::spawn_ca_enrollment(cert_manager, node_id, state_proof);
-        });
     }
 
     /// Broadcast matrix position to connected nodes via STOQ

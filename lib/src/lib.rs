@@ -23,6 +23,7 @@ pub mod protocol;
 pub mod runtime;
 pub mod sdk;
 pub mod sharding_types;
+pub mod shorten;
 pub mod types;
 pub mod validation;
 
@@ -51,4 +52,5 @@ pub use proof::{
 };
 pub use protocol::*;
 pub use sharding_types::{Shard, ShardMetadata, ShardingError, ShardingStats};
+pub use shorten::shorten;
 pub use types::*;

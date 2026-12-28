@@ -138,7 +138,7 @@ async fn handle_peer_pubkey(
             "network_id": peer.network_id,
         })),
         None => {
-            let short = &target_node_id[..8.min(target_node_id.len())];
+            let short = hypermesh_lib::shorten(&target_node_id, 8);
             Err(RpcError {
                 code: INVALID_PARAMS,
                 message: format!("peer '{}...' not found in authenticated peers", short),

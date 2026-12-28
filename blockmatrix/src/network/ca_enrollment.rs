@@ -8,6 +8,11 @@
 //! nodes request TrustChain CA-signed certificates to replace their self-signed
 //! bootstrap certs. The new cert is persisted and used for all future connections.
 //!
+//! Nothing calls this since 2026-12-27. The CA makes a key for the certificate and discards it, so the
+//! certificate cannot fit any key the node has; stored, it was thrown away at the next start together
+//! with the certificate that did fit. To be called again once the CA signs a request (CSR) made with
+//! the node's own key.
+//!
 //! QUIC cannot hot-swap certs on live connections, so existing connections
 //! continue with the bootstrap cert while new connections use the CA cert.
 
@@ -43,7 +48,10 @@ pub async fn request_ca_certificate(
         return Ok(());
     }
 
-    info!("Requesting CA certificate for node {}...", &node_id[..16]);
+    info!(
+        "Requesting CA certificate for node {}...",
+        hypermesh_lib::shorten(node_id, 16)
+    );
 
     // Create local TrustChain CA for self-sovereign cert issuance
     let ca = create_local_ca(node_id).await?;
@@ -115,7 +123,7 @@ async fn has_ca_certificate(
 /// Create a local TrustChain CA instance for self-sovereign cert issuance.
 async fn create_local_ca(node_id: &str) -> Result<TrustChainCA> {
     let mut config = CAConfig::testing();
-    config.ca_id = format!("node-ca-{}", &node_id[..16.min(node_id.len())]);
+    config.ca_id = format!("node-ca-{}", hypermesh_lib::shorten(node_id, 16));
     TrustChainCA::new(config)
         .await
         .map_err(|e| anyhow!("Failed to create local TrustChain CA: {e}"))
@@ -123,7 +131,7 @@ async fn create_local_ca(node_id: &str) -> Result<TrustChainCA> {
 
 /// Build a CertificateRequest from the node's identity and state proof.
 fn build_cert_request(node_id: &str, state_proof: StateProof) -> Result<CertificateRequest> {
-    let short_id = &node_id[..16.min(node_id.len())];
+    let short_id = hypermesh_lib::shorten(node_id, 16);
     Ok(CertificateRequest {
         common_name: format!("node-{}.hypermesh", short_id),
         san_entries: vec![format!("{}.hypermesh", short_id)],
@@ -155,7 +163,7 @@ fn convert_to_stoq_cert(
     // CA-issued cert bytes directly with a matching ephemeral key.
     let cert_key = rcgen::generate_simple_self_signed(vec![format!(
         "node-{}.hypermesh",
-        &node_id[..16.min(node_id.len())]
+        hypermesh_lib::shorten(node_id, 16)
     )])
     .map_err(|e| anyhow!("Failed to generate cert keypair: {e}"))?;
 

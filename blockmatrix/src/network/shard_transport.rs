@@ -441,6 +441,26 @@ impl ShardTransport for MockShardTransport {
     }
 }
 
+/// The shard in a SHARD_SEND message, `tag(1) + shard_id(32) + data_len(8) + data`, if it is what its
+/// id says. The length is the peer's word, so nothing is added to it.
+fn pushed_shard(message: &[u8]) -> Result<(ContentHash, &[u8]), TransportError> {
+    let malformed = || TransportError::Protocol("SHARD_SEND is cut short".into());
+    let (id, rest) = message
+        .get(1..)
+        .and_then(|rest| rest.split_first_chunk::<32>())
+        .ok_or_else(malformed)?;
+    let (length, rest) = rest.split_first_chunk::<8>().ok_or_else(malformed)?;
+    let data = usize::try_from(u64::from_le_bytes(*length))
+        .ok()
+        .and_then(|length| rest.get(..length))
+        .ok_or_else(malformed)?;
+    if blake3::hash(data).as_bytes() != id {
+        tracing::warn!("Shard {} does not hash to its id", hex::encode(id));
+        return Err(TransportError::Network("shard hash mismatch".into()));
+    }
+    Ok((ContentHash(*id), data))
+}
+
 /// Handle a shard message when the tag byte has already been read.
 ///
 /// `data` is the full message payload INCLUDING the tag byte at `data[0]`.
@@ -467,37 +487,9 @@ pub async fn handle_shard_message(
 
     match tag {
         0x01 => {
-            // SHARD_SEND: tag(1) + shard_id(32) + data_len(8) + data
-            if data.len() < 41 {
-                return Err(TransportError::Protocol("SHARD_SEND too short".into()));
-            }
-            let mut shard_id_bytes = [0u8; 32];
-            shard_id_bytes.copy_from_slice(&data[1..33]);
-            let shard_id = ContentHash(shard_id_bytes);
-
-            let data_len = u64::from_le_bytes(
-                data[33..41]
-                    .try_into()
-                    .map_err(|_| TransportError::Protocol("SHARD_SEND invalid data_len".into()))?,
-            ) as usize;
-            if data.len() < 41 + data_len {
-                return Err(TransportError::Protocol("SHARD_SEND data truncated".into()));
-            }
-            let shard_data = data[41..41 + data_len].to_vec();
-
-            // Verify BLAKE3 integrity before storing
-            let computed_hash = blake3::hash(&shard_data);
-            if computed_hash.as_bytes() != &shard_id.0 {
-                tracing::warn!(
-                    "Shard BLAKE3 mismatch: expected {}, got {}",
-                    hex::encode(shard_id.0),
-                    hex::encode(computed_hash.as_bytes())
-                );
-                return Err(TransportError::Network("shard hash mismatch".into()));
-            }
-
-            store.store(shard_id, shard_data).await;
-            tracing::debug!("Stored shard {} from peer", hex::encode(shard_id_bytes));
+            let (shard_id, shard_data) = pushed_shard(data)?;
+            store.store(shard_id, shard_data.to_vec()).await;
+            tracing::debug!("Stored shard {} from peer", hex::encode(shard_id.0));
             Ok(None)
         }
         0x02 => {
@@ -553,37 +545,9 @@ pub async fn handle_incoming_shard_stream(
 
     match tag {
         0x01 => {
-            // SHARD_SEND: tag(1) + shard_id(32) + data_len(8) + data
-            if data.len() < 41 {
-                return Err(TransportError::Protocol("SHARD_SEND too short".into()));
-            }
-            let mut shard_id_bytes = [0u8; 32];
-            shard_id_bytes.copy_from_slice(&data[1..33]);
-            let shard_id = ContentHash(shard_id_bytes);
-
-            let data_len = u64::from_le_bytes(
-                data[33..41]
-                    .try_into()
-                    .map_err(|_| TransportError::Protocol("SHARD_SEND invalid data_len".into()))?,
-            ) as usize;
-            if data.len() < 41 + data_len {
-                return Err(TransportError::Protocol("SHARD_SEND data truncated".into()));
-            }
-            let shard_data = data[41..41 + data_len].to_vec();
-
-            // Verify BLAKE3 integrity before storing
-            let computed_hash = blake3::hash(&shard_data);
-            if computed_hash.as_bytes() != &shard_id.0 {
-                tracing::warn!(
-                    "Shard BLAKE3 mismatch: expected {}, got {}",
-                    hex::encode(shard_id.0),
-                    hex::encode(computed_hash.as_bytes())
-                );
-                return Err(TransportError::Network("shard hash mismatch".into()));
-            }
-
-            store.store(shard_id, shard_data).await;
-            tracing::debug!("Stored shard {} from peer", hex::encode(shard_id_bytes));
+            let (shard_id, shard_data) = pushed_shard(&data)?;
+            store.store(shard_id, shard_data.to_vec()).await;
+            tracing::debug!("Stored shard {} from peer", hex::encode(shard_id.0));
             Ok(())
         }
         0x02 => {

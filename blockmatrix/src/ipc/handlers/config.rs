@@ -5,9 +5,22 @@
 
 use std::sync::Arc;
 
-use crate::ipc::config::{get_dotpath, set_dotpath, HypermeshConfig};
+use crate::ipc::config::{get_dotpath, HypermeshConfig};
 use crate::ipc::handler::RequestHandler;
-use crate::ipc::protocol::{INTERNAL_ERROR, INVALID_PARAMS};
+use crate::ipc::protocol::{RpcError, INTERNAL_ERROR, INVALID_PARAMS};
+
+fn failed(code: i64, message: String) -> RpcError {
+    RpcError {
+        code,
+        message,
+        data: None,
+    }
+}
+
+/// The config on disk; the node may have been started with another one.
+fn load() -> Result<HypermeshConfig, RpcError> {
+    HypermeshConfig::load().map_err(|e| failed(INTERNAL_ERROR, e))
+}
 
 /// Register config-related IPC methods.
 pub fn register(handler: &mut RequestHandler) {
@@ -16,7 +29,7 @@ pub fn register(handler: &mut RequestHandler) {
         "config.show",
         Arc::new(|_params| {
             Box::pin(async {
-                let config = HypermeshConfig::load();
+                let config = load()?;
                 serde_json::to_value(&config).map_err(|e| crate::ipc::protocol::RpcError {
                     code: INTERNAL_ERROR,
                     message: format!("failed to serialize config: {e}"),
@@ -39,7 +52,7 @@ pub fn register(handler: &mut RequestHandler) {
                     }
                 })?;
 
-                let config = HypermeshConfig::load();
+                let config = load()?;
                 let value =
                     serde_json::to_value(&config).map_err(|e| crate::ipc::protocol::RpcError {
                         code: INTERNAL_ERROR,
@@ -83,36 +96,10 @@ pub fn register(handler: &mut RequestHandler) {
                             data: None,
                         })?;
 
-                // Load, update, and save
-                let config = HypermeshConfig::load();
-                let mut json_value =
-                    serde_json::to_value(&config).map_err(|e| crate::ipc::protocol::RpcError {
-                        code: INTERNAL_ERROR,
-                        message: format!("failed to serialize config: {e}"),
-                        data: None,
-                    })?;
-
-                set_dotpath(&mut json_value, &key, new_value.clone()).map_err(|e| {
-                    crate::ipc::protocol::RpcError {
-                        code: INVALID_PARAMS,
-                        message: e,
-                        data: None,
-                    }
-                })?;
-
-                // Deserialize back and save
-                let updated: HypermeshConfig = serde_json::from_value(json_value).map_err(|e| {
-                    crate::ipc::protocol::RpcError {
-                        code: INTERNAL_ERROR,
-                        message: format!("invalid config after update: {e}"),
-                        data: None,
-                    }
-                })?;
-                updated.save().map_err(|e| crate::ipc::protocol::RpcError {
-                    code: INTERNAL_ERROR,
-                    message: e,
-                    data: None,
-                })?;
+                let updated = load()?
+                    .with(&key, new_value.clone())
+                    .map_err(|e| failed(INVALID_PARAMS, e))?;
+                updated.save().map_err(|e| failed(INTERNAL_ERROR, e))?;
 
                 Ok(serde_json::json!({"key": key, "value": new_value, "saved": true}))
             })

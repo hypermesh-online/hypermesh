@@ -212,7 +212,7 @@ impl BlockPropagator {
             Err(e) => {
                 warn!(
                     "Invalid peer coordinate for {}: {}",
-                    &requester_id[..8.min(requester_id.len())],
+                    hypermesh_lib::shorten(requester_id, 8),
                     e
                 );
                 None

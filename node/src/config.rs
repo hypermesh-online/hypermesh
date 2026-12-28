@@ -11,11 +11,12 @@ use blockmatrix::ipc;
 use crate::cli::{Cli, ConfigCommand};
 
 /// Load config from `--config` path or the default location.
-pub(crate) fn load_config(cli: &Cli) -> ipc::HypermeshConfig {
+pub(crate) fn load_config(cli: &Cli) -> Result<ipc::HypermeshConfig> {
     match &cli.config {
         Some(path) => ipc::HypermeshConfig::load_from(path),
         None => ipc::HypermeshConfig::load(),
     }
+    .map_err(anyhow::Error::msg)
 }
 
 /// Parse a string value as JSON; fall back to a JSON string if it fails.
@@ -23,8 +24,11 @@ pub(crate) fn parse_config_value(raw: &str) -> serde_json::Value {
     serde_json::from_str(raw).unwrap_or_else(|_| serde_json::Value::String(raw.to_string()))
 }
 
-pub(crate) fn merge_config_into_cli(cli: &mut Cli) {
-    let config = load_config(cli);
+pub(crate) fn merge_config_into_cli(cli: &mut Cli) -> Result<()> {
+    if let Some(path) = cli.config.as_ref().filter(|path| !path.exists()) {
+        anyhow::bail!("there is no config file {}", path.display());
+    }
+    let config = load_config(cli)?;
     if cli.coord_x == 0 && config.node.coord_x != 0 {
         cli.coord_x = config.node.coord_x;
     }
@@ -46,18 +50,19 @@ pub(crate) fn merge_config_into_cli(cli: &mut Cli) {
     if !cli.reflector && config.network.reflector {
         cli.reflector = true;
     }
+    Ok(())
 }
 
 pub(crate) fn handle_config(action: &ConfigCommand, cli: &Cli) -> Result<()> {
     match action {
         ConfigCommand::Show => {
-            let config = load_config(cli);
+            let config = load_config(cli)?;
             let output =
                 serde_json::to_string_pretty(&config).context("failed to serialize config")?;
             println!("{output}");
         }
         ConfigCommand::Get { key } => {
-            let config = load_config(cli);
+            let config = load_config(cli)?;
             let value = serde_json::to_value(&config).context("failed to serialize config")?;
             match ipc::config::get_dotpath(&value, key) {
                 Some(v) => {
@@ -72,13 +77,9 @@ pub(crate) fn handle_config(action: &ConfigCommand, cli: &Cli) -> Result<()> {
             }
         }
         ConfigCommand::Set { key, value } => {
-            let mut config = load_config(cli);
-            let mut json_value =
-                serde_json::to_value(&config).context("failed to serialize config")?;
-            let parsed = parse_config_value(value);
-            ipc::config::set_dotpath(&mut json_value, key, parsed)
-                .map_err(|e| anyhow::anyhow!("failed to set key: {e}"))?;
-            config = serde_json::from_value(json_value).context("invalid config after update")?;
+            let config = load_config(cli)?
+                .with(key, parse_config_value(value))
+                .map_err(anyhow::Error::msg)?;
             match &cli.config {
                 Some(path) => config.save_to(path).map_err(|e| anyhow::anyhow!("{e}"))?,
                 None => config.save().map_err(|e| anyhow::anyhow!("{e}"))?,
@@ -99,7 +100,7 @@ pub(crate) fn handle_config(action: &ConfigCommand, cli: &Cli) -> Result<()> {
 }
 
 pub(crate) fn handle_destroy(chaotic: bool, cli: &Cli) -> Result<()> {
-    let config = load_config(cli);
+    let config = load_config(cli)?;
     let data_dir_str = if config.node.data_dir != "~/.blockmatrix" {
         config.node.data_dir.clone()
     } else {

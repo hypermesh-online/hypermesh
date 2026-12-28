@@ -28,6 +28,9 @@ impl PeerUpkeep {
             cycle_count += 1;
             refresh_routes(&self.network.connected_nodes(), &self.peer_coords).await;
             self.prune_reflectors().await;
+            if self.network.is_anonymous().await {
+                continue;
+            }
             if self.is_reflector {
                 send_reflector_heartbeat(&self.blockchain, &self.network, &self.network_id).await;
             }

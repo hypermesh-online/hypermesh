@@ -222,7 +222,6 @@ impl NetworkManager {
         if admission.await? == Admission::AlreadyLinked {
             return Ok(peer_node_id);
         }
-        self.spawn_ca_enrollment_if_needed();
         if let Some(ctx) = peer_ctx {
             tokio::spawn(run_peer_message_loop(
                 connection,

@@ -2,7 +2,7 @@
 
 A sovereign distributed computing platform with post-quantum cryptography, Block-MATRIX topology, and bilateral Proof of State authentication.
 
-**14 workspace crates** (+ UI, desktop and mobile shells) | **1,064 Rust source files** | **336,956 lines of Rust** | **4,778 test functions** (counted, not a pass result; 8 known to fail as of 2026-12-27, PLAN.md) | **210 of 813 tracked features working**
+**14 workspace crates** (+ UI, desktop and mobile shells) | **1,065 Rust source files** | **336,950 lines of Rust** | **4,780 test functions** (counted, not a pass result; 8 known to fail as of 2026-12-27, PLAN.md) | **212 of 815 tracked features working**
 
 ---
 
@@ -224,7 +224,7 @@ The public bootstrap node at `35.208.78.211:9292` (GCP, Debian 12), recorded as 
 
 ## Project Status
 
-> Source of truth: each crate's `crate-status.toml`, generated into `scripts/output/status.ts` by `./scripts/sync-status.sh`. As of 2026-12-27, 210 of 813 tracked features are working: 54 are shown by separate daemon processes on one host (the beta gate, PLAN.md), the rest at component level, none on a deployed host; the rest are in development or planned. The public status board reads the generated file from the `main` branch.
+> Source of truth: each crate's `crate-status.toml`, generated into `scripts/output/status.ts` by `./scripts/sync-status.sh`. As of 2026-12-27, 212 of 815 tracked features are working: 57 are shown by separate daemon processes on one host (the beta gate, PLAN.md), the rest at component level, none on a deployed host; the rest are in development or planned. The public status board reads the generated file from the `main` branch.
 
 ### What Works
 

@@ -7,6 +7,9 @@ usage: two_node.py <hypermesh-binary> <workdir> <private|public> <scenario>
 
 startup  two nodes list each other as peers and start together (docs/guides/PRIVATE_NETWORK.md)
 transport  OpenSSL, as an outsider, connects with the hybrid post-quantum key exchange and no other
+silent   callers that never finish what they began do not keep a node from its peers
+hostile  a linked peer sends malformed messages of every type, and the node carries on
+anonymous  an anonymous node reports nothing to its peers, not even its assets
 share    store, fetch, share, message and dns between two connected nodes
 keys     a shared asset's key is handed over, expires, is renewed, and is refused once revoked
 sync     a connected peer and a late joiner both learn of a stored asset, and of nothing private
@@ -28,13 +31,12 @@ dialling anyone, so the other scenarios still report while `startup` fails.
 import json
 import os
 import pathlib
-import socket
 import subprocess
 import sys
-import threading
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # -I leaves it out.
+from abuse_scenarios import anonymous, hostile, silent  # noqa: E402
 from asset_scenarios import peers, sdk, types, write  # noqa: E402
 from gateway_scenario import backends, gateway  # noqa: E402
 from harness import ADDR, ALPN, PORT, T0, Gate, check, results, sha, wait  # noqa: E402
@@ -51,6 +53,10 @@ def startup(gate):
     folders = [str(a.home / folder) for folder in ("data", "data/identity", ".stoq/certs/stoq-node-9292")]
     modes = a.host.run(["stat", "-c", "%a", *folders], {"PATH": os.environ["PATH"]}, 10).stdout.split()
     check("no other user can open the folders with a's keys", modes == ["700"] * 3, modes)
+    faulty = a.home / "faulty.toml"
+    faulty.write_text("[network]\nstoq_prot = 9999\n")
+    said = a.host.run([a.base[0], "--config", str(faulty), "status"], a.env, 10)
+    check("a config file with a misspelt setting is refused by name", said.returncode != 0 and "stoq_prot" in said.stderr, said.stderr[-200:])
     secrets = [(n.home / "data" / "identity" / "recovery_secret").read_text().strip() for n in (a, b)]
     check("each node has a recovery secret of its own", len(set(secrets)) == 2 and all(len(s) == 64 for s in secrets))
 
@@ -76,40 +82,6 @@ def transport(gate):
         before = refusals()
         refused = not connects(groups) and wait(lambda: refusals() > before, 3)
         check(f"a client offering only {groups} is refused for that reason", refused)
-
-
-def one_way(target):
-    """The port of a relay that passes on what a caller sends and swallows every answer."""
-    near, far = (socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) for _ in range(2))
-    near.bind(("::1", 0))
-
-    def pass_on():
-        while True:
-            far.sendto(near.recv(65535), target)
-    threading.Thread(target=pass_on, daemon=True).start()
-    return near.getsockname()[1]
-
-
-def silent(gate):
-    """Callers that never finish what they began must not keep a node from its peers."""
-    a, b = gate.node("a", ["none"]), gate.node("b", ["a"])
-    if not check("node a starts", a.start()):
-        return
-    there = (ADDR["a"], PORT)
-    calls = [("::1", one_way(there)) for _ in range(40)] + [there] * 10
-    callers = [subprocess.Popen(["openssl", "s_client", "-quic", "-alpn", ALPN, "-groups", "X25519MLKEM768", "-connect", f"[{host}]:{port}"],
-                                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for host, port in calls]
-    try:
-        time.sleep(1)
-        began = time.time()
-        linked = b.start() and wait(lambda: a.peers() >= 1 and b.peers() >= 1, 20)
-        check("b reaches a within 5 s although 50 callers went silent", linked and time.time() - began < 5, f"after {time.time() - began:.1f}s")
-        cut = lambda: a.log.read_text(errors="replace").count("did not prove who it is in time")
-        check("a cuts off the 10 that connected and never said who they are", wait(lambda: cut() == 10, 15), cut())
-        check("b is still linked", a.peers() >= 1 and b.peers() >= 1)
-    finally:
-        for caller in callers:
-            caller.kill()
 
 
 def share_one(a, b, asset, want, size):
@@ -255,6 +227,7 @@ def restart(gate):
     check("a stops on SIGTERM", a.stop())
     if check("a restarts", a.start()):
         check("a keeps its chain", a.height() >= before, f"{before} -> {a.height()}")
+        check("a keeps its certificate", "Stale certificates detected" not in a.log.read_text(errors="replace"))
         check("a fetches its asset after the restart", *a.fetches(asset, want, "restart"))
         check("a keeps its messages", "before-restart" in json.dumps(a.ok("message.inbox")))
         check("a keeps its invites", invited())
@@ -324,7 +297,7 @@ def offline(gate):
 
 
 SCENARIOS = {scenario.__name__: scenario for scenario in (
-    startup, transport, silent, share, keys, sync, absent, restart, crash, offline, types, write, peers, sdk, gateway, backends)}
+    startup, transport, silent, hostile, anonymous, share, keys, sync, absent, restart, crash, offline, types, write, peers, sdk, gateway, backends)}
 
 
 def main():

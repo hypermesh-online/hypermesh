@@ -126,7 +126,7 @@ impl<'a> SyncDispatcher<'a> {
 
         info!(
             network = %network_id,
-            genesis = %&genesis.hash[..16.min(genesis.hash.len())],
+            genesis = %hypermesh_lib::shorten(&genesis.hash, 16),
             "Serving full genesis block",
         );
 

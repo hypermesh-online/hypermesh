@@ -54,7 +54,7 @@ pub(crate) async fn run_peer_message_loop(
     ctx: Arc<PeerContext>,
 ) {
     let connection_id = connection.id();
-    let short_id = &peer_node_id[..8.min(peer_node_id.len())];
+    let short_id = hypermesh_lib::shorten(&peer_node_id, 8);
     info!(
         "Starting message loop for peer {} at ({},{},{})",
         short_id, peer_coord.x, peer_coord.y, peer_coord.z,
@@ -107,7 +107,7 @@ async fn cleanup_peer_registration(
 
     info!(
         "Cleaned up peer {} from auth and coord maps",
-        &peer_node_id[..8.min(peer_node_id.len())],
+        hypermesh_lib::shorten(peer_node_id, 8),
     );
 }
 
@@ -146,7 +146,6 @@ pub(crate) struct LocalNode {
     pub coordinate: MatrixCoordinate,
     pub signer: Arc<dyn hypermesh_lib::NodeSigner>,
     pub proof_provider: Arc<dyn hypermesh_lib::StateProofProvider>,
-    pub cert_manager: Arc<stoq::transport::certificates::CertificateManager>,
     pub encryption_key: Option<crate::network::SignedEncryptionKey>,
 }
 

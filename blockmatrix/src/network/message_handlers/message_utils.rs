@@ -214,7 +214,7 @@ pub(super) fn ingest_metrics(data: &[u8], peer_ctx: Option<&PeerContext>) {
                 .unwrap_or("unknown");
             debug!(
                 "Received metrics frame from {} ({} bytes)",
-                &source[..8.min(source.len())],
+                hypermesh_lib::shorten(source, 8),
                 data.len(),
             );
             Some(frame)
@@ -265,7 +265,7 @@ pub(super) async fn ingest_gossip(data: &[u8], peer_ctx: Option<&PeerContext>) {
         }
     };
 
-    let sender_short = msg.sender[..8.min(msg.sender.len())].to_string();
+    let sender_short = hypermesh_lib::shorten(&msg.sender, 8).to_string();
     let entry_count = msg.entries.len();
 
     if let Some(ctx) = peer_ctx {

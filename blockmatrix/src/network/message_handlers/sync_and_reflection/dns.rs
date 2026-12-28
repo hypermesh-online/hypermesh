@@ -45,7 +45,7 @@ pub(in crate::network::message_handlers) async fn handle_dns_query(
     peer_node_id: &str,
     ctx: &PeerContext,
 ) {
-    let short = &peer_node_id[..8.min(peer_node_id.len())];
+    let short = hypermesh_lib::shorten(peer_node_id, 8);
 
     let query: DistributedDnsQuery = match serde_json::from_slice(payload) {
         Ok(q) => q,

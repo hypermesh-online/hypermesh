@@ -62,14 +62,14 @@ async fn main() -> Result<()> {
 
     // --- Handle Ping subcommand early (no bootstrap needed) ---
     if matches!(cli.command, Some(Commands::Ping { .. })) {
-        merge_config_into_cli(&mut cli);
+        merge_config_into_cli(&mut cli)?;
         if let Some(Commands::Ping { ref target, count }) = cli.command {
             return commands::ping::run_ping(target, count, &cli).await;
         }
     }
 
     // --- Merge config file with CLI flags (CLI wins) ---
-    merge_config_into_cli(&mut cli);
+    merge_config_into_cli(&mut cli)?;
 
     let data_dir = if cli.data_dir.starts_with('~') {
         let home = dirs::home_dir().context("could not determine home directory")?;
@@ -120,7 +120,7 @@ async fn main() -> Result<()> {
         let derived = MatrixCoordinate::derive_cell(&device_node_id);
         info!(
             "Matrix cell DERIVED from device identity {}...: ({}, {}, {})",
-            &device_node_id[..16.min(device_node_id.len())],
+            hypermesh_lib::shorten(&device_node_id, 16),
             derived.x,
             derived.y,
             derived.z

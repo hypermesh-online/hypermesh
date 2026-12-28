@@ -196,7 +196,7 @@ async fn do_initiate(
     stream.write_msg(&msg3_bytes).await?;
     info!(
         "Bilateral handshake complete (initiator) with peer {}",
-        &msg2.node_id[..8.min(msg2.node_id.len())]
+        hypermesh_lib::shorten(&msg2.node_id, 8)
     );
     Ok(HandshakeResult {
         peer_node_id: msg2.node_id,
@@ -253,7 +253,7 @@ pub async fn accept_handshake(
     check_proof_signer(&proof_signer, &peer_pubkey)?;
     info!(
         "Bilateral handshake complete (responder) with peer {}",
-        &msg1.node_id[..8.min(msg1.node_id.len())]
+        hypermesh_lib::shorten(&msg1.node_id, 8)
     );
     Ok(HandshakeResult {
         peer_node_id: msg1.node_id,

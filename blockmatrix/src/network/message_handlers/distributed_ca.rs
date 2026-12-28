@@ -30,9 +30,9 @@ pub(super) async fn handle_ca_key_share(
         .unwrap_or("");
 
     info!(
-        peer = %&peer_node_id[..8.min(peer_node_id.len())],
+        peer = %hypermesh_lib::shorten(peer_node_id, 8),
         share_index = share_index,
-        fingerprint = %&fingerprint_hex[..16.min(fingerprint_hex.len())],
+        fingerprint = %hypermesh_lib::shorten(fingerprint_hex, 16),
         "Received CA key share from peer"
     );
 
@@ -61,7 +61,7 @@ pub(super) async fn handle_ca_sign_request(
         .unwrap_or("unknown");
 
     info!(
-        peer = %&peer_node_id[..8.min(peer_node_id.len())],
+        peer = %hypermesh_lib::shorten(peer_node_id, 8),
         request_id = request_id,
         "Received threshold sign request"
     );
@@ -95,7 +95,7 @@ pub(super) async fn handle_ca_sign_response(
         .unwrap_or(false);
 
     info!(
-        peer = %&peer_node_id[..8.min(peer_node_id.len())],
+        peer = %hypermesh_lib::shorten(peer_node_id, 8),
         request_id = request_id,
         accepted = accepted,
         "Received threshold sign response"
@@ -119,7 +119,7 @@ pub(super) async fn handle_crl_request(
         .and_then(|v| v.as_str())
         .unwrap_or("unknown");
     info!(
-        peer = %&peer_node_id[..8.min(peer_node_id.len())],
+        peer = %hypermesh_lib::shorten(peer_node_id, 8),
         ca_id = ca_id,
         "Received CRL fetch request"
     );
@@ -145,7 +145,7 @@ pub(super) async fn handle_crl_response(
         .and_then(|v| v.as_u64())
         .unwrap_or(0);
     info!(
-        peer = %&peer_node_id[..8.min(peer_node_id.len())],
+        peer = %hypermesh_lib::shorten(peer_node_id, 8),
         ca_id = ca_id,
         revoked_count = count,
         "Received CRL fetch response"

@@ -199,7 +199,7 @@ impl HeaderSyncManager {
                 }
                 info!(
                     "light client: ingested genesis header (hash={})",
-                    &header.hash[..16.min(header.hash.len())]
+                    hypermesh_lib::shorten(&header.hash, 16)
                 );
             }
             Some(current_tip) => {
@@ -219,7 +219,7 @@ impl HeaderSyncManager {
                 debug!(
                     "light client: ingested header #{} (hash={})",
                     header.index,
-                    &header.hash[..16.min(header.hash.len())]
+                    hypermesh_lib::shorten(&header.hash, 16)
                 );
             }
         }

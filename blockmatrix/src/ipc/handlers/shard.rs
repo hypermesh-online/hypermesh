@@ -194,7 +194,7 @@ async fn try_fetch_from_ordered_peers(
                 if computed.as_bytes() != &content_hash.0 {
                     tracing::warn!(
                         "Shard from peer {} BLAKE3 mismatch",
-                        &peer.node_id[..8.min(peer.node_id.len())]
+                        hypermesh_lib::shorten(&peer.node_id, 8)
                     );
                     continue;
                 }
@@ -208,7 +208,7 @@ async fn try_fetch_from_ordered_peers(
 
                 return Ok(Some(ObtainedShard {
                     data,
-                    peer: Some(peer.node_id[..8.min(peer.node_id.len())].to_string()),
+                    peer: Some(hypermesh_lib::shorten(&peer.node_id, 8).to_string()),
                     announce_targets,
                 }));
             }

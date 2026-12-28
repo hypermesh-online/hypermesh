@@ -125,7 +125,7 @@ impl StoqTransferTransport {
                     if let Err(e) = stream.send(&payload).await {
                         warn!(
                             "StoqTransferTransport::{label}: failed to write to {}: {}",
-                            &node.node_id[..8.min(node.node_id.len())],
+                            hypermesh_lib::shorten(&node.node_id, 8),
                             e
                         );
                         continue;
@@ -135,7 +135,7 @@ impl StoqTransferTransport {
                 Err(e) => {
                     warn!(
                         "StoqTransferTransport::{label}: open_stream to {} failed: {}",
-                        &node.node_id[..8.min(node.node_id.len())],
+                        hypermesh_lib::shorten(&node.node_id, 8),
                         e
                     );
                 }

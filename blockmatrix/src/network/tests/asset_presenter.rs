@@ -6,6 +6,7 @@
 use super::*;
 use crate::assets::core::AssetRegistration;
 use crate::blockchain::block::{BlockAssetEntry, StoragePointer};
+use crate::bootstrap::PrivacyMode;
 use crate::identity::FalconIdentity;
 use crate::matrix::coordinate::MatrixCoordinate;
 use crate::network::asset_chain_wire::decode_presented_asset_chain;

@@ -100,8 +100,7 @@ impl TransportSyncDriver {
                 )
                 .await;
 
-                let reflector_label =
-                    reflector.node_id[..8.min(reflector.node_id.len())].to_string();
+                let reflector_label = hypermesh_lib::shorten(&reflector.node_id, 8).to_string();
 
                 match sync_result {
                     Ok((blocks, peer_height)) => {
@@ -225,7 +224,7 @@ pub(super) fn resolve_reflector_addr(
     }
     Err(anyhow::anyhow!(
         "Reflector {} not found in node map",
-        &reflector.node_id[..8.min(reflector.node_id.len())],
+        hypermesh_lib::shorten(&reflector.node_id, 8),
     ))
 }
 

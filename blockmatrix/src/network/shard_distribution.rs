@@ -69,7 +69,7 @@ async fn send_shard_to_peer(
             tracing::debug!(
                 "Shard {} sent to peer {}",
                 shard_index,
-                &peer.node_id[..8.min(peer.node_id.len())],
+                hypermesh_lib::shorten(&peer.node_id, 8),
             );
             true
         }
@@ -77,7 +77,7 @@ async fn send_shard_to_peer(
             tracing::warn!(
                 "Shard {} send to {} failed: {e}",
                 shard_index,
-                &peer.node_id[..8.min(peer.node_id.len())],
+                hypermesh_lib::shorten(&peer.node_id, 8),
             );
             false
         }

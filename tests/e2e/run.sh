@@ -6,6 +6,7 @@
 # The gateway, the TrustChain server and the SDK's examples are taken from beside the binary, where
 # cargo puts them:
 # cargo build -p hypermesh-node -p gateway -p trustchain -p hypermesh-sdk --bins --examples
+# cargo build -p blockmatrix --example hostile_peer
 # GATE_WORK overrides the throwaway folder; it must be under /usr/lib/persist/.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -13,7 +14,7 @@ bin=$(readlink -f "${1:?usage: run.sh <hypermesh-binary> [log-dir]}")
 work=${GATE_WORK:-/usr/lib/persist/hypermesh/tmp/gate}
 logs=${2:-$work/logs}
 mkdir -p "$logs"
-scenarios=(startup transport silent share keys sync absent restart crash offline types write peers sdk gateway backends)
+scenarios=(startup transport silent hostile anonymous share keys sync absent restart crash offline types write peers sdk gateway backends)
 for mode in private public; do
   for scenario in "${scenarios[@]}"; do
     timeout -k 10 90 unshare -Urn --kill-child sh -c 'ip link set lo up && exec python3 -I "$@"' sh \

@@ -325,7 +325,7 @@ impl SyncManager {
             return Err(format!(
                 "Refusing genesis for {network_id}: index {} / previous_hash {} is not a genesis",
                 genesis.index,
-                &genesis.previous_hash[..16.min(genesis.previous_hash.len())],
+                hypermesh_lib::shorten(&genesis.previous_hash, 16),
             ));
         }
         if !genesis.verify_hash() {
@@ -339,7 +339,7 @@ impl SyncManager {
                 return Err(format!(
                     "Refusing genesis for {network_id}: conflicts with the already-recorded \
                      root {} (a network has exactly one genesis)",
-                    &existing.hash[..16.min(existing.hash.len())],
+                    hypermesh_lib::shorten(&existing.hash, 16),
                 ));
             }
             return Ok(());
@@ -347,7 +347,7 @@ impl SyncManager {
 
         info!(
             network = %network_id,
-            genesis = %&genesis.hash[..16.min(genesis.hash.len())],
+            genesis = %hypermesh_lib::shorten(&genesis.hash, 16),
             "Recorded verified network genesis (non-destructive)",
         );
         self.network_genesis.insert(key, genesis);

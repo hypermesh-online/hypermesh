@@ -68,7 +68,9 @@ pub(super) async fn spawn_gossip_loop(
         let mut interval = tokio::time::interval(gossip_ref.gossip_interval());
         loop {
             interval.tick().await;
-
+            if network.is_anonymous().await {
+                continue;
+            }
             gossip_round(&gossip_ref, &network, &shard_store, coord).await;
         }
     });
@@ -181,7 +183,7 @@ async fn register_ca_candidate(
     use trustchain::ca::{FederatedCA, FederationTrustLevel};
     let peer = FederatedCA {
         ca_id: node.node_id.clone(),
-        name: format!("peer-{}", &node.node_id[..8.min(node.node_id.len())]),
+        name: format!("peer-{}", hypermesh_lib::shorten(&node.node_id, 8)),
         public_key: Vec::new(), // populated when handshake exposes the peer's key
         root_certificate: Vec::new(),
         trust_level: FederationTrustLevel::Conditional,
@@ -193,13 +195,13 @@ async fn register_ca_candidate(
         Ok(()) => {
             debug!(
                 "CA discovery: added peer '{}' to federation",
-                &node.node_id[..8.min(node.node_id.len())]
+                hypermesh_lib::shorten(&node.node_id, 8)
             );
         }
         Err(e) => {
             debug!(
                 "CA discovery: add_peer for '{}' failed: {}",
-                &node.node_id[..8.min(node.node_id.len())],
+                hypermesh_lib::shorten(&node.node_id, 8),
                 e
             );
         }
@@ -215,7 +217,7 @@ async fn send_heartbeat_to_peer(node: &blockmatrix::network::NetworkNode, tagged
         Err(e) => {
             debug!(
                 "Heartbeat stream to {} failed: {}",
-                &node.node_id[..8.min(node.node_id.len())],
+                hypermesh_lib::shorten(&node.node_id, 8),
                 e
             );
         }
@@ -226,7 +228,7 @@ async fn send_heartbeat_payload(mut stream: stoq::Stream, tagged: &[u8], node_id
     if let Err(e) = stream.send(tagged).await {
         debug!(
             "Heartbeat send to {} failed: {}",
-            &node_id[..8.min(node_id.len())],
+            hypermesh_lib::shorten(node_id, 8),
             e
         );
     }

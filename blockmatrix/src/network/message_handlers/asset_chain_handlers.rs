@@ -71,7 +71,7 @@ pub(super) async fn handle_asset_chain(
             return;
         }
     }
-    let short_id = &peer_node_id[..8.min(peer_node_id.len())];
+    let short_id = hypermesh_lib::shorten(peer_node_id, 8);
     Receipt::reply(outcome.map(drop), stream, short_id).await;
 }
 

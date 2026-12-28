@@ -4,13 +4,17 @@ use crate::network::peer_auth::AuthenticatedPeers;
 use crate::network::receipt::Receipt;
 use crate::sharing::inbox::InboxStore;
 
+/// What one peer may leave in memory here.
+const MAX_ROTATION_BYTES: usize = 16 * 1024;
+const MAX_ROTATIONS: usize = 64;
+
 pub(in crate::network::message_handlers) async fn handle_key_rotation(
     data: &[u8],
     peer_node_id: &str,
     ctx: &PeerContext,
 ) -> Result<()> {
-    if data.len() < 2 {
-        return Err(anyhow!("Key rotation message too short"));
+    if !(2..=MAX_ROTATION_BYTES).contains(&data.len()) {
+        return Err(anyhow!("a key rotation of {} bytes", data.len()));
     }
     let msg_data = &data[1..];
     let rotation: serde_json::Value =
@@ -37,6 +41,11 @@ pub(in crate::network::message_handlers) async fn handle_key_rotation(
         let chain = chains
             .entry(peer_node_id.to_string())
             .or_insert_with(Vec::new);
+        if chain.len() >= MAX_ROTATIONS {
+            return Err(anyhow!(
+                "a peer's {MAX_ROTATIONS} key rotations are all that is kept"
+            ));
+        }
         append_rotation(chain, &rotation, peer_node_id, old_fp);
     }
 
@@ -131,7 +140,7 @@ pub(in crate::network::message_handlers) async fn handle_transfer_message(
     peer_node_id: &str,
     _ctx: &PeerContext,
 ) {
-    let short_id = &peer_node_id[..8.min(peer_node_id.len())];
+    let short_id = hypermesh_lib::shorten(peer_node_id, 8);
 
     let msg: MatrixMessage = match serde_json::from_slice(data) {
         Ok(m) => m,
@@ -210,9 +219,9 @@ async fn accept_direct_message(
 }
 
 fn log_key_rotation(peer_node_id: &str, old_fp: &str, new_fp: &str, reason: &str) {
-    let short_peer = &peer_node_id[..8.min(peer_node_id.len())];
-    let short_old = &old_fp[..8.min(old_fp.len())];
-    let short_new = &new_fp[..8.min(new_fp.len())];
+    let short_peer = hypermesh_lib::shorten(peer_node_id, 8);
+    let short_old = hypermesh_lib::shorten(old_fp, 8);
+    let short_new = hypermesh_lib::shorten(new_fp, 8);
     info!(
         peer = %short_peer,
         reason = reason,

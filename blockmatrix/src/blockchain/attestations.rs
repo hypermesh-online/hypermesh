@@ -848,7 +848,7 @@ impl NodeBlockchain {
         info!(
             asset = %&hex::encode(asset_hash)[..16],
             count = seal.count,
-            root = %&seal.root[..16.min(seal.root.len())],
+            root = %hypermesh_lib::shorten(&seal.root, 16),
             block = block.index,
             "S3.3: sealed mirror attestations into the spine"
         );

@@ -12,7 +12,7 @@ pub(in crate::network::message_handlers) async fn handle_sync_message(
         Err(e) => {
             warn!(
                 "Invalid sync message JSON from {}: {}",
-                &sender_node_id[..8.min(sender_node_id.len())],
+                hypermesh_lib::shorten(sender_node_id, 8),
                 e,
             );
             return;
@@ -76,7 +76,7 @@ pub(in crate::network::message_handlers) async fn register_peer_as_reflector(
 
     info!(
         "Registered accepted peer {} as reflector for {}",
-        &peer_node_id[..8.min(peer_node_id.len())],
+        hypermesh_lib::shorten(peer_node_id, 8),
         &network_id,
     );
 }

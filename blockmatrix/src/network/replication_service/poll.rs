@@ -173,7 +173,7 @@ pub(super) async fn spawn(svc: &ReplicationService) -> anyhow::Result<()> {
                             info!(
                                 "replication-poll: fetched extra replica of {} from {} (urgency {:.2}, replicas now {})",
                                 hex::encode(&action.shard_id.0[..4]),
-                                &src[..8.min(src.len())],
+                                hypermesh_lib::shorten(&src, 8),
                                 action.urgency,
                                 replica_count,
                             );

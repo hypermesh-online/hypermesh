@@ -60,7 +60,7 @@ fn verify_device_continuity(genesis_block: &Block, require_hardware_auth: bool) 
     // Pure decision (unit-tested in genesis_proof) — the reject-a-copy
     // behaviour lives there; this only reports + enforces.
     let decision = evaluate_continuity(recorded.as_deref(), &live_hex);
-    let short = |s: &str| s[..16.min(s.len())].to_string();
+    let short = |s: &str| hypermesh_lib::shorten(s, 16).to_string();
 
     if decision.permits_startup(require_hardware_auth) {
         match &decision {
@@ -284,8 +284,8 @@ pub(crate) async fn fresh_boot(
     if let Some(fp) = recorded_fp_of(bootstrap.genesis_block()) {
         info!(
             "Genesis device fingerprint recorded: {}... (node_id {}...)",
-            &fp[..16.min(fp.len())],
-            &device_node_id[..16.min(device_node_id.len())]
+            hypermesh_lib::shorten(&fp, 16),
+            hypermesh_lib::shorten(device_node_id, 16)
         );
     }
 
