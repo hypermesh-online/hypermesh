@@ -13,7 +13,12 @@ use crate::transport::certificate_strategy::NetworkType;
 use crate::transport::config::TransportConfig;
 
 async fn server() -> Result<StoqTransport> {
+    server_for(TransportConfig::default().max_connections).await
+}
+
+async fn server_for(max_connections: Option<u32>) -> Result<StoqTransport> {
     let config = TransportConfig {
+        max_connections,
         bind_address: Ipv6Addr::LOCALHOST,
         port: 0,
         enable_kernel_acceleration: false,
@@ -72,6 +77,42 @@ async fn bad_alpn_is_error_and_later_good_connection_is_accepted() -> Result<()>
     assert!(accepted?.is_some(), "later peer must still be accepted");
     let connection = client_result?;
     connection.close(0u32.into(), b"test complete");
+    server.shutdown().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_full_server_refuses_until_a_connection_closes() -> Result<()> {
+    let server = server_for(Some(1)).await?;
+    let addr = server.local_addr()?;
+    let caller = client(&server, false).await?;
+    let dial = || caller.connect(addr, "localhost");
+    let (accepted, first) = tokio::join!(server.accept_next(), dial()?);
+    let (accepted, first) = (accepted?.expect("test: first caller"), first?);
+
+    let next = tokio::spawn({
+        let server = server.clone();
+        async move { server.accept_next().await }
+    });
+    let refused = timeout(Duration::from_secs(5), dial()?).await?;
+    assert!(refused.is_err(), "the limit is one connection");
+    assert_eq!(server.active_connections(), 1);
+
+    first.close(0u32.into(), b"test complete");
+    timeout(Duration::from_secs(5), accepted.inner.closed()).await?;
+    let retried = timeout(Duration::from_secs(5), async {
+        loop {
+            match dial().expect("test: dial").await {
+                Ok(connection) => break connection,
+                Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
+            }
+        }
+    })
+    .await?;
+    let second = next.await??.expect("test: second caller");
+    assert_ne!(second.id(), accepted.id());
+    assert_eq!(server.active_connections(), 1, "closed ones are not kept");
+    retried.close(0u32.into(), b"test complete");
     server.shutdown().await;
     Ok(())
 }

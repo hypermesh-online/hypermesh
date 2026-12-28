@@ -13,10 +13,7 @@ use crate::bootstrap::PrivacyMode;
 use crate::matrix::coordinate::MatrixCoordinate;
 
 use super::super::peer_auth::{self, AuthenticatedPeers};
-use super::super::{
-    NetworkNode, PeerContext, CONN_TYPE_GOSSIP, CONN_TYPE_HANDSHAKE, CONN_TYPE_METRICS,
-    CONN_TYPE_PEER_MESSAGE, MAX_PEER_MESSAGE_BYTES,
-};
+use super::super::{NetworkNode, PeerContext, CONN_TYPE_HANDSHAKE, MAX_PEER_MESSAGE_BYTES};
 
 use super::asset_chain_handlers::handle_asset_chain;
 use super::attestation_handlers::handle_mirror_attestation;
@@ -24,9 +21,7 @@ use super::distributed_ca::{
     handle_ca_key_share, handle_ca_sign_request, handle_ca_sign_response, handle_crl_request,
     handle_crl_response,
 };
-use super::message_utils::{
-    handle_gossip_connection, handle_metrics_connection, ingest_gossip, ingest_metrics,
-};
+use super::message_utils::{ingest_gossip, ingest_metrics};
 use super::protocol::{
     TAG_ASSET_CHAIN, TAG_CA_KEY_SHARE, TAG_CA_SIGN_REQUEST, TAG_CA_SIGN_RESPONSE, TAG_CRL_REQUEST,
     TAG_CRL_RESPONSE, TAG_DIRECT_MESSAGE, TAG_DNS_QUERY, TAG_DNS_RESOLVE, TAG_GOSSIP,
@@ -155,72 +150,22 @@ pub(crate) struct LocalNode {
     pub encryption_key: Option<crate::network::SignedEncryptionKey>,
 }
 
-/// Read the 1-byte discriminator to route handshake vs peer-message connections.
+/// Let a caller in once it has proven who it is. Messages, gossip and metrics
+/// come over the link this makes; a caller that opens with one is refused.
 pub(crate) async fn handle_incoming_connection(
     connection: Arc<stoq::Connection>,
     local: LocalNode,
     peer_ctx: Option<Arc<PeerContext>>,
 ) -> Result<()> {
     let mut stream = connection.accept_stream().await?;
-    let conn_type = stream.read_discriminator().await?;
-
-    match conn_type {
+    match stream.read_discriminator().await? {
         CONN_TYPE_HANDSHAKE => {
             handle_handshake_connection(connection, &mut stream, local, peer_ctx).await
         }
-        CONN_TYPE_PEER_MESSAGE => {
-            handle_peer_message_connection(&mut stream, &connection, local.coordinate, peer_ctx)
-                .await
-        }
-        CONN_TYPE_METRICS => handle_metrics_connection(&mut stream, peer_ctx).await,
-        CONN_TYPE_GOSSIP => handle_gossip_connection(&mut stream, peer_ctx).await,
-        other => {
-            warn!(
-                "Unknown connection discriminator 0x{:02x} — dropping",
-                other
-            );
-            Ok(())
-        }
+        other => Err(anyhow!(
+            "a caller opened with 0x{other:02x} instead of a handshake"
+        )),
     }
-}
-
-/// Process a single peer-message connection (non-handshake).
-///
-/// This path handles standalone CONN_TYPE_PEER_MESSAGE connections.
-/// Block propagation uses the handshake connection's `run_peer_message_loop`
-/// instead, so this path is mainly for ad-hoc peer messages.
-///
-/// Uses the remote socket address as a placeholder peer identity since
-/// no node_id prefix is included in the wire format.
-async fn handle_peer_message_connection(
-    stream: &mut stoq::Stream,
-    connection: &Arc<stoq::Connection>,
-    local_coord: MatrixCoordinate,
-    peer_ctx: Option<Arc<PeerContext>>,
-) -> Result<()> {
-    debug!("Accepted incoming connection — peer message discriminator");
-    let data = match stream.receive().await {
-        Ok(d) if !d.is_empty() => d.to_vec(),
-        Ok(_) => return Ok(()),
-        Err(e) => return Err(anyhow!("Failed to read peer message: {e}")),
-    };
-
-    if let Some(ctx) = peer_ctx {
-        let peer_node_id = connection.endpoint().to_socket_addr().to_string();
-        dispatch_message(
-            &data,
-            stream,
-            &peer_node_id,
-            &connection.id(),
-            &local_coord,
-            &ctx,
-        )
-        .await;
-    } else {
-        debug!("Peer message received but no PeerContext — dropping");
-    }
-
-    Ok(())
 }
 
 // ── Dispatch-routing unit tests ───────────────────────────────────────

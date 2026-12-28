@@ -104,9 +104,9 @@ pub struct TransportConfig {
     pub bind_address: std::net::Ipv6Addr,
     /// Port to bind to
     pub port: u16,
-    /// Maximum concurrent connections (None = unlimited)
+    /// Callers are refused while this many connections are open (None = unlimited)
     pub max_connections: Option<u32>,
-    /// Connection timeout
+    /// How long the handshake may take, dialling and dialled
     pub connection_timeout: Duration,
     /// Enable connection migration
     pub enable_migration: bool,
@@ -198,7 +198,7 @@ impl Default for TransportConfig {
             bind_address: std::net::Ipv6Addr::UNSPECIFIED, // Accept connections from any interface
             port,
             max_connections: Some(100), // Limited for DoS protection
-            connection_timeout: Duration::from_secs(5), // Reduced for performance
+            connection_timeout: Duration::from_secs(10), // As long as a dialling node waits
             enable_migration: true,
             enable_0rtt: false, // Disabled due to replay attack vulnerability
             max_idle_timeout: Duration::from_secs(30),

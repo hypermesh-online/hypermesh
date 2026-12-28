@@ -107,7 +107,7 @@ pub struct PeerContext {
     /// Used for key continuity verification and split-brain detection.
     pub rotation_chains: Option<Arc<RwLock<HashMap<String, Vec<serde_json::Value>>>>>,
     /// ngauge SwarmAnalytics for processing received metrics and demand data.
-    /// When `Some`, `handle_metrics_connection` feeds frames into this pipeline
+    /// When `Some`, `ingest_metrics` feeds frames into this pipeline
     /// and the NGaugeBridge reads analytics for propagation weight computation.
     #[cfg(feature = "intelligence")]
     pub ngauge_analytics: Option<Arc<std::sync::Mutex<ngauge::SwarmAnalytics>>>,

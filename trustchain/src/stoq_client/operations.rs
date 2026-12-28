@@ -43,7 +43,7 @@ fn client_transport_config(config: &TrustChainStoqConfig) -> TransportConfig {
         cert_rotation_interval: Duration::from_secs(24 * 60 * 60),
         enable_falcon_crypto: true,
         falcon_variant: stoq::FalconVariant::Falcon1024,
-        enable_kernel_acceleration: true,
+        enable_kernel_acceleration: false,
         require_kernel_acceleration: false,
         ebpf_interface: None,
         interface: None,

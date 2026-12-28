@@ -22,6 +22,7 @@ use crate::protocol::{handshake::StoqHandshakeExtension, StoqPosIntegration, Sto
 
 use super::ebpf::StoqEbpfTransport;
 
+mod accept;
 mod connections;
 mod construction;
 mod constructors;
@@ -42,6 +43,7 @@ pub struct StoqTransport {
     pub(crate) config: TransportConfig,
     pub(crate) endpoint: Arc<quinn::Endpoint>,
     pub(crate) connections: Arc<DashMap<String, Arc<Connection>>>,
+    pub(crate) handshakes: accept::Handshakes,
     pub(crate) connection_pool: Arc<DashMap<String, Vec<Arc<Connection>>>>,
     pub cert_manager: Arc<CertificateManager>,
     pub(crate) metrics: Arc<TransportMetrics>,
@@ -92,6 +94,7 @@ impl Clone for StoqTransport {
             config: self.config.clone(),
             endpoint: self.endpoint.clone(),
             connections: self.connections.clone(),
+            handshakes: self.handshakes.clone(),
             connection_pool: self.connection_pool.clone(),
             cert_manager: self.cert_manager.clone(),
             metrics: self.metrics.clone(),

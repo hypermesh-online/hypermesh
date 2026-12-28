@@ -4,7 +4,6 @@
 
 //! Utility handlers — sync reply, DNS peer resolution, metrics, gossip.
 
-use anyhow::{anyhow, Result};
 use std::sync::Arc;
 use std::time::Duration;
 use tracing::debug;
@@ -204,24 +203,6 @@ pub(super) async fn send_sync_reply(stream: &mut stoq::Stream, reply_msg: &Matri
 
 // ── Metrics handler ─────────────────────────────────────────────
 
-/// Handle an incoming metrics stream (discriminator 0x02).
-///
-/// Reads the frame payload, logs it, and when the `intelligence` feature is
-/// enabled feeds it into the ngauge `MetricsIngestionPipeline` attached to
-/// the `PeerContext`.
-pub(super) async fn handle_metrics_connection(
-    stream: &mut stoq::Stream,
-    peer_ctx: Option<Arc<PeerContext>>,
-) -> Result<()> {
-    let data = match stream.receive().await {
-        Ok(d) if !d.is_empty() => d.to_vec(),
-        Ok(_) => return Ok(()),
-        Err(e) => return Err(anyhow!("Failed to read metrics frame: {e}")),
-    };
-    ingest_metrics(&data, peer_ctx.as_deref());
-    Ok(())
-}
-
 /// Feed one received metrics frame into the ngauge ingestion pipeline.
 pub(super) fn ingest_metrics(data: &[u8], peer_ctx: Option<&PeerContext>) {
     // Validate it's parseable JSON (MetricsFrame format)
@@ -273,24 +254,6 @@ pub(super) fn ingest_metrics(data: &[u8], peer_ctx: Option<&PeerContext>) {
 }
 
 // ── Gossip handler ──────────────────────────────────────────────
-
-/// Handle an incoming gossip stream (discriminator 0x03).
-///
-/// Reads the gossip message payload and processes it through the
-/// gossip protocol if a `PeerContext` is available. The gossip
-/// protocol merges newer entries into local state.
-pub(super) async fn handle_gossip_connection(
-    stream: &mut stoq::Stream,
-    peer_ctx: Option<Arc<PeerContext>>,
-) -> Result<()> {
-    let data = match stream.receive().await {
-        Ok(d) if !d.is_empty() => d.to_vec(),
-        Ok(_) => return Ok(()),
-        Err(e) => return Err(anyhow!("Failed to read gossip message: {e}")),
-    };
-    ingest_gossip(&data, peer_ctx.as_deref()).await;
-    Ok(())
-}
 
 /// Merge one received gossip message into the local gossip state.
 pub(super) async fn ingest_gossip(data: &[u8], peer_ctx: Option<&PeerContext>) {

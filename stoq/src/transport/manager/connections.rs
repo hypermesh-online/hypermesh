@@ -2,10 +2,9 @@
 // Licensed under the Business Source License 1.1.
 // See the LICENSE file in the repository root for full license text.
 
-//! STOQ Transport connection management - connect, accept, pool, shutdown
+//! STOQ Transport connection management - connect, pool, shutdown
 
 use anyhow::{anyhow, Result};
-use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 use tracing::{debug, info};
@@ -17,15 +16,6 @@ use super::StoqTransport;
 
 /// How long closing may take. An unreachable peer never answers.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
-
-fn accepted_endpoint(remote_addr: SocketAddr) -> Result<Endpoint> {
-    let SocketAddr::V6(addr) = remote_addr else {
-        return Err(anyhow!(
-            "IPv4 connections are not supported - STOQ is IPv6-only"
-        ));
-    };
-    Ok(Endpoint::new(*addr.ip(), remote_addr.port()))
-}
 
 impl StoqTransport {
     /// Connect to a remote endpoint with connection pooling for performance
@@ -60,7 +50,10 @@ impl StoqTransport {
             endpoint.server_name.as_deref().unwrap_or("localhost"),
         )?;
 
-        let quinn_conn = connecting.await?;
+        let deadline = self.config.connection_timeout;
+        let quinn_conn = tokio::time::timeout(deadline, connecting)
+            .await
+            .map_err(|_| anyhow!("no answer from {socket_addr} within {deadline:?}"))??;
 
         let quinn_conn_arc = Arc::new(quinn_conn);
 
@@ -74,8 +67,6 @@ impl StoqTransport {
         ));
 
         let conn_id = connection.id();
-        self.connections.insert(conn_id.clone(), connection.clone());
-
         // Register connection with adaptation manager
         self.adaptation_manager
             .register_connection(conn_id.clone(), quinn_conn_arc.clone());
@@ -86,8 +77,7 @@ impl StoqTransport {
             adaptive_conn.set_adaptation_enabled(false);
         }
         self.adaptive_connections.insert(conn_id, adaptive_conn);
-
-        self.metrics.record_connection_established();
+        self.keep_while_open(&connection);
 
         info!(
             "Connected to {} with adaptive optimization (pool_size={})",
@@ -171,40 +161,6 @@ impl StoqTransport {
                 .read()
                 .record_unhealthy_removed(total_removed);
         }
-    }
-
-    /// Accept an incoming connection, returning an error if the endpoint is closed.
-    pub async fn accept(&self) -> Result<Arc<Connection>> {
-        self.accept_next()
-            .await?
-            .ok_or_else(|| anyhow!("No incoming connection"))
-    }
-
-    /// Accept the next connection, or return `None` when the endpoint is closed.
-    /// A failed peer handshake returns an error without terminating the endpoint.
-    pub async fn accept_next(&self) -> Result<Option<Arc<Connection>>> {
-        let Some(incoming) = self.endpoint.accept().await else {
-            return Ok(None);
-        };
-        let quinn_conn = incoming.await?;
-
-        let remote_addr = quinn_conn.remote_address();
-        let endpoint = accepted_endpoint(remote_addr)?;
-
-        let connection = Arc::new(Connection::new_optimized(
-            quinn_conn,
-            endpoint,
-            self.metrics.clone(),
-            self.memory_pool.clone(),
-            self.config.frame_batch_size,
-            self.config.connection_idle_timeout,
-        ));
-
-        self.connections.insert(connection.id(), connection.clone());
-        self.metrics.record_connection_established();
-
-        info!("Accepted connection from {}", remote_addr);
-        Ok(Some(connection))
     }
 
     /// Close all connections and connection pools, and wait until the peers have

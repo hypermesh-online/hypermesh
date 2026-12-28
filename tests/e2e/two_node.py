@@ -28,8 +28,10 @@ dialling anyone, so the other scenarios still report while `startup` fails.
 import json
 import os
 import pathlib
+import socket
 import subprocess
 import sys
+import threading
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # -I leaves it out.
@@ -40,9 +42,10 @@ from harness import ADDR, ALPN, PORT, T0, Gate, check, results, sha, wait  # noq
 
 def startup(gate):
     a, b = gate.node("a", ["b"]), gate.node("b", ["a"])
+    end = time.time() + 10
     a.launch()
     b.launch()
-    up = [n.ready(max(0.5, 10 - (time.time() - T0))) for n in (a, b)]
+    up = [n.ready(max(0.5, end - time.time())) for n in (a, b)]
     if check("both nodes answer within 10 s of starting together", all(up), dict(zip("ab", up))):
         check("both nodes see each other", wait(lambda: a.peers() >= 1 and b.peers() >= 1, 8))
     folders = [str(a.home / folder) for folder in ("data", "data/identity", ".stoq/certs/stoq-node-9292")]
@@ -73,6 +76,40 @@ def transport(gate):
         before = refusals()
         refused = not connects(groups) and wait(lambda: refusals() > before, 3)
         check(f"a client offering only {groups} is refused for that reason", refused)
+
+
+def one_way(target):
+    """The port of a relay that passes on what a caller sends and swallows every answer."""
+    near, far = (socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) for _ in range(2))
+    near.bind(("::1", 0))
+
+    def pass_on():
+        while True:
+            far.sendto(near.recv(65535), target)
+    threading.Thread(target=pass_on, daemon=True).start()
+    return near.getsockname()[1]
+
+
+def silent(gate):
+    """Callers that never finish what they began must not keep a node from its peers."""
+    a, b = gate.node("a", ["none"]), gate.node("b", ["a"])
+    if not check("node a starts", a.start()):
+        return
+    there = (ADDR["a"], PORT)
+    calls = [("::1", one_way(there)) for _ in range(40)] + [there] * 10
+    callers = [subprocess.Popen(["openssl", "s_client", "-quic", "-alpn", ALPN, "-groups", "X25519MLKEM768", "-connect", f"[{host}]:{port}"],
+                                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for host, port in calls]
+    try:
+        time.sleep(1)
+        began = time.time()
+        linked = b.start() and wait(lambda: a.peers() >= 1 and b.peers() >= 1, 20)
+        check("b reaches a within 5 s although 50 callers went silent", linked and time.time() - began < 5, f"after {time.time() - began:.1f}s")
+        cut = lambda: a.log.read_text(errors="replace").count("did not prove who it is in time")
+        check("a cuts off the 10 that connected and never said who they are", wait(lambda: cut() == 10, 15), cut())
+        check("b is still linked", a.peers() >= 1 and b.peers() >= 1)
+    finally:
+        for caller in callers:
+            caller.kill()
 
 
 def share_one(a, b, asset, want, size):
@@ -287,7 +324,7 @@ def offline(gate):
 
 
 SCENARIOS = {scenario.__name__: scenario for scenario in (
-    startup, transport, share, keys, sync, absent, restart, crash, offline, types, write, peers, sdk, gateway, backends)}
+    startup, transport, silent, share, keys, sync, absent, restart, crash, offline, types, write, peers, sdk, gateway, backends)}
 
 
 def main():

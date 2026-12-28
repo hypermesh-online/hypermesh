@@ -1,0 +1,114 @@
+// Copyright © 2026 Hypermesh Foundation. All rights reserved.
+// Licensed under the Business Source License 1.1.
+// See the LICENSE file in the repository root for full license text.
+
+//! Letting callers in. Every caller's handshake runs by itself, so one that is
+//! slow or never answers holds up nobody else.
+
+use anyhow::{anyhow, Result};
+use std::net::SocketAddr;
+use std::sync::Arc;
+use tokio::sync::Mutex;
+use tokio::task::JoinSet;
+use tracing::{debug, info};
+
+use super::StoqTransport;
+use crate::transport::connection::{Connection, Endpoint};
+
+/// With this many handshakes under way, a new caller first has to show that it
+/// receives what is sent to its address. Until it does, it costs no memory here.
+const BUSY: usize = 16;
+
+/// Handshakes under way, started by [`StoqTransport::accept_next`].
+pub(crate) type Handshakes = Arc<Mutex<JoinSet<Result<quinn::Connection>>>>;
+
+fn accepted_endpoint(remote_addr: SocketAddr) -> Result<Endpoint> {
+    let SocketAddr::V6(addr) = remote_addr else {
+        return Err(anyhow!(
+            "IPv4 connections are not supported - STOQ is IPv6-only"
+        ));
+    };
+    Ok(Endpoint::new(*addr.ip(), remote_addr.port()))
+}
+
+impl StoqTransport {
+    /// Accept an incoming connection, returning an error if the endpoint is closed.
+    pub async fn accept(&self) -> Result<Arc<Connection>> {
+        self.accept_next()
+            .await?
+            .ok_or_else(|| anyhow!("No incoming connection"))
+    }
+
+    /// The next connection whose handshake is complete, or `None` when the endpoint
+    /// is closed. A failed handshake is an error that concerns that caller only.
+    pub async fn accept_next(&self) -> Result<Option<Arc<Connection>>> {
+        let mut handshakes = self.handshakes.lock().await;
+        loop {
+            tokio::select! {
+                incoming = self.endpoint.accept() => match incoming {
+                    Some(incoming) => self.start_handshake(incoming, &mut handshakes),
+                    None => return Ok(None),
+                },
+                Some(done) = handshakes.join_next() => return self.accepted(done??).map(Some),
+            }
+        }
+    }
+
+    fn start_handshake(
+        &self,
+        incoming: quinn::Incoming,
+        handshakes: &mut JoinSet<Result<quinn::Connection>>,
+    ) {
+        let caller = incoming.remote_address();
+        let limit = self.config.max_connections.map(|max| max as usize);
+        if limit.is_some_and(|max| self.endpoint.open_connections() >= max) {
+            debug!("Refusing {caller}: the limit of {limit:?} connections is reached");
+            return incoming.refuse();
+        }
+        if handshakes.len() >= BUSY && incoming.may_retry() {
+            // Fails only for a caller that has already been asked.
+            let _ = incoming.retry();
+            return;
+        }
+        let deadline = self.config.connection_timeout;
+        handshakes.spawn(async move {
+            match tokio::time::timeout(deadline, incoming).await {
+                Ok(connected) => Ok(connected?),
+                Err(_) => Err(anyhow!("{caller} did not complete the handshake in time")),
+            }
+        });
+    }
+
+    fn accepted(&self, connected: quinn::Connection) -> Result<Arc<Connection>> {
+        let caller = connected.remote_address();
+        let connection = Arc::new(Connection::new_optimized(
+            connected,
+            accepted_endpoint(caller)?,
+            self.metrics.clone(),
+            self.memory_pool.clone(),
+            self.config.frame_batch_size,
+            self.config.connection_idle_timeout,
+        ));
+        self.keep_while_open(&connection);
+        info!("Accepted connection from {caller}");
+        Ok(connection)
+    }
+
+    /// List a connection until it closes, whichever side closes it.
+    pub(super) fn keep_while_open(&self, connection: &Arc<Connection>) {
+        let (id, open) = (connection.id(), connection.inner.clone());
+        self.connections.insert(id.clone(), connection.clone());
+        self.metrics.record_connection_established();
+        let connections = self.connections.clone();
+        let adaptive = self.adaptive_connections.clone();
+        let (manager, metrics) = (self.adaptation_manager.clone(), self.metrics.clone());
+        tokio::spawn(async move {
+            open.closed().await;
+            // `open` lives until the end, so no other connection has this id yet.
+            connections.remove(&id);
+            adaptive.remove(&id);
+            manager.unregister_connection(&id);
+            metrics.record_connection_closed();
+        });
+    }
+}

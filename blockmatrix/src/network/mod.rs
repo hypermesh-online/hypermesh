@@ -241,14 +241,10 @@ impl NetworkManager {
 
 // ── Peer message loop and handlers ─────────────────────────────────
 
-/// Connection-type discriminator: first byte written on every new STOQ
-/// connection to distinguish handshake connections from peer-message
-/// connections.  Without this, the acceptor would try to parse a block
-/// propagation payload as a length-prefixed handshake message.
+/// First byte written on every new STOQ connection. A node lets in callers that
+/// open with a handshake and refuses every other.
 pub const CONN_TYPE_HANDSHAKE: u8 = 0x00;
 pub const CONN_TYPE_PEER_MESSAGE: u8 = 0x01;
-pub const CONN_TYPE_METRICS: u8 = 0x02;
-pub const CONN_TYPE_GOSSIP: u8 = 0x03;
 
 /// Largest message accepted from, or requested of, an authenticated peer.
 ///

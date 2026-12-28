@@ -134,6 +134,7 @@ impl StoqTransport {
             config,
             endpoint: Arc::new(endpoint),
             connections: Arc::new(DashMap::new()),
+            handshakes: Default::default(),
             connection_pool: Arc::new(DashMap::new()),
             cert_manager,
             metrics,

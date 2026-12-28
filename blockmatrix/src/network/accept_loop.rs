@@ -5,9 +5,14 @@
 
 use anyhow::Result;
 use std::sync::Arc;
+use std::time::Duration;
+use tokio::time::timeout;
 use tracing::{info, warn};
 
 use super::{message_handlers, NetworkManager, PeerContext};
+
+/// How long a caller may take to prove who it is, as long as a dialling node waits.
+const PROOF_TIMEOUT: Duration = Duration::from_secs(10);
 
 impl NetworkManager {
     /// Accept peers until the STOQ endpoint closes or its driver is lost.
@@ -39,6 +44,7 @@ impl NetworkManager {
     ) -> bool {
         if self.nodes.read().await.len() >= 50 {
             warn!("Max peers (50) reached, rejecting connection");
+            connection.close();
             return true;
         }
         self.spawn_incoming_handler(connection, peer_ctx.clone());
@@ -62,11 +68,15 @@ impl NetworkManager {
             encryption_key: self.encryption_key.clone(),
         };
         tokio::spawn(async move {
-            if let Err(e) =
-                message_handlers::handle_incoming_connection(connection, local, peer_ctx).await
-            {
-                warn!("Incoming connection handling failed: {e}");
-            }
+            let caller = connection.clone();
+            let proving = message_handlers::handle_incoming_connection(caller, local, peer_ctx);
+            let failure = match timeout(PROOF_TIMEOUT, proving).await {
+                Ok(Ok(())) => return,
+                Ok(Err(e)) => e.to_string(),
+                Err(_) => "the caller did not prove who it is in time".to_string(),
+            };
+            warn!("Incoming connection handling failed: {failure}");
+            connection.close();
         });
     }
 }
