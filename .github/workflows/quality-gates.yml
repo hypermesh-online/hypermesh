@@ -263,12 +263,42 @@ jobs:
             performance-report.json
             *-perf.txt
 
+  # ========== WHAT THE END-TO-END GATE RUNS ==========
+  end-to-end-coverage:
+    name: End-to-End Coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container: # as the Beta Gate of ci.yml; rust and llvm are of one LLVM version here
+      image: archlinux:latest
+      options: --privileged
+    steps:
+      - name: Install tools
+        run: pacman -Syu --noconfirm --needed base-devel clang curl git iproute2 lld llvm openssl python rust
+
+      - uses: actions/checkout@v4
+
+      - name: Run every scenario with instrumented programs
+        run: tests/e2e/coverage.sh gate.lcov gate-logs
+
+      - name: Upload the lines it ran
+        uses: actions/upload-artifact@v4
+        with:
+          name: end-to-end-coverage
+          path: gate.lcov
+
+      - name: Keep the logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: end-to-end-coverage-logs
+          path: gate-logs
+
   # ========== TEST COVERAGE GATE ==========
   coverage-gate:
     name: Test Coverage Gate
     runs-on: ubuntu-latest
     timeout-minutes: 60 # builds the tool and all crates, then runs every test
-    needs: compilation-gate
+    needs: [compilation-gate, end-to-end-coverage]
     steps:
       - uses: actions/checkout@v4
 
@@ -281,15 +311,20 @@ jobs:
         run: |
           cargo install cargo-tarpaulin --locked
 
+      - name: Fetch what the end-to-end gate ran
+        uses: actions/download-artifact@v4
+        with:
+          name: end-to-end-coverage
+
       - name: Run workspace test coverage
+        run: cargo tarpaulin --workspace --engine llvm --out Json --output-dir . --skip-clean --timeout 300
+
+      - name: Join both
         id: coverage
         run: |
-          echo "::group::Measuring test coverage"
-          cargo tarpaulin --workspace --engine llvm --out Json --output-dir . --skip-clean --timeout 300
-          COVERAGE=$(jq -e '.coverage' tarpaulin-report.json) # lines run by a test, of all lines that can run
-          echo "Workspace coverage: ${COVERAGE}%"
-          echo "average_coverage=$COVERAGE" >> $GITHUB_OUTPUT
-          echo "::endgroup::"
+          set -o pipefail
+          scripts/coverage.py tarpaulin-report.json gate.lcov | tee coverage.txt
+          echo "average_coverage=$(tail -1 coverage.txt)" >> $GITHUB_OUTPUT # lines a test or the gate ran, of all that can run
 
       - name: Check coverage threshold
         run: |
@@ -310,7 +345,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: coverage-report
-          path: tarpaulin-report.json
+          path: |
+            tarpaulin-report.json
+            coverage.txt
 
   # ========== DOCUMENTATION GATE ==========
   documentation-gate:

@@ -17,6 +17,8 @@ from hosts import Here
 ADDR = {"a": "fd00:be7a::1", "b": "fd00:be7a::2", "c": "fd00:be7a::3", "d": "fd00:be7a::4"}
 ADDR |= {name: f"fd00:be7a::1:{i}" for i, name in enumerate(["z", *(f"n{i}" for i in range(9))])}
 PORT = 9292
+# All that our programs get of this environment. The second is set when lines are counted (scripts/coverage.py).
+PASSED_ON = {name: os.environ[name] for name in ("PATH", "LLVM_PROFILE_FILE") if name in os.environ}
 ALPN = "stoq/1.0"
 T0 = time.time()
 results = []
@@ -49,8 +51,8 @@ class Node:
         self.home, self.log = self.host.path(name), gate.work / f"{name}.log"
         self.home.mkdir(parents=True)
         self.sock = self.host.socket(self.home / "ctl.sock")
-        self.env = {"HOME": str(self.home), "HYPERMESH_SOCK": str(self.home / "ctl.sock"),
-                    "PATH": os.environ["PATH"], "TMPDIR": str(self.host.work)}
+        self.env = PASSED_ON | {"HOME": str(self.home), "HYPERMESH_SOCK": str(self.home / "ctl.sock"),
+                                "TMPDIR": str(self.host.work)}
         self.base = [str(self.host.programs / gate.program), "--data-dir", str(self.home / "data"), "-s", str(PORT),
                      "--network-id", "beta-gate", "--stoq-bind-address", ADDR[name]]
         for peer in peers:

@@ -2,12 +2,11 @@
 # Licensed under the Business Source License 1.1.
 """A node that knows nothing but the address of a gateway joins the network behind it."""
 import json
-import os
 import pathlib
 import subprocess
 import time
 
-from harness import ADDR, PORT, check, wait
+from harness import ADDR, PASSED_ON, PORT, check, wait
 
 
 def address():
@@ -26,9 +25,9 @@ class Gateway:
         for path in (cert, key):
             path.write_bytes((gate.work / path.name).read_bytes())
         self.command = [str(self.host.programs / "gateway")]
-        self.env = {"PATH": os.environ["PATH"], "HOME": str(node.home), "GATEWAY_LISTEN_ADDR": address(),
-                    "CERT_PATH": str(cert), "KEY_PATH": str(key), "STOQ_LISTEN_ADDR": "none",
-                    "NODE_SOCKET": str(node.home / "ctl.sock"), "STOQ_PUBLIC_ENDPOINT": f"[{ADDR['a']}]:{PORT}"}
+        self.env = PASSED_ON | {"HOME": str(node.home), "GATEWAY_LISTEN_ADDR": address(),
+                                "CERT_PATH": str(cert), "KEY_PATH": str(key), "STOQ_LISTEN_ADDR": "none",
+                                "NODE_SOCKET": str(node.home / "ctl.sock"), "STOQ_PUBLIC_ENDPOINT": f"[{ADDR['a']}]:{PORT}"}
 
     def certificate(self, name):
         cert = self.gate.work / f"{name}.crt"
@@ -116,12 +115,12 @@ def backends(gate):
 
     def serve():
         return subprocess.Popen([str(gate.binary.parent / "trustchain-http3-server")], stderr=subprocess.STDOUT,
-                                env={"PATH": os.environ["PATH"], "HOME": str(gate.work), "RUST_LOG": "info"},
+                                env=PASSED_ON | {"HOME": str(gate.work), "RUST_LOG": "info"},
                                 stdout=open(gate.work / "trustchain.log", "ab"))
 
     trustchain = serve()
 
-    env = {"PATH": os.environ["PATH"], "HOME": str(gate.work), "TRUSTCHAIN_CONFIG": str(gate.work / "open.toml")}
+    env = PASSED_ON | {"HOME": str(gate.work), "TRUSTCHAIN_CONFIG": str(gate.work / "open.toml")}
     shipped = pathlib.Path(__file__).parents[2] / "trustchain" / "config" / "trustchain-http3.toml"
     (gate.work / "open.toml").write_text(shipped.read_text().replace('bind_address = "::1"', 'bind_address = "::"'))
     told = subprocess.run([str(gate.binary.parent / "trustchain-http3-server")], env=env, capture_output=True, text=True, timeout=10)

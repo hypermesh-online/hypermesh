@@ -9,7 +9,7 @@ import subprocess
 import time
 
 from gateway_scenario import address, Gateway, joins_through
-from harness import ADDR, check, wait
+from harness import ADDR, PASSED_ON, check, wait
 
 SHIPPED = pathlib.Path(__file__).parents[2] / "gateway" / "config" / "gateway.toml"
 FLOOD, SAME_HOME, STRANGER = "fd00:bad::1", "fd00:bad::2", "fd00:cafe::1"
@@ -26,7 +26,7 @@ def shipped_settings(way_in, node, **limits):
     file = way_in.gate.work / "gateway.toml"
     file.write_text(text)
     way_in.command = [str(way_in.host.programs / "gateway"), "--config", str(file)]
-    way_in.env = {key: way_in.env[key] for key in ("PATH", "HOME")}
+    way_in.env = {key: way_in.env[key] for key in (*PASSED_ON, "HOME")}
 
 
 class Callers:
