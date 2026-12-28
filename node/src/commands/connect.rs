@@ -115,7 +115,6 @@ pub(crate) async fn run_connect(cli: &Cli, node: LocalNode) -> Result<()> {
     // With or without a network, a lent key goes when it expires.
     let key_desk = state.key_desk();
     tokio::spawn(async move { key_desk.expire_keys().await });
-    let server = serve_commands(&state);
 
     let (boot, data_dir, id) = (&node.boot, node.data_dir.as_path(), node.id.as_str());
     register_default_dashboard(boot, data_dir, id, node.coord).await;
@@ -124,6 +123,8 @@ pub(crate) async fn run_connect(cli: &Cli, node: LocalNode) -> Result<()> {
             warn!("DNS self-registration failed for '{name}': {e}");
         }
     }
+    // Only now, so that the first command already finds what the node writes about itself.
+    let server = serve_commands(&state);
     info!("Node running in {:?} mode", boot.privacy_mode().await);
     info!("Press Ctrl+C to stop");
     told_to_stop(asked).await;
