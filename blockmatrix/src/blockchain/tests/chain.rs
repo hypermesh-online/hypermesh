@@ -140,13 +140,14 @@ async fn test_total_size() {
     let coord = MatrixCoordinate::new(7, 7, 7).expect("test: valid coordinate");
     let chain = NodeBlockchain::new(coord);
 
+    let mut before = chain.get_total_size().await;
     for i in 1..=2u64 {
         let prev = chain.get_head().await.expect("test: head");
         let entry = test_entry(coord);
         let block = Block::new(i, vec![entry], prev.hash.clone());
         chain.insert_block(block).await.expect("test: insert");
+        let now = chain.get_total_size().await;
+        assert!(now > before, "block {i} added nothing: {before} -> {now}");
+        before = now;
     }
-
-    let total_size = chain.get_total_size().await;
-    assert!(total_size > 0);
 }
