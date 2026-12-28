@@ -2,12 +2,9 @@ use super::*;
 
 /// Route a single message payload to the appropriate handler.
 ///
-/// Asset-level operations (shard send/fetch, sync, block-fetch) AND block
-/// announcements are gated on the sender being in the [`AuthenticatedPeers`]
-/// map AND belonging to the same network. Announced blocks are ADDITIONALLY
-/// validated by BLAKE3 content integrity, per-entry proof_hash, signed-to-
-/// content binding, and state_proof.validate(). Gossip and unknown tags are
-/// logged but not gated.
+/// Asset-level operations (shard send/fetch, asset chains, sync) are gated on
+/// the sender being in the [`AuthenticatedPeers`] map AND belonging to the same
+/// network. Unknown tags are logged.
 ///
 /// The routing decision itself is the pure [`route_message`]; this function
 /// supplies the live authentication state and executes the result. Behavior is
@@ -79,14 +76,8 @@ async fn dispatch_to_handler(
         Handler::ShardDispatch => {
             dispatch_shard(tag, data, stream, peer_node_id, connection_id, ctx).await
         }
-        Handler::BlockAnnounce => {
-            handle_block_announce(&data, peer_node_id, ctx).await;
-        }
         Handler::SyncMessage => {
             handle_sync_message(&data[1..], stream, peer_node_id, peer_coord, ctx).await;
-        }
-        Handler::BlockFetchRequest => {
-            handle_block_fetch_request(&data[1..], stream, peer_node_id, ctx).await;
         }
         Handler::ShardAnnounce => {
             handle_shard_announce(data, peer_node_id, ctx).await;
@@ -95,16 +86,19 @@ async fn dispatch_to_handler(
             handle_mirror_attestation(data, peer_node_id, ctx).await;
         }
         Handler::AssetChain => {
-            handle_asset_chain(data, peer_node_id, ctx).await;
+            handle_asset_chain(data, stream, peer_node_id, &ctx.blockchain).await;
         }
         Handler::ShardLocate => {
             handle_shard_locate(&data, stream, peer_node_id, ctx).await;
         }
         Handler::ShareInvite => {
-            handle_share_invite(data, peer_node_id, ctx).await;
+            handle_share_invite(data, stream, peer_node_id, ctx).await;
+        }
+        Handler::KeyRequest => {
+            crate::network::asset_keys::handle_key_request(data, stream, peer_node_id, ctx).await;
         }
         Handler::DirectMessage => {
-            handle_direct_message(data, peer_node_id, ctx).await;
+            handle_direct_message(data, stream, peer_node_id, ctx).await;
         }
         Handler::Transfer => {
             handle_transfer_message(&data[1..], stream, peer_node_id, ctx).await;
@@ -202,14 +196,8 @@ async fn dispatch_auxiliary(
         Handler::TransferRollback => {
             handle_transfer_rollback(&data[1..], peer_node_id, ctx).await;
         }
-        Handler::Gossip => {
-            let short_id = &peer_node_id[..8.min(peer_node_id.len())];
-            debug!(
-                "Gossip message from peer {} ({} bytes)",
-                short_id,
-                data.len() - 1,
-            );
-        }
+        Handler::Gossip => ingest_gossip(&data[1..], Some(ctx)).await,
+        Handler::Metrics => ingest_metrics(&data[1..], Some(ctx)),
         _ => unreachable!("handler already dispatched by the preceding tables"),
     }
 }

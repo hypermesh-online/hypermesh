@@ -48,14 +48,38 @@ async fn handle_shard_fetch(
         .try_into()
         .map_err(|_| rpc_err(INVALID_PARAMS, "shard_id must be 32 bytes"))?;
 
-    let content_hash = ContentHash(shard_id_bytes);
+    let shard = obtain_shard(state, ContentHash(shard_id_bytes)).await?;
+    let mut reply = serde_json::json!({
+        "source": if shard.peer.is_some() { "network" } else { "local" },
+        "data": hex::encode(&shard.data),
+    });
+    if let Some(peer) = shard.peer {
+        reply["peer"] = peer.into();
+        reply["announce_targets"] = shard.announce_targets.into();
+    }
+    Ok(reply)
+}
 
+/// A shard this node holds or has just fetched.
+pub(super) struct ObtainedShard {
+    pub(super) data: Vec<u8>,
+    /// Short id of the peer that served it; `None` when it was held locally.
+    peer: Option<String>,
+    announce_targets: usize,
+}
+
+/// Get a shard from the local store, or from a connected peer.
+pub(super) async fn obtain_shard(
+    state: &DaemonState,
+    content_hash: ContentHash,
+) -> Result<ObtainedShard, RpcError> {
     // 1. Try local shard store
     if let Some(data) = state.shard_store.get(&content_hash).await {
-        return Ok(serde_json::json!({
-            "source": "local",
-            "data": hex::encode(&data),
-        }));
+        return Ok(ObtainedShard {
+            data,
+            peer: None,
+            announce_targets: 0,
+        });
     }
 
     // 2. Try network fetch from connected peers.
@@ -126,7 +150,10 @@ async fn handle_shard_fetch(
 
     Err(rpc_err(
         -32001,
-        format!("shard {shard_id_hex} not found locally or on network"),
+        format!(
+            "shard {} not found locally or on network",
+            hex::encode(content_hash.0)
+        ),
     ))
 }
 
@@ -143,7 +170,7 @@ async fn try_fetch_from_ordered_peers(
     peers: &[crate::network::NetworkNode],
     content_hash: &ContentHash,
     known_providers: &[String],
-) -> Result<Option<serde_json::Value>, RpcError> {
+) -> Result<Option<ObtainedShard>, RpcError> {
     let mut ordered: Vec<&crate::network::NetworkNode> = peers
         .iter()
         .filter(|p| known_providers.iter().any(|id| id == &p.node_id))
@@ -179,12 +206,11 @@ async fn try_fetch_from_ordered_peers(
                 let announce_targets =
                     seed_fetched_shard(state, network, content_hash, &data, registration).await;
 
-                return Ok(Some(serde_json::json!({
-                    "source": "network",
-                    "peer": &peer.node_id[..8.min(peer.node_id.len())],
-                    "data": hex::encode(&data),
-                    "announce_targets": announce_targets,
-                })));
+                return Ok(Some(ObtainedShard {
+                    data,
+                    peer: Some(peer.node_id[..8.min(peer.node_id.len())].to_string()),
+                    announce_targets,
+                }));
             }
             _ => continue,
         }
@@ -428,7 +454,7 @@ async fn fetch_shard_from_peer(
         .map_err(|e| format!("send fetch request: {e}"))?;
 
     let response = stream
-        .receive()
+        .receive_limited(crate::network::MAX_PEER_MESSAGE_BYTES)
         .await
         .map_err(|e| format!("receive shard: {e}"))?;
 

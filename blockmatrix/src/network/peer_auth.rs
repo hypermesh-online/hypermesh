@@ -39,6 +39,9 @@ pub struct AuthenticatedPeer {
     pub authenticated_at: std::time::Instant,
     /// Last verified PoS proof bytes (from handshake).
     pub proof_bytes: Vec<u8>,
+    /// The peer's Kyber-1024 key, signed by `pubkey`. `None` for a peer too
+    /// old to send one.
+    pub kyber_pubkey: Option<Vec<u8>>,
 }
 
 /// Thread-safe map of authenticated peers, keyed by node_id.

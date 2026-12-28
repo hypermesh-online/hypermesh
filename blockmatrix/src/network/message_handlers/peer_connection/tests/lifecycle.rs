@@ -1,5 +1,7 @@
 use super::super::*;
 use super::fetch_fixture::{coordinate, peer};
+use std::collections::HashMap;
+use tokio::sync::RwLock;
 
 #[tokio::test]
 async fn old_close_preserves_replacement_route() {

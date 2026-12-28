@@ -17,8 +17,7 @@ use std::time::Duration;
 use serde_json::json;
 
 use catalog::registry::{
-    AssetTypeDefinition, CatalogRegistry, RegistryConfig, SearchQuery, TrustPolicy, ValidationRule,
-    ValidationRuleType,
+    AssetTypeDefinition, CatalogRegistry, RegistryConfig, SearchQuery, TrustPolicy,
 };
 
 use catalog::distribution::content_addressing::{
@@ -259,41 +258,6 @@ fn test_type_definition_validate_invalid_instance() {
         "Non-object instance should fail schema validation"
     );
     assert!(!result.errors.is_empty());
-}
-
-#[test]
-fn test_type_definition_with_validation_rules() {
-    let schema = json!({"type": "object"});
-    let mut type_def =
-        AssetTypeDefinition::new("RuledType".to_string(), schema, test_state_proof());
-
-    // Add Schema validation rule
-    type_def.add_validation_rule(ValidationRule {
-        name: "schema-check".to_string(),
-        rule_type: ValidationRuleType::Schema,
-        definition: json!({}),
-        error_message: "Schema validation failed".to_string(),
-    });
-
-    // Add Range rule (currently stub, should pass)
-    type_def.add_validation_rule(ValidationRule {
-        name: "range-check".to_string(),
-        rule_type: ValidationRuleType::Range,
-        definition: json!({"min": 0, "max": 100}),
-        error_message: "Range validation failed".to_string(),
-    });
-
-    // Add Enum rule (currently stub, should pass)
-    type_def.add_validation_rule(ValidationRule {
-        name: "enum-check".to_string(),
-        rule_type: ValidationRuleType::Enum,
-        definition: json!({"values": ["A", "B", "C"]}),
-        error_message: "Enum validation failed".to_string(),
-    });
-
-    let instance = json!({"value": 42});
-    let result = type_def.validate_instance(&instance).unwrap();
-    assert!(result.valid, "Object with stub rules should pass");
 }
 
 #[test]

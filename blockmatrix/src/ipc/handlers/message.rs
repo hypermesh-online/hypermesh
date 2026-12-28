@@ -8,8 +8,10 @@
 use std::sync::Arc;
 
 use crate::ipc::handler::RequestHandler;
-use crate::ipc::protocol::{RpcError, INVALID_PARAMS};
+use crate::ipc::protocol::{RpcError, INTERNAL_ERROR, INVALID_PARAMS};
 use crate::ipc::state::DaemonState;
+use crate::messaging::message::DirectMessage;
+use crate::network::message_handlers::TAG_DIRECT_MESSAGE;
 
 /// Register message-related IPC methods.
 pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
@@ -62,10 +64,13 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
     }
 }
 
-/// Handle `message.send` -- create and queue a direct message.
+/// Handle `message.send` -- encrypt, sign and deliver a direct message.
+///
+/// Succeeds only once the recipient has acknowledged it. There is no queue: a
+/// recipient that is not connected is an error.
 ///
 /// Params:
-///   - `recipient` (string, required): Recipient node ID or DNS name
+///   - `recipient` (string, required): Recipient node ID
 ///   - `body` (string, required): Plaintext message body
 ///   - `content_type` (string, optional): MIME type (default "text/plain")
 ///   - `reply_to` (string, optional): Parent message ID for threading
@@ -73,68 +78,57 @@ async fn handle_message_send(
     params: serde_json::Value,
     state: &DaemonState,
 ) -> Result<serde_json::Value, RpcError> {
-    let recipient = params
-        .get("recipient")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| RpcError {
-            code: INVALID_PARAMS,
-            message: "missing or invalid 'recipient' parameter".into(),
-            data: None,
-        })?;
+    let recipient = required(&params, "recipient")?;
+    let body = required(&params, "body")?;
+    let content_type = params["content_type"].as_str().unwrap_or("text/plain");
+    let reply_to = params["reply_to"].as_str().map(String::from);
 
-    let body = params
-        .get("body")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| RpcError {
-            code: INVALID_PARAMS,
-            message: "missing or invalid 'body' parameter".into(),
-            data: None,
-        })?;
-
-    let content_type = params
-        .get("content_type")
-        .and_then(|v| v.as_str())
-        .unwrap_or("text/plain");
-
-    let reply_to = params
-        .get("reply_to")
-        .and_then(|v| v.as_str())
-        .map(String::from);
-
-    // Resolve recipient via DNS if it looks like a name
-    let resolved_recipient = if recipient.len() < 64 {
-        match state.dns_resolver.resolve(recipient).await {
-            Some(addr) => format!("{recipient} ({addr})"),
-            None => recipient.to_string(),
-        }
-    } else {
-        recipient.to_string()
-    };
-
-    let msg = crate::messaging::message::DirectMessage::new(
+    let draft = DirectMessage::new(
         state.node_id.clone(),
         None,
         recipient.to_string(),
         content_type.to_string(),
         reply_to,
     );
-
-    let message_id = msg.message_id.clone();
-
-    // For alpha: message created in memory. Encryption + signing + STOQ
-    // delivery requires access to Kyber/FALCON keys which are not yet
-    // wired into DaemonState. The message structure is ready.
+    let message_id = draft.message_id.clone();
+    deliver(state, draft, body.as_bytes())
+        .await
+        .map_err(|e| failed(format!("message not delivered: {e:#}")))?;
 
     Ok(serde_json::json!({
         "message_id": message_id,
-        "recipient": resolved_recipient,
+        "recipient": recipient,
         "body_length": body.len(),
         "content_type": content_type,
-        "status": "created",
+        "status": "delivered",
     }))
 }
 
-/// Handle `message.inbox` -- list received messages.
+async fn deliver(state: &DaemonState, mut msg: DirectMessage, body: &[u8]) -> anyhow::Result<()> {
+    let (Some(network), Some(store)) = (&state.network, &state.message_store) else {
+        anyhow::bail!("this node is running without a network");
+    };
+    let identity = state.keys().identity()?;
+    let recipient = msg.recipient_node_id.clone();
+    let recipient_key = network
+        .peer_encryption_key(&recipient)
+        .await
+        .ok_or_else(|| anyhow::anyhow!("peer {recipient} is not connected"))?;
+
+    msg.encrypt_body(body, &recipient_key)?;
+    msg.sign(&identity)?;
+    network
+        .deliver_to_peer(&recipient, TAG_DIRECT_MESSAGE, &serde_json::to_vec(&msg)?)
+        .await?;
+
+    // Only the recipient can open what was sent, so our own copy is encrypted
+    // to us.
+    msg.encrypt_body(body, &identity.kyber_public_key)?;
+    msg.sign(&identity)?;
+    store.add(msg).await
+}
+
+/// Handle `message.inbox` -- list received messages, newest first.
 ///
 /// Params (all optional):
 ///   - `limit` (u64): Max messages to return (default 20)
@@ -142,19 +136,19 @@ async fn handle_message_inbox(
     params: serde_json::Value,
     state: &DaemonState,
 ) -> Result<serde_json::Value, RpcError> {
-    let limit = params.get("limit").and_then(|v| v.as_u64()).unwrap_or(20) as usize;
-
-    // Alpha: return empty inbox (MessageStore not yet in DaemonState).
-    let _ = (state, limit);
-
+    let limit = params["limit"].as_u64().unwrap_or(20) as usize;
+    let messages = match &state.message_store {
+        Some(store) => store.list_for_recipient(&state.node_id).await,
+        None => Vec::new(),
+    };
     Ok(serde_json::json!({
-        "messages": [],
-        "count": 0,
+        "messages": open_all(state, messages.iter().take(limit))?,
+        "count": messages.len(),
         "limit": limit,
     }))
 }
 
-/// Handle `message.history` -- chat history with a specific peer.
+/// Handle `message.history` -- the latest messages with a peer, oldest first.
 ///
 /// Params:
 ///   - `peer` (string, required): Peer node ID
@@ -163,24 +157,17 @@ async fn handle_message_history(
     params: serde_json::Value,
     state: &DaemonState,
 ) -> Result<serde_json::Value, RpcError> {
-    let peer = params
-        .get("peer")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| RpcError {
-            code: INVALID_PARAMS,
-            message: "missing or invalid 'peer' parameter".into(),
-            data: None,
-        })?;
-
-    let limit = params.get("limit").and_then(|v| v.as_u64()).unwrap_or(50) as usize;
-
-    // Alpha: return empty history (MessageStore not yet in DaemonState).
-    let _ = (state, limit);
-
+    let peer = required(&params, "peer")?;
+    let limit = params["limit"].as_u64().unwrap_or(50) as usize;
+    let messages = match &state.message_store {
+        Some(store) => store.history_with_peer(&state.node_id, peer).await,
+        None => Vec::new(),
+    };
+    let older = messages.len().saturating_sub(limit);
     Ok(serde_json::json!({
         "peer": peer,
-        "messages": [],
-        "count": 0,
+        "messages": open_all(state, messages.iter().skip(older))?,
+        "count": messages.len(),
         "limit": limit,
     }))
 }
@@ -193,24 +180,62 @@ async fn handle_message_read(
     params: serde_json::Value,
     state: &DaemonState,
 ) -> Result<serde_json::Value, RpcError> {
-    let message_id = params
-        .get("message_id")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| RpcError {
-            code: INVALID_PARAMS,
-            message: "missing or invalid 'message_id' parameter".into(),
-            data: None,
-        })?;
+    let message_id = required(&params, "message_id")?;
+    let message = match &state.message_store {
+        Some(store) => store.get(message_id).await,
+        None => None,
+    };
+    let Some(message) = message else {
+        return Ok(serde_json::json!({ "message_id": message_id, "status": "not_found" }));
+    };
+    let mut opened = open_all(state, std::iter::once(&message))?;
+    Ok(opened.remove(0))
+}
 
-    // Alpha: return metadata without decryption (Kyber secret key
-    // not yet available in DaemonState).
-    let _ = state;
+/// Decrypt messages for display. One that cannot be opened is still listed,
+/// with a null body.
+fn open_all<'a>(
+    state: &DaemonState,
+    messages: impl Iterator<Item = &'a DirectMessage>,
+) -> Result<Vec<serde_json::Value>, RpcError> {
+    let mut messages = messages.peekable();
+    if messages.peek().is_none() {
+        return Ok(Vec::new());
+    }
+    let identity = state
+        .keys()
+        .identity()
+        .map_err(|e| failed(format!("load node identity: {e:#}")))?;
+    let open = |msg: &DirectMessage| {
+        let body = msg.decrypt_body(identity.kyber_secret_key_bytes()).ok();
+        serde_json::json!({
+            "message_id": msg.message_id,
+            "sender_node_id": msg.sender_node_id,
+            "sender_name": msg.sender_name,
+            "recipient_node_id": msg.recipient_node_id,
+            "body": body.map(|b| String::from_utf8_lossy(&b).into_owned()),
+            "content_type": msg.content_type,
+            "reply_to": msg.reply_to,
+            "created_at": msg.created_at,
+        })
+    };
+    Ok(messages.map(open).collect())
+}
 
-    Ok(serde_json::json!({
-        "message_id": message_id,
-        "status": "not_found",
-        "note": "message store not yet wired to IPC",
-    }))
+fn required<'a>(params: &'a serde_json::Value, name: &str) -> Result<&'a str, RpcError> {
+    params[name].as_str().ok_or_else(|| RpcError {
+        code: INVALID_PARAMS,
+        message: format!("missing or invalid '{name}' parameter"),
+        data: None,
+    })
+}
+
+fn failed(message: String) -> RpcError {
+    RpcError {
+        code: INTERNAL_ERROR,
+        message,
+        data: None,
+    }
 }
 
 #[cfg(test)]
@@ -229,7 +254,7 @@ mod tests {
         let mut handler = RequestHandler::new();
         register(&mut handler, &state);
 
-        // Success
+        // A message nobody received is an error, never a success.
         let req = RpcRequest::new(
             "message.send",
             serde_json::json!({
@@ -238,13 +263,8 @@ mod tests {
             }),
         );
         let resp = handler.dispatch(req).await;
-        assert!(resp.error.is_none(), "expected success: {:?}", resp.error);
-        let result = resp.result.expect("test: result present");
-        assert_eq!(result["status"], "created");
-        assert!(result["message_id"]
-            .as_str()
-            .expect("test: message_id")
-            .starts_with("msg-"),);
+        let error = resp.error.expect("test: undeliverable message");
+        assert!(error.message.contains("not delivered"), "{}", error.message);
 
         // Missing recipient
         let req = RpcRequest::new("message.send", serde_json::json!({"body": "hi"}));

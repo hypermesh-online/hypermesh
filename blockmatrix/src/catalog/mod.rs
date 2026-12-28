@@ -18,5 +18,5 @@ pub use integration::{
 pub use peer_client::{CatalogPeerClient, PeerSearchError, PeerSearchResult};
 pub use provider::{
     CatalogDependencyGraph, CatalogDependencyNode, CatalogProvider, CatalogProviderError,
-    CatalogTypeInfo,
+    CatalogType, CatalogTypeDraft, CatalogTypeInfo,
 };

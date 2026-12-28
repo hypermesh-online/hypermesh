@@ -73,11 +73,11 @@ fn peer_coordinate(locality: &ngauge::LocalityProvider, peer: &NetworkNode) -> M
     }
 }
 
-/// Compute real placements for an asset's shards over the live PoS-eligible
-/// peer set, at proximity-derived coordinates.
+/// Choose a live, PoS-eligible peer for each of an asset's shards, by proximity.
 ///
-/// Returns one [`ShardPlacement`] per shard (index → matrix position on the
-/// chosen eligible peer). On cold start (no peers) or when no peer is eligible,
+/// Returns one [`ShardPlacement`] per shard, at the matrix cell of the chosen
+/// peer. How near the peer is decides who is chosen, but means nothing to
+/// another node, so it is not what the placement says. On cold start (no peers) or when no peer is eligible,
 /// returns an empty vector — the store path keeps every shard local. Never
 /// fabricates positions.
 pub async fn place_shards(
@@ -112,7 +112,16 @@ pub async fn place_shards(
     // WHO + execute: PoS eligibility, then octant placement within the pool.
     let authenticator = DefaultStateAuthenticator::new();
     match distribute_shards_pos_aware(shards, asset_id, tier, &nodes, &authenticator).await {
-        Ok(result) => result.placements,
+        Ok(result) => {
+            let cell = |placement: ShardPlacement| {
+                let holder = peers.iter().find(|p| p.node_id == placement.node_id)?;
+                Some(ShardPlacement {
+                    position: holder.coordinate,
+                    ..placement
+                })
+            };
+            result.placements.into_iter().filter_map(cell).collect()
+        }
         Err(e) => {
             tracing::debug!(
                 "placement: no eligible peers for asset {asset_id}: {e}; keeping shards local"

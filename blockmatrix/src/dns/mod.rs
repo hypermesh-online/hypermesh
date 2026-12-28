@@ -22,6 +22,7 @@ pub mod cache;
 pub mod domain;
 pub mod grant;
 pub mod invitation;
+pub mod local_names;
 pub mod pools;
 pub mod records;
 pub mod registration;

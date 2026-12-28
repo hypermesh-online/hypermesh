@@ -194,8 +194,6 @@ impl InboxStore {
             Some(d) => d,
             None => return Ok(()),
         };
-        std::fs::create_dir_all(dir)
-            .map_err(|e| anyhow::anyhow!("Failed to create inbox dir: {e}"))?;
         let path = dir.join("invites.yaml");
         let map = self.invites.read().await;
         let items: Vec<&ShareInvite> = map.values().collect();
@@ -204,9 +202,7 @@ impl InboxStore {
             .map_err(|e| anyhow::anyhow!("Failed to serialize inbox: {e}"))?;
         let yaml = serde_yaml::to_string(&json_value)
             .map_err(|e| anyhow::anyhow!("Failed to convert inbox to YAML: {e}"))?;
-        std::fs::write(&path, yaml.as_bytes())
-            .map_err(|e| anyhow::anyhow!("Failed to write YAML inbox file: {e}"))?;
-        Ok(())
+        crate::persistence::replace_file(&path, yaml.as_bytes())
     }
 
     /// Register an invite as a blockchain asset, following the DNS pattern.
@@ -287,8 +283,6 @@ mod tests {
             1024,
             4,
             b"[]".to_vec(),
-            vec![0xAA; 32],
-            vec![0xBB; 64],
             created_at,
         )
     }

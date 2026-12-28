@@ -9,6 +9,7 @@ pub(super) fn peer(connection_id: &str) -> peer_auth::AuthenticatedPeer {
         network_id: hypermesh_lib::NetworkId::from_wire_str("net-1"),
         authenticated_at: std::time::Instant::now(),
         proof_bytes: vec![2],
+        kyber_pubkey: None,
     }
 }
 

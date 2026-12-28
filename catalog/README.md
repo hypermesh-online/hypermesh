@@ -1,14 +1,15 @@
 # Catalog
 
-Asset package registry and template library for the HyperMesh ecosystem. Catalog is a package manager -- it manages asset definitions, versioning, distribution, and discovery. It is not a marketplace, not a VM, and does not execute code locally.
+The types that HyperMesh assets are of, and the start of a package manager. In every node, Catalog writes the system types on the node's chain, publishes the user's types to connected peers and holds values to their type (`tests/e2e/run.sh`, scenarios `types` and `write`). Packages come on top of that and are not live. Catalog manages asset definitions, versioning, distribution, and discovery. It is not a marketplace, not a VM, and does not execute code locally.
 
-**Status**: Alpha, 1 of 37 tracked features working | 103 files | ~35,000 lines | 373 tests
+**Status**: Alpha, 5 of 36 tracked features working
 
 **Network Address**: `catalog.hypermesh.online` is not deployed: TrustChain's zone table maps it to the documentation address `2001:db8:9::1`, and `catalog-server` binds `[::1]:9295` by default
 
 ## What Catalog Does
 
-- **Package Management**: Register, search, version, and resolve dependencies for typedefs (`CatalogRegistry`); package publish and install through the `Catalog` facade are stubs (publish stores nothing, install always errors)
+- **Types** (`src/registry/`): Publish, find and version types, resolve their dependencies, and check values against their JSON Schema; the chain is the only store (`CatalogRegistry`, live in the node)
+- **Package Management**: package publish and install through the `Catalog` facade are stubs (publish stores nothing, install always errors)
 - **Template Generation**: Create new asset packages from the one built-in template (`lua-script`)
 - **Distribution**: BLAKE3 content addressing and a local DHT (routing table, value store); DHT requests go out over STOQ, but the receiving side stores nothing and returns empty results, so P2P sharing is local-only
 - **Security**: FALCON-1024 package signing, certificate expiry checks only (unparseable certificates pass, no revocation or chain check, locally generated self-signed CA root), binary publisher authentication (pass/fail, no reputation scoring) that passes any fingerprint not revoked in memory
@@ -51,6 +52,7 @@ cargo test -p catalog
 ```
 
 ## Recent Changes
+- **In the node** (2026-12-27): `node/src/types.rs` opens the registry on the node's chain; `src/registry/` was split up and no longer keeps a store of its own
 - **OOM cache bug fixed**: LRU cache byte-to-entry count conversion corrected with 10K entry cap
 
 ## STOQ API

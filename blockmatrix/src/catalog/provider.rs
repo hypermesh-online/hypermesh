@@ -3,21 +3,14 @@
 
 //! Catalog provider trait.
 //!
-//! Phase M.4.5b — defines a narrow dyn-safe trait that the IPC layer uses
-//! to query the catalog registry without depending on the `catalog` crate.
-//! The `catalog` crate already depends on `blockmatrix`, so the reverse
-//! direction would form a cycle. Instead, an adapter in the `catalog`
-//! crate (or a downstream binary that pulls both) implements this trait
-//! and the daemon stores it as `Arc<dyn CatalogProvider>`.
-//!
-//! Alpha-default inert: when the daemon's
-//! [`crate::ipc::state::DaemonState::catalog_registry`] is `None`, the
-//! `catalog.dependencies` IPC handler returns an honest "not wired"
-//! response rather than a fabricated empty graph.
+//! What the daemon needs from Catalog. The `catalog` crate depends on this one,
+//! so the daemon holds its registry as `Arc<dyn CatalogProvider>`; the `node`
+//! crate, which depends on both, connects them.
 
 use async_trait::async_trait;
 use hypermesh_lib::ContentHash;
 use serde::{Deserialize, Serialize};
+use trustchain::proof_of_state::StateProof;
 
 /// A single resolved typedef node in a dependency graph.
 ///
@@ -70,9 +63,50 @@ pub enum CatalogProviderError {
     /// The underlying registry rejected the call (e.g. internal failure).
     #[error("catalog registry error: {0}")]
     Registry(String),
+    /// The caller asked for something that cannot be; the text says why.
+    #[error("{0}")]
+    Refused(String),
 }
 
-/// Read-only abstraction over a catalog registry.
+/// A type as its publisher writes it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CatalogTypeDraft {
+    /// The type's name, unique per node.
+    pub name: String,
+    /// Semantic version; each one must be higher than the last.
+    pub version: String,
+    /// The JSON Schema that values of the type must fit.
+    pub schema: serde_json::Value,
+    /// Hashes (hex) of the types this one builds on.
+    #[serde(default)]
+    pub dependencies: Vec<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub license: Option<String>,
+}
+
+/// A type as a node knows it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CatalogType {
+    /// The type's name; `name@<node id>` for one that a peer published.
+    pub name: String,
+    pub version: String,
+    /// BLAKE3 of the schema, in hex: what assets of the type refer to.
+    pub type_hash: String,
+    pub schema: serde_json::Value,
+    pub description: Option<String>,
+    pub tags: Vec<String>,
+    pub license: Option<String>,
+    /// Hashes (hex) of the types it builds on.
+    pub dependencies: Vec<String>,
+    /// The node that published it. A system type has none.
+    pub publisher: Option<String>,
+}
+
+/// What the daemon asks of a catalog registry.
 ///
 /// Trait object–safe (only `&self` async methods). Held by the daemon as
 /// `Arc<dyn CatalogProvider>` in [`crate::ipc::state::DaemonState`].
@@ -118,7 +152,37 @@ pub trait CatalogProvider: Send + Sync {
     ) -> Result<Vec<CatalogTypeInfo>, CatalogProviderError> {
         Ok(Vec::new())
     }
+
+    /// Publish a type, or a new version of one, as the node `state_proof` names.
+    async fn publish(
+        &self,
+        _draft: CatalogTypeDraft,
+        _state_proof: &StateProof,
+    ) -> Result<CatalogType, CatalogProviderError> {
+        Err(CatalogProviderError::Refused(READ_ONLY.into()))
+    }
+
+    /// The type that `reference` stands for: a name, `name@<node id>`, or the
+    /// hash of a schema.
+    async fn describe(
+        &self,
+        _reference: &str,
+    ) -> Result<Option<CatalogType>, CatalogProviderError> {
+        Ok(None)
+    }
+
+    /// Hold `value` to the type `reference` stands for. Returns that type, or
+    /// [`CatalogProviderError::Refused`] with what does not fit.
+    async fn check(
+        &self,
+        _reference: &str,
+        _value: &serde_json::Value,
+    ) -> Result<CatalogTypeInfo, CatalogProviderError> {
+        Err(CatalogProviderError::Refused(READ_ONLY.into()))
+    }
 }
+
+const READ_ONLY: &str = "this catalog can only be searched";
 
 #[cfg(test)]
 pub(crate) mod test_support {

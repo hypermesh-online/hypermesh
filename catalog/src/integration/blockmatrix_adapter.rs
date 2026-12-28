@@ -5,29 +5,23 @@
 //! Adapter that exposes [`CatalogRegistry`] as the blockmatrix-side
 //! [`CatalogProvider`] trait.
 //!
-//! Phase M.4.5c.1 — closes the loop opened by M.4.5b. The
-//! `blockmatrix::catalog::CatalogProvider` trait was defined so the IPC
-//! daemon could query a typedef registry without depending on the
-//! `catalog` crate (catalog already depends on blockmatrix, so the
-//! reverse direction would form a cycle). This adapter implements that
-//! trait against a real [`CatalogRegistry`] and lives here in catalog —
-//! the only direction that compiles.
 //!
-//! Wiring: see `wire_catalog_registry` for the factory that downstream
-//! binaries should use to populate
-//! `blockmatrix::ipc::DaemonState::catalog_registry`.
+//! The node's chain grows while the daemon runs (its own types, and those its
+//! peers present), so every call first reads what is new.
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use blockmatrix::catalog::provider::{
     CatalogDependencyGraph, CatalogDependencyNode, CatalogProvider, CatalogProviderError,
-    CatalogTypeInfo,
+    CatalogType, CatalogTypeDraft, CatalogTypeInfo,
 };
+use blockmatrix::StateProof;
 use hypermesh_lib::ContentHash;
 
 use crate::registry::{
-    CatalogRegistry, DependencyGraph, DependencyNode, SearchQuery, SortCriteria,
+    AssetTypeDefinition, CatalogError, CatalogRegistry, DependencyGraph, DependencyNode,
+    SearchQuery, SortCriteria, TypeRegistration,
 };
 
 /// Adapter wrapping an `Arc<CatalogRegistry>` and exposing the
@@ -72,7 +66,8 @@ impl CatalogProvider for CatalogRegistryAdapter {
         root: &ContentHash,
     ) -> Result<CatalogDependencyGraph, CatalogProviderError> {
         let graph = self
-            .inner
+            .up_to_date()
+            .await?
             .resolve_dependencies(root)
             .await
             .map_err(|e| CatalogProviderError::Registry(e.to_string()))?;
@@ -83,20 +78,8 @@ impl CatalogProvider for CatalogRegistryAdapter {
         &self,
         name: &str,
     ) -> Result<Option<CatalogTypeInfo>, CatalogProviderError> {
-        // `CatalogRegistry::lookup_type` is infallible (returns Option),
-        // so this method never produces a Registry error today. The
-        // Result-wrapped signature is preserved by the trait so callers
-        // can stay forward-compatible with future stricter lookups.
-        let reg = match self.inner.lookup_type(name).await {
-            Some(r) => r,
-            None => return Ok(None),
-        };
-        let hash = parse_hex_hash(&reg.type_hash).map_err(CatalogProviderError::Registry)?;
-        Ok(Some(CatalogTypeInfo {
-            type_name: reg.type_name,
-            type_hash: hash,
-            version: reg.version,
-        }))
+        let found = self.up_to_date().await?.lookup_type(name).await;
+        found.map(type_info).transpose()
     }
 
     async fn search_local(
@@ -115,15 +98,15 @@ impl CatalogProvider for CatalogRegistryAdapter {
             offset: 0,
             ..Default::default()
         };
-        let results = self
-            .inner
+        let registry = self.up_to_date().await?;
+        let results = registry
             .search_types(&search_query)
             .await
             .map_err(|e| CatalogProviderError::Registry(e.to_string()))?;
 
         let mut out: Vec<CatalogTypeInfo> = Vec::with_capacity(results.results.len());
         for r in &results.results {
-            let reg = match self.inner.lookup_type(&r.type_name).await {
+            let reg = match registry.lookup_type(&r.type_name).await {
                 Some(reg) => reg,
                 None => continue,
             };
@@ -140,6 +123,96 @@ impl CatalogProvider for CatalogRegistryAdapter {
         }
         Ok(out)
     }
+
+    async fn publish(
+        &self,
+        draft: CatalogTypeDraft,
+        state_proof: &StateProof,
+    ) -> Result<CatalogType, CatalogProviderError> {
+        let mut definition =
+            AssetTypeDefinition::new(draft.name, draft.schema, state_proof.clone());
+        definition.metadata.version = draft.version;
+        definition.metadata.description = draft.description;
+        definition.metadata.tags = draft.tags;
+        definition.metadata.license = draft.license;
+        for hash in &draft.dependencies {
+            let hash = parse_hex_hash(hash).map_err(CatalogProviderError::Refused)?;
+            definition.add_dependency(hash);
+        }
+        let published = self.up_to_date().await?.publish(definition).await;
+        let published = published.map_err(provider_error)?;
+        let version = TypeRegistration::of(&published).map_err(CatalogError::from);
+        Ok(catalog_type(
+            version.map_err(provider_error)?,
+            Some(published),
+        ))
+    }
+
+    async fn describe(&self, reference: &str) -> Result<Option<CatalogType>, CatalogProviderError> {
+        let registry = self.up_to_date().await?;
+        let Some(version) = registry.resolve(reference).await else {
+            return Ok(None);
+        };
+        let newest = registry.get_type_definition(&version.type_name).await;
+        Ok(Some(catalog_type(version, newest)))
+    }
+
+    async fn check(
+        &self,
+        reference: &str,
+        value: &serde_json::Value,
+    ) -> Result<CatalogTypeInfo, CatalogProviderError> {
+        let held_to = self.up_to_date().await?.check(reference, value).await;
+        type_info(held_to.map_err(provider_error)?)
+    }
+}
+
+impl CatalogRegistryAdapter {
+    /// The registry, with everything that is on the chain by now.
+    async fn up_to_date(&self) -> Result<&CatalogRegistry, CatalogProviderError> {
+        let read = self.inner.refresh().await.map_err(CatalogError::from);
+        read.map_err(provider_error)?;
+        Ok(&self.inner)
+    }
+}
+
+fn provider_error(error: CatalogError) -> CatalogProviderError {
+    match error {
+        CatalogError::Refused(why) => CatalogProviderError::Refused(why),
+        CatalogError::Failed(why) => CatalogProviderError::Registry(format!("{why:#}")),
+    }
+}
+
+fn type_info(version: TypeRegistration) -> Result<CatalogTypeInfo, CatalogProviderError> {
+    Ok(CatalogTypeInfo {
+        type_hash: parse_hex_hash(&version.type_hash).map_err(CatalogProviderError::Registry)?,
+        type_name: version.type_name,
+        version: version.version,
+    })
+}
+
+/// One version of a type, with what `newest`, the type as it is now, says of it.
+fn catalog_type(version: TypeRegistration, newest: Option<AssetTypeDefinition>) -> CatalogType {
+    let mut described = CatalogType {
+        name: version.type_name,
+        version: version.version,
+        type_hash: version.type_hash,
+        schema: version.schema,
+        description: None,
+        tags: Vec::new(),
+        license: None,
+        dependencies: Vec::new(),
+        publisher: None,
+    };
+    if let Some(newest) = newest {
+        let hex_of = |hash: &ContentHash| hex::encode(hash.as_bytes());
+        described.dependencies = newest.dependencies.iter().map(hex_of).collect();
+        described.description = newest.metadata.description;
+        described.tags = newest.metadata.tags;
+        described.license = newest.metadata.license;
+        described.publisher = newest.metadata.author;
+    }
+    described
 }
 
 /// Convert a `catalog::registry::DependencyGraph` into the blockmatrix
@@ -162,16 +235,15 @@ fn map_node(n: DependencyNode) -> CatalogDependencyNode {
 }
 
 /// Parse a 64-char hex string into a [`ContentHash`]. Returns an error
-/// describing the failure so it can surface through
-/// [`CatalogProviderError::Registry`].
+/// that says what is wrong with it.
 fn parse_hex_hash(hex_str: &str) -> Result<ContentHash, String> {
     if hex_str.len() != 64 {
         return Err(format!(
-            "stored type_hash must be 64 hex chars (BLAKE3-256), got {}",
+            "a type's hash is 64 hex characters, not {}",
             hex_str.len()
         ));
     }
-    let bytes = hex::decode(hex_str).map_err(|e| format!("invalid hex in type_hash: {e}"))?;
+    let bytes = hex::decode(hex_str).map_err(|e| format!("not a type's hash: {e}"))?;
     let mut arr = [0u8; 32];
     arr.copy_from_slice(&bytes);
     Ok(ContentHash::from_bytes(arr))

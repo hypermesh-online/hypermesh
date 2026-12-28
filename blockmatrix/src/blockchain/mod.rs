@@ -39,6 +39,7 @@ pub mod genesis_ops;
 pub mod lineage;
 pub mod mutations;
 pub mod node_chain;
+pub mod present;
 pub mod propagation;
 pub mod state;
 pub mod stoq_transport;

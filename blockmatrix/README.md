@@ -79,7 +79,7 @@ cargo test -p blockmatrix -- assets::
 cargo test -p blockmatrix -- matrix::
 
 # Run the node
-cargo run -p blockmatrix --release --bin hypermesh
+cargo run -p hypermesh-node --release --bin hypermesh
 ```
 
 ## Usage

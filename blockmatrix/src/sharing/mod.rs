@@ -2,15 +2,23 @@
 // Licensed under the Business Source License 1.1.
 // See the LICENSE file in the repository root for full license text.
 
-//! P2P file sharing: invite types, key wrapping, and inbox storage.
+//! P2P file sharing.
 //!
-//! A sender creates a [`ShareInvite`] containing a shard map and a
-//! Kyber-1024-wrapped decryption key, signs it with FALCON-1024, and
-//! sends it to the recipient over STOQ (TAG_SHARE_INVITE = 0x05).
-//! The recipient's [`InboxStore`] persists the invite until the user
-//! accepts or dismisses it.
+//! A sender signs a [`ShareInvite`](invite::ShareInvite) holding the shard map
+//! and sends it over STOQ; the recipient's [`InboxStore`](inbox::InboxStore)
+//! keeps it until the user accepts or dismisses it. The invite carries no key.
+//! The recipient asks for one when it needs it ([`key_exchange`]), the owner
+//! hands it to the nodes it shared with ([`key_desk`], [`grants`]), and the
+//! recipient keeps it only while it is valid ([`lent_keys`]).
 
+pub mod grants;
 pub mod inbox;
 pub mod invite;
+pub mod key_custody;
+pub mod key_desk;
+pub mod key_exchange;
 pub mod key_wrap;
+pub mod lent_keys;
+pub mod retrieve;
+pub mod shard_files;
 pub mod shard_map;

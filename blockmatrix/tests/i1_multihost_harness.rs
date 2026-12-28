@@ -275,8 +275,8 @@ async fn scenario_c_validator_rebuild_from_blocks_recovers_state() {
 ///
 /// To run manually:
 ///   ```bash
-///   cargo build --release -p blockmatrix --bin hypermesh \
-///     --features caesar,intelligence
+///   cargo build --release -p hypermesh-node --bin hypermesh \
+///     --features caesar
 ///   HM_RUN_SUBPROCESS_HARNESS=1 cargo test --features intelligence \
 ///     -p blockmatrix --test i1_multihost_harness \
 ///     -- subprocess_driver --nocapture

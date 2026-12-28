@@ -14,21 +14,28 @@
 
 pub mod asset_type;
 pub mod catalog_registry;
+pub mod dependencies;
+mod on_chain;
+mod payload_check;
+mod publish;
 pub mod schema_scanner;
+pub mod search;
 pub mod system_payload;
+mod system_types;
+#[cfg(test)]
+mod test_support;
 pub mod version_view;
 pub mod version_write;
 
 // Re-export main types
-pub use asset_type::{
-    AssetTypeDefinition, TypeMetadata, TypeValidationResult, ValidationRule, ValidationRuleType,
-};
+pub use asset_type::{AssetTypeDefinition, TypeMetadata, TypeValidationResult};
 
 pub use catalog_registry::{
-    CatalogRegistry, DateRange, DependencyGraph, DependencyNode, RegistryConfig,
-    RegistryStatistics, SearchQuery, SearchResult, SearchResults, SortCriteria, TrustPolicy,
-    TypeRegistration,
+    CatalogRegistry, RegistryConfig, RegistryStatistics, TrustPolicy, TypeRegistration,
 };
+pub use dependencies::{DependencyGraph, DependencyNode};
+pub use publish::CatalogError;
+pub use search::{DateRange, SearchQuery, SearchResult, SearchResults, SortCriteria};
 
 pub use schema_scanner::scan_schema_for_typedef_refs;
 
@@ -176,6 +183,5 @@ mod tests {
         // Verify new types are exported
         let _ = std::marker::PhantomData::<AssetTypeDefinition>;
         let _ = std::marker::PhantomData::<CatalogRegistry>;
-        let _ = std::marker::PhantomData::<ValidationRule>;
     }
 }

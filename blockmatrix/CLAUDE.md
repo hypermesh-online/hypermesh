@@ -20,10 +20,13 @@ Each node is a cell in a 3D geospatial matrix (x,y,z). Shard placement uses meas
 - IPv6 asset addressing (AssetAddress, TransferEngine) -- `TransferEngine` has no caller outside its tests
 - NAT-like remote proxy system -- `RemoteProxyManager` is never constructed
 - Privacy-aware resource allocation -- `PrivacyManager` is never constructed (`src/assets/mod.rs:31`)
-- Network sync (SyncManager, ReflectorPool)
+- Asset sync: each node presents its assets' chains to connected peers (`network/asset_presenter.rs`, `blockchain/present.rs`); whole blocks are not exchanged. SyncManager and ReflectorPool belong to the older block sync and carry no blocks
+- Assets written and read by type, privacy and scope per asset (`ipc/handlers/{put,write,store,fetch}.rs`); a public asset is fetched without an invite, its shard layout derived from its chain (`sharing/shard_map.rs`)
+- Peer controls: connect, disconnect, dropped peers kept out (`network/{peer_links,dropped_peers,peer_admission}.rs`)
+- Asset key exchange with one-time ML-KEM-1024 keys, expiry, renewal and revocation (`sharing/`, `../docs/PQKD.md`)
 - Cross-scope routing (Device <-> Network via gateway)
 - Shard rebalancing on node join/leave -- `RebalanceManager` is constructed only by its tests
-- CLI: the `hypermesh` binary (`src/bin/node/`); the library `cli::CommandExecutor` (topology/node/asset commands) has no caller outside its module
+- CLI: the `hypermesh` binary (the `node` crate, `../node/src/`); the library `cli::CommandExecutor` (topology/node/asset commands) has no caller outside its module
 - Cross-platform OS abstraction (Linux/Windows/macOS/BSD)
 - IPC daemon (JSON-RPC 2.0 over Unix sockets, handler dispatch, DaemonState)
 - TOML config system (load/save/merge, CLI overrides, dotpath get/set)
@@ -45,18 +48,20 @@ Each node is a cell in a 3D geospatial matrix (x,y,z). Shard placement uses meas
 | Module | Purpose |
 |--------|---------|
 | `matrix/` | Coordinate system, tensor ops, geospatial, pathfinding |
-| `blockchain/` | Per-node chain, block validation, sync manager |
+| `blockchain/` | Per-node chain, block validation, what is presented to peers, sync manager |
 | `assets/` | 6 adapters, pipeline, proxy/NAT, privacy allocation |
 | `transfer/` | IPv6 asset addressing, TransferEngine |
 | `proof_of_state/` | PoS orchestration (re-exports from TrustChain) |
 | `distribution/` | PoS validator integration, redistribution |
 | `persistence/` | WAL, snapshots, matrix state recovery |
-| `network/` | Blockchain integration, membership |
+| `network/` | Peer links, asset chain presentation, key requests, membership |
+| `sharing/` | Invites, shard maps, asset key exchange, fetching |
 | `dns/` | DNS registration, domain-as-network, hierarchy, invitations |
 | `gateway/` | Cross-scope bridge (Device <-> Network) |
 | `cli/` | Command executor, output formatting |
 | `os_integration/` | Cross-platform abstraction |
 | `container/` | Basic process isolation, cluster management |
 | `ipc/` | JSON-RPC 2.0 daemon, Unix socket IPC, config system (NO HTTP — removed) |
+| `catalog/` | What the node expects of a Catalog (`CatalogProvider`); the `catalog` crate implements it and the `node` crate joins them |
 | `api/` | STOQ API bridge (ipc_bridge.rs) — `register_ipc_bridge` has no caller, so IPC handlers are not exposed over STOQ |
 | `dashboard/` | Dashboard manifest, default HTML, scaffold generator |

@@ -11,6 +11,7 @@ fn make_peer(node_id: &str, network_id: &str) -> AuthenticatedPeer {
         network_id: NetworkId::from_wire_str(network_id),
         authenticated_at: std::time::Instant::now(),
         proof_bytes: vec![4, 5, 6],
+        kyber_pubkey: None,
     }
 }
 
@@ -55,6 +56,7 @@ async fn test_register_rejects_empty_node_id() {
         network_id: NetworkId::from_wire_str("net-1"),
         authenticated_at: std::time::Instant::now(),
         proof_bytes: vec![4, 5, 6],
+        kyber_pubkey: None,
     };
 
     assert!(!register_authenticated_peer(&peers, peer).await);

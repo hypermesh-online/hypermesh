@@ -42,6 +42,7 @@ fn peer_in_network(node_id: &str, network: &str) -> AuthenticatedPeer {
         network_id: hypermesh_lib::NetworkId::from_wire_str(network),
         authenticated_at: std::time::Instant::now(),
         proof_bytes: vec![0xCD; 64],
+        kyber_pubkey: None,
     }
 }
 

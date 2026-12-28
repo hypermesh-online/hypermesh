@@ -10,8 +10,8 @@
 pub(crate) const TAG_SHARD_SEND: u8 = 0x01;
 /// Shard fetch (retrieve a shard from this node).
 pub(crate) const TAG_SHARD_FETCH: u8 = 0x02;
-/// Block announcement.
-pub(crate) const TAG_BLOCK_ANNOUNCE: u8 = 0x03;
+// 0x03 announced whole blocks. Nodes no longer send or accept them; the value
+// stays unused so that an older node's announcement is not misread.
 /// Sync / reflector message.
 pub(crate) const TAG_SYNC_MESSAGE: u8 = 0x10;
 /// Block fetch request (pull specific blocks by hash).
@@ -25,7 +25,9 @@ pub(crate) const TAG_DIRECT_MESSAGE: u8 = 0x06;
 /// Cross-network asset transfer request/response.
 pub(crate) const TAG_TRANSFER: u8 = 0x07;
 /// Gossip protocol message.
-pub(crate) const TAG_GOSSIP: u8 = 0x20;
+pub const TAG_GOSSIP: u8 = 0x20;
+/// ngauge metrics frame (JSON), pushed to linked peers.
+pub(crate) const TAG_METRICS: u8 = 0x21;
 /// CA key share distribution (distributed CA).
 pub(crate) const TAG_CA_KEY_SHARE: u8 = 0x30;
 /// Threshold signing request (distributed CA).
@@ -151,3 +153,6 @@ pub(crate) const TAG_MIRROR_ATTEST: u8 = crate::network::attestation_wire::MIRRO
 /// Presented asset-chain submission:
 /// `[TAG_ASSET_CHAIN][len(4 LE)][PresentedAssetChain JSON]`.
 pub(crate) const TAG_ASSET_CHAIN: u8 = crate::network::asset_chain_wire::ASSET_CHAIN_TAG;
+
+/// A request for the key of a shared asset, answered on the same stream.
+pub(crate) const TAG_KEY_REQUEST: u8 = crate::network::asset_keys::KEY_REQUEST_TAG;

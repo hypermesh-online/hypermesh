@@ -6,7 +6,7 @@
 //! node's own block chain. The accept path that fills the store lives in the
 //! parent [`super`] module.
 
-use super::super::block::BlockAssetEntry;
+use super::super::block::{BlockAssetEntry, StoragePointer};
 use super::super::chain::NodeBlockchain;
 use super::super::lineage::AssetLineage;
 
@@ -92,6 +92,17 @@ impl NodeBlockchain {
     /// [`MAX_RECEIVED_STORE_BYTES`](super::MAX_RECEIVED_STORE_BYTES).
     pub async fn received_chain_bytes(&self) -> usize {
         self.received_chains.read().await.bytes_held()
+    }
+
+    /// The entry of a received chain that lists `shard_id`, if any.
+    pub async fn received_entry_for_shard(&self, shard_id: &[u8; 32]) -> Option<BlockAssetEntry> {
+        let lists_it = |entry: &&BlockAssetEntry| match &entry.storage_pointer {
+            StoragePointer::Sharded { shard_hashes, .. } => shard_hashes.contains(shard_id),
+            _ => false,
+        };
+        let store = self.received_chains.read().await;
+        let mut entries = store.asset_hashes().flat_map(|asset| store.entries(asset));
+        entries.find(lists_it).cloned()
     }
 
     /// Number of distinct received asset-chains adopted.

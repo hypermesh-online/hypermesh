@@ -32,6 +32,7 @@ pub mod distribution;
 pub mod encryption;
 pub mod key_derivation;
 pub mod orchestrator;
+mod reconstruct;
 pub mod segment;
 pub mod sharding;
 pub mod streaming_pipeline;

@@ -517,8 +517,13 @@ impl NodeBlockchain {
     /// identical to the full-chain scan it replaces — the index records
     /// exactly the `StoragePointer::Sharded` shard hashes of exactly the
     /// blocks the chain holds.
+    ///
+    /// An asset received from a peer counts too: its lineage and every signer
+    /// were verified on arrival. That is what keeps an asset available from
+    /// the nodes holding its shards while its owner is away.
     pub async fn authorizes_shard(&self, shard_id: &[u8; 32]) -> bool {
         self.asset_index.read().await.authorizes_shard(shard_id)
+            || self.received_entry_for_shard(shard_id).await.is_some()
     }
 
     /// Return the content-bound registration entry that authorizes `shard_id`.
@@ -551,8 +556,11 @@ impl NodeBlockchain {
             .read()
             .await
             .locator_for_shard(shard_id)
-            .cloned()?;
-        self.entry_at(&locator).await
+            .cloned();
+        match locator {
+            Some(locator) => self.entry_at(&locator).await,
+            None => self.received_entry_for_shard(shard_id).await,
+        }
     }
 
     /// Resolve a locator produced by the [`AssetChainIndex`] to the entry it

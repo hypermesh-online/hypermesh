@@ -8,9 +8,8 @@
 
 use crate::assets::pipeline::{
     AesKey, Asset, CompressionConfig, CompressionStats, Compressor, DistributedAsset,
-    DistributionConfig, DistributionStats, EncryptedData, EncryptionConfig, EncryptionStats,
-    Encryptor, KyberEncryptionResult, PipelineResult, Shard, Sharder, ShardingConfig,
-    ShardingStats,
+    DistributionConfig, DistributionStats, EncryptionConfig, EncryptionStats, Encryptor,
+    PipelineResult, Shard, Sharder, ShardingConfig, ShardingStats,
 };
 use serde::{Deserialize, Serialize};
 
@@ -153,10 +152,10 @@ impl PipelineStats {
 /// [`crate::distribution::distribute_shards_pos_aware`]. `ProcessedAsset`
 /// therefore carries an always-empty `DistributedAsset` (P4).
 pub struct AssetPipeline {
-    config: PipelineConfig,
-    compressor: Compressor,
-    encryptor: Encryptor,
-    sharder: Sharder,
+    pub(super) config: PipelineConfig,
+    pub(super) compressor: Compressor,
+    pub(super) encryptor: Encryptor,
+    pub(super) sharder: Sharder,
 }
 
 impl AssetPipeline {
@@ -420,103 +419,6 @@ impl AssetPipeline {
             distributed,
             stats,
         })
-    }
-
-    /// Reconstruct asset from processed components
-    ///
-    /// Reverse pipeline order: Reconstruct shards -> Decrypt -> Decompress
-    pub async fn reconstruct_asset(&self, processed: &ProcessedAsset) -> PipelineResult<Vec<u8>> {
-        tracing::info!("Reconstructing asset {}", processed.asset_id);
-
-        // Stage 1: Reconstruct encrypted blob from shards
-        let encrypted_blob = if self.config.stages_enabled.sharding {
-            tracing::debug!("Stage 1: Shard reconstruction");
-            // Detect actual RS parameters from the processed shards (may differ
-            // from pipeline default due to adaptive sizing per R14).
-            // Only override when we have a complete set indicating different RS
-            // config -- partial shard sets (missing parity) should use
-            // the existing sharder which handles reconstruction with fewer shards.
-            let total = processed.shards.len();
-            let data_count = processed
-                .shards
-                .iter()
-                .filter(|s| !s.metadata.is_parity)
-                .count();
-            let parity_count = total - data_count;
-            let sharder = if parity_count > 0
-                && (data_count != self.config.sharding.data_shards
-                    || parity_count != self.config.sharding.parity_shards)
-            {
-                tracing::info!(
-                    "Adaptive RS reconstruction: RS({},{}) from shard metadata",
-                    data_count,
-                    parity_count,
-                );
-                &Sharder::new(ShardingConfig {
-                    data_shards: data_count,
-                    parity_shards: parity_count,
-                    target_shard_size: self.config.sharding.target_shard_size,
-                })?
-            } else {
-                &self.sharder
-            };
-            sharder.reconstruct(&processed.shards)?
-        } else {
-            processed
-                .shards
-                .first()
-                .map(|s| s.data.clone())
-                .unwrap_or_default()
-        };
-
-        // Stage 2: Decrypt the whole blob
-        let compressed_data = if self.config.stages_enabled.encryption {
-            tracing::debug!("Stage 2: Decryption (whole blob)");
-            match &processed.decryption_key {
-                DecryptionKey::Kyber {
-                    ciphertext_kem,
-                    nonce,
-                    original_size,
-                    secret_key,
-                } => {
-                    let kyber_result = KyberEncryptionResult {
-                        ciphertext_kem: ciphertext_kem.clone(),
-                        encrypted_data: encrypted_blob,
-                        nonce: nonce.clone(),
-                        original_size: *original_size,
-                    };
-                    self.encryptor.decrypt(&kyber_result, secret_key)?
-                }
-                DecryptionKey::Aes(key) => {
-                    let encrypted = EncryptedData {
-                        ciphertext: encrypted_blob,
-                        nonce: key.nonce.clone(),
-                        original_size: 0,
-                    };
-                    self.encryptor.decrypt_aes(&encrypted, key)?
-                }
-                DecryptionKey::KyberSegmented { .. } => {
-                    return Err(crate::assets::pipeline::PipelineError::InvalidData(
-                        "KyberSegmented assets must use StreamingAssetPipeline for reconstruction"
-                            .into(),
-                    ));
-                }
-            }
-        } else {
-            encrypted_blob
-        };
-
-        // Stage 3: Decompress
-        let original_data = if self.config.stages_enabled.compression {
-            tracing::debug!("Stage 3: Decompression");
-            self.compressor.decompress(&compressed_data)?
-        } else {
-            compressed_data
-        };
-
-        tracing::info!("Reconstruction complete: {} bytes", original_data.len());
-
-        Ok(original_data)
     }
 
     /// Get pipeline configuration

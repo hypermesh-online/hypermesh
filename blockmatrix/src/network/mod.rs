@@ -17,6 +17,8 @@ pub use manager_types::{
 };
 
 pub mod asset_chain_wire;
+mod asset_keys;
+pub mod asset_presenter;
 pub mod attestation_wire;
 pub mod blockchain_integration;
 pub mod ca_enrollment;
@@ -25,15 +27,24 @@ pub mod cluster;
 pub mod connected_peer_routes;
 pub mod consumer_provider;
 pub mod discovery;
+mod dropped_peers;
+pub use dropped_peers::DroppedPeers;
 pub mod gossip;
 pub mod hash_bucket;
 pub mod locality;
 pub mod message_handlers;
 pub mod metrics_reporter;
+mod peer_admission;
 pub mod peer_auth;
 mod peer_connection_setup;
 mod peer_discovery;
+mod peer_links;
+pub use peer_links::BootstrapPeer;
+mod peer_metadata;
+pub use peer_metadata::SignedEncryptionKey;
 pub mod placement;
+pub(crate) mod receipt;
+pub mod received_files;
 pub mod reflector_pool;
 /// Replication / placement background loops (H3 demand feed, H4/H5 propagation,
 /// E.2 replication-poll). Extracted from the connect command (P8); gated on the
@@ -62,34 +73,15 @@ use crate::bootstrap::PrivacyMode;
 use crate::matrix::coordinate::MatrixCoordinate;
 use crate::network::stoq_integration::MatrixStoqIntegration;
 use hypermesh_lib::NetworkId;
+use peer_admission::{Admission, PeerRegistry, PeerSession};
 
-/// Result of a bilateral handshake including both network node info
-/// and the raw cryptographic proof data needed for peer authentication.
-struct HandshakeData {
-    node: NetworkNode,
-    /// FALCON-1024 public key of the peer
-    peer_pubkey: Vec<u8>,
-    /// Validated state proof bytes from the peer
-    peer_proof: Vec<u8>,
-    /// Canonical network the peer advertised during post-handshake metadata
-    /// exchange, mapped from the wire string via [`NetworkId::from_wire_str`] at
-    /// the ingress boundary. An older peer that sends no metadata yields
-    /// `from_wire_str("")` — a network id that will not match ours, exactly as
-    /// the empty-string mismatch behaved before this retype.
-    peer_network_id: NetworkId,
-}
-
-/// Post-handshake metadata exchanged at the blockmatrix layer.
-///
-/// Sent after the STOQ bilateral PoS handshake completes, carrying
-/// application-level fields that don't belong in the crypto protocol.
-/// Uses `#[serde(default)]` on all fields for backward compatibility
-/// with older nodes that don't send this message.
-#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
-pub(crate) struct HandshakeMetadata {
-    /// Network ID for multi-node sync (nodes with the same ID sync blocks).
-    #[serde(default)]
-    network_id: String,
+/// On what terms a peer is dialled.
+#[derive(Clone, Copy, Default)]
+struct Dial<'a> {
+    /// The only node to accept at the address.
+    expected: Option<&'a str>,
+    /// The user asked for this peer now, which ends an earlier disconnect.
+    asked_for: bool,
 }
 
 /// Check whether an IPv6 address is valid for WAN (non-loopback) connections.
@@ -110,7 +102,7 @@ impl NetworkManager {
         local_coordinate: MatrixCoordinate,
         transport: Arc<stoq::StoqTransport>,
         privacy_mode: PrivacyMode,
-        bootstrap_nodes: Vec<SocketAddr>,
+        bootstrap_nodes: Vec<BootstrapPeer>,
         signer: Arc<dyn hypermesh_lib::NodeSigner>,
         proof_provider: Arc<dyn hypermesh_lib::StateProofProvider>,
         network_id: String,
@@ -150,7 +142,32 @@ impl NetworkManager {
             proof_provider,
             authenticated_peers: peer_auth::new_authenticated_peers(),
             network_id,
+            encryption_key: None,
+            dropped: DroppedPeers::default(),
+            kept_links: std::sync::Mutex::default(),
+            peer_ctx: std::sync::OnceLock::new(),
         })
+    }
+
+    /// Give peers the key they need to encrypt shares and messages to this node.
+    pub fn with_encryption_key(mut self, key: SignedEncryptionKey) -> Self {
+        self.encryption_key = Some(key);
+        self
+    }
+
+    /// Neither dial nor let in the peers on this list.
+    pub fn with_dropped_peers(mut self, dropped: DroppedPeers) -> Self {
+        self.dropped = dropped;
+        self
+    }
+
+    fn registry(&self) -> PeerRegistry<'_> {
+        PeerRegistry {
+            nodes: &self.nodes,
+            routes: &self.connected_routes,
+            authenticated: &self.authenticated_peers,
+            dropped: &self.dropped,
+        }
     }
 
     // Discovery methods (start_discovery, join_network, etc.) are in
@@ -178,6 +195,15 @@ impl NetworkManager {
         addr: SocketAddr,
         peer_ctx: Option<Arc<PeerContext>>,
     ) -> Result<String> {
+        self.dial(addr, peer_ctx, Dial::default()).await
+    }
+
+    async fn dial(
+        &self,
+        addr: SocketAddr,
+        peer_ctx: Option<Arc<PeerContext>>,
+        dial: Dial<'_>,
+    ) -> Result<String> {
         info!("Connecting to peer at {}", addr);
         let endpoint = self.peer_endpoint(addr)?;
         let connection = self.transport.connect(&endpoint).await?;
@@ -185,20 +211,31 @@ impl NetworkManager {
             .as_ref()
             .map(|c| c.network_id.as_str())
             .unwrap_or(self.network_id.as_str());
-        let handshake = self.exchange_node_info(&connection, our_network_id).await?;
-        let node_info = handshake.node.clone();
-        self.store_connected_peer(&node_info, &handshake).await;
-        self.register_connected_peer(&node_info, handshake, &connection)
-            .await?;
+        let mut session = self.exchange_node_info(&connection, our_network_id).await?;
+        session.asked_for = dial.asked_for;
+        let peer_node_id = session.node.node_id.clone();
+        let peer_coord = session.node.coordinate;
+        if let Some(expected) = dial.expected.filter(|id| *id != peer_node_id) {
+            connection.close();
+            return Err(anyhow!(
+                "the node at {addr} is {peer_node_id}, not {expected}"
+            ));
+        }
+        let registry = self.registry();
+        let admission = registry.admit(self.signer.node_id(), &connection, session);
+        if admission.await? == Admission::AlreadyLinked {
+            return Ok(peer_node_id);
+        }
         self.spawn_ca_enrollment_if_needed();
         if let Some(ctx) = peer_ctx {
-            let peer_node_id = node_info.node_id.clone();
-            let peer_coord = node_info.coordinate;
-            tokio::spawn(async move {
-                run_peer_message_loop(connection, peer_node_id, peer_coord, ctx).await;
-            });
+            tokio::spawn(run_peer_message_loop(
+                connection,
+                peer_node_id.clone(),
+                peer_coord,
+                ctx,
+            ));
         }
-        Ok(node_info.node_id)
+        Ok(peer_node_id)
     }
 
     // mDNS and gossip methods are in peer_discovery.rs.
@@ -217,7 +254,14 @@ pub const CONN_TYPE_PEER_MESSAGE: u8 = 0x01;
 pub const CONN_TYPE_METRICS: u8 = 0x02;
 pub const CONN_TYPE_GOSSIP: u8 = 0x03;
 
+/// Largest message accepted from, or requested of, an authenticated peer.
+///
+/// It must hold one whole shard: Reed-Solomon parameters scale with the asset
+/// (10+4 up to 100 MB), so a shard of an asset that size is about 10 MB.
+pub const MAX_PEER_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+
 use message_handlers::run_peer_message_loop;
+pub use message_handlers::TAG_GOSSIP;
 
 // Re-export MetricsReporter at the same path for backwards compatibility.
 pub use metrics_reporter::MetricsReporter;

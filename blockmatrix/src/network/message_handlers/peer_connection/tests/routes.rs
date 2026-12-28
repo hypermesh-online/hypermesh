@@ -8,15 +8,14 @@ use super::super::*;
 const ROUTES: &[(u8, Handler, bool)] = &[
     (TAG_SHARD_SEND, Handler::ShardDispatch, true),
     (TAG_SHARD_FETCH, Handler::ShardDispatch, true),
-    (TAG_BLOCK_ANNOUNCE, Handler::BlockAnnounce, true),
     (TAG_SYNC_MESSAGE, Handler::SyncMessage, true),
-    (TAG_BLOCK_FETCH_REQUEST, Handler::BlockFetchRequest, true),
     (TAG_SHARD_ANNOUNCE, Handler::ShardAnnounce, false),
     (TAG_MIRROR_ATTEST, Handler::MirrorAttestation, true),
     (TAG_ASSET_CHAIN, Handler::AssetChain, true),
     (TAG_SHARD_LOCATE, Handler::ShardLocate, false),
-    (TAG_SHARE_INVITE, Handler::ShareInvite, false),
-    (TAG_DIRECT_MESSAGE, Handler::DirectMessage, false),
+    (TAG_SHARE_INVITE, Handler::ShareInvite, true),
+    (TAG_KEY_REQUEST, Handler::KeyRequest, true),
+    (TAG_DIRECT_MESSAGE, Handler::DirectMessage, true),
     (TAG_TRANSFER, Handler::Transfer, false),
     (TAG_CA_KEY_SHARE, Handler::CaKeyShare, true),
     (TAG_CA_SIGN_REQUEST, Handler::CaSignRequest, true),
@@ -39,7 +38,8 @@ const ROUTES: &[(u8, Handler, bool)] = &[
     ),
     (TAG_TRANSFER_RELEASE, Handler::TransferRelease, true),
     (TAG_TRANSFER_ROLLBACK, Handler::TransferRollback, true),
-    (TAG_GOSSIP, Handler::Gossip, false),
+    (TAG_GOSSIP, Handler::Gossip, true),
+    (TAG_METRICS, Handler::Metrics, true),
 ];
 
 /// An authenticated peer's framed message reaches the handler that owns its

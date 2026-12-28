@@ -111,6 +111,7 @@ pub fn required_capability(method: &str) -> Capability {
         | "store"
         | "fetch"
         | "share.send"
+        | "share.revoke"
         | "share.accept"
         | "share.reject"
         | "message.send"
@@ -209,6 +210,7 @@ mod tests {
             "store",
             "fetch",
             "share.send",
+            "share.revoke",
             "share.accept",
             "message.send",
             "dashboard.deploy",

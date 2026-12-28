@@ -38,8 +38,6 @@ fn invitation_fields() -> Vec<(&'static str, Value)> {
         ("asset_size", schema::unsigned(u64::MAX, "bytes")),
         ("shard_count", schema::unsigned(u32::MAX as u64, "shards")),
         ("shard_map_json", bytes()),
-        ("encrypted_key", bytes()),
-        ("key_kem_ciphertext", bytes()),
         ("created_at", timestamp()),
         ("signature", bytes()),
     ]

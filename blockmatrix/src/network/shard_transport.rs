@@ -15,6 +15,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
+use super::connected_peer_routes::NetworkNodes;
 use super::shard_store::ShardStore;
 use crate::blockchain::block::BlockAssetEntry;
 use crate::blockchain::node_chain::NodeBlockchain;
@@ -139,13 +140,19 @@ pub trait ShardTransport: Send + Sync {
     async fn is_reachable(&self, node: &NodeId) -> bool;
 }
 
+/// The shard-transport id of a peer, from its node id string.
+pub fn peer_shard_id(node_id: &str) -> NodeId {
+    NodeId::from_bytes(*blake3::hash(node_id.as_bytes()).as_bytes())
+}
+
 /// STOQ-backed shard transport.
 ///
 /// Routes shard send/fetch operations through the STOQ protocol layer.
-/// Maintains a connection pool keyed by `NodeId` with auto-dial support:
-/// if a peer has a registered address (via `register_node_address`) but no
-/// cached connection, `send_shard` and `fetch_shard` will automatically
-/// establish a STOQ connection on demand.
+///
+/// A node uses [`with_peers`](Self::with_peers): shards travel only over the
+/// connection a peer authenticated on, because the peer refuses them on any
+/// other. Without a registry ([`new`](Self::new)) it keeps its own connection
+/// pool and dials registered addresses on demand.
 pub struct StoqShardTransport {
     /// STOQ transport instance for connection management
     transport: Arc<stoq::StoqTransport>,
@@ -153,6 +160,8 @@ pub struct StoqShardTransport {
     connections: Arc<RwLock<HashMap<String, Arc<stoq::Connection>>>>,
     /// Known node addresses for auto-dialing
     node_addresses: Arc<RwLock<HashMap<String, SocketAddr>>>,
+    /// The network manager's live peers, when this node has a network.
+    peers: Option<NetworkNodes>,
 }
 
 impl StoqShardTransport {
@@ -162,7 +171,32 @@ impl StoqShardTransport {
             transport,
             connections: Arc::new(RwLock::new(HashMap::new())),
             node_addresses: Arc::new(RwLock::new(HashMap::new())),
+            peers: None,
         }
+    }
+
+    /// Create a transport over the network manager's peer registry
+    /// ([`NetworkManager::connected_nodes`](crate::network::NetworkManager::connected_nodes)).
+    pub fn with_peers(transport: Arc<stoq::StoqTransport>, peers: NetworkNodes) -> Self {
+        Self {
+            peers: Some(peers),
+            ..Self::new(transport)
+        }
+    }
+
+    /// The live connection of a linked peer.
+    async fn linked_connection(
+        peers: &NetworkNodes,
+        node_id: &NodeId,
+    ) -> Result<Arc<stoq::Connection>, TransportError> {
+        let peers = peers.read().await;
+        let linked = peers.values().find_map(|node| {
+            let connection = node.connection.as_ref().filter(|c| c.is_active())?;
+            (peer_shard_id(&node.node_id) == *node_id).then(|| connection.clone())
+        });
+        linked.ok_or_else(|| {
+            TransportError::NoConnection(format!("node {} is not linked", node_id.to_hex()))
+        })
     }
 
     /// Register an existing connection for a node.
@@ -186,6 +220,9 @@ impl StoqShardTransport {
         &self,
         node_id: &NodeId,
     ) -> Result<Arc<stoq::Connection>, TransportError> {
+        if let Some(peers) = &self.peers {
+            return Self::linked_connection(peers, node_id).await;
+        }
         let hex = node_id.to_hex();
 
         // Try cached connection first
@@ -289,7 +326,7 @@ impl ShardTransport for StoqShardTransport {
 
         // Receive response
         let response = stream
-            .receive()
+            .receive_limited(crate::network::MAX_PEER_MESSAGE_BYTES)
             .await
             .map_err(|e| TransportError::Network(format!("failed to receive shard: {e}")))?;
 
@@ -297,6 +334,9 @@ impl ShardTransport for StoqShardTransport {
     }
 
     async fn is_reachable(&self, node: &NodeId) -> bool {
+        if let Some(peers) = &self.peers {
+            return Self::linked_connection(peers, node).await.is_ok();
+        }
         let hex = node.to_hex();
         // Check connection cache first
         if self.connections.read().await.contains_key(&hex) {

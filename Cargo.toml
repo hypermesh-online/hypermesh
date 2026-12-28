@@ -8,6 +8,7 @@ members = [
     "caesar-sdk",
     "catalog",
     "blockmatrix",
+    "node",
     "hypermesh-ebpf",
     "gateway",
     "ngauge",
@@ -41,8 +42,8 @@ futures = "0.3"
 # trustchain, blockmatrix, catalog and the ngauge `server` feature keep them
 # only until the native STOQ transport replaces QUIC/TLS.
 quinn = "0.11"
-# aws_lc_rs and prefer-post-quantum are compiled in, but every caller installs
-# the ring provider, so X25519MLKEM768 is not negotiated.
+# STOQ negotiates X25519MLKEM768 only (stoq/src/transport/pq_tls.rs). The HTTP/3
+# servers prefer it and still accept browsers that offer a classical group.
 rustls = { version = "0.23", features = ["aws_lc_rs", "prefer-post-quantum"] }
 rcgen = "0.13"
 webpki-roots = "0.26"
@@ -60,7 +61,10 @@ netlink-packet-route = "0.19"
 # REMOVED: Legacy HTTP/REST frameworks (axum, tower, hyper, warp, reqwest, http, http-body-util)
 # HTTP/3 (QUIC) is still used by the Gateway crate for bootstrap + clearnet proxy.
 # Everything else is STOQ-only.
-# h3 / h3-quinn are not workspace deps — Gateway uses quinn directly for HTTP/3 framing.
+# HTTP/3: the gateway serves it, and a node asks a gateway for its entry with it.
+h3 = "0.0.8"
+h3-quinn = "0.0.10"
+http = "1.1"
 
 # Cryptography
 ring = "0.17"
@@ -80,6 +84,8 @@ pqcrypto = "0.17"
 pqcrypto-falcon = "0.3"
 pqcrypto-kyber = "0.8"
 pqcrypto-traits = "0.3"
+# ML-KEM-1024 for one-time key exchanges; rustls already builds it for TLS.
+aws-lc-rs = { version = "1.16", default-features = false, features = ["aws-lc-sys"] }
 
 # Certificate handling
 x509-parser = "0.16"
@@ -100,6 +106,8 @@ lock_api = "0.4"
 # Serialization
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+# No default features: they let a schema make the node load URLs and files.
+jsonschema = { version = "0.67", default-features = false }
 serde_yaml = "0.9"
 serde_bytes = "0.11"
 toml = "0.8"

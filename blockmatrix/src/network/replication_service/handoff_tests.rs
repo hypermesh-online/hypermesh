@@ -29,10 +29,11 @@ use ngauge::{DmsDriver, ShardCandidates};
 /// flakiness.
 #[tokio::test]
 async fn daemon_observer_mirrors_a_hosted_version_from_chain() {
-    let state = crate::ipc::handlers::tests::test_state().await;
+    let tmp = tempfile::TempDir::new().expect("test: tmpdir");
+    let data_dir = tmp.path().join("data");
+    let state = crate::ipc::handlers::tests::test_state_in(data_dir).await;
 
     // (1) Host a version through the node store/host path (IPC `store`).
-    let tmp = tempfile::TempDir::new().expect("test: tmpdir");
     let file_path = tmp.path().join("version.bin");
     let data = b"HYPERMESH-DMS-PHASE4-HANDOFF-".repeat(500);
     std::fs::write(&file_path, &data).expect("test: write payload");

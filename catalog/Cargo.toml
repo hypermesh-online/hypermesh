@@ -15,7 +15,7 @@ hypermesh-lib = { workspace = true }
 # HyperMesh integration for state proof validation and asset management
 blockmatrix = { path = "../blockmatrix" }
 # Canonical KeyRotationEntry; its identity module has no feature gate.
-trustchain = { path = "../trustchain", default-features = false }
+trustchain = { path = "../trustchain", default-features = false, features = ["proof-of-state"] }
 
 # STOQ transport layer for P2P communication
 stoq = { path = "../stoq" }
@@ -27,12 +27,10 @@ tokio = { workspace = true }
 async-trait = { workspace = true }
 futures = { workspace = true }
 
-# Scripting languages (library support only - no local execution)
-mlua = { version = "0.9", features = ["lua54", "async", "serialize", "vendored"] }
-
 # Asset management
 serde = { workspace = true }
 serde_json = { workspace = true }
+jsonschema = { workspace = true }
 serde_yaml = { workspace = true }
 toml = { workspace = true }
 

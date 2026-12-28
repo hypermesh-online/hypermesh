@@ -10,7 +10,7 @@
 use anyhow::Result;
 use blockmatrix::bootstrap::{NodeBootstrap, PrivacyMode};
 use blockmatrix::matrix::coordinate::MatrixCoordinate;
-use blockmatrix::network::NetworkManager;
+use blockmatrix::network::{BootstrapPeer, NetworkManager};
 use std::net::{Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use tracing::{info, warn};
@@ -129,7 +129,7 @@ async fn start_node(
         let transport = Arc::new(stoq::StoqTransport::new(stoq_config).await?);
 
         // Parse bootstrap nodes
-        let bootstrap_nodes: Vec<SocketAddr> = if let Some(addr) = bootstrap {
+        let bootstrap_nodes: Vec<BootstrapPeer> = if let Some(addr) = bootstrap {
             vec![addr.parse()?]
         } else {
             vec![]
@@ -154,9 +154,6 @@ async fn start_node(
         )
         .await?;
 
-        // Start discovery
-        network.start_discovery().await?;
-
         // Accept connections
         let network_arc = Arc::new(network);
         let acceptor = network_arc.clone();
@@ -166,6 +163,10 @@ async fn start_node(
                 warn!("Connection acceptor error: {}", e);
             }
         });
+
+        // Dial the configured peers and discover local ones
+        network_arc.maintain_bootstrap_links(None).await;
+        network_arc.start_discovery().await?;
 
         // Monitor connections
         loop {

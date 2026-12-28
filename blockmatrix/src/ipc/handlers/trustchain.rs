@@ -99,7 +99,7 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
 
 /// CA status: bootstrap phase, cert type, key algorithm info.
 fn handle_status(state: &DaemonState) -> Result<serde_json::Value, RpcError> {
-    let identity_dir = state.data_dir.join(&state.node_id).join("identity");
+    let identity_dir = crate::bootstrap::identity_dir(&state.data_dir);
     let has_falcon = identity_dir.join("falcon_pubkey.der").exists();
     let has_kyber = identity_dir.join("kyber_pubkey.der").exists();
 
@@ -128,7 +128,7 @@ fn handle_status(state: &DaemonState) -> Result<serde_json::Value, RpcError> {
 /// an empty list (NO fake placeholder row). If present but unparseable,
 /// surfaces an `error` field instead of crashing.
 fn handle_certs(state: &DaemonState) -> Result<serde_json::Value, RpcError> {
-    let identity_dir = state.data_dir.join(&state.node_id).join("identity");
+    let identity_dir = crate::bootstrap::identity_dir(&state.data_dir);
     let cert_path = identity_dir.join("node_cert.der");
     let cert_path_str = cert_path.to_string_lossy().to_string();
 
@@ -165,7 +165,7 @@ fn handle_certs(state: &DaemonState) -> Result<serde_json::Value, RpcError> {
 /// canonical), and `created_at` derived from the node cert's `not_before` if
 /// available.
 fn handle_identity(state: &DaemonState) -> Result<serde_json::Value, RpcError> {
-    let identity_dir = state.data_dir.join(&state.node_id).join("identity");
+    let identity_dir = crate::bootstrap::identity_dir(&state.data_dir);
     let falcon_pk_path = identity_dir.join("falcon_pubkey.der");
     let kyber_pk_path = identity_dir.join("kyber_pubkey.der");
     let cert_path = identity_dir.join("node_cert.der");
@@ -257,7 +257,7 @@ async fn handle_request_cert(
             if let Some(fed) = state.federation_manager.as_ref() {
                 if fed.threshold_mode_enabled().await {
                     // Reconstruct CA fingerprint from local identity.
-                    let identity_dir = state.data_dir.join(&state.node_id).join("identity");
+                    let identity_dir = crate::bootstrap::identity_dir(&state.data_dir);
                     let ca_fp = match std::fs::read(identity_dir.join("falcon_pubkey.der")) {
                         Ok(pk) if pk.len() >= 32 => {
                             use sha2::{Digest, Sha256};
@@ -301,7 +301,7 @@ async fn handle_request_cert(
 
     // Local fallback: sign the CSR with the node's FALCON-1024 identity
     // key.  This is the Phase 0 bootstrap path.
-    let identity_dir = state.data_dir.join(&state.node_id).join("identity");
+    let identity_dir = crate::bootstrap::identity_dir(&state.data_dir);
     let identity = crate::identity::FalconIdentity::load_or_create(&identity_dir)
         .map_err(|e| internal_error(format!("identity load failed: {e}")))?;
     let signature =
@@ -409,7 +409,7 @@ mod tests {
         // Build a temporary state pointed at a fresh tempdir, write a
         // real self-signed cert, and assert all the rich fields parse.
         let dir = tempfile::tempdir().expect("test: tempdir");
-        let identity_dir = dir.path().join("tc-parse-test").join("identity");
+        let identity_dir = crate::bootstrap::identity_dir(dir.path());
         std::fs::create_dir_all(&identity_dir).expect("test: mkdir");
 
         let der = make_test_cert_der("parse-test.hypermesh");
@@ -492,7 +492,7 @@ mod tests {
     #[tokio::test]
     async fn test_trustchain_certs_corrupt_returns_empty_with_error() {
         let dir = tempfile::tempdir().expect("test: tempdir");
-        let identity_dir = dir.path().join("tc-bad-test").join("identity");
+        let identity_dir = crate::bootstrap::identity_dir(dir.path());
         std::fs::create_dir_all(&identity_dir).expect("test: mkdir");
         std::fs::write(identity_dir.join("node_cert.der"), b"not a cert")
             .expect("test: write garbage");
@@ -543,7 +543,7 @@ mod tests {
     #[tokio::test]
     async fn test_trustchain_identity_with_keys_and_cert() {
         let dir = tempfile::tempdir().expect("test: tempdir");
-        let identity_dir = dir.path().join("tc-test").join("identity");
+        let identity_dir = crate::bootstrap::identity_dir(dir.path());
         std::fs::create_dir_all(&identity_dir).expect("test: mkdir");
 
         std::fs::write(identity_dir.join("falcon_pubkey.der"), vec![0xAA; 64])
@@ -651,7 +651,7 @@ mod tests {
             node_id: node_id.to_string(),
             network_id: "trustnet-test".to_string(),
             data_dir: data_dir.to_path_buf(),
-            privacy_mode: "Private".into(),
+            privacy_mode: hypermesh_lib::PrivacyMode::PRIVATE,
             started_at: std::time::Instant::now(),
             shutdown_tx,
             dns_resolver: crate::bootstrap::DnsResolver::default(),
@@ -677,6 +677,7 @@ mod tests {
             light_sync_manager: None,
             catalog_registry: None,
             inbox_store: None,
+            message_store: None,
         })
     }
 }

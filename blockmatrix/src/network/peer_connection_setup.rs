@@ -1,3 +1,4 @@
+use super::peer_metadata::PeerMetadata;
 use super::*;
 
 impl NetworkManager {
@@ -31,74 +32,6 @@ impl NetworkManager {
         Ok(endpoint)
     }
 
-    pub(super) async fn store_connected_peer(
-        &self,
-        node_info: &NetworkNode,
-        handshake: &HandshakeData,
-    ) {
-        super::connected_peer_routes::publish_node(
-            &self.nodes,
-            &self.connected_routes,
-            node_info.clone(),
-        )
-        .await;
-
-        info!(
-            "Successfully connected to node {} at ({},{},{}) — bilateral PoS verified (proof={} bytes, pubkey={} bytes)",
-            node_info.node_id,
-            node_info.coordinate.x,
-            node_info.coordinate.y,
-            node_info.coordinate.z,
-            handshake.peer_proof.len(),
-            handshake.peer_pubkey.len(),
-        );
-    }
-
-    pub(super) async fn register_connected_peer(
-        &self,
-        node_info: &NetworkNode,
-        handshake: HandshakeData,
-        connection: &stoq::Connection,
-    ) -> Result<()> {
-        let registered = peer_auth::register_authenticated_peer(
-            &self.authenticated_peers,
-            peer_auth::AuthenticatedPeer {
-                node_id: node_info.node_id.clone(),
-                connection_id: connection.id(),
-                pubkey: handshake.peer_pubkey,
-                coordinate: (
-                    node_info.coordinate.x as i32,
-                    node_info.coordinate.y as i32,
-                    node_info.coordinate.z as i32,
-                ),
-                network_id: handshake.peer_network_id,
-                authenticated_at: std::time::Instant::now(),
-                proof_bytes: handshake.peer_proof,
-            },
-        )
-        .await;
-
-        if !registered {
-            warn!(
-                "Peer {} failed authentication registration — disconnecting",
-                &node_info.node_id[..8.min(node_info.node_id.len())]
-            );
-            super::connected_peer_routes::remove_connection(
-                &self.nodes,
-                &self.connected_routes,
-                &node_info.node_id,
-                &connection.id(),
-            )
-            .await;
-            return Err(anyhow!(
-                "Peer {} bilateral PoS verification incomplete — proof or pubkey missing",
-                node_info.node_id
-            ));
-        }
-
-        Ok(())
-    }
-
     /// Perform bilateral handshake via STOQ protocol layer.
     ///
     /// Opens a stream, writes a `CONN_TYPE_HANDSHAKE` discriminator byte,
@@ -109,13 +42,12 @@ impl NetworkManager {
     /// After the STOQ crypto handshake, exchanges a blockmatrix-level
     /// metadata message carrying `network_id` (for multi-node sync).
     ///
-    /// Returns both the `NetworkNode` and the raw proof/pubkey data so
-    /// the caller can register a fully-verified `AuthenticatedPeer`.
+    /// Returns what the handshake proved, for [`PeerRegistry::admit`].
     pub(super) async fn exchange_node_info(
         &self,
         connection: &Arc<stoq::Connection>,
         our_network_id: &str,
-    ) -> Result<HandshakeData> {
+    ) -> Result<PeerSession> {
         let coord = self.local_coordinate;
         let local_coord = (coord.x, coord.y, coord.z);
 
@@ -131,9 +63,13 @@ impl NetworkManager {
         )
         .await?;
 
-        let peer_network_id = self
-            .exchange_peer_metadata(&mut stream, our_network_id)
-            .await?;
+        // The dialling side speaks first.
+        let ours = PeerMetadata {
+            network_id: our_network_id.to_string(),
+            encryption_key: self.encryption_key.clone(),
+        };
+        ours.send(&mut stream).await?;
+        let theirs = PeerMetadata::read(&mut stream).await;
 
         let _ = stream.finish_send();
 
@@ -144,59 +80,25 @@ impl NetworkManager {
         )
         .map_err(|e| anyhow!("Invalid peer coordinate: {e}"))?;
 
-        Ok(HandshakeData {
+        let node_id = result.peer_node_id;
+        Ok(PeerSession {
             node: NetworkNode {
                 coordinate,
                 address: connection.endpoint().to_socket_addr(),
-                node_id: result.peer_node_id,
+                node_id: node_id.clone(),
                 privacy_mode: PrivacyMode::PUBLIC, // Will be negotiated later
                 connection: Some(connection.clone()),
             },
-            peer_pubkey: result.peer_pubkey,
-            peer_proof: result.peer_proof,
+            kyber_pubkey: theirs
+                .encryption_key
+                .and_then(|key| key.verify(&node_id, &result.peer_pubkey)),
+            pubkey: result.peer_pubkey,
+            proof: result.peer_proof,
             // Ingress boundary: the peer's advertised wire string becomes its
             // canonical NetworkId here (and only here on this path).
-            peer_network_id: NetworkId::from_wire_str(&peer_network_id),
+            network_id: NetworkId::from_wire_str(&theirs.network_id),
+            dialled: true,
+            asked_for: false,
         })
-    }
-
-    async fn exchange_peer_metadata(
-        &self,
-        stream: &mut stoq::Stream,
-        our_network_id: &str,
-    ) -> Result<String> {
-        // Post-handshake metadata exchange (blockmatrix layer).
-        // Initiator sends metadata first, then reads peer's metadata.
-        let our_meta = HandshakeMetadata {
-            network_id: our_network_id.to_string(),
-        };
-        let meta_bytes = serde_json::to_vec(&our_meta)
-            .map_err(|e| anyhow!("Failed to serialize handshake metadata: {e}"))?;
-        stream.write_msg(&meta_bytes).await?;
-
-        Ok(Self::read_peer_metadata(stream).await)
-    }
-
-    async fn read_peer_metadata(stream: &mut stoq::Stream) -> String {
-        // Read peer's metadata (with timeout tolerance for old nodes).
-        match tokio::time::timeout(std::time::Duration::from_secs(5), stream.read_msg()).await {
-            Ok(Ok(peer_meta_bytes)) => {
-                let peer_meta: HandshakeMetadata =
-                    serde_json::from_slice(&peer_meta_bytes).unwrap_or_default();
-                info!(
-                    "Received peer network_id from metadata: '{}'",
-                    peer_meta.network_id
-                );
-                peer_meta.network_id
-            }
-            Ok(Err(e)) => {
-                warn!("Peer did not send handshake metadata: {e}");
-                String::new()
-            }
-            Err(_) => {
-                warn!("Timeout waiting for peer handshake metadata — assuming old node");
-                String::new()
-            }
-        }
     }
 }

@@ -720,29 +720,24 @@ impl NodeBlockchain {
         &self,
         attestation: MirrorAttestation,
     ) -> Result<(), String> {
-        // S3.5: `holds_asset` spans the block chain AND adopted received chains, so an
-        // attestation about a RECEIVED-only asset is admitted here and consumes
-        // the same global budget from which block-chain assets' attestations are
-        // sealed. Received-accepted material can therefore influence which
-        // evidence reaches the block chain — a coupling NOT covered by the
-        // "received chains are not in AssetChainIndex / authorizes_shard"
-        // exclusion, which is about lineage authority rather than a shared bound.
-        //
-        // The gate S3.5 will need: the pool must budget block-chain-held and
-        // received-held assets SEPARATELY, so received material cannot crowd out
-        // attestations for assets this container actually owns. It is deferred
-        // rather than added now because Part A (accept_asset_chain) has
-        // no wire caller — no remote input can reach the received side of
-        // `holds_asset` in the shipped binary — so the coupling is real but
-        // unreachable, and splitting the budget is a policy change that must be
-        // designed with the cross-scope transfer path rather than bolted on
-        // under a memory-bound fix.
         if !self.holds_asset(&attestation.asset_hash).await {
             return Err(format!(
                 "mirror attestation not cached: this container holds no asset {} \
                  (neither on its block chain nor as an adopted received chain)",
                 &hex::encode(attestation.asset_hash)[..16],
             ));
+        }
+        // Peers choose which received chains we hold, so statements about those
+        // may fill only half the pool. The rest is for assets of our own.
+        if !self.has_ever_seen_asset(&attestation.asset_hash).await {
+            let pool = self.mirror_attestations.read().await;
+            let full = pool.total() >= MAX_TOTAL_ATTESTATIONS / 2
+                || pool.bytes_held() >= MAX_ATTESTATION_POOL_BYTES / 2;
+            if full {
+                return Err("mirror attestation not cached: no room left for \
+                            assets received from peers"
+                    .to_string());
+            }
         }
         self.record_mirror_attestation(attestation).await
     }

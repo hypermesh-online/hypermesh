@@ -8,6 +8,8 @@
 //! ensuring all state (matrix coordinates, every-node-blockchain data, geospatial
 //! mappings, network topology) survives node restarts with zero data loss.
 
+mod replace_file;
+pub use replace_file::replace_file;
 pub mod blockchain_storage;
 pub mod manager;
 pub mod matrix_state;

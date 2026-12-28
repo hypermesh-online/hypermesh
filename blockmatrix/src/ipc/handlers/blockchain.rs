@@ -164,8 +164,8 @@ mod tests {
             coordinate: coord,
             node_id: "bc-test".into(),
             network_id: "trustnet-test".into(),
-            data_dir: PathBuf::from("/tmp"),
-            privacy_mode: "Private".into(),
+            data_dir: crate::ipc::handlers::tests::unused_data_dir(),
+            privacy_mode: hypermesh_lib::PrivacyMode::PRIVATE,
             started_at: Instant::now(),
             shutdown_tx,
             dns_resolver: DnsResolver::default(),
@@ -192,6 +192,7 @@ mod tests {
             light_sync_manager: None,
             catalog_registry: None,
             inbox_store: None,
+            message_store: None,
         })
     }
 

@@ -2,7 +2,7 @@
 // Licensed under the Business Source License 1.1.
 // See the LICENSE file in the repository root for full license text.
 
-//! ShareInvite — a signed invitation containing shard map + encrypted key.
+//! ShareInvite — a signed invitation containing a shard map.
 //!
 //! Sent peer-to-peer over STOQ with TAG_SHARE_INVITE (0x05).
 
@@ -11,11 +11,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::identity::FalconIdentity;
 
-/// A signed share invitation containing shard map and encrypted decryption key.
+/// A signed share invitation containing a shard map.
 ///
-/// The sender encrypts the asset's `DecryptionKey` for the recipient using
-/// Kyber-1024 KEM (see `key_wrap`), includes the shard map so the recipient
-/// knows where to fetch shards, and signs the entire payload with FALCON-1024.
+/// The shard map tells the recipient what to fetch and, for an encrypted asset,
+/// whom to ask for its key (see `key_exchange`). The sender signs the entire
+/// payload with FALCON-1024.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ShareInvite {
     /// Unique invite identifier (UUID).
@@ -37,12 +37,6 @@ pub struct ShareInvite {
     /// JSON-encoded shard map (shard locations + hashes).
     #[serde(with = "serde_bytes")]
     pub shard_map_json: Vec<u8>,
-    /// Kyber-1024 wrapped DecryptionKey (AES-GCM ciphertext).
-    #[serde(with = "serde_bytes")]
-    pub encrypted_key: Vec<u8>,
-    /// Kyber KEM ciphertext for key unwrapping.
-    #[serde(with = "serde_bytes")]
-    pub key_kem_ciphertext: Vec<u8>,
     /// Unix timestamp (seconds) when the invite was created.
     pub created_at: i64,
     /// FALCON-1024 signature over the signing payload.
@@ -63,8 +57,6 @@ impl ShareInvite {
         asset_size: u64,
         shard_count: u32,
         shard_map_json: Vec<u8>,
-        encrypted_key: Vec<u8>,
-        key_kem_ciphertext: Vec<u8>,
         created_at: i64,
     ) -> Self {
         Self {
@@ -77,8 +69,6 @@ impl ShareInvite {
             asset_size,
             shard_count,
             shard_map_json,
-            encrypted_key,
-            key_kem_ciphertext,
             created_at,
             signature: Vec::new(),
         }
@@ -119,8 +109,6 @@ impl ShareInvite {
                 + 8
                 + 4
                 + self.shard_map_json.len()
-                + self.encrypted_key.len()
-                + self.key_kem_ciphertext.len()
                 + 8,
         );
         buf.extend_from_slice(self.invite_id.as_bytes());
@@ -131,8 +119,6 @@ impl ShareInvite {
         buf.extend_from_slice(&self.asset_size.to_le_bytes());
         buf.extend_from_slice(&self.shard_count.to_le_bytes());
         buf.extend_from_slice(&self.shard_map_json);
-        buf.extend_from_slice(&self.encrypted_key);
-        buf.extend_from_slice(&self.key_kem_ciphertext);
         buf.extend_from_slice(&self.created_at.to_le_bytes());
         buf
     }
@@ -153,8 +139,6 @@ mod tests {
             1_048_576,
             14,
             b"[{\"shard\":0}]".to_vec(),
-            vec![0xAA; 64],
-            vec![0xBB; 128],
             1_700_000_000,
         )
     }
@@ -168,8 +152,6 @@ mod tests {
         assert_eq!(restored.asset_id, invite.asset_id);
         assert_eq!(restored.sender_name, Some("Alice".into()));
         assert_eq!(restored.shard_count, 14);
-        assert_eq!(restored.encrypted_key, vec![0xAA; 64]);
-        assert_eq!(restored.key_kem_ciphertext, vec![0xBB; 128]);
     }
 
     #[test]

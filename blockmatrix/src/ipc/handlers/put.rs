@@ -1,0 +1,384 @@
+// Copyright © 2026 Hypermesh Foundation. All rights reserved.
+// Licensed under the Business Source License 1.1.
+
+//! The one way an asset gets into a node: `store` brings a file, `asset.write`
+//! a value of a type.
+//!
+//! Compress, encrypt if private, split into shards, keep them on disk, record
+//! the asset on the chain, send the shards to peers. The caller chooses two
+//! things per asset, independent of each other: who can read it (private or
+//! public) and who learns of it (this device or the network).
+
+use std::collections::HashMap;
+
+use anyhow::Context;
+use hypermesh_lib::{AccessScope, BlockchainScope, ContentHash, PrivacyMode};
+use serde::Serialize;
+use trustchain::proof_of_state::{StateProof, StateProofOps};
+
+use crate::assets::core::{
+    AssetCategory, AssetData, AssetRegistration, NetworkScope, NodeFingerprint,
+};
+use crate::assets::pipeline::{Asset, AssetPipeline, PipelineInputMetadata, ProcessedAsset};
+use crate::blockchain::block::{BlockAssetEntry, StoragePointer};
+use crate::blockchain::present::author;
+use crate::distribution::ShardPlacement;
+use crate::ipc::protocol::{RpcError, INTERNAL_ERROR, INVALID_PARAMS};
+use crate::ipc::state::DaemonState;
+use crate::matrix::coordinate::MatrixCoordinate;
+use crate::network::placement::place_shards;
+use crate::network::shard_distribution::distribute_to_peers;
+use crate::network::NetworkNode;
+
+/// Who can read an asset, and who learns of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Controls {
+    privacy: PrivacyMode,
+    scope: BlockchainScope,
+}
+
+impl Controls {
+    /// The `privacy` and `scope` a caller gave. Without them an asset is as
+    /// private as the node, and goes to the network.
+    pub(super) fn from_params(
+        params: &serde_json::Value,
+        state: &DaemonState,
+    ) -> Result<Self, RpcError> {
+        // An anonymous node's assets are public ones: anyone can read them.
+        let as_node = match state.privacy_mode.scope {
+            AccessScope::Bounded => PrivacyMode::PRIVATE,
+            AccessScope::Unbounded => PrivacyMode::PUBLIC,
+        };
+        let privacy = [
+            ("private", PrivacyMode::PRIVATE),
+            ("public", PrivacyMode::PUBLIC),
+        ];
+        let scope = [
+            ("network", BlockchainScope::Network),
+            ("device", BlockchainScope::Device),
+        ];
+        Ok(Self {
+            privacy: one_of(params, "privacy", privacy, as_node)?,
+            scope: one_of(params, "scope", scope, BlockchainScope::Network)?,
+        })
+    }
+
+    /// Those an asset was recorded with.
+    fn recorded(entry: &BlockAssetEntry) -> Self {
+        let public = entry.registration.network_scope == NetworkScope::Global;
+        let on_network = matches!(entry.storage_pointer, StoragePointer::Sharded { .. });
+        Self {
+            privacy: if public {
+                PrivacyMode::PUBLIC
+            } else {
+                PrivacyMode::PRIVATE
+            },
+            scope: if on_network {
+                BlockchainScope::Network
+            } else {
+                BlockchainScope::Device
+            },
+        }
+    }
+
+    pub(super) fn is_private(self) -> bool {
+        self.privacy.scope == AccessScope::Bounded
+    }
+
+    fn privacy_name(self) -> &'static str {
+        if self.is_private() {
+            "private"
+        } else {
+            "public"
+        }
+    }
+
+    fn scope_name(self) -> &'static str {
+        match self.scope {
+            BlockchainScope::Device => "device",
+            BlockchainScope::Network => "network",
+        }
+    }
+}
+
+fn one_of<T: Copy>(
+    params: &serde_json::Value,
+    name: &str,
+    choices: [(&str, T); 2],
+    otherwise: T,
+) -> Result<T, RpcError> {
+    let given = &params[name];
+    if given.is_null() {
+        return Ok(otherwise);
+    }
+    let chosen = choices.iter().find(|(word, _)| given == word);
+    chosen.map(|(_, value)| *value).ok_or_else(|| {
+        let [(first, _), (second, _)] = choices;
+        invalid(format!("'{name}' must be '{first}' or '{second}'"))
+    })
+}
+
+/// An asset on its way in.
+pub(super) struct NewAsset {
+    pub(super) name: String,
+    pub(super) content_type: &'static str,
+    pub(super) data: Vec<u8>,
+    /// What peers see it as, unless it is private.
+    pub(super) category: AssetCategory,
+    pub(super) controls: Controls,
+}
+
+/// What became of an asset.
+#[derive(Debug, Serialize)]
+pub(super) struct Stored {
+    asset_id: String,
+    privacy: &'static str,
+    scope: &'static str,
+    /// It was here already, with the same controls, and nothing was written.
+    already_stored: bool,
+    original_size: usize,
+    shard_count: usize,
+    shard_hashes: Vec<String>,
+    /// The block of this node's chain that records it.
+    registered_block: u64,
+    /// Where in the matrix its shards were placed. This node keeps all of them.
+    placements: Vec<Placed>,
+    distributed: Distributed,
+}
+
+#[derive(Debug, Serialize)]
+struct Placed {
+    shard: usize,
+    node_id: String,
+    coordinate: MatrixCoordinate,
+    /// Whether that node has it now.
+    sent: bool,
+}
+
+#[derive(Debug, Default, Serialize)]
+struct Distributed {
+    sent: usize,
+    failed: usize,
+}
+
+/// Store `asset` as this node.
+pub(super) async fn put(state: &DaemonState, asset: NewAsset) -> Result<Stored, RpcError> {
+    let hash = *blake3::hash(&asset.data).as_bytes();
+    let controls = asset.controls;
+    if let Some(stored) = already_stored(state, &hash, controls).await? {
+        return Ok(stored);
+    }
+    let category = asset.category.clone();
+    let processed = process(asset).await.map_err(internal)?;
+    let envelope = controls
+        .is_private()
+        .then(|| state.keys().seal(&processed.decryption_key))
+        .transpose()
+        .map_err(internal)?;
+    let map = state.shard_files().save(&processed, envelope);
+    let map = map.map_err(internal)?;
+
+    let shards: Vec<(ContentHash, Vec<u8>)> = processed
+        .shards
+        .iter()
+        .map(|s| {
+            (
+                ContentHash(*blake3::hash(&s.data).as_bytes()),
+                s.data.clone(),
+            )
+        })
+        .collect();
+    let (peers, placements) = place(state, &processed, controls).await;
+    let pointer = match controls.scope {
+        // Never shown to peers, and no shard of it is handed out.
+        BlockchainScope::Device => StoragePointer::Local {
+            path: format!("shard_maps/{}.json", map.asset_id),
+        },
+        BlockchainScope::Network => StoragePointer::Sharded {
+            shard_hashes: shards.iter().map(|(hash, _)| hash.0).collect(),
+            placements: placements.iter().map(|p| p.position).collect(),
+        },
+    };
+    // Recorded before a peer gets a shard: the record is what authorizes
+    // serving one, here and at a peer that passes it on.
+    let registered_block = record(state, hash, category, pointer, controls).await?;
+    let (placements, distributed) = match controls.scope {
+        BlockchainScope::Device => Default::default(),
+        BlockchainScope::Network => distribute(state, &shards, placements, &peers).await,
+    };
+    Ok(Stored {
+        asset_id: map.asset_id,
+        privacy: controls.privacy_name(),
+        scope: controls.scope_name(),
+        already_stored: false,
+        original_size: map.original_size,
+        shard_count: map.shard_count,
+        shard_hashes: map.shard_hashes,
+        registered_block,
+        placements,
+        distributed,
+    })
+}
+
+/// The controls this node recorded an asset of its own with, and the block.
+pub(super) async fn recorded_controls(
+    state: &DaemonState,
+    hash: &[u8; 32],
+) -> Option<(Controls, u64)> {
+    let head = state.blockchain.asset_head(hash).await?;
+    let entry = state.blockchain.entry_at(&head).await?;
+    // A registration copied from the peer it was fetched from is not ours.
+    (author(&entry) == state.node_id).then(|| (Controls::recorded(&entry), head.block_index))
+}
+
+/// The same content under the same controls is the same asset (R4). Under
+/// others it would undo what was promised for the first.
+async fn already_stored(
+    state: &DaemonState,
+    hash: &[u8; 32],
+    wanted: Controls,
+) -> Result<Option<Stored>, RpcError> {
+    let Some((controls, registered_block)) = recorded_controls(state, hash).await else {
+        return Ok(None);
+    };
+    let asset_id = hex::encode(hash);
+    let Ok(map) = state.shard_files().load_map(&asset_id) else {
+        return Ok(None); // Its files are gone: store it anew.
+    };
+    if controls != wanted {
+        return Err(invalid(format!(
+            "asset {asset_id} is already stored as {} with scope {}, which cannot be changed",
+            controls.privacy_name(),
+            controls.scope_name()
+        )));
+    }
+    Ok(Some(Stored {
+        asset_id,
+        privacy: controls.privacy_name(),
+        scope: controls.scope_name(),
+        already_stored: true,
+        original_size: map.original_size,
+        shard_count: map.shard_count,
+        shard_hashes: map.shard_hashes,
+        registered_block,
+        placements: Vec::new(),
+        distributed: Distributed::default(),
+    }))
+}
+
+async fn process(new: NewAsset) -> anyhow::Result<ProcessedAsset> {
+    let asset = Asset {
+        id: blake3::hash(&new.data).to_hex().to_string(),
+        metadata: PipelineInputMetadata {
+            name: new.name,
+            content_type: new.content_type.to_string(),
+            size: new.data.len(),
+            created_at: chrono::Utc::now().timestamp(),
+            custom: HashMap::new(),
+        },
+        data: new.data,
+    };
+    AssetPipeline::default()?
+        .process_asset_with_privacy(asset, new.controls.privacy)
+        .await
+        .context("the asset pipeline failed")
+}
+
+/// Which peer each shard goes to: PoS decides who may hold one, measured
+/// proximity decides where. Nowhere without peers, or for a device asset.
+async fn place(
+    state: &DaemonState,
+    processed: &ProcessedAsset,
+    controls: Controls,
+) -> (Vec<NetworkNode>, Vec<ShardPlacement>) {
+    let network = state.network.as_ref();
+    let Some(network) = network.filter(|_| controls.scope == BlockchainScope::Network) else {
+        return Default::default();
+    };
+    let peers = network.get_connected_nodes().await;
+    let shards = &processed.shards;
+    let placements = place_shards(&peers, shards, &processed.asset_id, controls.privacy).await;
+    (peers, placements)
+}
+
+/// Write the asset's entry on this node's chain and return its block.
+async fn record(
+    state: &DaemonState,
+    hash: [u8; 32],
+    category: AssetCategory,
+    pointer: StoragePointer,
+    controls: Controls,
+) -> Result<u64, RpcError> {
+    let proof = StateProof::generate_from_network(&state.node_id).await;
+    let proof = proof.map_err(|e| internal(format!("no state proof: {e}")))?;
+    let network_scope = if controls.is_private() {
+        private_scope(&state.node_id)?
+    } else {
+        NetworkScope::Global
+    };
+    let data = AssetData {
+        config: format!("STORE:SHARDED:{}", hex::encode(hash)).into_bytes(),
+        definition: hash.to_vec(),
+        metadata: Vec::new(),
+    };
+    let registration = AssetRegistration::from_asset_data(&data, network_scope, category);
+    let entry = BlockAssetEntry::new_bound(hash, &proof, pointer, registration);
+    let block = state.blockchain.add_block(vec![entry]).await;
+    let block = block.map_err(|e| internal(format!("the chain refused the asset: {e}")))?;
+    Ok(block.index)
+}
+
+/// The scope that marks an asset as private to this node.
+fn private_scope(node_id: &str) -> Result<NetworkScope, RpcError> {
+    let mut id = [0u8; 32];
+    hex::decode_to_slice(node_id, &mut id)
+        .map_err(|e| internal(format!("this node's id is not a key hash: {e}")))?;
+    Ok(NetworkScope::Private(NodeFingerprint(id)))
+}
+
+/// Hand the shards to the store that serves peers, and send each to its peer.
+async fn distribute(
+    state: &DaemonState,
+    shards: &[(ContentHash, Vec<u8>)],
+    placements: Vec<ShardPlacement>,
+    peers: &[NetworkNode],
+) -> (Vec<Placed>, Distributed) {
+    for (hash, data) in shards {
+        state.shard_store.store(*hash, data.clone()).await;
+    }
+    let Some(transport) = &state.shard_transport else {
+        return Default::default();
+    };
+    let result = distribute_to_peers(shards, &placements, peers, transport.as_ref()).await;
+    let placed = placements.into_iter().map(|p| Placed {
+        shard: p.shard_index,
+        node_id: p.node_id,
+        coordinate: p.position,
+        sent: result.delivered.contains(&p.shard_index),
+    });
+    let distributed = Distributed {
+        sent: result.delivered.len(),
+        failed: result.failed,
+    };
+    (placed.collect(), distributed)
+}
+
+pub(super) fn invalid(message: impl Into<String>) -> RpcError {
+    rpc_err(INVALID_PARAMS, message.into())
+}
+
+pub(super) fn internal(e: impl std::fmt::Display) -> RpcError {
+    rpc_err(INTERNAL_ERROR, format!("{e:#}"))
+}
+
+fn rpc_err(code: i64, message: String) -> RpcError {
+    RpcError {
+        code,
+        message,
+        data: None,
+    }
+}
+
+#[cfg(test)]
+#[path = "tests/put.rs"]
+mod tests;

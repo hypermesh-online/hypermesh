@@ -72,6 +72,24 @@ pub enum AssetCategory {
     Application(ApplicationDomain),
 }
 
+/// The domain of the assets that define types: what Catalog writes.
+const TYPE_DEFINITION_DOMAIN: &str = "catalog.type";
+
+impl AssetCategory {
+    /// The category of an asset that defines a type.
+    pub fn type_definition() -> Self {
+        Self::Application(ApplicationDomain {
+            domain_name: TYPE_DEFINITION_DOMAIN.to_string(),
+            domain_hash: *blake3::hash(TYPE_DEFINITION_DOMAIN.as_bytes()).as_bytes(),
+        })
+    }
+
+    /// Whether assets of this category define types.
+    pub fn is_type_definition(&self) -> bool {
+        *self == Self::type_definition()
+    }
+}
+
 /// Base system asset types
 #[derive(Clone, Debug, Hash, Eq, PartialEq, Serialize, Deserialize)]
 pub enum BaseSystemType {

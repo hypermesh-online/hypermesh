@@ -40,8 +40,8 @@ pub struct DaemonState {
     pub network_id: String,
     /// On-disk data directory for this node.
     pub data_dir: PathBuf,
-    /// Current privacy mode as a display string.
-    pub privacy_mode: String,
+    /// How this node connects, and the privacy of assets that name none.
+    pub privacy_mode: hypermesh_lib::PrivacyMode,
     /// Timestamp when the daemon started.
     pub started_at: Instant,
     /// Channel to signal daemon shutdown from IPC.
@@ -160,4 +160,37 @@ pub struct DaemonState {
     /// Alpha-default inert: when `None`, `share.inbox` returns an empty list
     /// and `share.accept` returns a "sharing inbox not configured" error.
     pub inbox_store: Option<Arc<crate::sharing::inbox::InboxStore>>,
+
+    /// Direct messages, sent and received. The same store the network's
+    /// [`PeerContext`](crate::network::PeerContext) delivers into. `None` when
+    /// the node runs without a network.
+    pub message_store: Option<Arc<crate::messaging::store::MessageStore>>,
+}
+
+impl DaemonState {
+    /// This node's keys, and the asset keys wrapped for them.
+    pub fn keys(&self) -> crate::sharing::key_custody::KeyCustody {
+        crate::sharing::key_custody::KeyCustody::new(&self.data_dir, &self.node_id)
+    }
+
+    /// Hands out and fetches the keys of shared assets.
+    pub fn key_desk(&self) -> crate::sharing::key_desk::KeyDesk {
+        crate::sharing::key_desk::KeyDesk::new(&self.data_dir, &self.node_id)
+    }
+
+    /// Ask the owner of a shared asset for its key.
+    pub async fn ask_owner(
+        &self,
+        request: crate::sharing::key_exchange::KeyRequest,
+    ) -> anyhow::Result<crate::sharing::key_desk::Answer> {
+        match &self.network {
+            Some(network) => network.request_asset_key(&request).await,
+            None => anyhow::bail!("this node is running without a network"),
+        }
+    }
+
+    /// The shard maps and shards this node stored or accepted.
+    pub fn shard_files(&self) -> crate::sharing::shard_files::ShardFiles {
+        crate::sharing::shard_files::ShardFiles::in_data_dir(&self.data_dir)
+    }
 }

@@ -3,6 +3,9 @@ target/
 node_modules/
 logs/
 *.lock
+# Releases are built from the pinned versions (release.yml uses --locked)
+!/Cargo.lock
+__pycache__/
 *.log
 .DS_Store
 

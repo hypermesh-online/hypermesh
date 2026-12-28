@@ -1,0 +1,107 @@
+// Copyright © 2026 Hypermesh Foundation. All rights reserved.
+// Licensed under the Business Source License 1.1.
+// See the LICENSE file in the repository root for full license text.
+
+//! Turn a shard map back into the asset it describes (R6).
+
+use anyhow::{anyhow, bail, Context, Result};
+use hypermesh_lib::ContentHash;
+use std::future::Future;
+
+use super::shard_files::ShardFiles;
+use super::shard_map::ShardMap;
+use crate::assets::pipeline::{AssetPipeline, DecryptionKey, Shard};
+
+/// A rebuilt asset and where its shards came from.
+#[derive(Debug)]
+pub struct Retrieved {
+    pub data: Vec<u8>,
+    pub local_shards: usize,
+    pub fetched_shards: usize,
+}
+
+/// Rebuild the asset `map` describes from any `k` of its shards.
+///
+/// Shards on disk are used first; `fetch` is asked only for as many of the
+/// others as are still needed. Every shard is checked against its hash, and
+/// the result against the asset id.
+pub async fn retrieve<F, Fut>(
+    files: &ShardFiles,
+    map: &ShardMap,
+    key: Option<&DecryptionKey>,
+    fetch: F,
+) -> Result<Retrieved>
+where
+    F: Fn(ContentHash) -> Fut,
+    Fut: Future<Output = Result<Vec<u8>>>,
+{
+    if map.shard_metadata.len() != map.shard_hashes.len() {
+        bail!("the shard map of {} is inconsistent", map.asset_id);
+    }
+    let needed = map.shard_metadata.iter().filter(|m| !m.is_parity).count();
+    let mut shards = Vec::with_capacity(needed);
+    let mut missing = Vec::new();
+    for (hash, metadata) in map.shard_hashes.iter().zip(&map.shard_metadata) {
+        match files.read_shard(&map.asset_id, hash) {
+            Some(data) if shards.len() < needed => shards.push(Shard {
+                data,
+                metadata: metadata.clone(),
+            }),
+            Some(_) => {}
+            None => missing.push((hash, metadata)),
+        }
+    }
+
+    let local_shards = shards.len();
+    let mut last_error = None;
+    for (hash, metadata) in missing {
+        if shards.len() >= needed {
+            break;
+        }
+        match fetch_verified(&fetch, hash).await {
+            Ok(data) => shards.push(Shard {
+                data,
+                metadata: metadata.clone(),
+            }),
+            Err(e) => last_error = Some(e),
+        }
+    }
+    if shards.len() < needed {
+        let have = shards.len();
+        let reason = last_error.unwrap_or_else(|| anyhow!("no peer to ask"));
+        return Err(reason.context(format!(
+            "asset {} needs {needed} shards and only {have} could be found",
+            map.asset_id
+        )));
+    }
+
+    let data = AssetPipeline::default()?
+        .reconstruct_from_layout(&shards, &map.shard_metadata, key)
+        .context("reconstruct the asset")?;
+    if blake3::hash(&data).to_hex().as_str() != map.asset_id {
+        bail!("the rebuilt data does not match asset {}", map.asset_id);
+    }
+    Ok(Retrieved {
+        data,
+        local_shards,
+        fetched_shards: shards.len() - local_shards,
+    })
+}
+
+async fn fetch_verified<F, Fut>(fetch: &F, hash: &str) -> Result<Vec<u8>>
+where
+    F: Fn(ContentHash) -> Fut,
+    Fut: Future<Output = Result<Vec<u8>>>,
+{
+    let mut id = [0u8; 32];
+    hex::decode_to_slice(hash, &mut id).with_context(|| format!("shard hash {hash:?}"))?;
+    let data = fetch(ContentHash(id)).await?;
+    if blake3::hash(&data).as_bytes() != &id {
+        bail!("shard {hash} does not match its hash");
+    }
+    Ok(data)
+}
+
+#[cfg(test)]
+#[path = "tests/retrieve.rs"]
+mod tests;

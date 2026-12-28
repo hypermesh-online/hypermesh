@@ -113,8 +113,6 @@ pub struct GetPackageResponse {
     pub publisher_authenticated: Option<bool>,
     /// Schema for this type definition (JSON Schema)
     pub schema: Option<serde_json::Value>,
-    /// Validation rules count
-    pub validation_rules_count: u32,
 }
 
 /// Get publisher info request

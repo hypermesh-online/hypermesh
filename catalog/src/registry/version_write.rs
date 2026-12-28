@@ -10,25 +10,24 @@
 //! [`CatalogRegistry`] the on-chain VCS WRITER. It leverages the EXISTING core
 //! primitives — it does not build a new proof or chain path:
 //!
-//! - **Genesis (first version of a name):** the name-derived
-//!   `type_def.asset_id` is minted via
-//!   [`NodeBlockchain::register_asset_record`], whose `asset_hash` is the
-//!   registration's `content_hash` — the stable genesis identity that Phase-2's
+//! - **Genesis (first version of a name):** an entry whose `asset_hash` is the
+//!   type's identity (its name and scope), which Phase-2's
 //!   [`asset_hash_for_name`](CatalogRegistry::asset_hash_for_name) resolves.
-//! - **Successor (progression):** a per-version [`BlockAssetEntry::new_bound`]
-//!   REUSES the genesis `asset_hash` as its chain key while carrying distinct
-//!   per-version content (its schema + version) in its own registration. The
-//!   single-write chokepoint [`NodeBlockchain::add_block`] stamps the asset
-//!   lineage (`prev = head.lineage_id`, `asset_seq = head + 1`) and, on a chain
-//!   with a signer, FALCON-signs the entry.
+//! - **Successor (progression):** an entry with the SAME `asset_hash` and a
+//!   registration of its own. The single-write chokepoint
+//!   [`NodeBlockchain::add_block`] stamps the asset lineage
+//!   (`prev = head.lineage_id`, `asset_seq = head + 1`) and, on a chain with a
+//!   signer, FALCON-signs the entry.
+//! - Both carry the definition itself ([`on_chain`](super::on_chain)), so the
+//!   registry can be rebuilt from the chain and a peer can read the type.
 //! - **Branch:** [`branch_version`](CatalogRegistry::branch_version) mints a NEW
 //!   asset-chain (a fresh genesis, new `asset_hash`) whose genesis
 //!   `AssetData.metadata` JSON carries `{"branch_parent", "branch_of_asset"}` —
 //!   content-bound, NON-format (no `Block`/`StateProof` field is added).
 //!
 //! The signed `StateProof` is NOT invented here: the write reuses the proof the
-//! caller already supplied on the [`AssetTypeDefinition`]. `new_bound` /
-//! `register_asset_record` re-bind it to the target `asset_hash`
+//! caller already supplied on the [`AssetTypeDefinition`]. `new_bound`
+//! re-binds it to the target `asset_hash`
 //! (signed-to-content, P1); the chain's own signer attaches the FALCON envelope
 //! at `add_block` when present. The version author is that signer, and PoStake
 //! remains authorization (WHO) — never a magnitude.
@@ -47,6 +46,7 @@ use blockmatrix::blockchain::block::{BlockAssetEntry, StoragePointer};
 
 use super::asset_type::AssetTypeDefinition;
 use super::catalog_registry::CatalogRegistry;
+use super::on_chain::entry_for;
 use super::version_view::VersionRef;
 
 /// Build a per-version [`AssetRegistration`] whose content is DISTINCT per
@@ -55,7 +55,7 @@ use super::version_view::VersionRef;
 /// This is the registration that rides inside a SUCCESSOR entry: the entry's
 /// `asset_hash` stays the stable genesis identity, while this registration gives
 /// each version its own content so successive entries are not byte-identical.
-fn per_version_registration(
+pub(super) fn per_version_registration(
     type_def: &AssetTypeDefinition,
     genesis_reg: &AssetRegistration,
 ) -> AssetRegistration {
@@ -73,63 +73,39 @@ fn per_version_registration(
 }
 
 impl CatalogRegistry {
-    /// Mint a name's GENESIS version on the asset-chain.
-    ///
-    /// Delegates to [`NodeBlockchain::register_asset_record`], the existing
-    /// genesis-minting path — `asset_hash = reg.content_hash` (the name-derived
-    /// identity), `asset_seq = 0`. Requires a chain handle (callers gate on
-    /// `self.chain.is_some()`).
+    /// Write the first version of a type: the genesis of its own chain.
     pub(crate) async fn write_genesis_on_chain(
         &self,
-        reg: &AssetRegistration,
-        proof: &StateProof,
+        type_def: &AssetTypeDefinition,
     ) -> Result<()> {
-        let chain = self
-            .chain
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("write_genesis_on_chain requires a chain handle"))?;
-        chain
-            .register_asset_record(reg.clone(), proof)
+        let genesis = &type_def.asset_id;
+        self.write_version(entry_for(type_def, genesis, genesis.clone())?)
             .await
-            .map_err(|e| anyhow::anyhow!("on-chain genesis registration failed: {e}"))?;
-        Ok(())
     }
 
-    /// Append a SUCCESSOR version (progression) to an existing name's
-    /// asset-chain and return the newly-written [`VersionRef`].
-    ///
-    /// Builds a per-version entry bound to the stable genesis `asset_hash`, then
-    /// appends it via [`NodeBlockchain::add_block`] — the single write chokepoint
-    /// that stamps the lineage pointer (`prev`/`asset_seq`) onto the current
-    /// head. The in-mem head definition + a per-version registration record are
-    /// updated so standalone reads stay in step with the chain.
+    /// Write a further version of the type whose first registration is
+    /// `genesis_reg`, on the same chain.
     pub(crate) async fn append_version(
         &self,
-        type_def: AssetTypeDefinition,
+        mut type_def: AssetTypeDefinition,
+        genesis_reg: AssetRegistration,
     ) -> Result<AssetRegistration> {
-        let genesis_reg = self.find_type(&type_def.type_name).await?;
-        let genesis_asset_hash = genesis_reg.content_hash;
-        let per_version = per_version_registration(&type_def, &genesis_reg);
+        let registration = per_version_registration(&type_def, &genesis_reg);
+        self.write_version(entry_for(&type_def, &genesis_reg, registration)?)
+            .await?;
+        type_def.asset_id = genesis_reg.clone();
+        self.record(type_def).await?;
+        Ok(genesis_reg)
+    }
 
-        let entry = BlockAssetEntry::new_bound(
-            genesis_asset_hash,
-            &type_def.state_proof,
-            StoragePointer::Genesis,
-            per_version,
-        );
-
+    async fn write_version(&self, entry: BlockAssetEntry) -> Result<()> {
         let chain = self
             .chain
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("append_version requires a chain handle"))?;
-        chain
-            .add_block(vec![entry])
-            .await
-            .map_err(|e| anyhow::anyhow!("on-chain version append failed: {e}"))?;
-
-        // Keep the in-mem view current: head definition + a version record.
-        self.record_type_registration(&type_def).await?;
-        Ok(genesis_reg)
+            .ok_or_else(|| anyhow::anyhow!("writing a type needs a chain"))?;
+        let added = chain.add_block(vec![entry]).await;
+        added.map_err(|e| anyhow::anyhow!("type not written to the chain: {e}"))?;
+        Ok(())
     }
 
     /// Branch a name into a NEW independent asset-chain that names its parent.

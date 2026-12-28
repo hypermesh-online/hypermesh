@@ -5,8 +5,7 @@
 //! Lightweight metrics reporter for the ngauge streaming pipeline.
 //!
 //! Collects real node data and produces ngauge-compatible `MetricsFrame`
-//! JSON. Pushes frames to connected peers over STOQ streams using the
-//! `CONN_TYPE_METRICS` (0x02) discriminator byte.
+//! JSON. Pushes frames to linked peers as `TAG_METRICS` messages.
 
 use hypermesh_ebpf::metrics::HyperMeshMetrics;
 use tracing::{debug, info};
@@ -222,41 +221,13 @@ impl MetricsReporter {
     }
 }
 
-/// Send a metrics frame to a single peer over a STOQ stream.
-///
-/// Opens a bidirectional stream, writes the `CONN_TYPE_METRICS` discriminator
-/// followed by the frame bytes.  Returns `true` on success.
+/// Send a metrics frame to a single linked peer. Returns `true` on success.
 async fn send_metrics_to_peer(node: &NetworkNode, frame_bytes: &[u8]) -> bool {
-    let conn = match node.connection.as_ref() {
-        Some(c) => c,
-        None => return false,
-    };
-
-    let short_id = &node.node_id[..8.min(node.node_id.len())];
-
-    match conn.open_bi().await {
-        Ok((mut send, _recv)) => {
-            if let Err(e) = send.write_all(&[super::CONN_TYPE_METRICS]).await {
-                debug!("Metrics discriminator write to {} failed: {}", short_id, e);
-                return false;
-            }
-            if let Err(e) = send.write_all(frame_bytes).await {
-                debug!("Metrics frame write to {} failed: {}", short_id, e);
-                return false;
-            }
-            if let Err(e) = send.finish() {
-                debug!("Metrics stream finish to {} failed: {}", short_id, e);
-                return false;
-            }
-            debug!(
-                "Pushed {} metrics bytes to peer {}",
-                frame_bytes.len(),
-                short_id
-            );
-            true
-        }
+    let sent = node.send_tagged(super::message_handlers::TAG_METRICS, frame_bytes);
+    match sent.await {
+        Ok(()) => true,
         Err(e) => {
-            debug!("Metrics stream open to {} failed: {}", short_id, e);
+            debug!("Metrics push to {} failed: {e}", node.node_id);
             false
         }
     }

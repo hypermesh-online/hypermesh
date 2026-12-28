@@ -91,7 +91,7 @@ pub use integration::{wire_catalog_registry, CatalogRegistryAdapter};
 pub use registry::{
     AssetTypeDefinition, CatalogRegistry, DateRange, RegistryConfig, RegistryStatistics,
     SearchQuery, SearchResult, SearchResults, SortCriteria, TrustPolicy, TypeMetadata,
-    TypeRegistration, TypeValidationResult, ValidationRule, ValidationRuleType,
+    TypeRegistration, TypeValidationResult,
 };
 pub use security::VerificationResult;
 pub use settlement::{

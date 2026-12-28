@@ -58,8 +58,8 @@ let localhost_cert = LocalhostCertificate {
     is_self_signed: true,
     // certificate_data is a fixed placeholder byte string today (generate_fresh_certificate).
     // The QUIC/TLS certificate is a separate rcgen X.509 cert issued by the STOQ transport
-    // (FALCON is not usable for X.509 cert signing); QUIC key exchange comes from the
-    // rustls ring provider, so no X25519MLKEM768 hybrid group is negotiated
+    // (FALCON is not usable for X.509 cert signing); the QUIC key exchange is
+    // X25519MLKEM768 and nothing else (stoq/src/transport/pq_tls.rs)
 };
 ```
 
@@ -67,7 +67,7 @@ let localhost_cert = LocalhostCertificate {
 - No external CA required for bootstrap
 - Localhost communication always works
 - Node is self-sufficient from moment of creation
-- QUIC key exchange is not post-quantum today: STOQ installs the rustls `ring` provider (`stoq/src/transport/manager/constructors.rs:35`), which offers no X25519MLKEM768 group, although the workspace enables the rustls `aws_lc_rs` and `prefer-post-quantum` features
+- QUIC key exchange is the X25519MLKEM768 hybrid, with no classical fallback ([docs/PQKD.md](../docs/PQKD.md))
 - Certificate signing awaits upstream TLS spec for post-quantum signature algorithms
 
 ### 3. DNS Initialized with Localhost
@@ -168,20 +168,20 @@ DNS registration is a **blockchain asset** requiring:
 
 ```bash
 # Start the node in the foreground at its identity-derived matrix cell, Private mode
-cargo run -p blockmatrix --bin hypermesh -- connect private --foreground
+cargo run -p hypermesh-node --bin hypermesh -- connect private --foreground
 
 # Start node at custom position (overrides the derived cell)
-cargo run -p blockmatrix --bin hypermesh -- -x 5 -y 10 -z 15 connect private --foreground
+cargo run -p hypermesh-node --bin hypermesh -- -x 5 -y 10 -z 15 connect private --foreground
 
 # Start in Public mode (network participation)
-cargo run -p blockmatrix --bin hypermesh -- connect public --foreground
+cargo run -p hypermesh-node --bin hypermesh -- connect public --foreground
 
 # Check node status
-cargo run -p blockmatrix --bin hypermesh -- status
+cargo run -p hypermesh-node --bin hypermesh -- status
 
 # Transition privacy mode (in-process only: a running daemon does not register
 # the set_privacy IPC method this command calls)
-cargo run -p blockmatrix --bin hypermesh -- set-privacy anonymous
+cargo run -p hypermesh-node --bin hypermesh -- set-privacy anonymous
 ```
 
 ### Example Output (from the original 2026-01-24 write-up; current log wording differs)
@@ -239,7 +239,7 @@ test result: ok. 4 passed; 0 failed
 ### Immediate (Not Yet Implemented)
 - [ ] Implement network registration for Public mode
 - [ ] DNS-as-Asset registration & lineage verification on the Public transition (manual registration exists: `hypermesh dns register` with no daemon running, and `--name` at `connect`)
-- [x] STOQ connection establishment for ephemeral modes (`connect` builds the transport in `src/bin/node/commands/node_transport.rs`)
+- [x] STOQ connection establishment for ephemeral modes (`connect` builds the transport in `node/src/commands/node_transport.rs`)
 - [ ] Peer discovery for P2P mode
 
 ### Future Features
@@ -251,7 +251,7 @@ test result: ok. 4 passed; 0 failed
 ## Key Files
 
 - **Bootstrap Module**: `/blockmatrix/src/bootstrap/mod.rs`
-- **Node Binary**: `/blockmatrix/src/bin/node/main.rs` (binary name `hypermesh`)
+- **Node Binary**: `/node/src/main.rs` (binary name `hypermesh`)
 - **Genesis Block**: `/blockmatrix/src/blockchain/block.rs` (`Block::genesis()`)
 - **BlockMatrix Storage & Index**: `/blockmatrix/src/blockchain/chain.rs` (`NodeBlockchain::new()`)
 - **Asset Lineage**: `/blockmatrix/src/blockchain/lineage.rs` (`AssetLineage`)

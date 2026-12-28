@@ -156,8 +156,6 @@ impl MessageStore {
             Some(d) => d,
             None => return Ok(()),
         };
-        std::fs::create_dir_all(dir)
-            .map_err(|e| anyhow::anyhow!("Failed to create messages dir: {e}"))?;
         let path = dir.join("messages.yaml");
         let map = self.messages.read().await;
         let items: Vec<&DirectMessage> = map.values().collect();
@@ -165,9 +163,7 @@ impl MessageStore {
             .map_err(|e| anyhow::anyhow!("Failed to serialize messages: {e}"))?;
         let yaml = serde_yaml::to_string(&json_value)
             .map_err(|e| anyhow::anyhow!("Failed to convert messages to YAML: {e}"))?;
-        std::fs::write(&path, yaml.as_bytes())
-            .map_err(|e| anyhow::anyhow!("Failed to write messages YAML: {e}"))?;
-        Ok(())
+        crate::persistence::replace_file(&path, yaml.as_bytes())
     }
 
     /// Register a message as a blockchain asset (BaseSystem(Message)).

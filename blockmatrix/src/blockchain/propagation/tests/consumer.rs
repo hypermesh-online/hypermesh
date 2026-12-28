@@ -186,6 +186,7 @@ async fn test_content_interested_anonymous_with_consumer() {
             network_id: hypermesh_lib::NetworkId::from_wire_str("test-net"),
             authenticated_at: std::time::Instant::now(),
             proof_bytes: vec![4, 5, 6],
+            kyber_pubkey: None,
         },
     )
     .await;

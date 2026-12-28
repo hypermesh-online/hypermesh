@@ -218,9 +218,14 @@ pub(super) async fn handle_metrics_connection(
         Ok(_) => return Ok(()),
         Err(e) => return Err(anyhow!("Failed to read metrics frame: {e}")),
     };
+    ingest_metrics(&data, peer_ctx.as_deref());
+    Ok(())
+}
 
+/// Feed one received metrics frame into the ngauge ingestion pipeline.
+pub(super) fn ingest_metrics(data: &[u8], peer_ctx: Option<&PeerContext>) {
     // Validate it's parseable JSON (MetricsFrame format)
-    let frame_json = match serde_json::from_slice::<serde_json::Value>(&data) {
+    let frame_json = match serde_json::from_slice::<serde_json::Value>(data) {
         Ok(frame) => {
             let source = frame
                 .get("source_node")
@@ -265,7 +270,6 @@ pub(super) async fn handle_metrics_connection(
 
     // Suppress unused warnings when intelligence feature is off.
     let _ = (&peer_ctx, &frame_json);
-    Ok(())
 }
 
 // ── Gossip handler ──────────────────────────────────────────────
@@ -284,12 +288,17 @@ pub(super) async fn handle_gossip_connection(
         Ok(_) => return Ok(()),
         Err(e) => return Err(anyhow!("Failed to read gossip message: {e}")),
     };
+    ingest_gossip(&data, peer_ctx.as_deref()).await;
+    Ok(())
+}
 
-    let msg: super::super::gossip::GossipMessage = match serde_json::from_slice(&data) {
+/// Merge one received gossip message into the local gossip state.
+pub(super) async fn ingest_gossip(data: &[u8], peer_ctx: Option<&PeerContext>) {
+    let msg: super::super::gossip::GossipMessage = match serde_json::from_slice(data) {
         Ok(m) => m,
         Err(e) => {
             debug!("Invalid gossip message ({} bytes): {}", data.len(), e);
-            return Ok(());
+            return;
         }
     };
 
@@ -312,6 +321,4 @@ pub(super) async fn handle_gossip_connection(
     } else {
         debug!("Gossip from {} but no PeerContext — dropping", sender_short);
     }
-
-    Ok(())
 }

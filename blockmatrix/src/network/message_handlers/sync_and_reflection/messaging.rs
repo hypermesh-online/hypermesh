@@ -1,4 +1,8 @@
 use super::*;
+use crate::messaging::store::MessageStore;
+use crate::network::peer_auth::AuthenticatedPeers;
+use crate::network::receipt::Receipt;
+use crate::sharing::inbox::InboxStore;
 
 pub(in crate::network::message_handlers) async fn handle_key_rotation(
     data: &[u8],
@@ -39,53 +43,86 @@ pub(in crate::network::message_handlers) async fn handle_key_rotation(
     Ok(())
 }
 
-pub(crate) async fn parse_and_store_share_invite(
-    data: &[u8],
-    inbox: &crate::sharing::inbox::InboxStore,
-) -> anyhow::Result<String> {
-    if data.len() < 2 {
-        anyhow::bail!("share invite payload too short");
-    }
-    let invite_json = &data[1..]; // skip tag byte
-    let invite = serde_json::from_slice::<crate::sharing::invite::ShareInvite>(invite_json)?;
-    let invite_id = invite.invite_id.clone();
-    inbox.add(invite).await?;
-    Ok(invite_id)
-}
-
 pub(in crate::network::message_handlers) async fn handle_share_invite(
     data: &[u8],
+    stream: &mut stoq::Stream,
     peer_node_id: &str,
     ctx: &PeerContext,
 ) {
-    // Peek the invite for a log line before storing (best-effort).
-    if let Ok(invite) =
-        serde_json::from_slice::<crate::sharing::invite::ShareInvite>(&data[1.min(data.len())..])
-    {
-        let sender_display = invite
-            .sender_name
-            .as_deref()
-            .unwrap_or_else(|| &invite.sender_node_id[..8.min(invite.sender_node_id.len())]);
-        info!(
-            "Received share invite {} from {} for asset {} ({})",
-            &invite.invite_id,
-            sender_display,
-            &invite.asset_id[..8.min(invite.asset_id.len())],
-            invite.asset_name,
-        );
-    }
-
-    let inbox = match ctx.inbox_store.as_ref() {
-        Some(inbox) => inbox,
-        None => return,
+    let outcome = match &ctx.inbox_store {
+        Some(inbox) => accept_share_invite(&data[1..], peer_node_id, &Us::of(ctx), inbox).await,
+        None => Err(anyhow!("this node keeps no inbox")),
     };
-    if let Err(e) = parse_and_store_share_invite(data, inbox).await {
-        debug!(
-            "Invalid or unstorable share invite from {}: {}",
-            &peer_node_id[..8.min(peer_node_id.len())],
-            e,
-        );
+    Receipt::reply(outcome, stream, peer_node_id).await;
+}
+
+/// This node, as far as judging what a peer sends us needs it.
+struct Us<'a> {
+    node_id: &'a str,
+    peers: &'a AuthenticatedPeers,
+}
+
+impl<'a> Us<'a> {
+    fn of(ctx: &'a PeerContext) -> Self {
+        Self {
+            node_id: &ctx.node_id,
+            peers: &ctx.authenticated_peers,
+        }
     }
+}
+
+async fn accept_share_invite(
+    json: &[u8],
+    peer_node_id: &str,
+    us: &Us<'_>,
+    inbox: &InboxStore,
+) -> Result<()> {
+    let invite: crate::sharing::invite::ShareInvite =
+        serde_json::from_slice(json).map_err(|e| anyhow!("unreadable share invite: {e}"))?;
+    check_addressing(
+        &invite.sender_node_id,
+        &invite.recipient_node_id,
+        peer_node_id,
+        us,
+    )?;
+    if !invite.verify_signature(&peer_pubkey(peer_node_id, us).await?) {
+        return Err(anyhow!("the invite's signature is not the sender's"));
+    }
+    // Ids are the sender's to choose: one that is taken may be a resend, but
+    // it must never replace what we already hold.
+    if let Some(held) = inbox.get(&invite.invite_id).await {
+        return same_or_refuse(held.signature == invite.signature);
+    }
+    info!(
+        "Received share invite {} from {peer_node_id} for asset {}",
+        invite.invite_id, invite.asset_id,
+    );
+    inbox.add(invite).await
+}
+
+/// A peer may only speak for itself, and only to us.
+fn check_addressing(sender: &str, recipient: &str, peer: &str, us: &Us<'_>) -> Result<()> {
+    if sender != peer {
+        return Err(anyhow!("the sender is not the peer that delivered it"));
+    }
+    if recipient != us.node_id {
+        return Err(anyhow!("it is addressed to another node"));
+    }
+    Ok(())
+}
+
+async fn peer_pubkey(peer_node_id: &str, us: &Us<'_>) -> Result<Vec<u8>> {
+    let peers = us.peers.read().await;
+    let peer = peers.get(peer_node_id);
+    peer.map(|p| p.pubkey.clone())
+        .ok_or_else(|| anyhow!("the sender is no longer authenticated"))
+}
+
+fn same_or_refuse(same: bool) -> Result<()> {
+    if same {
+        return Ok(());
+    }
+    Err(anyhow!("this id is already taken by a different one"))
 }
 
 pub(in crate::network::message_handlers) async fn handle_transfer_message(
@@ -137,35 +174,39 @@ pub(in crate::network::message_handlers) async fn handle_transfer_message(
 
 pub(in crate::network::message_handlers) async fn handle_direct_message(
     data: &[u8],
+    stream: &mut stoq::Stream,
     peer_node_id: &str,
     ctx: &PeerContext,
 ) {
-    if data.len() < 2 {
-        return;
+    let outcome = match &ctx.message_store {
+        Some(store) => accept_direct_message(&data[1..], peer_node_id, &Us::of(ctx), store).await,
+        None => Err(anyhow!("this node keeps no messages")),
+    };
+    Receipt::reply(outcome, stream, peer_node_id).await;
+}
+
+async fn accept_direct_message(
+    json: &[u8],
+    peer_node_id: &str,
+    us: &Us<'_>,
+    store: &MessageStore,
+) -> Result<()> {
+    let msg: crate::messaging::message::DirectMessage =
+        serde_json::from_slice(json).map_err(|e| anyhow!("unreadable message: {e}"))?;
+    check_addressing(
+        &msg.sender_node_id,
+        &msg.recipient_node_id,
+        peer_node_id,
+        us,
+    )?;
+    if !msg.verify_signature(&peer_pubkey(peer_node_id, us).await?) {
+        return Err(anyhow!("the message's signature is not the sender's"));
     }
-    let msg_json = &data[1..]; // skip tag byte
-    match serde_json::from_slice::<crate::messaging::message::DirectMessage>(msg_json) {
-        Ok(msg) => {
-            let sender_display = msg
-                .sender_name
-                .as_deref()
-                .unwrap_or_else(|| &msg.sender_node_id[..8.min(msg.sender_node_id.len())]);
-            info!(
-                "Received message {} from {} to {}",
-                &msg.message_id[..8.min(msg.message_id.len())],
-                sender_display,
-                &msg.recipient_node_id[..8.min(msg.recipient_node_id.len())],
-            );
-            store_direct_message(msg, ctx).await;
-        }
-        Err(e) => {
-            debug!(
-                "Invalid direct message from {}: {}",
-                &peer_node_id[..8.min(peer_node_id.len())],
-                e,
-            );
-        }
+    if let Some(held) = store.get(&msg.message_id).await {
+        return same_or_refuse(held.signature == msg.signature);
     }
+    info!("Received message {} from {peer_node_id}", msg.message_id);
+    store.add(msg).await
 }
 
 fn log_key_rotation(peer_node_id: &str, old_fp: &str, new_fp: &str, reason: &str) {
@@ -231,10 +272,6 @@ async fn respond_to_transfer(transfer_id: String, stream: &mut stoq::Stream, sho
     }
 }
 
-async fn store_direct_message(msg: crate::messaging::message::DirectMessage, ctx: &PeerContext) {
-    if let Some(ref store) = ctx.message_store {
-        if let Err(e) = store.add(msg).await {
-            warn!("Failed to store direct message: {e}");
-        }
-    }
-}
+#[cfg(test)]
+#[path = "tests/messaging.rs"]
+mod tests;

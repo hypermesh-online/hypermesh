@@ -6,11 +6,13 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::dns::local_names::LocalNames;
 use crate::dns::FoundationGrant;
 use crate::ipc::handler::RequestHandler;
 use crate::ipc::protocol::{RpcError, INTERNAL_ERROR, INVALID_PARAMS};
 use crate::ipc::state::DaemonState;
 use hypermesh_lib::NodeSigner;
+use trustchain::proof_of_state::{StateProof, StateProofOps};
 
 /// Register DNS-related IPC methods.
 pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
@@ -42,6 +44,18 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                         })),
                     }
                 })
+            }),
+        );
+    }
+
+    // dns.register — register a name on this node
+    {
+        let s = state.clone();
+        handler.register(
+            "dns.register",
+            Arc::new(move |params| {
+                let s = s.clone();
+                Box::pin(async move { handle_register(params, &s).await })
             }),
         );
     }
@@ -214,6 +228,45 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
     let _ = SystemTime::now;
 }
 
+/// Params:
+///   - `name` (string, required)
+///   - `addr` (string, optional): IP address, default `::1`
+async fn handle_register(
+    params: serde_json::Value,
+    state: &DaemonState,
+) -> Result<serde_json::Value, RpcError> {
+    let invalid = |message: String| RpcError {
+        code: INVALID_PARAMS,
+        message,
+        data: None,
+    };
+    let name = params["name"]
+        .as_str()
+        .ok_or_else(|| invalid("missing 'name' parameter".into()))?;
+    let addr = params["addr"].as_str().unwrap_or("::1");
+    let addr = addr
+        .parse()
+        .map_err(|e| invalid(format!("invalid address {addr}: {e}")))?;
+
+    let registered = async {
+        let proof = StateProof::generate_from_network(&state.node_id).await?;
+        LocalNames::new(&state.dns_resolver, &state.data_dir, &state.node_id)
+            .register(&state.blockchain, &proof, name, addr)
+            .await
+    };
+    let block = registered.await.map_err(|e| RpcError {
+        code: INTERNAL_ERROR,
+        message: format!("could not register {name}: {e:#}"),
+        data: None,
+    })?;
+    Ok(serde_json::json!({
+        "name": name,
+        "address": addr.to_string(),
+        "block": block.index,
+        "block_hash": block.hash,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -249,8 +302,8 @@ mod tests {
             coordinate: coord,
             node_id: "dns-test".into(),
             network_id: "trustnet-test".into(),
-            data_dir: PathBuf::from("/tmp"),
-            privacy_mode: "Private".into(),
+            data_dir: crate::ipc::handlers::tests::unused_data_dir(),
+            privacy_mode: hypermesh_lib::PrivacyMode::PRIVATE,
             started_at: Instant::now(),
             shutdown_tx,
             dns_resolver: dns,
@@ -277,6 +330,7 @@ mod tests {
             light_sync_manager: None,
             catalog_registry: None,
             inbox_store: None,
+            message_store: None,
         })
     }
 

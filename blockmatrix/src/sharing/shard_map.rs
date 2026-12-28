@@ -17,12 +17,20 @@
 //! secret held in the keystore. The raw Kyber secret key is NEVER serialized
 //! into this map.
 //!
-//! Public/Anonymous assets are content-addressed cleartext shards and carry no
-//! envelope at all (`key_envelope: None`).
+//! The map a node shares carries no envelope, only the owner to ask for the key
+//! (`key_owner`); see [`key_desk`](super::key_desk).
+//!
+//! Public/Anonymous assets are content-addressed cleartext shards and carry
+//! neither.
 
+use anyhow::{anyhow, bail, Result};
+use hypermesh_lib::protocol::ErasureCodingParams;
 use serde::{Deserialize, Serialize};
 
-use crate::assets::pipeline::ShardMetadata;
+use crate::assets::core::NetworkScope;
+use crate::assets::pipeline::{ProcessedAsset, Shard, ShardMetadata};
+use crate::blockchain::block::{BlockAssetEntry, StoragePointer};
+use crate::blockchain::present::author;
 use crate::sharing::key_wrap::KeyEnvelope;
 
 /// The persisted shard map for a stored asset.
@@ -43,18 +51,73 @@ pub struct ShardMap {
     /// needed to reconstruct, only BLAKE3 integrity verification.
     #[serde(default)]
     pub key_envelope: Option<KeyEnvelope>,
+    /// The node to ask for the key, for an encrypted asset that another node
+    /// shared with this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_owner: Option<String>,
     /// Number of shards.
     pub shard_count: usize,
-    /// Pre-pipeline original size in bytes.
+    /// Pre-pipeline original size in bytes; 0 in a map read from the chain,
+    /// which does not record it.
     pub original_size: usize,
     /// Per-shard metadata (index/parity/size), needed for RS reconstruction.
     pub shard_metadata: Vec<ShardMetadata>,
 }
 
 impl ShardMap {
+    /// The map of an asset that has just been through the pipeline.
+    pub fn describe(processed: &ProcessedAsset, key_envelope: Option<KeyEnvelope>) -> Self {
+        let hash = |shard: &Shard| blake3::hash(&shard.data).to_hex().to_string();
+        Self {
+            asset_id: processed.asset_id.clone(),
+            shard_hashes: processed.shards.iter().map(hash).collect(),
+            key_envelope,
+            key_owner: None,
+            shard_count: processed.shards.len(),
+            original_size: processed.stats.original_size,
+            shard_metadata: processed
+                .shards
+                .iter()
+                .map(|s| s.metadata.clone())
+                .collect(),
+        }
+    }
+
+    /// The map of a public asset, from what its chain says about it. Any node
+    /// that knows the asset can rebuild it, whether or not its owner is there.
+    pub fn from_chain(entry: &BlockAssetEntry) -> Result<Self> {
+        let asset_id = hex::encode(entry.asset_hash);
+        let StoragePointer::Sharded { shard_hashes, .. } = &entry.storage_pointer else {
+            bail!("asset {asset_id} is not stored on the network");
+        };
+        if entry.registration.network_scope != NetworkScope::Global {
+            let owner = author(entry);
+            bail!("asset {asset_id} is private: its owner, node {owner}, has to share it first");
+        }
+        let total = shard_hashes.len();
+        let params = ErasureCodingParams::for_total_shards(total)
+            .ok_or_else(|| anyhow!("asset {asset_id} is in {total} shards, which no layout has"))?;
+        let shard_hashes: Vec<String> = shard_hashes.iter().map(hex::encode).collect();
+        let metadata = |(index, hash): (usize, &String)| ShardMetadata {
+            index,
+            is_parity: index >= usize::from(params.data_shards),
+            hash: hash.clone(),
+            ..ShardMetadata::default()
+        };
+        Ok(Self {
+            shard_metadata: shard_hashes.iter().enumerate().map(metadata).collect(),
+            asset_id,
+            shard_hashes,
+            key_envelope: None,
+            key_owner: None,
+            shard_count: total,
+            original_size: 0,
+        })
+    }
+
     /// Whether this asset's shards are cleartext (no decryption key).
     pub fn is_cleartext(&self) -> bool {
-        self.key_envelope.is_none()
+        self.key_envelope.is_none() && self.key_owner.is_none()
     }
 }
 
@@ -81,6 +144,7 @@ mod tests {
             asset_id: "abc".into(),
             shard_hashes: vec!["0".repeat(64)],
             key_envelope: None,
+            key_owner: None,
             shard_count: 1,
             original_size: 10,
             shard_metadata: sample_metadata(1),
@@ -112,6 +176,7 @@ mod tests {
             asset_id: "def".into(),
             shard_hashes: vec!["1".repeat(64)],
             key_envelope: Some(envelope),
+            key_owner: None,
             shard_count: 1,
             original_size: 5,
             shard_metadata: sample_metadata(1),
@@ -160,6 +225,7 @@ mod tests {
             asset_id: "a".repeat(64),
             shard_hashes: (0..14).map(|i| format!("{i:064x}")).collect(),
             key_envelope: None,
+            key_owner: None,
             shard_count: 14,
             original_size: 1_073_741_824, // 1 GiB — instruction size must not scale with asset size.
             shard_metadata: sample_metadata(14),

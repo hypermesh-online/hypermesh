@@ -79,8 +79,6 @@ fn invite_eq(a: &ShareInvite, b: &ShareInvite) -> bool {
         && a.asset_size == b.asset_size
         && a.shard_count == b.shard_count
         && a.shard_map_json == b.shard_map_json
-        && a.encrypted_key == b.encrypted_key
-        && a.key_kem_ciphertext == b.key_kem_ciphertext
         && a.created_at == b.created_at
         && a.signature == b.signature
 }

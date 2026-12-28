@@ -6,9 +6,7 @@
 //! flow, message-loop, and dispatch by wire tag.
 
 use anyhow::{anyhow, Result};
-use std::collections::HashMap;
 use std::sync::Arc;
-use tokio::sync::RwLock;
 use tracing::{debug, info, warn};
 
 use crate::bootstrap::PrivacyMode;
@@ -17,30 +15,30 @@ use crate::matrix::coordinate::MatrixCoordinate;
 use super::super::peer_auth::{self, AuthenticatedPeers};
 use super::super::{
     NetworkNode, PeerContext, CONN_TYPE_GOSSIP, CONN_TYPE_HANDSHAKE, CONN_TYPE_METRICS,
-    CONN_TYPE_PEER_MESSAGE,
+    CONN_TYPE_PEER_MESSAGE, MAX_PEER_MESSAGE_BYTES,
 };
 
 use super::asset_chain_handlers::handle_asset_chain;
 use super::attestation_handlers::handle_mirror_attestation;
-use super::block_handlers::handle_block_announce;
 use super::distributed_ca::{
     handle_ca_key_share, handle_ca_sign_request, handle_ca_sign_response, handle_crl_request,
     handle_crl_response,
 };
-use super::message_utils::{handle_gossip_connection, handle_metrics_connection};
+use super::message_utils::{
+    handle_gossip_connection, handle_metrics_connection, ingest_gossip, ingest_metrics,
+};
 use super::protocol::{
-    TAG_ASSET_CHAIN, TAG_BLOCK_ANNOUNCE, TAG_BLOCK_FETCH_REQUEST, TAG_CA_KEY_SHARE,
-    TAG_CA_SIGN_REQUEST, TAG_CA_SIGN_RESPONSE, TAG_CRL_REQUEST, TAG_CRL_RESPONSE,
-    TAG_DIRECT_MESSAGE, TAG_DNS_QUERY, TAG_DNS_RESOLVE, TAG_GOSSIP, TAG_KEY_ROTATION,
-    TAG_MIRROR_ATTEST, TAG_SHARD_ANNOUNCE, TAG_SHARD_FETCH, TAG_SHARD_LOCATE, TAG_SHARD_SEND,
-    TAG_SHARE_INVITE, TAG_SYNC_MESSAGE, TAG_TRANSFER, TAG_TRANSFER_LOCK, TAG_TRANSFER_REGISTER_ACK,
-    TAG_TRANSFER_REGISTER_REQ, TAG_TRANSFER_RELEASE, TAG_TRANSFER_ROLLBACK,
+    TAG_ASSET_CHAIN, TAG_CA_KEY_SHARE, TAG_CA_SIGN_REQUEST, TAG_CA_SIGN_RESPONSE, TAG_CRL_REQUEST,
+    TAG_CRL_RESPONSE, TAG_DIRECT_MESSAGE, TAG_DNS_QUERY, TAG_DNS_RESOLVE, TAG_GOSSIP,
+    TAG_KEY_REQUEST, TAG_KEY_ROTATION, TAG_METRICS, TAG_MIRROR_ATTEST, TAG_SHARD_ANNOUNCE,
+    TAG_SHARD_FETCH, TAG_SHARD_LOCATE, TAG_SHARD_SEND, TAG_SHARE_INVITE, TAG_SYNC_MESSAGE,
+    TAG_TRANSFER, TAG_TRANSFER_LOCK, TAG_TRANSFER_REGISTER_ACK, TAG_TRANSFER_REGISTER_REQ,
+    TAG_TRANSFER_RELEASE, TAG_TRANSFER_ROLLBACK,
 };
 use super::sync_and_reflection::{
-    handle_block_fetch_request, handle_direct_message, handle_dns_query,
-    handle_dns_resolve_request, handle_key_rotation, handle_shard_announce, handle_shard_dispatch,
-    handle_shard_locate, handle_share_invite, handle_sync_message, handle_transfer_message,
-    register_peer_as_reflector,
+    handle_direct_message, handle_dns_query, handle_dns_resolve_request, handle_key_rotation,
+    handle_shard_announce, handle_shard_dispatch, handle_shard_locate, handle_share_invite,
+    handle_sync_message, handle_transfer_message, register_peer_as_reflector,
 };
 use super::transfer_handlers::{
     handle_transfer_lock, handle_transfer_register_ack, handle_transfer_register_req,
@@ -66,6 +64,7 @@ pub(crate) async fn run_peer_message_loop(
         "Starting message loop for peer {} at ({},{},{})",
         short_id, peer_coord.x, peer_coord.y, peer_coord.z,
     );
+    register_peer_as_reflector(&ctx, &peer_node_id, peer_coord).await;
 
     loop {
         let Some(mut stream) = accept_peer_stream(&connection, short_id).await else {
@@ -143,39 +142,35 @@ fn mirror_peer_auth_to_kernel(ctx: &PeerContext, connection: &stoq::Connection) 
 
 // ── Incoming connection handler ───────────────────────────────────────
 
+/// What an accepted connection needs from the [`NetworkManager`](crate::network::NetworkManager).
+pub(crate) struct LocalNode {
+    pub nodes: crate::network::connected_peer_routes::NetworkNodes,
+    pub routes: crate::network::connected_peer_routes::ConnectedPeerRoutes,
+    pub authenticated: AuthenticatedPeers,
+    pub dropped: crate::network::DroppedPeers,
+    pub coordinate: MatrixCoordinate,
+    pub signer: Arc<dyn hypermesh_lib::NodeSigner>,
+    pub proof_provider: Arc<dyn hypermesh_lib::StateProofProvider>,
+    pub cert_manager: Arc<stoq::transport::certificates::CertificateManager>,
+    pub encryption_key: Option<crate::network::SignedEncryptionKey>,
+}
+
 /// Read the 1-byte discriminator to route handshake vs peer-message connections.
 pub(crate) async fn handle_incoming_connection(
     connection: Arc<stoq::Connection>,
-    nodes: Arc<RwLock<HashMap<String, NetworkNode>>>,
-    local_coord: MatrixCoordinate,
-    signer: Arc<dyn hypermesh_lib::NodeSigner>,
-    proof_provider: Arc<dyn hypermesh_lib::StateProofProvider>,
-    cert_manager: Arc<stoq::transport::certificates::CertificateManager>,
+    local: LocalNode,
     peer_ctx: Option<Arc<PeerContext>>,
-    authenticated_peers: AuthenticatedPeers,
-    connected_routes: crate::network::connected_peer_routes::ConnectedPeerRoutes,
 ) -> Result<()> {
     let mut stream = connection.accept_stream().await?;
     let conn_type = stream.read_discriminator().await?;
 
     match conn_type {
         CONN_TYPE_HANDSHAKE => {
-            handle_handshake_connection(
-                connection,
-                &mut stream,
-                nodes,
-                local_coord,
-                signer,
-                proof_provider,
-                cert_manager,
-                peer_ctx,
-                authenticated_peers,
-                connected_routes,
-            )
-            .await
+            handle_handshake_connection(connection, &mut stream, local, peer_ctx).await
         }
         CONN_TYPE_PEER_MESSAGE => {
-            handle_peer_message_connection(&mut stream, &connection, local_coord, peer_ctx).await
+            handle_peer_message_connection(&mut stream, &connection, local.coordinate, peer_ctx)
+                .await
         }
         CONN_TYPE_METRICS => handle_metrics_connection(&mut stream, peer_ctx).await,
         CONN_TYPE_GOSSIP => handle_gossip_connection(&mut stream, peer_ctx).await,
@@ -258,11 +253,11 @@ async fn accept_peer_stream(connection: &stoq::Connection, short_id: &str) -> Op
 }
 
 async fn receive_peer_message(stream: &mut stoq::Stream, short_id: &str) -> Option<bytes::Bytes> {
-    match stream.receive().await {
+    match stream.receive_limited(MAX_PEER_MESSAGE_BYTES).await {
         Ok(data) if !data.is_empty() => Some(data),
         Ok(_) => None,
         Err(e) => {
-            debug!("Stream read error from {}: {}", short_id, e);
+            warn!("Dropped a message from {}: {}", short_id, e);
             None
         }
     }

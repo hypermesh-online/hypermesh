@@ -3,7 +3,7 @@
 
 //! Network manager data types and small connection/query methods.
 
-use super::{ca_enrollment, message_handlers, swarm_provider};
+use super::{ca_enrollment, swarm_provider};
 use crate::blockchain::node_chain::NodeBlockchain;
 use crate::blockchain::propagation::BlockPropagator;
 use crate::blockchain::sync_manager::SyncManager;
@@ -17,7 +17,6 @@ use crate::network::shard_store::ShardStore;
 use crate::network::stoq_integration::{MatrixNodeInfo, MatrixStoqIntegration};
 use anyhow::{anyhow, Result};
 use hypermesh_lib::BlockchainScope;
-use message_handlers::run_peer_message_loop;
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -98,6 +97,8 @@ pub struct PeerContext {
     pub shard_location_index: Option<Arc<swarm_provider::ShardLocationIndex>>,
     /// Inbox for received share invitations (P2P file sharing).
     pub inbox_store: Option<Arc<crate::sharing::inbox::InboxStore>>,
+    /// Answers peers that ask for the key of an asset shared with them.
+    pub key_desk: Arc<crate::sharing::key_desk::KeyDesk>,
     /// Store for received direct messages (P2P encrypted messaging).
     pub message_store: Option<Arc<crate::messaging::store::MessageStore>>,
     /// Key rotation chains per node (node_id -> list of rotation entries).
@@ -147,7 +148,7 @@ pub struct NetworkManager {
     pub(crate) nodes: Arc<RwLock<HashMap<String, NetworkNode>>>,
     pub(crate) connected_routes: super::connected_peer_routes::ConnectedPeerRoutes,
     /// Bootstrap nodes
-    pub(crate) bootstrap_nodes: Vec<SocketAddr>,
+    pub(crate) bootstrap_nodes: Vec<super::BootstrapPeer>,
     /// Current privacy mode
     pub(crate) privacy_mode: Arc<RwLock<PrivacyMode>>,
     /// Matrix-STOQ integration layer
@@ -160,6 +161,46 @@ pub struct NetworkManager {
     pub(crate) authenticated_peers: AuthenticatedPeers,
     /// Network ID for multi-node sync (sent in handshake metadata).
     pub(crate) network_id: String,
+    /// Our Kyber key, sent in handshake metadata.
+    pub(crate) encryption_key: Option<super::SignedEncryptionKey>,
+    /// Peers the user disconnected from.
+    pub(crate) dropped: super::DroppedPeers,
+    /// The addresses that are kept linked, one task each.
+    pub(super) kept_links: std::sync::Mutex<std::collections::HashSet<SocketAddr>>,
+    /// What a dialled peer's messages are handled with.
+    pub(super) peer_ctx: std::sync::OnceLock<Arc<PeerContext>>,
+}
+
+impl NetworkNode {
+    /// Send `[tag] ++ payload` to this peer over its registered connection.
+    pub async fn send_tagged(&self, tag: u8, payload: &[u8]) -> Result<()> {
+        let connection = self
+            .connection
+            .as_ref()
+            .ok_or_else(|| anyhow!("no live connection for peer {}", self.node_id))?;
+        send_tagged(connection, tag, payload).await.map(drop)
+    }
+}
+
+/// Frame `[tag] ++ payload` on a new stream, as `run_peer_message_loop` reads it.
+async fn send_tagged(
+    connection: &stoq::Connection,
+    tag: u8,
+    payload: &[u8],
+) -> Result<stoq::Stream> {
+    let size = 1 + payload.len();
+    if size > super::MAX_PEER_MESSAGE_BYTES {
+        return Err(anyhow!(
+            "message of {size} bytes exceeds the {} byte limit",
+            super::MAX_PEER_MESSAGE_BYTES
+        ));
+    }
+    let mut framed = Vec::with_capacity(size);
+    framed.push(tag);
+    framed.extend_from_slice(payload);
+    let mut stream = connection.open_stream().await?;
+    stream.send(&framed).await?;
+    Ok(stream)
 }
 
 impl NetworkManager {
@@ -168,24 +209,24 @@ impl NetworkManager {
         self.nodes.read().await.values().cloned().collect()
     }
 
-    /// Send a tag-prefixed payload to a single connected peer by node ID.
+    /// Send `[tag] ++ payload` to a connected peer and wait for its
+    /// [`Receipt`](super::receipt::Receipt).
     ///
-    /// Looks up the peer's live STOQ connection in the `nodes` map (keyed by
-    /// the raw string `node_id`), opens a fresh unidirectional stream, and
-    /// sends `[tag] ++ payload` — the exact framing used by
-    /// [`shard_transport::StoqShardTransport::send_shard`] and
-    /// [`consumer_provider::broadcast_announcement`].
-    ///
-    /// This is the by-`node_id` complement to `broadcast_announcement`
-    /// (which fans out to many connections): it delivers a single tagged
-    /// message to one already-connected peer. It does NOT auto-dial — the
-    /// recipient must be a currently-connected peer. Callers degrade
-    /// gracefully on `Err` (e.g. `share.send` still returns the created,
-    /// signed invite when delivery is not possible).
-    ///
-    /// Errors when the peer is not in the connected set, has no cached
-    /// connection, the connection is inactive, or the stream send fails.
-    pub async fn send_tagged_to_peer(&self, node_id: &str, tag: u8, payload: &[u8]) -> Result<()> {
+    /// Succeeds only when the peer says it accepted the message. It does not
+    /// dial: the peer must be connected already.
+    pub async fn deliver_to_peer(&self, node_id: &str, tag: u8, payload: &[u8]) -> Result<()> {
+        let mut stream = self.send_to_peer(node_id, tag, payload).await?;
+        super::receipt::Receipt::read(&mut stream).await?.accepted()
+    }
+
+    /// Send `[tag] ++ payload` to a connected peer. Its answer, if the tag has
+    /// one, comes on the returned stream.
+    pub(super) async fn send_to_peer(
+        &self,
+        node_id: &str,
+        tag: u8,
+        payload: &[u8],
+    ) -> Result<stoq::Stream> {
         let connection = {
             let nodes = self.nodes.read().await;
             let node = nodes
@@ -193,27 +234,18 @@ impl NetworkManager {
                 .ok_or_else(|| anyhow!("peer {node_id} is not connected"))?;
             node.connection
                 .clone()
+                .filter(|connection| connection.is_active())
                 .ok_or_else(|| anyhow!("no live connection for peer {node_id}"))?
         };
-
-        if !connection.is_active() {
-            return Err(anyhow!("connection to peer {node_id} is not active"));
-        }
-
-        let mut framed = Vec::with_capacity(1 + payload.len());
-        framed.push(tag);
-        framed.extend_from_slice(payload);
-
-        let mut stream = connection
-            .open_stream()
+        send_tagged(&connection, tag, payload)
             .await
-            .map_err(|e| anyhow!("failed to open stream to peer {node_id}: {e}"))?;
-        stream
-            .send(&framed)
-            .await
-            .map_err(|e| anyhow!("failed to send tagged message to peer {node_id}: {e}"))?;
+            .map_err(|e| anyhow!("failed to send to peer {node_id}: {e}"))
+    }
 
-        Ok(())
+    /// The Kyber-1024 key a connected peer proved to be its own.
+    pub async fn peer_encryption_key(&self, node_id: &str) -> Option<Vec<u8>> {
+        let peers = self.authenticated_peers.read().await;
+        peers.get(node_id)?.kyber_pubkey.clone()
     }
 
     /// Returns the matrix coordinates of all currently connected peers.
@@ -332,23 +364,6 @@ impl NetworkManager {
             }
         }
         Ok(connected_ids)
-    }
-
-    /// Start message loops for peers that were connected before PeerContext
-    /// was available (e.g. during `start_discovery`).
-    pub async fn start_peer_message_loops(&self, ctx: Arc<PeerContext>) {
-        let nodes = self.nodes.read().await;
-        for (node_id, node) in nodes.iter() {
-            if let Some(ref connection) = node.connection {
-                let conn = connection.clone();
-                let nid = node_id.clone();
-                let coord = node.coordinate;
-                let ctx = ctx.clone();
-                tokio::spawn(async move {
-                    run_peer_message_loop(conn, nid, coord, ctx).await;
-                });
-            }
-        }
     }
 
     /// Discover neighbors using STOQ integration

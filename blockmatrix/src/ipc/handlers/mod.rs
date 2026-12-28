@@ -12,15 +12,19 @@ pub mod blockchain;
 pub mod caesar;
 pub mod capability_registry;
 pub mod catalog;
+pub mod catalog_types;
 pub mod config;
 pub mod dashboard;
 pub mod dns;
 pub mod domain;
+pub mod fetch;
 pub mod gateway;
+pub mod identity;
 pub mod intelligence;
 pub mod message;
 pub mod network;
 pub mod ngauge;
+mod put;
 pub mod shard;
 pub mod share;
 pub mod stoq;
@@ -29,6 +33,7 @@ pub mod system;
 pub mod topology;
 pub mod trustchain;
 pub mod trustchain_x509;
+pub mod write;
 
 use std::sync::Arc;
 
@@ -73,6 +78,7 @@ pub fn register_all(handler: &mut RequestHandler, state: Arc<DaemonState>) {
                     let uptime = s.started_at.elapsed().as_secs();
                     Ok(serde_json::json!({
                         "node_id": s.node_id,
+                        "network_id": s.network_id,
                         "coordinate": {
                             "x": s.coordinate.x,
                             "y": s.coordinate.y,
@@ -93,11 +99,14 @@ pub fn register_all(handler: &mut RequestHandler, state: Arc<DaemonState>) {
     domain::register(handler, &state);
     blockchain::register(handler, &state);
     network::register(handler, &state);
+    identity::register(handler, &state);
     topology::register(handler, &state);
     asset::register(handler, &state);
     dashboard::register(handler, &state);
     shard::register(handler, &state);
     store::register(handler, &state);
+    fetch::register(handler, &state);
+    write::register(handler, &state);
     gateway::register(handler, &state);
     share::register(handler, &state);
     message::register(handler, &state);
@@ -109,6 +118,7 @@ pub fn register_all(handler: &mut RequestHandler, state: Arc<DaemonState>) {
     system::register(handler, &state);
     auth::register(handler, &state);
     catalog::register(handler, &state);
+    catalog_types::register(handler, &state);
     config::register(handler);
 
     // Phase K.2 — install capability enforcement when the daemon was
@@ -135,8 +145,24 @@ pub(crate) mod tests {
     use std::path::PathBuf;
     use std::time::Instant;
 
-    /// Build a minimal DaemonState for testing.
+    /// A data directory that does not exist and that no other test uses.
+    pub(crate) fn unused_data_dir() -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let nth = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        std::env::temp_dir().join(format!("hm-unused-{}-{nth}", std::process::id()))
+    }
+
+    /// A node id has the form of a key hash.
+    pub(crate) const TEST_NODE_ID: &str =
+        "7e577e577e577e577e577e577e577e577e577e577e577e577e577e577e577e57";
+
+    /// A minimal DaemonState for a test that writes nothing to disk.
     pub(crate) async fn test_state() -> Arc<DaemonState> {
+        test_state_in(unused_data_dir()).await
+    }
+
+    /// The same, for a test that does.
+    pub(crate) async fn test_state_in(data_dir: PathBuf) -> Arc<DaemonState> {
         let coord = MatrixCoordinate::new(0, 0, 0).expect("test: valid coord");
         let blockchain = Arc::new(NodeBlockchain::new(coord));
         let config = PersistenceConfig {
@@ -158,10 +184,10 @@ pub(crate) mod tests {
             shard_store: Arc::new(ShardStore::new()),
             shard_transport: None,
             coordinate: coord,
-            node_id: "test-node".to_string(),
+            node_id: TEST_NODE_ID.to_string(),
             network_id: "trustnet-test".to_string(),
-            data_dir: PathBuf::from("/tmp"),
-            privacy_mode: "Private".to_string(),
+            data_dir,
+            privacy_mode: hypermesh_lib::PrivacyMode::PRIVATE,
             started_at: Instant::now(),
             shutdown_tx,
             dns_resolver: dns,
@@ -187,6 +213,7 @@ pub(crate) mod tests {
             light_sync_manager: None,
             catalog_registry: None,
             inbox_store: None,
+            message_store: None,
         })
     }
 
@@ -215,7 +242,7 @@ pub(crate) mod tests {
         let resp = handler.dispatch(req).await;
         assert!(resp.error.is_none());
         let result = resp.result.expect("test: result present");
-        assert_eq!(result["node_id"], "test-node");
+        assert_eq!(result["node_id"], TEST_NODE_ID);
     }
 
     #[tokio::test]
@@ -235,11 +262,17 @@ pub(crate) mod tests {
             "blockchain.block",
             "blockchain.validate",
             "network.peers",
+            "network.connect",
+            "network.disconnect",
             "topology.info",
             "topology.neighbors",
             "topology.routing_cost",
             "topology.path",
             "asset.list",
+            "asset.write",
+            "asset.read",
+            "store",
+            "fetch",
             "dashboard.deploy",
             "dashboard.list",
             "dashboard.info",
@@ -248,6 +281,7 @@ pub(crate) mod tests {
             "gateway.list",
             "gateway.initiate_transfer",
             "share.send",
+            "share.revoke",
             "share.inbox",
             "share.accept",
             "share.reject",
@@ -256,7 +290,6 @@ pub(crate) mod tests {
             "message.history",
             "message.read",
             "identity.pubkey",
-            "identity.rotate",
             "peer.pubkey",
             "intelligence.stats",
             "caesar.overview",
@@ -284,6 +317,8 @@ pub(crate) mod tests {
             "auth.revoke_session",
             "catalog.dependencies",
             "catalog.search",
+            "catalog.publish",
+            "catalog.get",
         ] {
             let req = RpcRequest::new(method, serde_json::json!({}));
             let resp = handler.dispatch(req).await;

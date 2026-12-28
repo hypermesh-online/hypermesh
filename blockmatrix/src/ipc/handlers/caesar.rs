@@ -287,7 +287,7 @@ async fn handle_rewards(
     {
         let mut v = feature_disabled(state, "caesar.rewards");
         v["shards_hosted"] = shard_count.into();
-        v["privacy_mode"] = state.privacy_mode.clone().into();
+        v["privacy_mode"] = state.privacy_mode.to_string().into();
         Ok(v)
     }
 }
@@ -349,7 +349,7 @@ mod tests {
         assert!(resp.error.is_none(), "unexpected error: {:?}", resp.error);
         let result = resp.result.expect("test: result present");
 
-        assert_eq!(result["node_id"], "test-node");
+        assert_eq!(result["node_id"], state.node_id);
     }
 
     #[tokio::test]

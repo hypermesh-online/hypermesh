@@ -3,14 +3,8 @@
 
 //! Catalog IPC handlers — typedef dependency resolution.
 //!
-//! Phase M.4.5b: surfaces real dependency graphs from the catalog
-//! registry when it has been wired into the daemon. The catalog crate
-//! itself depends on blockmatrix (so blockmatrix cannot depend on
-//! catalog without forming a cycle); the daemon therefore holds the
-//! registry as `Arc<dyn crate::catalog::CatalogProvider>` and an
-//! adapter in the catalog crate (or a downstream binary) provides the
-//! impl. Until then, the field stays `None` and this handler returns
-//! an honest "not wired" response.
+//! The daemon holds the registry as `Arc<dyn CatalogProvider>`; the `node`
+//! binary puts it there. Without one, the answers say so.
 
 use std::sync::Arc;
 
@@ -449,6 +443,7 @@ mod tests {
             light_sync_manager: None,
             catalog_registry: Some(provider),
             inbox_store: None,
+            message_store: None,
         })
     }
 

@@ -15,10 +15,6 @@ workspace = true
 name = "blockmatrix"
 path = "src/lib.rs"
 
-[[bin]]
-name = "hypermesh"
-path = "src/bin/node/main.rs"
-
 [[example]]
 name = "car_purchase"
 path = "examples/car_purchase.rs"
@@ -105,6 +101,7 @@ aes-gcm = { workspace = true }
 pqcrypto-falcon = { workspace = true }
 pqcrypto-kyber = { workspace = true }
 pqcrypto-traits = { workspace = true }
+aws-lc-rs = { workspace = true }
 argon2 = "0.5"
 chacha20poly1305 = "0.10"
 hmac = "0.12"

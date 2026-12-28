@@ -102,7 +102,6 @@ pub(crate) fn build_package_response(
                 .collect(),
             publisher_authenticated: None,
             schema: Some(def.schema.clone()),
-            validation_rules_count: def.validation_rules.len() as u32,
         },
         None => GetPackageResponse {
             name: req.name.clone(),
@@ -122,7 +121,6 @@ pub(crate) fn build_package_response(
             dependencies: Vec::new(),
             publisher_authenticated: None,
             schema: None,
-            validation_rules_count: 0,
         },
     }
 }

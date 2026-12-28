@@ -50,26 +50,20 @@ impl NetworkManager {
         connection: Arc<stoq::Connection>,
         peer_ctx: Option<Arc<PeerContext>>,
     ) {
-        let nodes = self.nodes.clone();
-        let connected_routes = self.connected_routes.clone();
-        let local_coord = self.local_coordinate;
-        let signer = self.signer.clone();
-        let proof_provider = self.proof_provider.clone();
-        let cert_manager = self.transport.cert_manager.clone();
-        let auth_peers = self.authenticated_peers.clone();
+        let local = message_handlers::LocalNode {
+            nodes: self.nodes.clone(),
+            routes: self.connected_routes.clone(),
+            authenticated: self.authenticated_peers.clone(),
+            dropped: self.dropped.clone(),
+            coordinate: self.local_coordinate,
+            signer: self.signer.clone(),
+            proof_provider: self.proof_provider.clone(),
+            cert_manager: self.transport.cert_manager.clone(),
+            encryption_key: self.encryption_key.clone(),
+        };
         tokio::spawn(async move {
-            if let Err(e) = message_handlers::handle_incoming_connection(
-                connection,
-                nodes,
-                local_coord,
-                signer,
-                proof_provider,
-                cert_manager,
-                peer_ctx,
-                auth_peers,
-                connected_routes,
-            )
-            .await
+            if let Err(e) =
+                message_handlers::handle_incoming_connection(connection, local, peer_ctx).await
             {
                 warn!("Incoming connection handling failed: {e}");
             }
