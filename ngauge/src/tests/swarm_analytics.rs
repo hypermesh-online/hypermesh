@@ -70,6 +70,22 @@ fn demand_map_tracks_consumer_positions() {
 
 // -- Windowed fetch-rate tests (R12 swarm scaling) --
 
+#[test]
+fn every_request_counts_but_only_the_latest_positions_are_kept() {
+    let mut analytics = SwarmAnalytics::new();
+    let (shard, consumer) = (ContentHash([7; 32]), NodeId::from_public_key(b"consumer"));
+    for (x, requests) in [(1.0, 5000), (2.0, 30)] {
+        let at = (MatrixPosition { x, y: 0.0, z: 0.0 }, 9);
+        analytics.record_requests_in_network(DEFAULT_NETWORK, shard, consumer, at, requests);
+    }
+    let popularity = analytics.get_popularity(&shard).expect("test: known");
+    assert_eq!(popularity.request_count, 5030);
+    assert_eq!(popularity.unique_consumers, 1);
+    let places = analytics.get_demand_map(&shard).expect("test: known");
+    assert_eq!(places.len(), MAX_POSITIONS);
+    assert_eq!(places.iter().filter(|place| place.x == 2.0).count(), 30);
+}
+
 fn test_shard_bytes(val: u8) -> [u8; 32] {
     [val; 32]
 }

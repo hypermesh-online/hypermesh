@@ -24,6 +24,17 @@ pub struct DemandEntry {
     pub last_request_us: u64,
     /// Node IDs of requesters (deduplicated for unique consumer count).
     pub requester_ids: std::collections::HashSet<String>,
+    /// How often each node asked since `take_new_in_network` was last called.
+    new: HashMap<String, u64>,
+}
+
+/// What one node asked for since it was last looked at.
+pub struct NewDemand {
+    pub shard_id: hypermesh_lib::ContentHash,
+    pub requester_id: String,
+    pub requests: u64,
+    /// Unix microsecond timestamp of the last request for this shard, by anyone.
+    pub last_request_us: u64,
 }
 
 impl SwarmDemandTracker {
@@ -78,9 +89,8 @@ impl SwarmDemandTracker {
 
     /// Get a snapshot of all demand entries across every network, flattened to
     /// `shard -> entry`. Retained for network-agnostic consumers
-    /// (`NGaugeBridge::metrics_to_transmit`); the network-attributed feed path
-    /// uses [`snapshot_in_network`](Self::snapshot_in_network) instead so demand
-    /// is fed into `SwarmAnalytics` under the shard's own network.
+    /// (`NGaugeBridge::metrics_to_transmit`); the feed uses
+    /// [`take_new_in_network`](Self::take_new_in_network) instead.
     pub async fn snapshot(&self) -> HashMap<hypermesh_lib::ContentHash, DemandEntry> {
         self.entries
             .lock()
@@ -90,21 +100,24 @@ impl SwarmDemandTracker {
             .collect()
     }
 
-    /// Get a `shard -> entry` snapshot of the demand recorded for a single
-    /// network. This is the network-attributed feed input: the replication feed
-    /// iterates the node's joined networks and records each network's demand into
-    /// `SwarmAnalytics` under that same network, so demand never flattens across
-    /// networks.
-    pub async fn snapshot_in_network(
+    /// The requests in one network that no earlier call has given: each request is counted once.
+    pub async fn take_new_in_network(
         &self,
         network_id: hypermesh_lib::NetworkId,
-    ) -> HashMap<hypermesh_lib::ContentHash, DemandEntry> {
-        self.entries
-            .lock()
-            .await
-            .iter()
-            .filter(|((network, _shard), _)| *network == network_id)
-            .map(|((_network, shard), entry)| (*shard, entry.clone()))
+    ) -> Vec<NewDemand> {
+        let mut entries = self.entries.lock().await;
+        let in_network = entries.iter_mut().filter(|((n, _), _)| *n == network_id);
+        in_network
+            .flat_map(|((_, shard_id), entry)| {
+                let (shard_id, last_request_us) = (*shard_id, entry.last_request_us);
+                let new = std::mem::take(&mut entry.new).into_iter();
+                new.map(move |(requester_id, requests)| NewDemand {
+                    shard_id,
+                    requester_id,
+                    requests,
+                    last_request_us,
+                })
+            })
             .collect()
     }
 
@@ -144,6 +157,18 @@ impl SwarmDemandTracker {
             .await;
     }
 
+    /// All that is known of one network, without taking anything.
+    pub(crate) async fn snapshot_in_network(
+        &self,
+        network_id: hypermesh_lib::NetworkId,
+    ) -> HashMap<hypermesh_lib::ContentHash, DemandEntry> {
+        let entries = self.entries.lock().await;
+        let in_network = entries.iter().filter(|((n, _), _)| *n == network_id);
+        in_network
+            .map(|((_, shard), entry)| (*shard, entry.clone()))
+            .collect()
+    }
+
     pub(crate) async fn get(&self, shard_id: &hypermesh_lib::ContentHash) -> Option<DemandEntry> {
         self.get_in_network(hypermesh_lib::DEFAULT_NETWORK, shard_id)
             .await
@@ -163,8 +188,10 @@ fn record_fetch_locked(
             request_count: 0,
             last_request_us: 0,
             requester_ids: std::collections::HashSet::new(),
+            new: HashMap::new(),
         });
     entry.request_count += 1;
     entry.last_request_us = now_us;
     entry.requester_ids.insert(requester_node_id.to_string());
+    *entry.new.entry(requester_node_id.to_string()).or_default() += 1;
 }

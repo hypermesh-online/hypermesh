@@ -20,7 +20,7 @@ pub struct ReplicationSignal {
     pub urgency: f64,
     /// Suggested new replica count.
     pub suggested_count: u32,
-    /// Current request rate (requests per check interval).
+    /// Requests counted since the node started.
     pub current_request_rate: u64,
     /// Current replica count.
     pub current_replicas: u32,
@@ -29,7 +29,7 @@ pub struct ReplicationSignal {
 /// Configuration for replication triggers.
 #[derive(Debug, Clone)]
 pub struct ReplicationConfig {
-    /// Requests per interval that trigger replication per replica.
+    /// One more replica is wanted for each time this many requests were counted.
     pub requests_per_replica_threshold: u64,
     /// Maximum replicas to suggest.
     pub max_replicas: u32,

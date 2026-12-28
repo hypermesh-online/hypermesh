@@ -5,15 +5,15 @@
 //!
 //! Connects blockmatrix subsystems to ngauge's swarm analytics when the `intelligence` feature is enabled. Provides:
 //!
-//! - [`feed_swarm_analytics`]: pushes [`SwarmDemandTracker`] data into
-//!   ngauge's [`SwarmAnalytics`] for popularity tracking and replication.
+//! - [`NGaugeBridge`]: which shards want more copies, by what
+//!   `network/replication_service/feed.rs` counted.
 //! - [`apply_path_recommendation`]: translates ngauge [`PathPolicyRecommendation`]
 //!   into a strategy name string suitable for STOQ's `PathSelector::apply_recommendation`.
 
 #[cfg(feature = "intelligence")]
 use std::sync::Arc;
 
-use hypermesh_lib::{MatrixPosition, NetworkId, NodeId};
+use hypermesh_lib::NetworkId;
 #[cfg(feature = "intelligence")]
 use ngauge::{
     PathPolicyRecommendation, ReplicationConfig, ReplicationSignal, ReplicationTrigger,
@@ -21,38 +21,6 @@ use ngauge::{
 };
 
 use crate::network::SwarmDemandTracker;
-
-/// Feed demand data from the [`SwarmDemandTracker`] into ngauge's
-/// [`SwarmAnalytics`]. Each recorded shard fetch becomes a
-/// `record_request` call.
-///
-/// Call this periodically (e.g., every sync round) to keep the swarm
-/// analytics up to date without flooding it on every single fetch.
-#[cfg(feature = "intelligence")]
-pub async fn feed_swarm_analytics(
-    tracker: &SwarmDemandTracker,
-    analytics: &mut SwarmAnalytics,
-    our_position: MatrixPosition,
-    network_id: NetworkId,
-) {
-    let snapshot = tracker.snapshot_in_network(network_id).await;
-    for (shard_id, entry) in &snapshot {
-        for requester_id in &entry.requester_ids {
-            let consumer_id = NodeId::from_public_key(requester_id.as_bytes());
-            analytics.record_request_in_network(
-                network_id,
-                *shard_id,
-                consumer_id,
-                our_position,
-                entry.last_request_us,
-            );
-        }
-    }
-    tracing::debug!(
-        "Fed {} shard demand entries into SwarmAnalytics",
-        snapshot.len(),
-    );
-}
 
 /// Translate an ngauge [`PathPolicyRecommendation`] into the
 /// `(enable_redundant, strategy_name)` pair expected by
@@ -159,7 +127,6 @@ impl NGaugeBridge {
 #[cfg(feature = "intelligence")]
 mod tests {
     use super::*;
-    use hypermesh_lib::ContentHash;
     use ngauge::routing_intel::SchedulingStrategy;
     use ngauge::PathPolicyRecommendation;
 
@@ -182,123 +149,5 @@ mod tests {
         let (redundant2, name2) = apply_path_recommendation(&rec2);
         assert!(redundant2);
         assert_eq!(name2, "Redundant");
-    }
-
-    #[tokio::test]
-    async fn feed_swarm_analytics_processes_demand() {
-        let tracker = SwarmDemandTracker::new();
-        let hash = ContentHash([0xAB; 32]);
-        tracker.record_fetch(hash, "peer-1").await;
-        tracker.record_fetch(hash, "peer-2").await;
-
-        let mut analytics = SwarmAnalytics::new();
-        let pos = MatrixPosition {
-            x: 0.0,
-            y: 0.0,
-            z: 0.0,
-        };
-
-        feed_swarm_analytics(
-            &tracker,
-            &mut analytics,
-            pos,
-            hypermesh_lib::DEFAULT_NETWORK,
-        )
-        .await;
-
-        let pop = analytics.get_popularity(&hash);
-        assert!(pop.is_some(), "shard should have popularity data");
-        let pop = pop.expect("test: should exist");
-        // 2 unique requester IDs recorded
-        assert_eq!(pop.unique_consumers, 2);
-    }
-
-    /// H2-H3 test: NGaugeBridge feeds demand data into analytics via shared Mutex.
-    #[tokio::test]
-    async fn test_bridge_feeds_analytics() {
-        let tracker = Arc::new(SwarmDemandTracker::new());
-        let analytics = Arc::new(std::sync::Mutex::new(SwarmAnalytics::new()));
-        let pos = MatrixPosition {
-            x: 1.0,
-            y: 2.0,
-            z: 3.0,
-        };
-
-        // Record some demand data.
-        let hash = ContentHash([0xDD; 32]);
-        tracker.record_fetch(hash, "consumer-a").await;
-        tracker.record_fetch(hash, "consumer-b").await;
-        tracker.record_fetch(hash, "consumer-c").await;
-
-        // Feed into analytics via the free function (same logic NGaugeBridge uses).
-        {
-            let snapshot = tracker.snapshot().await;
-            let mut analytics_guard = analytics.lock().expect("test: analytics lock");
-            for (shard_id, entry) in &snapshot {
-                for requester_id in &entry.requester_ids {
-                    let consumer_id = NodeId::from_public_key(requester_id.as_bytes());
-                    analytics_guard.record_request(
-                        *shard_id,
-                        consumer_id,
-                        pos,
-                        entry.last_request_us,
-                    );
-                }
-            }
-        }
-
-        // Verify analytics received the demand data.
-        let guard = analytics.lock().expect("test: analytics lock");
-        let pop = guard.get_popularity(&hash).expect("test: should have data");
-        assert_eq!(pop.unique_consumers, 3);
-        assert!(pop.request_count >= 3);
-    }
-
-    /// H5 test: ReplicationTrigger detects shards needing replication when
-    /// demand data is present in SwarmAnalytics.
-    #[tokio::test]
-    async fn test_replication_trigger_fires_on_demand() {
-        let tracker = Arc::new(SwarmDemandTracker::new());
-        let analytics = Arc::new(std::sync::Mutex::new(SwarmAnalytics::new()));
-        let pos = MatrixPosition {
-            x: 0.0,
-            y: 0.0,
-            z: 0.0,
-        };
-
-        // Record high demand for a shard (exceeds default threshold of 100 per replica).
-        let hash = ContentHash([0xEE; 32]);
-        for i in 0..150 {
-            tracker.record_fetch(hash, &format!("peer-{i}")).await;
-        }
-
-        // Feed into analytics.
-        {
-            let snapshot = tracker.snapshot().await;
-            let mut guard = analytics.lock().expect("test: analytics lock");
-            for (shard_id, entry) in &snapshot {
-                for requester_id in &entry.requester_ids {
-                    let consumer_id = NodeId::from_public_key(requester_id.as_bytes());
-                    guard.record_request(*shard_id, consumer_id, pos, entry.last_request_us);
-                }
-            }
-        }
-
-        // Check replication triggers.
-        let guard = analytics.lock().expect("test: analytics lock");
-        let trigger = ngauge::ReplicationTrigger::new(ngauge::ReplicationConfig::default());
-        let signals = trigger.check(&guard);
-        assert!(
-            !signals.is_empty(),
-            "should detect replication need for high-demand shard"
-        );
-
-        let signal = &signals[0];
-        assert_eq!(signal.shard_id, hash);
-        assert!(signal.urgency > 0.0, "urgency should be positive");
-        assert!(
-            signal.suggested_count >= 1,
-            "should suggest at least 1 replica"
-        );
     }
 }

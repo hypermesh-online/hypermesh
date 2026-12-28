@@ -52,6 +52,9 @@ pub enum ReplicationRecommendation {
 // ShardPopularity (Item 7.4)
 // ---------------------------------------------------------------------------
 
+/// Enough to see where a shard is wanted, however often it is asked for.
+const MAX_POSITIONS: usize = 100;
+
 /// Per-shard popularity data.
 #[derive(Debug, Clone)]
 pub struct ShardPopularity {
@@ -61,7 +64,7 @@ pub struct ShardPopularity {
     pub unique_consumers: usize,
     /// Unix microsecond timestamp of last access.
     pub last_access_us: u64,
-    /// Matrix positions of consumers that requested this shard.
+    /// Where the latest requests for this shard came from, at most [`MAX_POSITIONS`].
     consumer_positions: Vec<MatrixPosition>,
 }
 
@@ -158,13 +161,30 @@ impl SwarmAnalytics {
         consumer_pos: MatrixPosition,
         timestamp_us: u64,
     ) {
+        let at = (consumer_pos, timestamp_us);
+        self.record_requests_in_network(network_id, shard_id, consumer_id, at, 1);
+    }
+
+    /// Record `requests` requests of one consumer for a shard, the last of them at `at`: its place
+    /// and its time.
+    pub fn record_requests_in_network(
+        &mut self,
+        network_id: NetworkId,
+        shard_id: ContentHash,
+        consumer_id: NodeId,
+        at: (MatrixPosition, u64),
+        requests: u64,
+    ) {
         let entry = self
             .shard_data
             .entry((network_id, shard_id))
             .or_insert_with(ShardPopularity::new);
-        entry.request_count += 1;
-        entry.last_access_us = timestamp_us;
-        entry.consumer_positions.push(consumer_pos);
+        entry.request_count += requests;
+        entry.last_access_us = at.1;
+        let positions = &mut entry.consumer_positions;
+        let new = usize::try_from(requests).map_or(MAX_POSITIONS, |new| new.min(MAX_POSITIONS));
+        positions.extend(std::iter::repeat_n(at.0, new));
+        positions.drain(..positions.len().saturating_sub(MAX_POSITIONS));
 
         let consumers = self
             .shard_consumers
