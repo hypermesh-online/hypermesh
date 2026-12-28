@@ -520,7 +520,7 @@ export const crateStatuses: CrateStatus[] = [
         "[component] Step 01 TLS declarations — unused TLS dependency declarations removed from the root package, blockmatrix, stoq and trustchain, and rustls-pemfile is declared only by gateway; TLS is not gateway-only: stoq, trustchain, blockmatrix, catalog and the ngauge server feature still use quinn, rustls and rcgen",
         "[component] Bilateral FALCON-1024 handshake — two STOQ transports in one process on one host over loopback QUIC complete the handshake and the peer rejects a forged identity and a mismatched proof signer; not run between separate processes, installations or hosts",
         "[component] Received-block insertion over loopback QUIC — a block carried between two STOQ transports in one process on one host is hash-verified and inserted through NodeBlockchain::insert_received_block, also after a bilateral handshake; the wire framing is the test's own copy and no run spans processes, installations or hosts",
-        "[integrated] Beta gate — tests/e2e/run.sh drives the shipped programs (debug build) as separate processes in unprivileged network namespaces on one host, private and public: startup, transport, share, keys, sync, absent, restart, crash, offline, types, write, peers, sdk, gateway and backends all pass (2026-12-27); about 45 s. ci.yml runs it in an Arch Linux container (job gate); tried in that container by hand, not yet on GitHub",
+        "[integrated] Beta gate — tests/e2e/run.sh drives the shipped programs (debug build) as separate processes in unprivileged network namespaces on one host, private and public: startup, transport, silent, share, keys, sync, absent, restart, crash, offline, types, write, peers, sdk, gateway and backends all pass (2026-12-27); about 45 s. ci.yml runs it in an Arch Linux container (job gate); tried in that container by hand, not yet on GitHub",
         "[component] Dependency check — cargo audit (exceptions with reasons in .cargo/audit.toml) and cargo deny (licences, sources; deny.toml) pass on the advisories of 2026-12-27 and fail ci.yml, security.yml and testing.yml when they do not; before, every workflow ignored the result"
       ],
       "inDevelopment": [
@@ -876,6 +876,7 @@ export const crateStatuses: CrateStatus[] = [
         "[integrated] Post-quantum QUIC tunnel — X25519MLKEM768 (aws-lc-rs) is the only key exchange offered or accepted, TLS 1.3 only; OpenSSL connects to a running node with it and is refused with X25519, P-256, P-384, X448 or MLKEM768 alone (tests/e2e/run.sh transport; transport/tests/pq_tls.rs)",
         "[integrated] Kernel packet filter off by default — TransportConfig.enable_kernel_acceleration defaults to false, also when absent from serialized config; hypermesh --kernel-filter turns it on for a non-loopback bind; on a real network card in a VM, with the compiled object present, a node loads nothing and takes connections, and with the switch it keeps every other node out because STOQ sends no binding claim (tests/e2e/two_host.py packet_filter, 2026-12-27)",
         "[component] accept_next — returns Ok(None) once the endpoint is closed and an error for a failed peer handshake without ending the endpoint; the blockmatrix accept loop uses it and accept() keeps the older contract on top of it",
+        "[integrated] Silent callers hold up nobody — each handshake runs by itself with a time limit, max_connections is enforced, over 16 unfinished handshakes a caller must first show it receives replies, and closed connections are released; a node is reached within 5 s while 50 callers are silent (tests/e2e/run.sh silent; transport/manager/tests/accept_lifecycle.rs, 2026-12-27)",
         "[component] Attach-before-socket ordering (75bf5949) — no AF_XDP socket is created after attach_xdp returns an error and a socket is kept only when it is kernel-backed; checked with fake operations, not the kernel, and an attach that finds no BPF object still returns Ok in userspace mode",
         "[component] UTF-8-safe identity diagnostics (e767abad) — verify_identity_binding cuts a mismatching declared node_id on a character boundary before formatting the error, so a non-ASCII id from a peer cannot panic the handshake",
         "[integrated] Messages over 64KB (W2-97) — receive_limited reads up to a limit the caller sets (16 MiB in blockmatrix) and shards of a 3 MB asset cross between two daemons (tests/e2e/run.sh share); Stream::receive keeps its 64KB cap for other callers",
@@ -923,7 +924,7 @@ export const crateStatuses: CrateStatus[] = [
         "Single eBPF orchestrator — stoq attaches XDP on its own HyperMeshEbpf and never receives the peer validations that blockmatrix's mirror_peer_auth_to_kernel writes to a second instance that never attaches (W2-93)"
       ]
     },
-    "completion": 29
+    "completion": 30
   },
   {
     "id": "trustchain",

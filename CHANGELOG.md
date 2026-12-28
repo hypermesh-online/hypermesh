@@ -167,6 +167,9 @@ Earlier:
 
 2026-12-27, each shown by the beta gate unless noted:
 
+- Connections that are closed are released; before, a node kept a record of every one it ever had
+  (unit test)
+- Dialling gives up after `connection_timeout`, 10 s by default, instead of the idle time (unit test)
 - An asset learned of from a peer could be lost if the node stopped within two seconds: it was
   acknowledged before it was on disk, and the peer did not present it again
 - A node that stops tells its peers before it exits, and one that is killed is noticed within about
@@ -208,6 +211,13 @@ Earlier:
 
 ### Security
 
+- A caller that began a connection and fell silent kept every other node out for as long as it
+  liked, without a key. Each caller's handshake now runs by itself; with many under way, a caller
+  must first show that it receives replies; who has not proven an identity after 10 s is cut off
+  (2026-12-27)
+- STOQ refuses callers over `max_connections` (100 by default); the setting had no effect (2026-12-27)
+- Gossip and metrics were also taken from callers that skipped the handshake; such callers are now
+  refused (2026-12-27)
 - Dependencies with known holes updated, among them `quinn-proto` (a remote peer could exhaust a
   node's memory without authenticating), `rustls`, `rustls-webpki`, `serde_json` and the DNS library,
   which moved from `trust-dns` 0.23 to `hickory` 0.26. The CI checks had found holes and passed all

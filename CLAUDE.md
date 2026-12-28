@@ -38,7 +38,7 @@
 
 ### **GitHub Organization**: [hypermesh-online](https://github.com/hypermesh-online)
 
-Working / total tracked features per `crate-status.toml` (2026-12-27; 53 working entries marked [integrated] come from the beta gate `tests/e2e/run.sh`, the rest are component level; regenerate with `./scripts/sync-status.sh`):
+Working / total tracked features per `crate-status.toml` (2026-12-27; 54 working entries marked [integrated] come from the beta gate `tests/e2e/run.sh`, the rest are component level; regenerate with `./scripts/sync-status.sh`):
 
 | Component | Repository | Status | Critical Gap |
 |-----------|------------|--------|--------------|
@@ -51,7 +51,7 @@ Working / total tracked features per `crate-status.toml` (2026-12-27; 53 working
 | **Hypermesh-eBPF** | `/hypermesh-ebpf` | ⚡ **3% (1/31)** | AF_XDP redirect never fires, not zero-copy; two disconnected orchestrators; optional at runtime; the Step 03/04 kernel binding gate and admission lifecycle (guest-qualified only) are called by nothing in stoq or blockmatrix |
 | **Node** | `/node` | ⚡ **55% (6/11)** | Builds the `hypermesh` program; not run between two machines |
 | **Lib** | `/lib` | ⚡ **41% (17/41)** | Several canonical types have no consumer outside lib |
-| **STOQ** | `/stoq` | ⚡ **29% (15/52)** | PoS gate, extensions, adaptive tiers and multipath not called on a live path; sends no binding claim, so the 9292 gate drops its handshake (both guest qualifications FAILED) |
+| **STOQ** | `/stoq` | ⚡ **30% (16/53)** | PoS gate, extensions, adaptive tiers and multipath not called on a live path; sends no binding claim, so the 9292 gate drops its handshake (both guest qualifications FAILED) |
 | **TrustChain** | `/trustchain` | ⚡ **24% (17/72)** | X.509 is ECDSA; federation, threshold signing, CT and CRL/OCSP propagation not called by the daemon |
 | **HyperMesh SDK** | `/hypermesh-sdk` | ⚡ **80% (8/10)** | No event subscription; joining a domain is not offered, because the daemon does not check the invitation |
 | **HyperMesh FFI** | `/hypermesh-ffi` | ⚡ **22% (7/32)** | No test loads the library against a daemon (done once by hand, 2026-12-27); `dashboard_deploy` lacks fields the daemon requires |
@@ -569,7 +569,7 @@ Every node carries a Catalog on its own chain (`node/src/types.rs`): it writes t
 - ❌ **HTTP/REST APIs**: REMOVED from the node - node-to-node traffic runs through STOQ; the gateway and `trustchain-http3-server` still serve HTTP/3 for browsers and SDK clients
 - ❌ **Lua VM Integration**: REMOVED - Remote execution on HyperMesh nodes only
 
-**Current Phase**: Alpha development; 209 of 812 tracked features working (2026-12-27), 4,778 Rust test functions in the 14 workspace crates (counted, not a pass result; 28 fail as of 2026-12-27, PLAN.md)
+**Current Phase**: Alpha development; 210 of 813 tracked features working (2026-12-27), 4,778 Rust test functions in the 14 workspace crates (counted, not a pass result; 8 known to fail as of 2026-12-27, PLAN.md)
 **Next Milestone**: Harden network sync, cross-network asset transfers, multi-host deployment
 
 **Critical Understanding**:

@@ -108,6 +108,7 @@ releasing and deleting unused code each wait for a yes of their own.
 | 2. Pin dependencies | done, `Cargo.lock` tracked (`6b17aa40`) |
 | 3. Kernel packet filter off by default | done; needs a reviewer other than me |
 | 4. Unused code | measured, list to the owner, nothing deleted |
+| 7. Failing tests | 20 of 28 resolved; the other 8 wait for an answer from the owner, below |
 | 8. CI honest | done but for the lint gate, which waits for item 4; no run on GitHub yet |
 | 9. Identity gaps | done, with one more found on the way; needs a reviewer other than me |
 | 10. Format number | done; needs a reviewer other than me |
@@ -136,6 +137,22 @@ telling its peers, which kept the dead connection for up to two minutes; a node 
 one counted the caller as a peer for a moment. A fourth came up in a container without a disk of its
 own: the node registered no storage. The new scenario `crash` fails on the build before and
 passed 12 of 12 after; `absent`, which failed 1 of 72 under load before, passed 72 of 72 after.
+
+**Item 7:** most tests failed because they expected something no longer true or all took port 9292,
+but behind them were faults of the product, now fixed. STOQ finished one caller's handshake before it
+looked at the next, so one caller that sent a first packet and fell silent kept every other node out
+(45 s and more, without a key); the limit on connections and the time limit for a handshake were read
+by nothing; a closed connection was never released; a caller that never said who it is stayed
+connected; a refused one too; and gossip and metrics were taken from callers without a handshake. The
+scenario `silent` (50 silent callers) fails on the build before. TrustChain's server and client still
+turned the packet filter on, which item 3 had missed. One test was removed: it was named after replay
+attacks and tested none. **For the owner:** 8 tests in `trustchain/tests/hypermesh_integration_tests.rs`
+test, against a mock, a client that asks HyperMesh to approve certificates. No program answers that
+request, so `TrustChainCA::issue_certificate` always refuses. Making it work would let anyone who
+reaches that server get a certificate, because it authenticates nobody.
+
+**Open, seen on the way:** `PosTokenValidator` (called by no program) keeps its answer by token id
+only, so a forged token with a known id would pass; to be fixed or removed before it is used.
 
 This closes the way "Step 05" below could break a deployed node. STOQ still sends no binding claim,
 so the filter protects nothing yet.

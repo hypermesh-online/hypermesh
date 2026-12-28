@@ -6,7 +6,7 @@ HyperMesh is a sovereign distributed computing platform. Each node runs as a sys
 
 The workspace holds 14 Rust crates, layered bottom-up across 9 layers. A React dashboard (`ui/`), a Tauri desktop shell (`desktop/`) and a React Native mobile shell (`mobile/`) sit outside the workspace.
 
-**14 workspace members** | **1,063 Rust source files** | **336,926 lines** | **4,778 test functions** (counted in the tree, not a pass result) | **209 of 812 tracked features working** (the `crate-status.toml` files, 2026-12-27)
+**14 workspace members** | **1,064 Rust source files** | **336,956 lines** | **4,778 test functions** (counted in the tree, not a pass result) | **210 of 813 tracked features working** (the `crate-status.toml` files, 2026-12-27)
 
 ## Design Philosophy
 
@@ -69,7 +69,7 @@ No circular dependencies. All other crates depend on hypermesh-lib.
 
 ### STOQ
 
-**Crate**: `stoq/` | **21,962 lines** | **390 test functions** | **Status**: alpha, 15 of 52 tracked features working
+**Crate**: `stoq/` | **22,077 lines** | **390 test functions** | **Status**: alpha, 16 of 53 tracked features working
 
 STOQ is the OS-level transport protocol. It runs QUIC over IPv6, with optional eBPF/XDP packet classification.
 
@@ -115,7 +115,7 @@ Manages decentralized identity through a Certificate Authority. X.509 certificat
 
 ## Layer 4 -- BlockMatrix (Matrix)
 
-**Crate**: `blockmatrix/` | **168,432 lines** | **2,304 test functions** | **Status**: alpha, 97 of 219 tracked features working
+**Crate**: `blockmatrix/` | **168,346 lines** | **2,304 test functions** | **Status**: alpha, 97 of 219 tracked features working
 
 The largest crate. Assigns every node a position in a 3D coordinate space (the Block-MATRIX) and manages the entire asset lifecycle.
 
@@ -167,7 +167,7 @@ A segment-oriented streaming pipeline (Zstd, per-segment keys, byte-range reads)
 
 ### Caesar
 
-**Crate**: `caesar/` | **13,822 lines** | **276 test functions** | **Status**: alpha, 3 of 39 tracked features working
+**Crate**: `caesar/` | **13,823 lines** | **276 test functions** | **Status**: alpha, 3 of 39 tracked features working
 
 The EVP (Ephemeral Value Protocol) gold-gram payment protocol. Tracks value through CaesPackets with state machine transitions and conservation invariants. It is to become a financial transmission-only bridge; no persistent circulating coin is authorized (PLAN.md).
 
