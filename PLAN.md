@@ -113,6 +113,7 @@ releasing and deleting unused code each wait for a yes of their own.
 | 9. Identity gaps | done, with one more found on the way; needs a reviewer other than me |
 | 10. Format number | done; needs a reviewer other than me |
 | 12. Scenarios between machines | between three VMs done; a second physical machine is open |
+| 13. 24-hour run | `tests/e2e/long_run.py`; the first run, on release programs, began 2026-12-27; repeat on the candidate |
 
 **Evidence for item 3 and 12:** `tests/e2e/two_host.py` boots three VMs on one host, each with its own
 kernel, network card, disk and root user, and runs twelve scenarios in private and public mode. In
