@@ -766,18 +766,19 @@ mod tests {
             .expect("test: query balance");
         assert_eq!(balance, dec!(900));
 
-        // Release to bob
+        // What alice locked goes back to alice and to nobody else.
+        assert!(bridge.release_funds(dec!(100), "bob", &tx).await.is_err());
         let release_tx = bridge
-            .release_funds(dec!(100), "bob", &tx)
+            .release_funds(dec!(100), "alice", &tx)
             .await
             .expect("test: release should succeed");
         assert!(!release_tx.is_empty());
 
-        let bob_balance = bridge
-            .query_balance("bob")
+        let balance = bridge
+            .query_balance("alice")
             .await
-            .expect("test: query bob balance");
-        assert_eq!(bob_balance, dec!(100));
+            .expect("test: query balance after release");
+        assert_eq!(balance, dec!(1000));
     }
 
     #[tokio::test]

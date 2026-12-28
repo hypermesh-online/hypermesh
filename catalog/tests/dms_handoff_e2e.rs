@@ -49,9 +49,15 @@ use serde_json::json;
 use std::time::Duration;
 
 /// The publisher/seed node id — registered as the first provider by the seed.
-const SEED_NODE: &str = "node-A-seed";
+const SEED_NODE: &str = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
 /// The pool-mirror node id — the executor that pulls a second replica.
-const MIRROR_NODE: &str = "node-B-mirror";
+const MIRROR_NODE: &str = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";
+
+/// The planner takes sources by node id only: 64 lowercase hex digits.
+fn node_id(hex_id: &str) -> NodeId {
+    let bytes = hex::decode(hex_id).expect("test: hex node id");
+    NodeId::from_bytes(bytes.try_into().expect("test: 32 bytes"))
+}
 
 /// Structurally-valid author proof (PoStake = WHO, never a magnitude).
 fn author_proof(who: &str) -> StateProof {
@@ -131,7 +137,7 @@ fn fixture() -> Fixture {
         analytics.clone(),
         store.clone(),
         coord,
-        NodeId::from_public_key(SEED_NODE.as_bytes()),
+        node_id(SEED_NODE),
     );
 
     Fixture {
@@ -224,7 +230,7 @@ async fn mirror_executor(fixture: &Fixture, shards: &[(ContentHash, Vec<u8>)]) -
     // Model a pool peer (SEED_NODE) that already holds the bytes; MIRROR_NODE
     // pulls from it. Only this byte-transfer is the in-memory stand-in.
     let mock = Arc::new(MockShardTransport::new());
-    let seed_node_id = NodeId::from_public_key(SEED_NODE.as_bytes());
+    let seed_node_id = node_id(SEED_NODE);
     for (shard_id, data) in shards {
         mock.insert_shard(&seed_node_id, shard_id, data.clone())
             .await;

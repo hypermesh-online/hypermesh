@@ -51,9 +51,12 @@ mod throughput_benchmarks {
 
         // Client send loop
         let client = Arc::new(
-            StoqTransport::new(TransportConfig::default())
-                .await
-                .unwrap(),
+            StoqTransport::new(TransportConfig {
+                port: 0,
+                ..Default::default()
+            })
+            .await
+            .unwrap(),
         );
         let endpoint = Endpoint::new(Ipv6Addr::LOCALHOST, server_addr.port());
         let conn = client.connect(&endpoint).await.unwrap();
@@ -135,9 +138,12 @@ mod throughput_benchmarks {
 
         // Client send on multiple streams
         let client = Arc::new(
-            StoqTransport::new(TransportConfig::default())
-                .await
-                .unwrap(),
+            StoqTransport::new(TransportConfig {
+                port: 0,
+                ..Default::default()
+            })
+            .await
+            .unwrap(),
         );
         let endpoint = Endpoint::new(Ipv6Addr::LOCALHOST, server_addr.port());
         let conn = client.connect(&endpoint).await.unwrap();
@@ -207,20 +213,22 @@ mod latency_benchmarks {
             let conn = server_clone.accept().await.unwrap();
             let mut stream = conn.accept_stream().await.unwrap();
 
-            for _ in 0..1000 {
-                if let Ok(data) = stream.receive().await {
-                    stream.send(&data).await.unwrap();
-                } else {
+            loop {
+                let Ok(data) = stream.read_msg().await else {
                     break;
-                }
+                };
+                stream.write_msg(&data).await.unwrap();
             }
         });
 
         // Client ping-pong
         let client = Arc::new(
-            StoqTransport::new(TransportConfig::default())
-                .await
-                .unwrap(),
+            StoqTransport::new(TransportConfig {
+                port: 0,
+                ..Default::default()
+            })
+            .await
+            .unwrap(),
         );
         let endpoint = Endpoint::new(Ipv6Addr::LOCALHOST, server_addr.port());
         let conn = client.connect(&endpoint).await.unwrap();
@@ -231,15 +239,15 @@ mod latency_benchmarks {
 
         // Warmup
         for _ in 0..10 {
-            stream.send(data).await.unwrap();
-            let _ = stream.receive().await.unwrap();
+            stream.write_msg(data).await.unwrap();
+            let _ = stream.read_msg().await.unwrap();
         }
 
         // Measure
         for _ in 0..1000 {
             let start = Instant::now();
-            stream.send(data).await.unwrap();
-            let reply = stream.receive().await.unwrap();
+            stream.write_msg(data).await.unwrap();
+            let reply = stream.read_msg().await.unwrap();
             let rtt = start.elapsed();
 
             assert_eq!(&reply[..], data);
@@ -325,9 +333,12 @@ mod scalability_benchmarks {
             let endpoint = Endpoint::new(Ipv6Addr::LOCALHOST, server_addr.port());
 
             let handle = tokio::spawn(async move {
-                let client = StoqTransport::new(TransportConfig::default())
-                    .await
-                    .unwrap();
+                let client = StoqTransport::new(TransportConfig {
+                    port: 0,
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
                 if let Ok(conn) = client.connect(&endpoint).await {
                     // Keep alive
                     tokio::time::sleep(Duration::from_secs(20)).await;

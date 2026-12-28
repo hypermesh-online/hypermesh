@@ -49,15 +49,9 @@ async fn test_stoq_client_creation() {
         ..Default::default()
     };
 
-    // Note: This will fail without a running STOQ server
-    // In production tests, we'd start a mock server first
+    // It connects when it first has something to ask, not before.
     let client = TrustChainStoqClient::new(config).await;
-
-    // We expect this to fail without a server, but it shouldn't panic
-    assert!(
-        client.is_err(),
-        "Client creation should fail without server"
-    );
+    assert!(client.is_ok(), "{:?}", client.err());
 }
 
 /// Test DNS resolution over STOQ

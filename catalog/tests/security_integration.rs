@@ -364,15 +364,19 @@ async fn test_vulnerability_scanner_detects_credentials() {
 
     let scanner = StaticSecurityScanner::new();
 
-    // Create a test package with hardcoded credentials in content
-    let package = common::create_test_package("cred-test", "1.0.0");
-    // The default test package has clean content, so score should be 100
+    let mut package = common::create_test_package("cred-test", "1.0.0");
+    let hash = blake3::hash(package.content.main_content.as_bytes());
+    package.package_hash = hash.to_hex().to_string();
     let result = scanner.scan(&package).await.unwrap();
-    assert_eq!(result.score, 100, "Clean package should have score 100");
+    assert_eq!(result.score, 100, "{result:?}");
     assert!(
         result.rule_failures.is_empty(),
         "Clean package should have no rule failures"
     );
+
+    package.content.main_content = "password = \"hunter2\"".to_string();
+    let result = scanner.scan(&package).await.unwrap();
+    assert_eq!(result.rule_failures.len(), 1, "{result:?}");
 }
 
 #[tokio::test]

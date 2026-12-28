@@ -9,24 +9,33 @@
 
 use anyhow::Result;
 use hypermesh_lib::PrivacyMode;
+use pqcrypto_falcon::falcon1024;
+use pqcrypto_traits::sign::{DetachedSignature, PublicKey};
+use sha2::{Digest, Sha256};
 use std::time::Duration;
 use stoq::protocol::{
-    MatrixPosition, MatrixPositionExt, PosToken, SpaceProof, StakeProof, StateProof,
-    StoqPosIntegration, TimeProof, WorkProof,
+    MatrixPosition, MatrixPositionExt, PosToken, PosTokenValidator, SpaceProof, StakeProof,
+    StateProof, StoqPosIntegration, TimeProof, WorkProof,
 };
 use stoq::transport::certificate_strategy::NetworkType;
 
-/// Create test PoS token
+/// A token signed by the key it names.
 fn create_test_pos_token() -> PosToken {
-    PosToken::for_identity(
-        vec![1, 2, 3, 4],
-        vec![25, 26, 27, 28],
+    let (public, secret) = falcon1024::keypair();
+    let mut token = PosToken::for_identity(
+        blake3::hash(public.as_bytes()).as_bytes().to_vec(),
+        public.as_bytes().to_vec(),
         canonical_test_proof(),
         (10, 20, 30),
         1,
         vec![17, 18, 19, 20],
         Duration::from_secs(3600),
-    )
+    );
+    let signed = PosTokenValidator::new(Duration::ZERO).serialize_token_for_signing(&token);
+    let digest: [u8; 32] = Sha256::digest(&signed).into();
+    let signature = falcon1024::detached_sign(&digest, &secret);
+    token.signature = signature.as_bytes().to_vec();
+    token
 }
 
 /// Build a canonical four-proof set for tests.
