@@ -17,8 +17,11 @@ set -euo pipefail
 
 # Whose releases this installs (scripts/release/sign.sh): the root key of a HyperMesh node, and that
 # node's id, by which `hypermesh trustchain verify` checks the post-quantum signature beside it.
-SIGNER=""
-SIGNER_NODE=""
+SIGNER="-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE/JGUNqBYglzWREFoetZ7ag7Ow/vt
+1q+Aey9I8bJ1qa4irL7n1Jw2mOo3MF8nLwtL8BqFzCrWEWxfBNfazHKpIw==
+-----END PUBLIC KEY-----"
+SIGNER_NODE="581ffc2a4485904d5e234e169d05b814869a8e54680e3fb1625029fe09e61a0c"
 
 VERSION=""
 PREFIX=""
