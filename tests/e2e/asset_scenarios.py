@@ -51,7 +51,7 @@ def types(gate):
 
     text = publish(a, "Car", "1.0.0", CAR)
     check("a publishes a type", '"type_hash"' in text, text.strip().splitlines()[-1:])
-    for name, version, schema, why in [("Car", "1.0.0", CAR, "needs a higher number"), ("cpu", "9.0.0", CAR, "is a system type"),
+    for name, version, schema, why in [("Car", "1.0.0", {"type": "array"}, "needs a higher number"), ("cpu", "9.0.0", CAR, "is a system type"),
                                        ("Boat", "1.0.0", {"type": "hull"}, "not a usable JSON Schema")]:
         text = publish(a, name, version, schema)
         check(f"`{name}` {version} is refused: {why}", why in text, text.strip().splitlines()[-1:])

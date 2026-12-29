@@ -19,7 +19,7 @@ archive=$(basename /packed/hypermesh-*-linux-musl.tar.gz)
 target=$(uname -m)-unknown-linux-musl
 version=${archive#hypermesh-}
 version=${version%-"$target".tar.gz}
-export HYPERMESH_SOCK=/run/hypermesh/ctl.sock CURL_CA_BUNDLE=/web/github.pem
+export CURL_CA_BUNDLE=/web/github.pem
 
 # What GitHub would answer
 releases=/web/hypermesh-online/hypermesh/releases/download/$version
@@ -90,9 +90,23 @@ person --gateway localhost:8443 --gateway-cert gateway.pem --network-id mesh con
 check "another node starts, knowing only the gateway" within 20 person --json status
 check "and is linked to the node the gateway names" within 20 eval 'person --json peer list | grep -q "${first:12:16}"'
 
+alone() { runuser -u person -- env -C /home/person HOME=/home/person hypermesh "$@"; }
+check "somebody without a node is told that the service is not theirs" eval '
+    ! said=$(alone store gateway.pem 2>&1) && grep -q "Put .sudo. before the command" <<<"$said" && [ ! -e /home/person/.blockmatrix ]'
+settings=/var/lib/hypermesh/.hypermesh/config.toml
+lent() { hypermesh --json status | grep -oE '"limit_bytes": *[0-9]+' | grep -oE '[0-9]+'; }
+check "the service takes a setting made as the guide says" eval '
+    hypermesh --config $settings config set lend.storage 1GB && systemctl restart blockmatrix && within 20 node_id &&
+    [ "$(lent)" -le 1073741824 ]'
+echo HYPERMESH_GATEWAY=nowhere.invalid:8443 > /etc/hypermesh/node.env
+check "and joins through the gateway in node.env" eval '
+    systemctl restart blockmatrix; within 20 eval "journalctl -u blockmatrix | grep -q nowhere.invalid:8443"'
+rm /etc/hypermesh/node.env
+systemctl reset-failed blockmatrix; systemctl restart blockmatrix
+
 check "a browser gets the page" eval '
     curl -s --cacert /etc/hypermesh/certs/server.crt https://localhost:444/ | grep -q "How to connect"'
-check "both units are up and were never restarted" eval 'unit_is_up blockmatrix && unit_is_up gateway'
+check "both units are up, and nothing had to restart them" within 20 eval 'unit_is_up blockmatrix && unit_is_up gateway && node_id'
 echo "# mine" >> /etc/hypermesh/gateway.toml
 check "installing again over a running node" install_it
 check "keeps the gateway's settings" grep -q "# mine" /etc/hypermesh/gateway.toml

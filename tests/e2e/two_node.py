@@ -35,6 +35,7 @@ crowd    an asset is found with the one of many peers that has it
 secret   the id of a private asset does not tell what it is
 load     nodes tell their peers how busy they are; a full one is not asked to keep more; a gateway shows it
 certificate  a node gets, checks and loses a certificate for another's asset; the log, the names
+mistakes what people get wrong in their first hour gives nothing away and loses nothing
 package  folders of files published by one node and installed by another, with what they need
 sdk      the examples of hypermesh-sdk, built next to the binary, against two nodes
 
@@ -61,6 +62,7 @@ from homes_scenario import homes
 from keeping_scenarios import crowd, departed, parted, secret  # noqa: E402
 from lend_scenario import gone, lend  # noqa: E402
 from load_scenario import load  # noqa: E402
+from mistakes_scenario import mistakes  # noqa: E402
 from package_scenario import package  # noqa: E402
 from payment_scenario import payment  # noqa: E402
 from web_scenario import web  # noqa: E402
@@ -302,14 +304,16 @@ def offline(gate):
     path = a.home / "offline.bin"
     original = os.urandom(36_000)
     path.write_bytes(original)
-    refused = a.ask("store", str(path), "--scope", "network")
-    check("a cannot store for the network without a daemon", "running node" in refused.get("said", ""), refused)
-    stored = a.ask("store", str(path))
+    if not check("node a starts and stops", a.start() and a.stop()):
+        return
+    refused = [a.ask("store", str(path), *scope).get("said", "") for scope in ((), ("--scope", "network"))]
+    check("a does not store for others without a daemon, and says so", all("nobody else would ever get this" in said for said in refused), refused)
+    stored = a.ask("store", str(path), "--scope", "device")
     asset = stored.get("asset_id", "")
     check("a stores without a daemon", (a.home / "data" / "shard_maps" / f"{asset}.json").exists(), stored)
     check("for this device, encrypted", (stored.get("scope"), stored.get("privacy")) == ("device", "private"), stored)
     path.write_bytes(os.urandom(2_000))
-    clear = a.ask("store", str(path), "--privacy", "public")
+    clear = a.ask("store", str(path), "--privacy", "public", "--scope", "device")
     check("in the clear when told to", clear.get("privacy") == "public", clear)
     check("and fetches that", *a.fetches(clear.get("asset_id", ""), sha(path), "clear"))
     path.write_bytes(original)
@@ -322,7 +326,7 @@ def offline(gate):
 
 
 SCENARIOS = {scenario.__name__: scenario for scenario in (
-    startup, transport, silent, hostile, greedy, anonymous, share, keys, sync, absent, restart, crash, offline, clients, types, write, peers, sdk, gateway, backends, limits, web, lend, gone, departed, parted, homes, crowd, secret, load, certificate, package, payment)}
+    startup, transport, silent, hostile, greedy, anonymous, share, keys, sync, absent, restart, crash, offline, clients, types, write, peers, sdk, gateway, backends, limits, web, lend, gone, departed, parted, homes, crowd, secret, load, certificate, mistakes, package, payment)}
 
 
 def main():

@@ -66,6 +66,23 @@ def refused(node, why):
     return code != 0 and why in "".join(said), said
 
 
+def comes_back(b, ident):
+    """Whoever joined through a gateway once need not name it again. Neither order of the words matters."""
+    named = b.base
+    start, joining = named[:named.index("--gateway")], named[named.index("--gateway"):]
+    connect = lambda *options: b.host.popen([*start, "connect", b.mode, *options], b.env, b.log)
+    for how, options in (("naming the gateway after `connect`", joining), ("naming no gateway", ())):
+        b.stop()
+        b.proc = connect(*options)
+        linked = b.ready(12) and wait(lambda: [p["node_id"] for p in b.ask("peer", "list")["peers"]] == [ident], 8)
+        check(f"b restarts, {how}, and is back on a's network", linked and b.ok("status")["network_id"] == "beta-gate", b.log.read_text(errors="replace")[-200:])
+    b.stop()
+    b.proc = connect("--gateway", "none")
+    check("b starts without it when told to", b.ready(12) and not wait(b.peers, 4))
+    b.stop()
+    b.start()
+
+
 def gateway(gate):
     a, b = gate.node("a", ["none"]), gate.node("b", [])
     way_in = Gateway(gate, a)
@@ -94,6 +111,7 @@ def gateway(gate):
     a.rpc("share.accept", {"invite_id": invites[0]["invite_id"]}) if invites else None
     check("b shares one with a", *a.fetches(asset, want, "shared"))
 
+    comes_back(b, ident)
     way_in.stop()
     check("b restarts without the gateway", b.stop() and b.start() and wait(lambda: b.peers() == 1, 8))
     check("b stops, and a", b.stop() and a.stop())
