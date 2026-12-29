@@ -1,30 +1,31 @@
 # What we test, and what came out
 
-HyperMesh 0.2.0-beta.1, 29 December 2026. All of this ran against the programs that GitHub built for the release, unless a line says otherwise. We ran these tests ourselves: **nobody outside the project has audited it.**
+HyperMesh 0.2.0-beta.1, 29 December 2026. All of this ran against programs that GitHub built from the release branch (trial run 52622468363, commit `d9c9e4dc`), unless a line says otherwise. We ran these tests ourselves: **nobody outside the project has audited it.**
 
 | Area | The question | Result | Not tested yet |
 |---|---|---|---|
 | [Completeness](#completeness) | Does it do what we say it is? | 6 of 8 rules hold | The two that do not hold |
 | [Security](#security) | What can a stranger do to a node? | 146 of 146 checks | An attack by somebody independent |
 | [Access](#access) | Does only the right person get in? | 268 of 268 checks | Several users on one node |
-| [Reliability](#reliability) | Is anything lost when machines fail, or with time? | 198 of 198 checks; 24-hour run under way | Weeks, and hundreds of real people |
+| [Reliability](#reliability) | Is anything lost when machines fail, or with time? | 198 of 198 checks; 24-hour run on this build until 30 December | Weeks, and hundreds of real people |
 | [Speed](#speed) | How fast is it, and what does it need? | Measured below | ARM hardware; many files at once |
-| [Accessibility](#accessibility) | Can everybody read the website? | 156 of 156 page checks | A screen reader, used by a person |
+| [Accessibility](#accessibility) | Can everybody read the website? | No fault left that a program can find | A screen reader, used by a person |
 | [Ease of use](#ease-of-use) | Does a stranger get through the guide? | Yes, but 4 things would have stopped or misled one. Repaired | People. The tester was a program |
 | [Integration](#integration) | Can a developer build on it from the documents alone? | Yes, but 2 things were dangerous. Repaired | The C library; a real bank |
 | [Compliance](#compliance) | Licences, known holes, personal data | See below | Any certification |
 
 ## Completeness
 
-Eight rules say what HyperMesh is; the [README](../README.md#what-it-is) shows them. A rule holds only if programs that do what a user does show it, on every change. [`tests/e2e/run.sh`](../tests/e2e/run.sh) starts real nodes as separate programs, in 33 scenarios, in a private and in a public network: 1,227 of 1,227 checks, and again when held to two processor cores.
+Eight rules say what HyperMesh is; the [README](../README.md#what-it-is) shows them. A rule holds only if programs that do what a user does show it, on every change. [`tests/e2e/run.sh`](../tests/e2e/run.sh) starts real nodes as separate programs, in 35 scenarios, in a private and in a public network: 1,303 of 1,303 checks. An unoptimised build passes them on two processor cores as well.
 
 | Checks | About |
 |---|---|
-| 453 | Files, names, types, messages, packages, payments, the SDK |
+| 455 | Files, names, types, messages, packages, payments, the SDK |
 | 268 | Who may read, write and store |
 | 198 | Nodes that crash, leave, or come back |
-| 162 | Joining: the gateway, browsers, homes behind a router, crowds |
+| 168 | Joining: the gateway, browsers, homes behind a router, crowds |
 | 146 | Strangers who send nonsense, too much, or nothing |
+| 68 | What people get wrong, and a node that has no more room |
 
 Rules 7 and 8 do not hold: a network has no first block that a joining node adopts, and the kernel does not check traffic.
 
@@ -47,18 +48,18 @@ What cannot be taken back: a copy somebody made while they were allowed to read.
 
 Nodes are stopped, killed in the middle of writing, cut off, and taken away for good. In these tests no stored file was lost, and missing pieces were made again while the owner was there. 120 newcomers joined one node at once; each found the files of all.
 
-The long run: three nodes in three virtual machines store, share and fetch for 24.5 hours, and one of two is stopped or killed every hour.
+The long run: three nodes in three virtual machines store, share and fetch for 24.5 hours, and one of two is stopped or killed every hour. Two earlier builds had run 9 and 5 hours without a failed check when this was written.
 
 ## Speed
 
-One file of random bytes, public. "Fetch" is a node that had none of it. Seconds, for the whole command.
+One file of random bytes, public. The two lines with a delay were measured on the build before this one. "Fetch" is a node that had none of it. Seconds, for the whole command.
 
 | Line | File | Store | Fetch |
 |---|---|---|---|
-| Same machine, 24 cores | 1 MB | 0.4 | 0.3 |
-| | 10 MB | 0.6 | 0.4 |
-| | 100 MB | 1.7 | 0.8 |
-| | 300 MB | 6.8 | 2.3 |
+| Same machine, 24 cores | 1 MB | 0.2 | 0.3 |
+| | 10 MB | 0.5 | 0.4 |
+| | 100 MB | 1.6 | 0.9 |
+| | 300 MB | 4.0 | 2.2 |
 | Good: 100 Mbit/s, 50 ms there and back | 1 MB | 1.3 | 0.8 |
 | | 10 MB | 2.7 | 1.1 |
 | | 50 MB | 8.7 | 3.4 |
@@ -68,12 +69,12 @@ One file of random bytes, public. "Fetch" is a node that had none of it. Seconds
 - Storing sends about one and a half times the file, because it can lose pieces. Fetching asks all who have some at once.
 - **On a line that loses packets it is slow**, and varies much from one try to the next.
 - **It needs about four times the size of the file in memory:** 1.1 to 1.3 GB for 300 MB. A file can be up to about 335 MB.
-- Small files: about 9 a second, stored one after another.
+- Small files: 5 to 9 a second, stored one after another, depending on what else the machine does.
 - A node at rest takes about 30 MB. One with 120 others linked took 278 MB and no processor time.
 
 ## Accessibility
 
-Every page of the website, light and dark, on a desktop and on a phone, against WCAG 2.2 level AA with axe-core. The first pass found over 2,000 places with too little contrast, eight pages wider than a phone, and a closed menu that the keyboard still reached. All are repaired. On the page of the gateway itself one block of code cannot be scrolled with the keyboard yet.
+Every page of the website, light and dark, on a desktop and on a phone, against WCAG 2.2 level AA with axe-core. The first pass found over 2,000 places with too little contrast, eight pages wider than a phone, and a closed menu that the keyboard still reached. All are repaired, on the page of the public node too. The repaired website goes live with the release.
 
 A program finds perhaps half of what is wrong. The rest takes people.
 
