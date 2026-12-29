@@ -9,7 +9,6 @@ use anyhow::{Context, Result};
 use blockmatrix::ipc;
 
 use crate::cli::{Cli, ConfigCommand};
-use crate::local_node::{data_dir, in_use, FolderLock};
 
 /// Load config from `--config` path or the default location.
 pub(crate) fn load_config(cli: &Cli) -> Result<ipc::HypermeshConfig> {
@@ -93,104 +92,14 @@ pub(crate) fn handle_config(action: &ConfigCommand, cli: &Cli) -> Result<()> {
                 Some(p) => p.clone(),
                 None => ipc::HypermeshConfig::default_path(),
             };
+            anyhow::ensure!(
+                !path.exists(),
+                "{} is there already, with your settings. Move it away to begin with the defaults",
+                path.display()
+            );
             config.save_to(&path).map_err(|e| anyhow::anyhow!("{e}"))?;
             println!("Created {}", path.display());
         }
     }
     Ok(())
-}
-
-pub(crate) async fn handle_destroy(chaotic: bool, cli: &Cli) -> Result<()> {
-    let data_dir = data_dir(cli)?;
-    if !data_dir.exists() {
-        eprintln!("Nothing to destroy: {} does not exist", data_dir.display());
-        return Ok(());
-    }
-
-    let Some(_lock) = FolderLock::take(&data_dir)? else {
-        return Err(in_use(&data_dir));
-    };
-
-    // D5: node state may live under a legacy coordinate key (`node_{x}_{y}_{z}`)
-    // OR the identity key (device-id hex, a dir carrying a `blockchain/`
-    // sub-dir), and the FALCON keypair lives at the coordinate-independent
-    // `data_dir/identity`. Destroy recognises all three so it works across the
-    // migration window.
-    let mut node_dirs: Vec<std::path::PathBuf> = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(&data_dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if !path.is_dir() {
-                continue;
-            }
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            let is_legacy = name.starts_with("node_");
-            let is_identity = name == "identity";
-            let is_state_dir = path.join("blockchain").is_dir();
-            if is_legacy || is_identity || is_state_dir {
-                node_dirs.push(path);
-            }
-        }
-    }
-
-    if node_dirs.is_empty() {
-        eprintln!(
-            "Nothing to destroy: no node data found in {}",
-            data_dir.display()
-        );
-        return Ok(());
-    }
-
-    eprintln!("Found {} node(s) to destroy:", node_dirs.len());
-    for d in &node_dirs {
-        eprintln!("  {}", d.display());
-    }
-
-    if !chaotic {
-        eprintln!("\nType 'yes' to confirm:");
-        let mut input = String::new();
-        std::io::stdin().read_line(&mut input)?;
-        if input.trim() != "yes" {
-            eprintln!("Aborted.");
-            return Ok(());
-        }
-    }
-
-    for d in &node_dirs {
-        std::fs::remove_dir_all(d).context(format!("failed to remove {}", d.display()))?;
-        println!("Destroyed {}", d.display());
-    }
-
-    cleanup_sockets();
-
-    Ok(())
-}
-
-fn cleanup_sockets() {
-    if let Ok(sock) = std::env::var("HYPERMESH_SOCK") {
-        if std::path::Path::new(&sock).exists() {
-            std::fs::remove_file(&sock).ok();
-            println!("Removed socket {sock}");
-        }
-    }
-    if let Ok(runtime_dir) = std::env::var("XDG_RUNTIME_DIR") {
-        let sock_dir = std::path::PathBuf::from(runtime_dir).join("hypermesh");
-        if sock_dir.exists() {
-            std::fs::remove_dir_all(&sock_dir).ok();
-            println!("Removed {}", sock_dir.display());
-        }
-    }
-    if let Some(home) = dirs::home_dir() {
-        let sock = home.join(".hypermesh").join("ctl.sock");
-        if sock.exists() {
-            std::fs::remove_file(&sock).ok();
-            println!("Removed {}", sock.display());
-        }
-        let old_identity = home.join(".hypermesh").join("identity");
-        if old_identity.exists() {
-            std::fs::remove_dir_all(&old_identity).ok();
-            println!("Cleaned legacy identity at ~/.hypermesh/identity/");
-        }
-    }
 }

@@ -54,10 +54,11 @@ fn read_json(path: &Path) -> Result<serde_json::Value> {
 }
 
 pub(crate) async fn store(path: PathBuf, controls: &AssetControls, cli: &Cli) -> Result<()> {
-    if let Some(node) = LocalNode::unless_running(cli).await? {
+    if let Some(node) = LocalNode::for_command(cli).await? {
         ensure!(
-            controls.scope != Some(AssetScope::Network),
-            "only a running node can store for the network; start one with `hypermesh connect`"
+            controls.scope == Some(AssetScope::Device),
+            "the node is not running, so nobody else would ever get this. Start it with \
+             `hypermesh connect`, or keep the file on this device only with `--scope device`"
         );
         let privacy = match controls.privacy {
             Some(AssetPrivacy::Private) => hypermesh_lib::PrivacyMode::PRIVATE,
@@ -76,7 +77,7 @@ pub(crate) async fn store(path: PathBuf, controls: &AssetControls, cli: &Cli) ->
 
 /// Write the asset to `output`, or its bytes to standard output.
 pub(crate) async fn fetch(asset_id: String, output: Option<PathBuf>, cli: &Cli) -> Result<()> {
-    if let Some(node) = LocalNode::unless_running(cli).await? {
+    if let Some(node) = LocalNode::for_command(cli).await? {
         return run_fetch(&asset_id, output.as_deref(), &node.data_dir, &node.id).await;
     }
     let output = output.map(std::path::absolute).transpose()?;

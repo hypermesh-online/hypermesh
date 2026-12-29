@@ -5,6 +5,7 @@
 //! CLI argument structs for the BlockMatrix node binary.
 
 use clap::{Parser, Subcommand};
+use serde::{Deserialize, Serialize};
 
 use blockmatrix::bootstrap::PrivacyMode;
 use blockmatrix::light_client::LightMode;
@@ -20,6 +21,9 @@ pub use cli_actions::{
 #[path = "tests/cli_bind.rs"]
 mod cli_bind_tests;
 
+/// Where the options stand in the help that say which node, and how it runs.
+const NODE: &str = "The node";
+
 /// The network a node belongs to unless told otherwise.
 pub const DEFAULT_NETWORK_ID: &str = "mesh";
 
@@ -32,60 +36,50 @@ pub struct Cli {
     #[clap(short, long)]
     pub debug: bool,
 
-    /// Matrix X coordinate OVERRIDE (joined-network placement).
-    ///
-    /// Device-auth invariant: a node's cell is DERIVED from its device
-    /// identity by default (`MatrixCoordinate::derive_cell`). These flags are
-    /// a validated override for joining a specific network position — NOT a
-    /// free self-declaration. Leave at 0 (the default) to use the derived
-    /// cell; set all three non-default to override.
+    // A node's cell is derived from its identity (`MatrixCoordinate::derive_cell`). These three
+    // override it for somebody who needs a certain place.
+    /// The node's place in the matrix, instead of the one its identity gives it
     #[clap(short = 'x', long, default_value = "0")]
     pub coord_x: i64,
 
-    /// Matrix Y coordinate OVERRIDE (see `--coord-x`).
+    /// See --coord-x
     #[clap(short = 'y', long, default_value = "0")]
     pub coord_y: i64,
 
-    /// Matrix Z coordinate OVERRIDE (see `--coord-x`).
+    /// See --coord-x
     #[clap(short = 'z', long, default_value = "0")]
     pub coord_z: i64,
 
-    /// Require validated hardware authentication (device-auth invariant).
-    ///
-    /// When set: (1) the composed device fingerprint must draw on at least
-    /// two independent hardware sources or startup fails closed, and (2) the
-    /// continuity gate hard-fails startup if the live device fingerprint does
-    /// not match the one recorded in the genesis block — this is what rejects
-    /// a copied identity directory run on a different machine.
-    ///
-    /// The device fingerprint is ALWAYS captured and recorded at genesis
-    /// regardless of this flag; only enforcement is gated.
+    // The fingerprint is always recorded at genesis; the flag only enforces it. It must draw on
+    // two independent hardware sources at least.
+    /// Start only on the machine the node was made on
     #[clap(long)]
     pub require_hardware_auth: bool,
 
-    /// Initial privacy mode
-    #[clap(short, long, default_value = "private")]
+    /// How the node runs, for those who do not give it after `connect`
+    #[clap(short, long, default_value = "private", hide = true)]
     pub privacy: PrivacyModeArg,
 
     /// Peers to keep a link to: [ipv6]:port, or <node id>@[ipv6]:port to accept
     /// only that node there
-    #[clap(short = 'b', long)]
+    #[clap(short = 'b', long, global = true, help_heading = NODE)]
     pub bootstrap: Vec<String>,
 
-    /// Join a network through its gateway, such as trust.hypermesh.online:8443
-    #[clap(long, value_name = "HOST:PORT")]
+    /// Join a network through its gateway, such as trust.hypermesh.online:8443.
+    /// The next start goes back there by itself; `none` starts without
+    #[clap(long, value_name = "HOST:PORT", env = "HYPERMESH_GATEWAY", global = true, help_heading = NODE)]
     pub gateway: Option<String>,
 
     /// Trust this certificate (PEM), the gateway's own or its issuer's, instead
     /// of the public certificate authorities
-    #[clap(long, value_name = "FILE", requires = "gateway")]
+    #[clap(long, value_name = "FILE", requires = "gateway", global = true, help_heading = NODE)]
     pub gateway_cert: Option<std::path::PathBuf>,
 
-    /// STOQ port
-    #[clap(short = 's', long, default_value = "9292")]
+    /// The node's port, UDP
+    #[clap(short = 's', long, default_value = "9292", global = true, help_heading = NODE)]
     pub stoq_port: u16,
 
-    /// Local IPv6 address for the STOQ listener (not an advertised peer address).
+    /// Listen on this address of the machine only
     #[clap(long, default_value = "::")]
     pub stoq_bind_address: std::net::Ipv6Addr,
 
@@ -93,32 +87,26 @@ pub struct Cli {
     #[clap(long)]
     pub kernel_filter: bool,
 
-    /// Run as a reflector (public peer that accepts and relays)
-    #[clap(long)]
+    /// Tell peers of each other's assets too, as public nodes do
+    #[clap(long, global = true, help_heading = NODE)]
     pub reflector: bool,
 
-    /// Network ID for multi-node sync (nodes with the same ID sync blocks)
-    #[arg(long, default_value = DEFAULT_NETWORK_ID)]
+    /// The network's name. Nodes of another one get nothing from yours
+    #[arg(long, default_value = DEFAULT_NETWORK_ID, global = true, help_heading = NODE)]
     pub network_id: String,
 
-    /// Data directory for blockchain persistence
-    #[clap(long, default_value = "~/.blockmatrix")]
+    /// Where the node lives
+    #[clap(long, default_value = "~/.blockmatrix", global = true, help_heading = NODE)]
     pub data_dir: String,
 
-    /// DNS name to register for this node at boot (e.g., "trust", "persist")
+    /// Register this name for the node when it starts
     #[clap(long, env = "HYPERMESH_NAME")]
     pub name: Option<String>,
 
-    /// Phase K.1 — runtime mode selector.
-    ///
-    /// - `full` (default): full block hosting + shard storage + asset pipeline
-    /// - `light`: header-only sync, no shard or pipeline state (~256MB RAM)
-    /// - `thin`: reserved for K.2 — no local chain, remote daemon via SDK
-    ///
-    /// K.1 ships the flag and the `HeaderSyncManager` scaffolding. Full
-    /// startup-path minimization (skipping `ShardStore`, `PipelineEngine`,
-    /// Caesar, ngauge, etc.) is staged as K.1.5.
-    #[clap(long, default_value = "full")]
+    // K.1 has the flag and the `HeaderSyncManager` scaffolding; leaving out the shard store and
+    // the pipeline is still to be done.
+    /// Not finished: nodes that keep less
+    #[clap(long, default_value = "full", hide = true)]
     pub mode: LightModeArg,
 
     /// Output in JSON format
@@ -133,7 +121,7 @@ pub struct Cli {
     pub command: Option<Commands>,
 }
 
-#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum, Serialize, Deserialize)]
 pub enum PrivacyModeArg {
     Private,
     Anonymous,
@@ -315,19 +303,15 @@ pub enum Commands {
         action: MessageAction,
     },
 
-    /// Destroy all node data (blockchain, identity, shards, config)
+    /// Delete this node: its identity, its files, its messages. The settings in
+    /// ~/.hypermesh/config.toml stay
     Destroy {
         /// Skip confirmation prompt
         #[clap(long)]
         chaotic: bool,
     },
 
-    /// Phase J.1 — apply a foundation-published update.
-    ///
-    /// Validates that a release-feed entry exists for the requested
-    /// version + channel and returns the upgrade plan (binary hash to
-    /// expect, release-notes URL). Actual binary swap is gated behind
-    /// foundation-pubkey opt-in and is deferred to a follow-up.
+    /// Not in use yet: update by running the installer again
     Update {
         /// Release channel (stable, beta, nightly).
         #[clap(long, default_value = "stable")]

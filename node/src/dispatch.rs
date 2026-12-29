@@ -16,14 +16,15 @@ use blockmatrix::ipc::IpcClient;
 use crate::cli::{Cli, Commands, DnsAction, DomainAction};
 use crate::commands::ask::{ask_node, service_ipc_call};
 use crate::commands::{assets, connect, packages, payments, ping, print_json, trustchain};
-use crate::config::{handle_config, handle_destroy};
+use crate::config::handle_config;
+use crate::destroy::handle_destroy;
 use crate::dispatch_dashboard::dispatch_dashboard;
 use crate::dispatch_services::{
     dispatch_catalog, dispatch_gateway, dispatch_message, dispatch_ngauge, dispatch_peer,
     dispatch_share,
 };
 use crate::gateway_entry;
-use crate::local_node::{daemon_answers, data_dir, LocalNode};
+use crate::local_node::LocalNode;
 
 pub(crate) async fn dispatch_command(mut cli: Cli) -> Result<()> {
     let json = cli.json;
@@ -67,7 +68,8 @@ pub(crate) async fn dispatch_command(mut cli: Cli) -> Result<()> {
 /// Be the daemon, until told to stop.
 async fn run_node(mut cli: Cli) -> Result<()> {
     let Some(node) = LocalNode::unless_running(&cli).await? else {
-        println!("Daemon already running.");
+        let socket = IpcClient::new().socket_path().display().to_string();
+        println!("A node runs here already. It answers at {socket}; `hypermesh status` asks it.");
         return Ok(());
     };
     gateway_entry::enter(&mut cli, &node.data_dir).await?;
@@ -86,16 +88,7 @@ async fn disconnect() -> Result<()> {
 }
 
 async fn status(cli: &Cli) -> Result<()> {
-    let folder = data_dir(cli)?;
-    if !folder.exists() && !daemon_answers(cli).await? {
-        let socket = IpcClient::new().socket_path().display().to_string();
-        bail!(
-            "no daemon answers at {socket}, and there is no node in {}. Start one with \
-             `hypermesh connect public`",
-            folder.display()
-        );
-    }
-    let Some(node) = LocalNode::unless_running(cli).await? else {
+    let Some(node) = LocalNode::for_command(cli).await? else {
         service_ipc_call("status", json!({}), cli.json).await?;
         return tell_of_update().await;
     };
@@ -105,7 +98,7 @@ async fn status(cli: &Cli) -> Result<()> {
         "genesis": node.boot.genesis_block().hash,
         "chain_height": node.boot.blockchain().get_height().await,
     }))?;
-    eprintln!("No daemon running. Start with: hypermesh connect public");
+    eprintln!("The node is not running. Start it with: hypermesh connect public");
     Ok(())
 }
 

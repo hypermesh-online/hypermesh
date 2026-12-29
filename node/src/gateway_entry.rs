@@ -7,11 +7,12 @@
 //! The gateway says over HTTP/3 which network it belongs to and which node to
 //! connect to. Its TLS certificate vouches for that answer, and the node it
 //! names has to prove its id in the STOQ handshake. The answer is remembered,
-//! so a node that joined once starts again without its gateway.
+//! so a node that joined once starts again without its gateway, and goes back
+//! there without being told to.
 
 use std::future::poll_fn;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -23,26 +24,38 @@ use rustls::pki_types::CertificateDer;
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
-use crate::cli::{Cli, DEFAULT_NETWORK_ID};
+use crate::cli::{Cli, PrivacyModeArg, DEFAULT_NETWORK_ID};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// An entry is a few hundred bytes.
 const MAX_ANSWER: usize = 16 * 1024;
 
-/// What a gateway answered last.
+/// Given as `--gateway`: start without the one used last, and forget it.
+const NO_GATEWAY: &str = "none";
+
+/// What a gateway answered last, and how it was asked.
 #[derive(Serialize, Deserialize)]
 struct Remembered {
     gateway: String,
     entry: GatewayEntry,
+    certificate: Option<PathBuf>,
+    mode: PrivacyModeArg,
 }
 
-/// With `--gateway`, make the node it names the peer to connect to, and its
+/// With a gateway, make the node it names the peer to connect to, and its
 /// network ours.
 pub(crate) async fn enter(cli: &mut Cli, data_dir: &Path) -> Result<()> {
+    let file = data_dir.join("gateway_entry.json");
+    if cli.gateway.is_none() {
+        go_back(cli, &file);
+    }
     let Some(gateway) = cli.gateway.clone() else {
         return Ok(());
     };
-    let file = data_dir.join("gateway_entry.json");
+    if gateway == NO_GATEWAY {
+        let _ = std::fs::remove_file(&file); // There may be none.
+        return Ok(());
+    }
     let asked = tokio::time::timeout(TIMEOUT, ask(&gateway, cli.gateway_cert.as_deref())).await;
     let asked = asked.unwrap_or_else(|_| {
         let secs = TIMEOUT.as_secs();
@@ -50,14 +63,16 @@ pub(crate) async fn enter(cli: &mut Cli, data_dir: &Path) -> Result<()> {
     });
     let entry = match asked {
         Ok(entry) => {
-            remember(&file, &gateway, &entry)?;
+            remember(&file, cli, &gateway, &entry)?;
             entry
         }
         Err(e) => {
-            let entry = remembered(&file, &gateway)
-                .with_context(|| format!("gateway {gateway} did not let this node in: {e:#}"))?;
+            let known = last(&file).filter(|last| last.gateway == gateway);
+            let Some(known) = known else {
+                bail!("gateway {gateway} did not let this node in: {e:#}");
+            };
             warn!("Gateway {gateway}: {e:#}. Going by what it said last");
-            entry
+            known.entry
         }
     };
 
@@ -79,32 +94,51 @@ pub(crate) async fn enter(cli: &mut Cli, data_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-fn remember(file: &Path, gateway: &str, entry: &GatewayEntry) -> Result<()> {
+/// Started as it was when it last joined through a gateway, and not told whom to call, a node
+/// joins there again.
+fn go_back(cli: &mut Cli, file: &Path) {
+    let Some(last) = last(file) else {
+        return;
+    };
+    let network = cli.network_id.as_str();
+    let same_network = network == DEFAULT_NETWORK_ID || network == last.entry.network_id;
+    if cli.bootstrap.is_empty() && same_network && cli.privacy == last.mode {
+        println!(
+            "Joining through {}, as before. `--gateway {NO_GATEWAY}` starts without it.",
+            last.gateway
+        );
+        (cli.gateway, cli.gateway_cert) = (Some(last.gateway), last.certificate);
+    }
+}
+
+fn remember(file: &Path, cli: &Cli, gateway: &str, entry: &GatewayEntry) -> Result<()> {
+    let certificate = cli.gateway_cert.as_deref().map(std::path::absolute);
     let remembered = Remembered {
         gateway: gateway.to_string(),
         entry: entry.clone(),
+        certificate: certificate.transpose()?,
+        mode: cli.privacy,
     };
     let json = serde_json::to_vec_pretty(&remembered)?;
     std::fs::write(file, json).with_context(|| format!("write {}", file.display()))
 }
 
-/// What `gateway` said last, if this node was ever let in by it.
-fn remembered(file: &Path, gateway: &str) -> Result<GatewayEntry> {
-    let known = std::fs::read(file).context("and this node has not joined through it before")?;
-    let known: Remembered =
-        serde_json::from_slice(&known).with_context(|| format!("{} is damaged", file.display()))?;
-    ensure!(
-        known.gateway == gateway,
-        "and this node joined through {} before",
-        known.gateway
-    );
-    Ok(known.entry)
+/// What the last gateway said, if this node was ever let in by one.
+fn last(file: &Path) -> Option<Remembered> {
+    let known = std::fs::read(file).ok()?;
+    let known = serde_json::from_slice(&known);
+    known
+        .inspect_err(|e| warn!("{} is not used: {e}", file.display()))
+        .ok()
 }
 
 /// The address of `host:port`, IPv6 if it has one.
 async fn resolve(host_port: &str) -> Result<SocketAddr> {
     let found = tokio::net::lookup_host(host_port).await;
-    let found = found.with_context(|| format!("look up {host_port}{}", want_of_ipv6()))?;
+    let found = found.with_context(|| {
+        let advice = "check the name, and that this machine is online";
+        format!("{host_port} was not found: {advice}{}", want_of_ipv6())
+    })?;
     let address = found.min_by_key(SocketAddr::is_ipv4);
     let mut address = address.ok_or_else(|| anyhow!("{host_port} has no address"))?;
     if let IpAddr::V4(ip) = address.ip() {

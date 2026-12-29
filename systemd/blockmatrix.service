@@ -14,6 +14,9 @@ User=hypermesh
 Group=hypermesh
 LimitNOFILE=65536
 Environment=RUST_LOG=info
+# Settings of this machine that an update leaves alone, such as the gateway to join through:
+# HYPERMESH_GATEWAY=trust.hypermesh.online:8443
+EnvironmentFile=-/etc/hypermesh/node.env
 # Where the gateway asks this node who it is.
 RuntimeDirectory=hypermesh
 Environment=HYPERMESH_SOCK=/run/hypermesh/ctl.sock

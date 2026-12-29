@@ -3,6 +3,7 @@
 // See the LICENSE file in the repository root for full license text.
 
 use anyhow::Result;
+use std::io::Write;
 use std::sync::Arc;
 use tracing::{error, info};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
@@ -80,7 +81,8 @@ fn parse_config_path() -> Option<std::path::PathBuf> {
 #[tokio::main]
 async fn main() -> Result<()> {
     if let Some(said) = std::env::args().nth(1).as_deref().and_then(about) {
-        println!("{said}");
+        // Whoever reads it may stop after the first line.
+        let _ = writeln!(std::io::stdout(), "{said}");
         return Ok(());
     }
 

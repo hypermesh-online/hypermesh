@@ -13,20 +13,20 @@ use blockmatrix::ipc::{self, IpcClient, RequestHandler, RpcRequest};
 
 use super::print_json;
 use crate::cli::Cli;
-use crate::local_node::LocalNode;
+use crate::local_node::{nobody_answers, LocalNode};
 
 /// Ask the daemon, and print what it answers.
 pub(crate) async fn service_ipc_call(method: &str, params: Value, json: bool) -> Result<()> {
     let client = IpcClient::new();
     if !client.is_daemon_running().await {
-        no_daemon(method, json);
+        no_daemon(method, json).await;
     }
     answer(method, client.call_ok(method, params).await, json)
 }
 
 /// Ask the daemon, or the node itself when no daemon runs. Only for what a node can do alone.
 pub(crate) async fn ask_node(method: &str, params: Value, cli: &Cli) -> Result<()> {
-    let Some(node) = LocalNode::unless_running(cli).await? else {
+    let Some(node) = LocalNode::for_command(cli).await? else {
         return service_ipc_call(method, params, cli.json).await;
     };
     let mut handler = RequestHandler::new();
@@ -56,22 +56,16 @@ fn answer(method: &str, answered: Result<Value>, json: bool) -> Result<()> {
     std::process::exit(1);
 }
 
-fn no_daemon(method: &str, json: bool) -> ! {
-    let client = IpcClient::new();
-    let socket = client.socket_path().display();
+async fn no_daemon(method: &str, json: bool) -> ! {
+    let said = format!(
+        "'{method}' needs a running node, and {}",
+        nobody_answers().await
+    );
     if json {
-        let error = serde_json::json!({
-            "error": "daemon_offline",
-            "message": format!("'{method}' requires a running daemon, and none answers at {socket}"),
-            "hint": "Start with: hypermesh connect public",
-        });
+        let error = serde_json::json!({ "error": "daemon_offline", "message": said });
         println!("{error:#}");
     } else {
-        eprintln!(
-            "'{method}' requires a running daemon, and none answers at {socket}.\n\
-             Start one with `hypermesh connect public`, or set HYPERMESH_SOCK to the socket of \
-             the one that runs."
-        );
+        eprintln!("{said}");
     }
     std::process::exit(1);
 }

@@ -63,6 +63,17 @@ impl LocalNode {
         Ok(None)
     }
 
+    /// The same for a command. It makes no node: what is stored in one that nobody knows of and
+    /// nobody starts is as good as lost.
+    pub(crate) async fn for_command(cli: &Cli) -> Result<Option<Self>> {
+        let folder = data_dir(cli)?;
+        if !folder.exists() && !daemon_answers(cli).await? {
+            let why = nobody_answers().await;
+            bail!("there is no node in {}, and {why}", folder.display());
+        }
+        Self::unless_running(cli).await
+    }
+
     async fn open(cli: &Cli, data_dir: PathBuf, lock: FolderLock) -> Result<Self> {
         // The identity comes first: the node's folder is named after it. Older
         // versions named both after the matrix cell; what they left is adopted.
@@ -138,6 +149,21 @@ pub(crate) async fn daemon_answers(cli: &Cli) -> Result<bool> {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     Ok(true)
+}
+
+/// That no node answers, and what to do about it.
+pub(crate) async fn nobody_answers() -> String {
+    let client = IpcClient::new();
+    let socket = client.socket_path().display();
+    if client.is_closed_to_us().await {
+        return format!(
+            "the one at {socket} answers only its own user and root. Put `sudo` before the command"
+        );
+    }
+    format!(
+        "none answers at {socket}. Start one with `hypermesh connect public`, or set \
+         HYPERMESH_SOCK to the socket of the one that runs"
+    )
 }
 
 pub(crate) fn in_use(folder: &Path) -> anyhow::Error {

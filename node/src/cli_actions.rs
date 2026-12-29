@@ -65,7 +65,7 @@ pub enum AssetAction {
 pub enum PeerAction {
     /// List the connected peers, and those kept disconnected
     List,
-    /// Connect the running node to a peer and keep the link
+    /// Connect the running node to a peer, and keep the link as long as it runs
     Connect {
         /// Address and port, such as [fd00::1]:9292
         address: String,
@@ -97,7 +97,7 @@ pub enum ConfigCommand {
         /// Value to set (parsed as JSON if possible, otherwise string)
         value: String,
     },
-    /// Initialize default config file
+    /// Write a config file with the defaults, unless there is one
     Init,
 }
 
@@ -196,7 +196,7 @@ pub enum ShareAction {
 pub enum MessageAction {
     /// Send a message to a peer
     Send {
-        /// Recipient name or node ID
+        /// Recipient node ID
         #[arg(long)]
         to: String,
         /// Message body
@@ -216,7 +216,7 @@ pub enum MessageAction {
     },
     /// Message history with a peer
     History {
-        /// Peer name or node ID
+        /// Peer node ID
         peer: String,
         /// Maximum number of messages to show
         #[arg(long, default_value = "50")]

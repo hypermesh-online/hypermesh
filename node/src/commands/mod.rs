@@ -15,6 +15,7 @@ pub mod payments;
 pub mod ping;
 mod services;
 pub mod store;
+mod tell;
 pub mod trustchain;
 
 /// Print what a command answers.

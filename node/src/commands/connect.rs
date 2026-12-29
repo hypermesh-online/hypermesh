@@ -27,6 +27,7 @@ use crate::local_node::LocalNode;
 
 use super::node_bringup::{start_network, NetworkStartInput, NetworkStartResult};
 use super::services::register_default_dashboard;
+use super::tell::tell;
 
 /// What the node and its peers both work on. The network brings something in, and the commands
 /// read the same store.
@@ -123,9 +124,9 @@ pub(crate) async fn run_connect(cli: &Cli, node: LocalNode) -> Result<()> {
         }
     }
     // Only now, so that the first command already finds what the node writes about itself.
-    let server = serve_commands(&state);
+    let server = serve_commands(&state)?;
     info!("Node running in {:?} mode", boot.privacy_mode().await);
-    info!("Press Ctrl+C to stop");
+    tell(&state);
     told_to_stop(asked).await;
     stop(&node, &state, server).await;
     Ok(())
@@ -207,25 +208,14 @@ async fn index_receipts(state: &DaemonState) {
     }
 }
 
-/// Answer commands on the node's socket.
-fn serve_commands(state: &Arc<DaemonState>) -> Option<Arc<IpcServer>> {
+/// Answer commands on the node's socket. Without it nobody could ask the node anything, or stop it.
+fn serve_commands(state: &Arc<DaemonState>) -> Result<Arc<IpcServer>> {
     let mut handler = ipc::RequestHandler::new();
     ipc::register_all(&mut handler, state.clone());
-    let server = match IpcServer::new(Arc::new(handler)) {
-        Ok(server) => Arc::new(server),
-        Err(e) => {
-            warn!("Failed to start IPC server: {e}");
-            return None;
-        }
-    };
-    let running = server.clone();
-    tokio::spawn(async move {
-        if let Err(e) = running.run().await {
-            warn!("IPC server error: {e}");
-        }
-    });
-    info!("IPC server started");
-    Some(server)
+    let server = Arc::new(IpcServer::new(Arc::new(handler))?);
+    let (running, listener) = (server.clone(), server.listen()?);
+    tokio::spawn(async move { running.answer(listener).await });
+    Ok(server)
 }
 
 /// Returns on Ctrl+C, on SIGTERM, or when a command asks for it.
@@ -261,7 +251,7 @@ async fn terminated() {
     std::future::pending().await
 }
 
-async fn stop(node: &LocalNode, state: &DaemonState, server: Option<Arc<IpcServer>>) {
+async fn stop(node: &LocalNode, state: &DaemonState, server: Arc<IpcServer>) {
     // Close the STOQ transport FIRST so the accept loop + every per-peer
     // message loop unpark from quinn and return, dropping their connections
     // and the driver. Without this, a node with active peers hangs until the
@@ -269,9 +259,7 @@ async fn stop(node: &LocalNode, state: &DaemonState, server: Option<Arc<IpcServe
     if let Some(network) = state.network.as_ref() {
         network.shutdown().await;
     }
-    if let Some(server) = server {
-        server.shutdown();
-    }
+    server.shutdown();
     info!("Shutting down -- flushing persistence...");
     if let Err(e) = node.persistence.flush().await {
         warn!("Persistence flush error: {e}");

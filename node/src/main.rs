@@ -18,6 +18,7 @@ mod bootstrap;
 mod cli;
 mod commands;
 mod config;
+mod destroy;
 mod dispatch;
 mod dispatch_dashboard;
 mod dispatch_services;
@@ -37,9 +38,11 @@ async fn main() -> Result<()> {
     let mut cli = Cli::parse();
 
     // The daemon keeps a log. A command says what it was asked, and what went wrong.
+    // Somebody at a terminal is told in plain words what matters (`commands/tell.rs`).
+    let kept = !std::io::IsTerminal::is_terminal(&std::io::stderr());
     let level = match cli.command {
         _ if cli.debug => Level::DEBUG,
-        Some(Commands::Connect { .. } | Commands::Start) => Level::INFO,
+        Some(Commands::Connect { .. } | Commands::Start) if kept => Level::INFO,
         _ => Level::WARN,
     };
     tracing_subscriber::fmt()

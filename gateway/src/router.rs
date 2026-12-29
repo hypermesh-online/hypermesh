@@ -76,8 +76,9 @@ pub struct GatewayRouter {
     health: Mutex<Option<(Instant, Response<Bytes>)>>,
 }
 
-/// How long a backend may take to show that it is up.
-const HEALTH_TIMEOUT: Duration = Duration::from_secs(2);
+/// How long a backend may take to show that it is up. They are close by: on the same machine, as
+/// a rule. Whoever asks waits as long, if one of them is down.
+const HEALTH_TIMEOUT: Duration = Duration::from_millis(500);
 /// How long an answer about health is good for, so that asking often costs nothing.
 const HEALTH_KEPT: Duration = Duration::from_secs(2);
 /// What a page may do in a browser: use what is in it, and ask this gateway.
