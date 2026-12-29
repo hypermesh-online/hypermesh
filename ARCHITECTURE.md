@@ -6,7 +6,7 @@ HyperMesh is a sovereign distributed computing platform. Each node runs as a sys
 
 The workspace holds 14 Rust crates, layered bottom-up across 9 layers. A React dashboard (`ui/`), a Tauri desktop shell (`desktop/`) and a React Native mobile shell (`mobile/`) sit outside the workspace.
 
-**14 workspace members** | **1,153 Rust source files** | **297,289 lines** | **4,326 test functions** (counted in the tree, not a pass result) | **253 of 822 tracked features working** (the `crate-status.toml` files, 2026-12-29)
+**14 workspace members** | **1,153 Rust source files** | **297,290 lines** | **4,326 test functions** (counted in the tree, not a pass result) | **253 of 822 tracked features working** (the `crate-status.toml` files, 2026-12-29)
 
 ## Design Philosophy
 
@@ -49,7 +49,7 @@ A minimal node runs layers 1-4. The gateway is a separate program.
 
 **Crate**: `lib/` | **8,188 lines** | **191 test functions** | **Status**: beta, 17 of 41 tracked features working
 
-The single source of truth for canonical types shared across its 11 dependent crates:
+The single source of truth for canonical types shared across its 12 dependent crates:
 
 - `NodeId`, `AssetId`, `NetworkId`, `ContentHash` -- identity newtypes
 - `PrivacyMode` struct -- 3 presets: `ANONYMOUS`, `PRIVATE`, `PUBLIC` (2-axis: `AccessScope` + `tracked`)
@@ -115,7 +115,7 @@ Manages decentralized identity through a Certificate Authority. X.509 certificat
 
 ## Layer 4 -- BlockMatrix (Matrix)
 
-**Crate**: `blockmatrix/` | **137,645 lines** | **2,035 test functions** | **Status**: beta, 113 of 226 tracked features working
+**Crate**: `blockmatrix/` | **137,646 lines** | **2,035 test functions** | **Status**: beta, 113 of 226 tracked features working
 
 The largest crate. Assigns every node a position in a 3D coordinate space (the Block-MATRIX) and manages the entire asset lifecycle.
 
@@ -301,18 +301,58 @@ BlockMatrix: Send shard map instructions (~748 bytes). Receiver queries matrix p
 
 ## Deployment Model
 
-Each HyperMesh node runs as a **systemd service** on the host OS. No Docker, no Kubernetes, no cloud orchestration.
+One program is a node. It runs in a terminal or as a systemd service, and works before it has ever been online.
 
-- Device blockchain starts on boot (no network required)
-- Network blockchains joined after connectivity is established
-- Each node is its own DNS provider before network registration
+```
+ your programs             the node: hypermesh                       other nodes
+ +-----------------+       +-------------------------------+         +-----------+
+ | hypermesh store |       | ipc: one table of methods     |  STOQ   |           |
+ | hypermesh-sdk   |------>|   |                           |<------->| hypermesh |
+ | hypermesh-ffi   | Unix  | blockmatrix: chain, files,    | UDP 9292|           |
+ | any language    | socket|   peers, keys, messages       |  IPv6   +-----------+
+ +-----------------+       | catalog, trustchain, caesar,  |
+                           |   ngauge: inside, as libraries|
+ browsers, new nodes       +-------------------------------+
+ +-----------------+         ^ Unix socket, reads only
+ | HTTPS, HTTP/3   |------>  gateway (a program of its own)
+ +-----------------+ TCP 443, UDP 8443
+```
+
+| Program | Runs where | Listens on | Needed |
+|---|---|---|---|
+| `hypermesh` | Every machine | UDP 9292, and a Unix socket for its owner | Yes |
+| `gateway` | Beside a public node | UDP 8443, TCP 443 if set | To let strangers in |
+| `trustchain-http3-server` | Behind a gateway | Loopback | No. Not in the release |
+| `caesar`, `catalog-server`, `ngauge-server` | Nowhere today | Loopback | No. Not in the release; the node has what they do inside it, or nobody uses it yet |
+
+The public network is a star so far: nodes behind home routers meet at `trust.hypermesh.online`, which passes their asset chains on. Two of them reach each other directly only if both dial at once.
+
+How much of each crate any test executes, unit tests and the end-to-end gate together, measured on 28 December with [`tests/e2e/coverage.sh`](tests/e2e/coverage.sh). What a unit test executes is not always used by a node; the crates' sections above say what is:
+
+| Crate | Lines of code that can run | Executed |
+|---|---|---|
+| `base` | 98 | 62 % |
+| `caesar-sdk` | 175 | 90 % |
+| `hypermesh-sdk` | 301 | 97 % |
+| `hypermesh-ffi` | 801 | 49 % |
+| `lib` | 1,353 | 91 % |
+| `hypermesh-ebpf` | 1,384 | 59 % |
+| `caesar` | 1,603 | 84 % |
+| `node` | 1,814 | 67 % |
+| `gateway` | 1,877 | 76 % |
+| `ngauge` | 1,932 | 84 % |
+| `stoq` | 4,823 | 61 % |
+| `catalog` | 9,423 | 49 % |
+| `trustchain` | 11,369 | 57 % |
+| `blockmatrix` | 29,181 | 70 % |
+| All, with the tests' own | 67,096 | 65 % |
 
 ---
 
 ## Crate Dependency Graph
 
 ```
-hypermesh-lib (canonical types, 11 dependents)
+hypermesh-lib (canonical types, 12 dependents)
     |
     +-- base (substrate: addressing, link/carrier)
     |
@@ -345,6 +385,7 @@ hypermesh-lib (canonical types, 11 dependents)
     |     +-- hypermesh-ebpf
     |     +-- ngauge
     |     +-- caesar
+    |     +-- caesar-sdk
     |
     +-- catalog (registry)
     |     |
@@ -360,6 +401,8 @@ hypermesh-lib (canonical types, 11 dependents)
     |     +-- stoq
     |     +-- trustchain
     |     +-- ngauge
+    |     +-- base
+    |     +-- hypermesh-ebpf
     |
     +-- hypermesh-sdk (Rust SDK: talks to the node's socket only)
     |
