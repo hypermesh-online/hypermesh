@@ -8,44 +8,8 @@ use anyhow::{Context, Result};
 
 use crate::cli::{
     CatalogAction, GatewayAction, MessageAction, NGaugeAction, PeerAction, ShareAction,
-    TrustchainAction,
 };
 use crate::commands::ask::service_ipc_call;
-
-pub(crate) async fn dispatch_trustchain(action: TrustchainAction, json: bool) -> Result<()> {
-    let (method, params) = match action {
-        TrustchainAction::Certs => ("trustchain.certs", serde_json::json!({})),
-        TrustchainAction::Issue {
-            asset,
-            from,
-            names,
-            addresses,
-        } => (
-            "trustchain.issue",
-            serde_json::json!({
-                "asset_id": asset,
-                "owner": from,
-                "names": names,
-                "addresses": addresses,
-            }),
-        ),
-        TrustchainAction::Validate { file } => {
-            let certificate = std::fs::read_to_string(&file)
-                .with_context(|| format!("read {}", file.display()))?;
-            (
-                "trustchain.validate",
-                serde_json::json!({"certificate": certificate}),
-            )
-        }
-        TrustchainAction::Revoke { serial, reason } => (
-            "trustchain.revoke",
-            serde_json::json!({"serial": serial, "reason": reason}),
-        ),
-        TrustchainAction::Log { node } => ("trustchain.log", serde_json::json!({"owner": node})),
-        TrustchainAction::Zones => ("dns.list", serde_json::json!({})),
-    };
-    service_ipc_call(method, params, json).await
-}
 
 pub(crate) async fn dispatch_ngauge(action: NGaugeAction, json: bool) -> Result<()> {
     let method = match action {

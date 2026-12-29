@@ -9,7 +9,7 @@ Every node carries a Catalog on its own chain. It holds two things that nodes pu
 
 There is no Catalog server to run. What a node publishes reaches every connected peer of its network and nobody else, and stays available while the publisher is away, as long as peers have it.
 
-> Tested between nodes on one machine (`tests/e2e/run.sh`, scenarios `types`, `write` and `package`), not yet between two machines. The separate `catalog-server` has no registry behind it and is not needed for any of this. Not there yet: private packages, `tag`, `prune`, and sharing packages between two networks.
+> Tested between nodes on one machine (`tests/e2e/run.sh`, scenarios `types`, `write` and `package`). The first two also ran between two machines, and a package was installed from `trust.hypermesh.online`. The separate `catalog-server` has no registry behind it and is not needed for any of this. Not there yet: private packages, `tag`, `prune`, and sharing packages between two networks.
 
 ## Names
 

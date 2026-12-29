@@ -49,7 +49,7 @@ impl Desks {
         Ok(Self {
             inbox: Arc::new(inbox),
             messages: Arc::new(messages),
-            certificates: open_certificates(cli, &node.data_dir, &node.boot),
+            certificates: open_certificates(cli, &node.data_dir, &node.boot).await,
             payments: open_payments(cli, &node.data_dir, &node.boot).await,
         })
     }
@@ -57,19 +57,18 @@ impl Desks {
 
 /// The authority for this node's assets. Without it the node still does all
 /// else, so a damaged log does not keep it from starting.
-fn open_certificates(
+async fn open_certificates(
     cli: &Cli,
     data_dir: &Path,
     bootstrap: &NodeBootstrap,
 ) -> Option<Arc<CertificateDesk>> {
-    let opened = FalconIdentity::load_or_create(&paths::identity_dir(data_dir))
-        .and_then(|identity| {
-            let chain = bootstrap.blockchain().clone();
-            CertificateDesk::open(data_dir, &cli.network_id, chain, Arc::new(identity))
-        })
-        .map(Arc::new);
-    match opened {
-        Ok(desk) => Some(desk),
+    let open = async {
+        let identity = FalconIdentity::load_or_create(&paths::identity_dir(data_dir))?;
+        let chain = bootstrap.blockchain().clone();
+        CertificateDesk::open(data_dir, &cli.network_id, chain, Arc::new(identity)).await
+    };
+    match open.await {
+        Ok(desk) => Some(Arc::new(desk)),
         Err(e) => {
             error!("This node issues and checks no certificates: {e:#}");
             None

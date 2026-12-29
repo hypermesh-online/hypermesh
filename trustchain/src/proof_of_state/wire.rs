@@ -15,7 +15,7 @@ fn digest(proof_bytes: &[u8], nonce: &[u8; 32]) -> blake3::Hash {
 }
 
 /// Sign `proof_bytes` with the node's FALCON-1024 identity.
-pub(super) fn seal(
+pub(crate) fn seal(
     proof_bytes: Vec<u8>,
     signer: &(dyn NodeSigner + Send + Sync),
 ) -> Result<WireSignedProof> {

@@ -959,7 +959,8 @@ export const crateStatuses: CrateStatus[] = [
         "[component] Unsigned-proof fallback removed: TrustChainProofProvider::validate_proof rejects any proof that is not a FALCON-signed WireSignedProof, with no structural-only accept",
         "[component] The bilateral handshake rejects a proof whose WireSignedProof signer key differs from the key that authenticated the peer (BLAKE3(pubkey) equals node id), via check_proof_signer in stoq bilateral.rs:181 and :246; the lib helpers signer_matches and signer_pubkey_bytes have test callers only",
         "[component] Device fingerprint (BLAKE3 over machine-id, DMI, disk serial and MAC read through OsAbstraction) is folded into all four genesis proof builders in blockmatrix genesis_proof.rs; it is read from the host, not attested, and falls back to empty identifiers if the OS abstraction is unavailable",
-        "[integrated] Certificate authority of a node's own assets (ca::asset) — an X.509 certificate (ECDSA P-256) for the asker's own key, naming the asset by the URI hypermesh://owner/asset, under a root that the owner's FALCON-1024 key signs; given only to a node the asset is shared with, on an order that answers the owner's fresh challenge and carries all four proofs; names and addresses must belong to it; at most 32 valid ones per node and asset (tests/e2e/run.sh certificate, tests/asset_certificate_tests.rs)",
+        "[integrated] Certificate authority of a node's own assets (ca::asset) — an X.509 certificate (ECDSA P-256) for the asker's own key, naming the asset by the URI hypermesh://owner/asset, under a root that the owner made when it first started and proved its own with a FALCON-1024 signed state proof; given only to a node the asset is shared with, on an order that answers the owner's fresh challenge and carries all four proofs; names and addresses must belong to it; at most 32 valid ones per node and asset (tests/e2e/run.sh certificate, tests/asset_certificate_tests.rs)",
+        "[integrated] Signed files (ca::asset::signed_file) — a node signs a text file with its root key (ECDSA, for openssl) and with a state proof made for that file (FALCON-1024); another node checks it knowing only the signer's node id; releases are signed that way (tests/e2e/run.sh certificate)",
         "[integrated] Certificate transparency log (ct::log) — an append-only RFC 6962 tree on disk whose head the owner signs with FALCON-1024; revocations are entries too, so neither a certificate nor a revocation can be taken out unnoticed by a node that saw an earlier head; entries about assets that are not public show only their hash (tests/e2e/run.sh certificate)"
       ],
       "inDevelopment": [
@@ -1020,7 +1021,7 @@ export const crateStatuses: CrateStatus[] = [
         "Let's Encrypt / ACME cert bootstrap for trust.hypermesh.online gateway TLS — no ACME code exists in trustchain, gateway or blockmatrix"
       ]
     },
-    "completion": 26
+    "completion": 27
   },
   {
     "id": "ui",

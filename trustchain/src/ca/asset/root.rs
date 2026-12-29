@@ -5,15 +5,21 @@
 
 use std::path::Path;
 
-use anyhow::{ensure, Context, Result};
-use hypermesh_lib::{private_dir, replace_file, NodeSigner};
+use anyhow::{anyhow, ensure, Context, Result};
+use hypermesh_lib::{private_dir, replace_file, NodeSigner, WireSignedProof};
 use rcgen::{
     BasicConstraints, Certificate, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa,
     KeyPair, KeyUsagePurpose, SanType, SerialNumber,
 };
+use ring::rand::SystemRandom;
+use ring::signature::{EcdsaKeyPair, ECDSA_P256_SHA256_ASN1_SIGNING};
 use time::{Duration, OffsetDateTime};
 
-use super::certificate::{root_digest, Holder};
+use super::certificate::Holder;
+use super::own_proof::{check_own, prove_own};
+
+/// What a root is proved for.
+pub(super) const ROOT: &str = "hypermesh asset authority root v2";
 
 const VALID: Duration = Duration::days(3650);
 /// Certificates count from a little earlier, for readers whose clock is behind.
@@ -24,13 +30,18 @@ pub(super) struct Root {
     /// What the signing library wants to see of the issuer. Its bytes are not `der`.
     issuer: Certificate,
     pub(super) der: Vec<u8>,
-    /// The node's FALCON-1024 signature over `der`.
-    pub(super) signature: Vec<u8>,
+    /// The node's own state proof about `der`, from when the root was made.
+    pub(super) proof: WireSignedProof,
+}
+
+/// Make the root of the node `us` in `dir`, if it has none.
+pub async fn begin(dir: &Path, us: &(dyn NodeSigner + Send + Sync)) -> Result<()> {
+    Root::open(dir, us).await.map(drop)
 }
 
 impl Root {
     /// Read the root in `dir`, or make one.
-    pub(super) fn open(dir: &Path, node: &(dyn NodeSigner + Send + Sync)) -> Result<Self> {
+    pub(super) async fn open(dir: &Path, node: &(dyn NodeSigner + Send + Sync)) -> Result<Self> {
         private_dir(dir).with_context(|| format!("create {}", dir.display()))?;
         let (key_file, root_file) = (dir.join("root.key"), dir.join("root.der"));
         if !root_file.exists() {
@@ -39,6 +50,11 @@ impl Root {
             replace_file(&key_file, key.serialize_pem().as_bytes())?;
             // Last, because it says that both are there.
             replace_file(&root_file, root.der())?;
+        }
+        let proof_file = dir.join("root.proof");
+        if !proof_file.exists() {
+            let proof = prove_own(node, ROOT, &std::fs::read(&root_file)?).await?;
+            replace_file(&proof_file, &bincode::serialize(&proof)?)?;
         }
         let context = || format!("the authority's root in {}", dir.display());
         let key = std::fs::read_to_string(&key_file).with_context(context)?;
@@ -50,12 +66,26 @@ impl Root {
             "{}: the key is another one's",
             context()
         );
+        let proof = std::fs::read(&proof_file).with_context(context)?;
+        let proof = bincode::deserialize(&proof).with_context(context)?;
+        check_own(&proof, node.node_id(), ROOT, &der).with_context(context)?;
         Ok(Self {
             issuer: params(node.node_id())?.self_signed(&key)?,
-            signature: node.sign(&root_digest(&der))?,
+            proof,
             key,
             der,
         })
+    }
+
+    /// An ECDSA signature over a file, as `openssl dgst -sha256 -verify` reads it. The file must be
+    /// text, or it could be a certificate.
+    pub(super) fn sign_text(&self, file: &[u8]) -> Result<Vec<u8>> {
+        let random = SystemRandom::new();
+        let key = self.key.serialized_der();
+        let key = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, key, &random)
+            .map_err(|e| anyhow!("the root key: {e}"))?;
+        let signature = key.sign(&random, file).map_err(|_| anyhow!("sign"))?;
+        Ok(signature.as_ref().to_vec())
     }
 
     /// A certificate for the key of `holder`.

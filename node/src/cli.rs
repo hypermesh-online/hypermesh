@@ -273,10 +273,10 @@ pub enum Commands {
         action: crate::commands::payments::CaesarAction,
     },
 
-    /// TrustChain CA operations
+    /// Certificates for assets, names, and files signed by a node
     Trustchain {
         #[clap(subcommand)]
-        action: TrustchainAction,
+        action: crate::commands::trustchain::TrustchainAction,
     },
 
     /// Measurements of this node and its peers
@@ -399,46 +399,6 @@ pub enum DnsAction {
     },
     /// List all registered DNS names
     List,
-}
-
-#[derive(Subcommand, Debug)]
-pub enum TrustchainAction {
-    /// List the certificates this node issued, and those it holds
-    Certs,
-    /// Get a certificate for an asset from its owner
-    Issue {
-        /// The asset's id
-        asset: String,
-        /// Node ID of the owner, if this node does not know it
-        #[clap(long)]
-        from: Option<String>,
-        /// A name registered for the asset (repeatable)
-        #[clap(long = "name")]
-        names: Vec<String>,
-        /// An address of this node (repeatable)
-        #[clap(long = "address")]
-        addresses: Vec<String>,
-    },
-    /// Ask the issuer of a certificate whether it stands, and check the answer
-    Validate {
-        /// Path to the certificate, in PEM form
-        file: std::path::PathBuf,
-    },
-    /// Revoke a certificate this node issued
-    Revoke {
-        /// The certificate's serial number
-        serial: String,
-        /// Why, for whoever asks
-        #[clap(long)]
-        reason: Option<String>,
-    },
-    /// Read and check a node's certificate log
-    Log {
-        /// Node ID (default: this node)
-        node: Option<String>,
-    },
-    /// List the names registered on this node
-    Zones,
 }
 
 #[derive(Subcommand, Debug)]

@@ -107,11 +107,30 @@ def stands(gate, a, b, c, ident_a, held):
     log = c.ask("trustchain", "log", ident_a)
     check("which c finds in the log", log.get("size") == 2 and log["entries"][1].get("issued", {}).get("asset") == asset, log)
 
+    signed_file(a, c, ident_a, held)
     outsiders(gate, a, ident_a, asset, held)
 
     check("a restarts", a.stop() and a.start() and wait(lambda: c.peers() >= 1 and a.peers() == 2, 15))
     found = verdict(c, held)
     check("and the certificate is still good", found.get("valid") is True, found)
+
+
+def signed_file(a, c, ident_a, held):
+    """a signs a list of hashes with the root it made for itself; c checks it knowing only a's id, openssl only the root."""
+    listed = a.home / "SHA256SUMS"
+    listed.write_text("0a1b  leaflet.tar.gz\n")
+    said = a.ask("trustchain", "sign", str(listed))
+    check("a signs a file while it runs", said.get("signed_by") == ident_a, said)
+    found = c.ask("trustchain", "verify", str(listed), "--by", ident_a)
+    root = subprocess.run(["openssl", "x509", "-in", held["root_file"], "-noout", "-pubkey"], capture_output=True, text=True).stdout
+    check("c finds it signed by a, with the root of a's certificates", root and found.get("root_key") == root, found)
+    key = a.home / "root.pub"
+    key.write_text(root)
+    plain = subprocess.run(["openssl", "dgst", "-sha256", "-verify", str(key), "-signature", f"{listed}.sig", str(listed)], capture_output=True, text=True)
+    check("and so does openssl", plain.returncode == 0, plain.stdout + plain.stderr)
+    check("but not by b", *failed(c, "another node", "verify", str(listed), "--by", held["node"]))
+    listed.write_text("0a1c  leaflet.tar.gz\n")
+    check("nor once it is changed", *failed(c, "something else", "verify", str(listed), "--by", ident_a))
 
 
 def outsiders(gate, a, ident_a, asset, held):

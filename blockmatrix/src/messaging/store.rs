@@ -2,11 +2,11 @@
 // Licensed under the Business Source License 1.1.
 // See the LICENSE file in the repository root for full license text.
 
-//! MessageStore -- blockchain-backed storage for direct messages.
+//! MessageStore -- storage for direct messages, on the chain if it is given one.
 //!
-//! Messages are registered as blockchain assets and persisted as YAML
-//! for human readability and backup, following the same pattern as
-//! [`crate::sharing::inbox::InboxStore`].
+//! Persisted as YAML for human readability and backup, like
+//! [`crate::sharing::inbox::InboxStore`]. The node opens it with `new` and
+//! puts no message on its chain.
 
 use std::collections::HashMap;
 use std::path::PathBuf;

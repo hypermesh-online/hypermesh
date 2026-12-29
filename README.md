@@ -90,7 +90,7 @@ cargo build -p blockmatrix --example hostile_peer
 tests/e2e/run.sh target/debug/hypermesh     # real nodes, about a minute, no root needed
 ```
 
-`tests/e2e/two_host.py` does the same between machines. **14 workspace crates** | **1,138 Rust source files** | **296,067 lines of Rust** | **4,308 test functions**. What each crate can do, and what is being worked on, is noted in its `crate-status.toml`.
+`tests/e2e/two_host.py` does the same between machines. **14 workspace crates** | **1,142 Rust source files** | **296,457 lines of Rust** | **4,311 test functions**. What each crate can do, and what is being worked on, is noted in its `crate-status.toml`.
 
 Holes in security: [SECURITY.md](SECURITY.md). Everything else: [issues](https://github.com/hypermesh-online/hypermesh/issues).
 

@@ -15,14 +15,18 @@
 //! ```
 //!
 //! The certificates are ordinary X.509, signed with ECDSA, so that any TLS program can use them.
-//! What ties them to the network is signed with FALCON-1024: the owner signs its root and every
-//! head of its log.
+//! What ties them to the network is signed with FALCON-1024: every head of the owner's log,
+//! and the state proof with which the node makes its root its own when it begins.
 
 pub mod authority;
 pub mod certificate;
 mod facts;
+mod own_proof;
 mod root;
+mod signed_file;
 
 pub use authority::{Asker, AssetAuthority, AssetRecords, Standing};
 pub use certificate::{AssetCertificate, CertificateOrder, PendingCertificate, Wanted};
 pub use facts::CertificateFacts;
+pub use root::begin;
+pub use signed_file::{check_file, sign_file, FileSignature, FileSigner};

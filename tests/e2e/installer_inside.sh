@@ -26,13 +26,14 @@ releases=/web/hypermesh-online/hypermesh/releases/download/$version
 api=/web/repos/hypermesh-online/hypermesh
 mkdir -p "$releases" "$api"
 cp "/packed/$archive" "$releases/"
-signer() { # <name>
-    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "/web/$1.pem" 2>/dev/null
+mkdir /web/program && tar xzf "/packed/$archive" -C /web/program --strip-components 1
+signer() { # <name> <command...>, as scripts/release/sign.sh has it
+    HYPERMESH_SOCK=/web/$1/ctl.sock /web/program/hypermesh --json --data-dir "/web/$1" "${@:2}"
 }
 sign() { # <name>
-    (cd "$releases" && sha256sum -- *.tar.gz > SHA256SUMS && openssl dgst -sha256 -sign "/web/$1.pem" -out SHA256SUMS.sig SHA256SUMS)
+    (cd "$releases" && sha256sum -- *.tar.gz > SHA256SUMS && signer "$1" trustchain sign SHA256SUMS) >/dev/null
 }
-signer ours && signer another
+for name in ours another; do mkdir -m 700 "/web/$name" && signer "$name" status >/dev/null; done
 printf '[{"url": "x", "tag_name": "%s", "prerelease": true}]' "$version" > "$api/releases?per_page=1"
 certificate() { # <file without ending> <names>
     openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj "/CN=test" \
@@ -44,8 +45,10 @@ within 10 curl -s -o /dev/null "https://api.github.com/repos/hypermesh-online/hy
 within 30 systemctl is-system-running --quiet
 
 # The script as it is, but for whose signature it trusts
-ours=$(openssl pkey -in /web/ours.pem -pubout)
-sed -z "s|\nSIGNER=\"[^\"]*\"|\nSIGNER=\"${ours//$'\n'/\\n}\"|" /install.sh > /web/install.sh
+echo first > /web/first
+our_node=$(signer ours trustchain sign /web/first | grep -oE '[0-9a-f]{64}')
+ours=$(/web/program/hypermesh --json trustchain verify /web/first --by "$our_node" | sed -n 's/.*"root_key": "\(.*\)\\n".*/\1/p')
+sed -z "s|\nSIGNER=\"[^\"]*\"|\nSIGNER=\"$ours\"|" /install.sh > /web/install.sh
 install_it() { bash < /web/install.sh; }
 nothing_there() { [ ! -e /usr/local/bin/hypermesh ] && [ ! -e /etc/hypermesh ]; }
 node_id() { hypermesh --json status | grep -oE '"node_id": *"[0-9a-f]+"' | head -1; }
@@ -60,6 +63,7 @@ echo more >> "$releases/$archive"
 check "nor an archive that is not the signed one" eval 'refused install_it && nothing_there'
 mv /web/right "$releases/$archive"
 check "without --version it finds the beta and installs it" install_it
+check "the installed node checks who signed it" hypermesh trustchain verify "$releases/SHA256SUMS" --by "$our_node"
 check "both programs start" eval 'hypermesh --version && gateway --version'
 
 check "the node's unit starts" systemctl enable --now blockmatrix

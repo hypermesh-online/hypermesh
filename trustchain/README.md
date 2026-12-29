@@ -27,7 +27,9 @@ Merkle trees in HyperMesh exist exclusively to enable:
 
 ### Certificates for assets
 
-`src/ca/asset/`: whoever an asset is shared with orders a certificate from its owner, for a key of its own. The owner checks the order (its fresh challenge, all four proofs, the signature, the share, names and addresses), signs it with a root that its FALCON-1024 key vouches for, and enters it in its log, revocations too. A node that saw an earlier head notices an entry that was taken out. The node carries this between nodes (`blockmatrix/src/certificates/`); commands are in [PRIVATE_NETWORK.md](../docs/guides/PRIVATE_NETWORK.md#inspecting-certificates).
+`src/ca/asset/`: whoever an asset is shared with orders a certificate from its owner, for a key of its own. The owner checks the order (its fresh challenge, all four proofs, the signature, the share, names and addresses), signs it with the root it made and proved its own when it first started (`own_proof.rs`), and enters it in its log, revocations too. A node that saw an earlier head notices an entry that was taken out. The node carries this between nodes (`blockmatrix/src/certificates/`); commands are in [PRIVATE_NETWORK.md](../docs/guides/PRIVATE_NETWORK.md#inspecting-certificates).
+
+`signed_file.rs` signs a text file with the same root and a state proof made for that file: `hypermesh trustchain sign` and `verify`. Releases are signed that way.
 
 The older CA (`TrustChainCA`, the two servers, federation, threshold, CRL, OCSP) stays in the tree and issues nothing.
 

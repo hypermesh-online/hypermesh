@@ -83,13 +83,13 @@ impl ScopedAuthority for Allowed<'_> {
 
 impl AssetAuthority {
     /// The authority whose root and log are in `dir`; it begins them if there are none.
-    pub fn open(
+    pub async fn open(
         dir: &Path,
         identity: Arc<dyn NodeSigner + Send + Sync>,
         network: NetworkId,
         records: Arc<dyn AssetRecords>,
     ) -> Result<Self> {
-        let root = Root::open(dir, identity.as_ref())?;
+        let root = Root::open(dir, identity.as_ref()).await?;
         Ok(Self {
             log: Mutex::new(CertificateLog::open(dir, identity.clone())?),
             gate: ProofGate::new()?,
@@ -183,8 +183,7 @@ impl AssetAuthority {
         Ok(AssetCertificate {
             certificate,
             root: self.root.der.clone(),
-            root_signature: self.root.signature.clone(),
-            issuer_key: self.identity.public_key_bytes().to_vec(),
+            root_proof: self.root.proof.clone(),
             receipt,
         })
     }
@@ -203,8 +202,7 @@ impl AssetAuthority {
         let found = AssetCertificate {
             certificate: entry.der()?,
             root: self.root.der.clone(),
-            root_signature: self.root.signature.clone(),
-            issuer_key: self.identity.public_key_bytes().to_vec(),
+            root_proof: self.root.proof.clone(),
             receipt,
         };
         let revoked = log.get(serial).and_then(|issued| issued.revoked.clone());

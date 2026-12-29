@@ -69,7 +69,12 @@ impl LocalNode {
         let given = MatrixCoordinate::new(cli.coord_x, cli.coord_y, cli.coord_z)?;
         let legacy_key = paths::node_id(&given);
         let identity_dir = paths::adopt_legacy_identity(&data_dir, &legacy_key)?;
-        let device = blockmatrix::identity::FalconIdentity::load_or_create(&identity_dir)?.node_id;
+        let identity = blockmatrix::identity::FalconIdentity::load_or_create(&identity_dir)?;
+        if let Err(e) = trustchain::ca::asset::begin(&data_dir.join("trustchain"), &identity).await
+        {
+            warn!("This node cannot sign for its assets: {e:#}");
+        }
+        let device = identity.node_id;
         let id = paths::state_dir_key(&device);
         paths::adopt_legacy_state_dir(&data_dir, &legacy_key, &id)?;
         let coord = matrix_cell(given, &device);

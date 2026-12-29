@@ -1,16 +1,24 @@
 # Releasing HyperMesh
 
-GitHub builds a release, and its owner signs it. Until then it is a draft that only maintainers see. The installer takes nothing that is not signed.
+GitHub builds a release, and a HyperMesh node of its owner signs it. Until then it is a draft that only maintainers see. The installer takes nothing that is not signed.
 
-## Once: the key
+## Who signs
 
-On your own machine, in your own terminal:
+A node makes its own root key when it first starts, and proves it its own with a state proof, signed with FALCON-1024 by the identity in its first block. Nobody stands above it. Releases are signed by one such node, which does nothing else and never goes online:
 
 ```bash
-scripts/release/sign.sh --new-key
+cargo build --release --locked -p hypermesh-node --bin hypermesh
+HYPERMESH=$PWD/target/release/hypermesh scripts/release/sign.sh --new-signer
 ```
 
-It asks for a passphrase, writes the key to `~/.ssh/hypermesh-release.pem`, and puts its public half into `scripts/install.sh`. Commit that. Keep a copy of the key offline, and never on a server, in a repository or in a GitHub secret. If it is lost, the installers that people have accept no new release. If it is stolen, make a new one and commit it: whoever downloads the installer from then on trusts only the new one.
+That starts the node once, in `~/.local/share/hypermesh-release`, and writes its root key and node id into `scripts/install.sh`. Commit that.
+
+| | Signed with | Checked by |
+|---|---|---|
+| `SHA256SUMS.sig` | The node's root key, ECDSA P-256 | The installer, with `openssl` |
+| `SHA256SUMS.proof` | The node's identity, FALCON-1024, over a state proof made for this list | `hypermesh trustchain verify SHA256SUMS --by <node id>` |
+
+**Whoever has that folder can sign in our name.** There is no passphrase; only the file permissions and the disk's encryption protect it. Keep a copy offline, and never put it on a server, in a repository or in a GitHub secret. If it is lost, the installers that people have accept no new release. If it is stolen, make a new signer and commit it: whoever downloads the installer from then on trusts only the new one.
 
 ## Each release
 
@@ -36,13 +44,13 @@ It asks for a passphrase, writes the key to `~/.ssh/hypermesh-release.pem`, and 
 7. **Sign it.** This also publishes it.
 
    ```bash
-   scripts/release/sign.sh v0.2.0-beta.1
+   HYPERMESH=$PWD/target/release/hypermesh scripts/release/sign.sh v0.2.0-beta.1
    ```
 
-   It refuses a draft with a file that is not in the list, one that the workflow did not make from this tag, and a key that the installer does not trust.
+   It refuses a draft with a file that is not in the list, one that the workflow did not make from this tag, and a signer that the installer does not trust.
 8. **Install it** as anybody would: [INSTALL.md](guides/INSTALL.md).
 
-To see whether everything builds without making a release, start the workflow by hand on a branch.
+To see whether everything builds without making a release: `gh workflow run release.yml --ref <branch> -f version=v0.2.0-beta.1`.
 
 ## What is in it
 
@@ -50,11 +58,11 @@ To see whether everything builds without making a release, start the workflow by
 |---|---|
 | `x86_64-unknown-linux-musl` | Tested |
 | `aarch64-unknown-linux-musl` | Tested under emulation, not on a real machine |
-| `x86_64-apple-darwin`, `aarch64-apple-darwin`, `x86_64-pc-windows-msvc` | May fail without holding up the release. Nobody has tried them |
+| `x86_64-apple-darwin`, `aarch64-apple-darwin`, `x86_64-pc-windows-msvc` | None. `hypermesh-ebpf` compiles for Linux only. A run on a branch tries them, one on a tag does not |
 
-An archive for Linux holds `hypermesh`, `gateway`, `gateway.toml`, the units of both, `install.sh` and `LICENSE`; the others only the node. Beside the archives lie `SHA256SUMS`, its signature `SHA256SUMS.sig`, and `release-manifest.json`, the same hashes for [updates that a node makes itself](RELEASING_LATER.md#updates-that-a-node-makes-itself), which none does yet.
+An archive for Linux holds `hypermesh`, `gateway`, `gateway.toml`, the units of both, `install.sh` and `LICENSE`. Beside the archives lie `SHA256SUMS`, its signatures `SHA256SUMS.sig` and `SHA256SUMS.proof`, and `release-manifest.json`, the same hashes for [updates that a node makes itself](RELEASING_LATER.md#updates-that-a-node-makes-itself), which none does yet.
 
-`scripts/install.ps1` for Windows checks the hashes and not the signature.
+`scripts/install.ps1` for Windows has nothing to install yet. It checks the hashes and not the signature.
 
 ## Without GitHub
 

@@ -15,6 +15,7 @@ pub mod payments;
 pub mod ping;
 mod services;
 pub mod store;
+pub mod trustchain;
 
 /// Print what a command answers.
 pub(crate) fn print_json(answer: &serde_json::Value) -> anyhow::Result<()> {

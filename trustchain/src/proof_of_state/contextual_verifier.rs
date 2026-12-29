@@ -33,10 +33,32 @@ pub async fn prove(
     signer: &(dyn NodeSigner + Send + Sync),
     ctx: &ProofVerifyContext,
 ) -> Result<Vec<u8>> {
+    Ok(serde_json::to_vec(&signed_proof_for(signer, ctx).await?)?)
+}
+
+pub(crate) async fn signed_proof_for(
+    signer: &(dyn NodeSigner + Send + Sync),
+    ctx: &ProofVerifyContext,
+) -> Result<WireSignedProof> {
     let mut proof = StateProof::generate_from_network(signer.node_id()).await?;
     proof.work_proof.work_hash = ctx.expected_work_hash();
-    let sealed = wire::seal(serde_json::to_vec(&proof)?, signer)?;
-    Ok(serde_json::to_vec(&sealed)?)
+    wire::seal(serde_json::to_vec(&proof)?, signer)
+}
+
+#[cfg(test)]
+pub(crate) use wire::seal as sealed;
+
+/// The proof in `wire`, if it was made for `ctx`, whenever that was. For what a node says about
+/// itself and others keep; a request needs a [`ProofGate`].
+pub(crate) fn kept_proof(wire: &WireSignedProof, ctx: &ProofVerifyContext) -> Result<StateProof> {
+    let proof = opened(wire, &ctx.peer_pubkey)?;
+    names_node(&proof, &NodeId::from_public_key(&ctx.peer_pubkey).to_hex())?;
+    ensure!(proof.validate(), "a part of the proof is missing");
+    ensure!(
+        proof.work_proof.work_hash == ctx.expected_work_hash(),
+        "the proof was made for something else"
+    );
+    Ok(proof)
 }
 
 /// What outlives a request: the proofs already used, and the key of the tokens.
@@ -116,21 +138,23 @@ impl ContextualProofVerifier for ContextualVerifier<'_> {
 /// The proof in `wire`, if the node with `public_key` signed it.
 fn signed_proof(wire: &[u8], public_key: &[u8]) -> Result<StateProof> {
     ensure!(wire.len() <= MAX_ENVELOPE_BYTES, "the proof is too large");
-    let wire: WireSignedProof =
-        serde_json::from_slice(wire).context("the proof is not a signed one")?;
+    let wire = serde_json::from_slice(wire).context("the proof is not a signed one")?;
+    opened(&wire, public_key)
+}
+
+fn opened(wire: &WireSignedProof, public_key: &[u8]) -> Result<StateProof> {
     ensure!(
         wire.signer_matches(public_key),
         "the proof is signed by another node"
     );
     ensure!(
-        wire::is_sealed(&wire)?,
+        wire::is_sealed(wire)?,
         "the signature does not fit the proof"
     );
     serde_json::from_slice(&wire.proof_bytes).context("the proof is unreadable")
 }
 
-/// All four must hold, and be about the node that signed them.
-async fn four_proofs(proof: &StateProof, node: &str) -> Result<()> {
+fn names_node(proof: &StateProof, node: &str) -> Result<()> {
     let named = [
         ("space", &proof.space_proof.node_id),
         ("stake", &proof.stake_proof.stake_holder_id),
@@ -139,6 +163,12 @@ async fn four_proofs(proof: &StateProof, node: &str) -> Result<()> {
     if let Some((which, _)) = named.iter().find(|(_, id)| id.as_str() != node) {
         bail!("the proof of {which} is another node's");
     }
+    Ok(())
+}
+
+/// All four must hold, and be about the node that signed them.
+async fn four_proofs(proof: &StateProof, node: &str) -> Result<()> {
+    names_node(proof, node)?;
     // A new judge each time: this one remembers failures by the node's name.
     let mut judge = FourProofValidator::production();
     match judge.validate_state_proof(proof).await? {

@@ -15,8 +15,10 @@
 # release feed, which no node follows yet.
 set -euo pipefail
 
-# Whose releases this installs: the public half of the release key (scripts/release/sign.sh).
+# Whose releases this installs (scripts/release/sign.sh): the root key of a HyperMesh node, and that
+# node's id, by which `hypermesh trustchain verify` checks the post-quantum signature beside it.
 SIGNER=""
+SIGNER_NODE=""
 
 VERSION=""
 PREFIX=""

@@ -77,7 +77,7 @@ pub struct CertificateDesk {
 
 impl CertificateDesk {
     /// Open this node's authority, and the certificates it holds.
-    pub fn open(
+    pub async fn open(
         data_dir: &Path,
         network_id: &str,
         chain: Arc<NodeBlockchain>,
@@ -89,7 +89,8 @@ impl CertificateDesk {
         let held = data_dir.join("certificates");
         private_dir(&held)?;
         Ok(Self {
-            authority: AssetAuthority::open(&folder, identity.clone(), network, records.clone())?,
+            authority: AssetAuthority::open(&folder, identity.clone(), network, records.clone())
+                .await?,
             records,
             held: HeldCertificates::in_folder(held),
             identity,

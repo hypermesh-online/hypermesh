@@ -15,12 +15,12 @@ use blockmatrix::ipc::IpcClient;
 
 use crate::cli::{Cli, Commands, DnsAction, DomainAction};
 use crate::commands::ask::{ask_node, service_ipc_call};
-use crate::commands::{assets, connect, packages, payments, ping, print_json};
+use crate::commands::{assets, connect, packages, payments, ping, print_json, trustchain};
 use crate::config::{handle_config, handle_destroy};
 use crate::dispatch_dashboard::dispatch_dashboard;
 use crate::dispatch_services::{
     dispatch_catalog, dispatch_gateway, dispatch_message, dispatch_ngauge, dispatch_peer,
-    dispatch_share, dispatch_trustchain,
+    dispatch_share,
 };
 use crate::gateway_entry;
 use crate::local_node::{daemon_answers, data_dir, LocalNode};
@@ -50,7 +50,7 @@ pub(crate) async fn dispatch_command(mut cli: Cli) -> Result<()> {
         Commands::Join { .. } => bail!("{NO_JOINING}"),
         Commands::Dashboard { action } => dispatch_dashboard(action, &cli).await,
         Commands::Caesar { action } => payments::dispatch(action, json).await,
-        Commands::Trustchain { action } => dispatch_trustchain(action, json).await,
+        Commands::Trustchain { action } => trustchain::dispatch(action, &cli).await,
         Commands::NGauge { action } => dispatch_ngauge(action, json).await,
         Commands::Catalog { action } => dispatch_catalog(action, json).await,
         Commands::Package { action } => packages::dispatch(action, json).await,

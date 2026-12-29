@@ -8,16 +8,17 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use hypermesh_lib::{
-    authz::Direction, AssetId, GrantScope, NetworkId, NodeId, NodeSigner, OperationScope,
-    ProofVerifyContext, StateRequirements,
+    authz::Direction, AssetId, GrantScope, NetworkId, NodeSigner, OperationScope,
+    ProofVerifyContext, StateRequirements, WireSignedProof,
 };
 use rcgen::{CertificateParams, CertificateSigningRequestParams, KeyPair, PublicKey, SanType};
 use serde::{Deserialize, Serialize};
 use x509_parser::prelude::{FromDer, X509Certificate};
 
 use super::facts::CertificateFacts;
+use super::own_proof::check_own;
+use super::root::ROOT;
 use crate::ct::log::{Receipt, SignedHead};
-use crate::identity::FalconIdentity;
 use crate::proof_of_state::prove;
 
 const MAX_CSR_BYTES: usize = 8 * 1024;
@@ -204,9 +205,9 @@ pub struct AssetCertificate {
     pub certificate: Vec<u8>,
     /// The owner's root, DER.
     pub root: Vec<u8>,
-    pub(super) root_signature: Vec<u8>,
-    /// The owner's FALCON-1024 public key, whose hash is its node id.
-    pub(super) issuer_key: Vec<u8>,
+    /// The owner's own state proof about its root. It holds the FALCON-1024 public key whose hash
+    /// is the owner's node id.
+    pub(super) root_proof: WireSignedProof,
     pub receipt: Receipt,
 }
 
@@ -214,16 +215,7 @@ impl AssetCertificate {
     /// Whether the node `issuer` made this certificate, it is valid now, and it is in that node's
     /// log, which has only grown since `seen`. Whether it was revoked only the issuer can say.
     pub fn check(&self, issuer: &str, seen: Option<&SignedHead>) -> Result<CertificateFacts> {
-        ensure!(
-            NodeId::from_public_key(&self.issuer_key).to_hex() == issuer,
-            "the certificate comes from another node than {issuer}"
-        );
-        let digest = root_digest(&self.root);
-        ensure!(
-            FalconIdentity::verify_signature(&self.issuer_key, &digest, &self.root_signature)
-                .unwrap_or(false),
-            "the root is not signed by {issuer}"
-        );
+        check_own(&self.root_proof, issuer, ROOT, &self.root).context("the issuer's root")?;
         let facts = CertificateFacts::read(&self.certificate)?;
         ensure!(
             facts.issuer == issuer,
@@ -239,8 +231,11 @@ impl AssetCertificate {
             now < Duration::from_secs(facts.not_after),
             "the certificate has expired"
         );
-        self.receipt
-            .check(&self.certificate, &self.issuer_key, seen)?;
+        self.receipt.check(
+            &self.certificate,
+            self.root_proof.signer_pubkey_bytes(),
+            seen,
+        )?;
         Ok(facts)
     }
 }
@@ -260,11 +255,6 @@ fn signed_by_root(certificate: &[u8], root: &[u8]) -> Result<()> {
         "the certificate is not signed by the root"
     );
     Ok(())
-}
-
-pub(super) fn root_digest(root: &[u8]) -> [u8; 32] {
-    let mut hasher = blake3::Hasher::new_derive_key("hypermesh asset authority root v1");
-    *hasher.update(root).finalize().as_bytes()
 }
 
 /// How a certificate names its asset and that asset's owner.

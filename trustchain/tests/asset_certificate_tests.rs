@@ -51,11 +51,11 @@ fn address() -> IpAddr {
 }
 
 impl Owner {
-    fn new() -> Result<Self> {
+    async fn new() -> Result<Self> {
         let dir = tempfile::tempdir()?;
         let node = identity(dir.path(), "owner")?;
         let holder = identity(dir.path(), "holder")?;
-        let authority = Self::open(&dir, &node, &holder)?;
+        let authority = Self::open(&dir, &node, &holder).await?;
         Ok(Self {
             dir,
             node,
@@ -64,13 +64,13 @@ impl Owner {
         })
     }
 
-    fn open(
+    async fn open(
         dir: &tempfile::TempDir,
         node: &Arc<FalconIdentity>,
         holder: &FalconIdentity,
     ) -> Result<AssetAuthority> {
         let records = Arc::new(SharedWith(holder.node_id.clone()));
-        AssetAuthority::open(&dir.path().join("ca"), node.clone(), NETWORK, records)
+        AssetAuthority::open(&dir.path().join("ca"), node.clone(), NETWORK, records).await
     }
 
     /// An order of the holder for `asset`, on a fresh challenge.
@@ -134,7 +134,7 @@ fn edit(
 
 #[tokio::test]
 async fn the_certificate_is_for_the_askers_key_and_checks_against_the_owner() -> Result<()> {
-    let owner = Owner::new()?;
+    let owner = Owner::new().await?;
     let pending = owner.order(ASSET, None).await?;
     let issued = owner.issue(pending.order()).await?;
     let (facts, key) = pending.accept(&issued, None)?;
@@ -152,7 +152,7 @@ async fn the_certificate_is_for_the_askers_key_and_checks_against_the_owner() ->
     let other = owner.order(ASSET, None).await?;
     assert!(other.accept(&issued, None).is_err());
     let mut forged = issued.clone();
-    forged.root = Owner::new()?.issue_one().await?.root;
+    forged.root = Owner::new().await?.issue_one().await?.root;
     assert!(forged.check(&owner.node.node_id, None).is_err());
     let mut changed = issued;
     let last = changed.certificate.len() - 1;
@@ -170,7 +170,7 @@ impl Owner {
 
 #[tokio::test]
 async fn each_of_the_four_proofs_is_needed() -> Result<()> {
-    let owner = Owner::new()?;
+    let owner = Owner::new().await?;
     let changes: [(&str, fn(&mut StateProof)); 8] = [
         ("space", |p| p.space_proof.node_id = "elsewhere".into()),
         ("SPACE", |p| p.space_proof.storage_path.clear()),
@@ -202,7 +202,7 @@ async fn each_of_the_four_proofs_is_needed() -> Result<()> {
 
 #[tokio::test]
 async fn an_unsigned_or_changed_order_is_refused() -> Result<()> {
-    let owner = Owner::new()?;
+    let owner = Owner::new().await?;
     let pending = owner.order(ASSET, None).await?;
     let unsigned = edit(pending.order(), |wire| {
         wire.signature.clear();
@@ -233,7 +233,7 @@ async fn an_unsigned_or_changed_order_is_refused() -> Result<()> {
 
 #[tokio::test]
 async fn only_whom_the_asset_is_shared_with_gets_one() -> Result<()> {
-    let owner = Owner::new()?;
+    let owner = Owner::new().await?;
     let stranger = identity(owner.dir.path(), "stranger")?;
     let wanted = Wanted {
         asset: ASSET.into(),
@@ -273,7 +273,7 @@ async fn only_whom_the_asset_is_shared_with_gets_one() -> Result<()> {
 
 #[tokio::test]
 async fn a_certificate_carries_only_names_and_addresses_that_belong() -> Result<()> {
-    let owner = Owner::new()?;
+    let owner = Owner::new().await?;
     let (holder, issuer) = (owner.holder.as_ref(), &owner.node.node_id);
     for (name, address, why) in [
         ("bank.example", address(), "not registered"),
@@ -305,7 +305,7 @@ async fn a_certificate_carries_only_names_and_addresses_that_belong() -> Result<
 
 #[tokio::test]
 async fn the_same_order_twenty_times_gives_one_certificate() -> Result<()> {
-    let owner = Owner::new()?;
+    let owner = Owner::new().await?;
     let pending = owner.order(ASSET, None).await?;
     let all = (0..20).map(|_| owner.refusal(pending.order()));
     let answers = futures::future::join_all(all).await;
@@ -316,7 +316,7 @@ async fn the_same_order_twenty_times_gives_one_certificate() -> Result<()> {
 
 #[tokio::test]
 async fn a_node_holds_no_more_than_32_valid_ones_for_an_asset() -> Result<()> {
-    let owner = Owner::new()?;
+    let owner = Owner::new().await?;
     for _ in 0..32 {
         owner.issue(owner.order(ASSET, None).await?.order()).await?;
     }
@@ -333,7 +333,7 @@ async fn a_node_holds_no_more_than_32_valid_ones_for_an_asset() -> Result<()> {
 
 #[tokio::test]
 async fn an_order_answers_its_own_challenge_and_asset_only() -> Result<()> {
-    let owner = Owner::new()?;
+    let owner = Owner::new().await?;
     let early = owner.order(ASSET, None).await?;
     let late = owner.order(ASSET, None).await?;
     let refusal = owner.refusal(early.order()).await;
@@ -352,11 +352,11 @@ async fn an_order_answers_its_own_challenge_and_asset_only() -> Result<()> {
 
 #[tokio::test]
 async fn certificates_stay_good_and_logged_when_the_owner_restarts() -> Result<()> {
-    let mut owner = Owner::new()?;
+    let mut owner = Owner::new().await?;
     let issuer = owner.node.node_id.clone();
     let first = owner.issue_one().await?;
     let facts = first.check(&issuer, None)?;
-    owner.authority = Owner::open(&owner.dir, &owner.node, &owner.holder)?;
+    owner.authority = Owner::open(&owner.dir, &owner.node, &owner.holder).await?;
 
     let seen = &first.receipt.head;
     let (found, revoked) = owner
@@ -381,14 +381,14 @@ async fn certificates_stay_good_and_logged_when_the_owner_restarts() -> Result<(
             .revoke_all(ASSET, &owner.holder.node_id, "over")?,
         2
     );
-    owner.authority = Owner::open(&owner.dir, &owner.node, &owner.holder)?;
+    owner.authority = Owner::open(&owner.dir, &owner.node, &owner.holder).await?;
     let (_, revoked) = owner.authority.find(&facts.serial, 0)?.expect("found");
     assert_eq!(revoked.map(|r| r.reason).as_deref(), Some("over"));
 
     // An owner that begins a new log is found out by whoever saw the old one.
     std::fs::remove_file(owner.dir.path().join("ca/log.jsonl"))?;
     std::fs::remove_file(owner.dir.path().join("ca/log.head"))?;
-    owner.authority = Owner::open(&owner.dir, &owner.node, &owner.holder)?;
+    owner.authority = Owner::open(&owner.dir, &owner.node, &owner.holder).await?;
     let pending = owner.order(ASSET, Some(&head)).await?;
     let third = owner.issue(pending.order()).await?;
     assert!(pending.accept(&third, Some(&head)).is_err());

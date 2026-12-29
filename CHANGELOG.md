@@ -16,9 +16,12 @@ here records a change, not a verified capability: what holds is in the README's 
 - A gateway can answer browsers over HTTPS (`web_addr`), with a page that says how to connect. `GET
   /api/v1/address` tells a caller its address, so that two people at home can dial each other
   (2026-12-28)
-- Releases are signed. GitHub builds a draft and records where it comes from, its owner signs it with
-  `scripts/release/sign.sh`, and `scripts/install.sh` installs nothing without that signature.
-  `--archive` installs one from the disk (2026-12-28)
+- A node makes its root key when it first starts, before it ever goes online, and proves it its own
+  with a state proof. `trustchain sign` signs a text file with both, `trustchain verify` checks who
+  signed one, long afterwards too (2026-12-29)
+- Releases are signed by such a node of their owner. GitHub builds a draft and records where it comes
+  from, `scripts/release/sign.sh` signs it, and `scripts/install.sh` installs nothing without that
+  signature. `--archive` installs one from the disk (2026-12-29)
 - The status is eight rules in `crate-status.toml`; one holds only if it names the scenarios of the
   beta gate that show it (2026-12-28)
 - `scripts/deploy/public-node/`: a public node and gateway on a machine of their own, with certificate,
@@ -249,6 +252,11 @@ Earlier:
   `caesar/sqlite::memory:` (`2d0fa211`)
 
 ### Fixed
+
+2026-12-29:
+
+- The gateway refused a request that was too large and hung up while the caller was still sending, so that
+  the caller now and then saw a broken connection and not the 413. It now reads the rest, up to 4 MiB, first
 
 2026-12-28:
 

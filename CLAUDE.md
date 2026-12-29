@@ -38,7 +38,7 @@
 
 ### **GitHub Organization**: [hypermesh-online](https://github.com/hypermesh-online)
 
-Working / total tracked features per `crate-status.toml` (2026-12-28; 98 working entries marked [integrated] come from the beta gate `tests/e2e/run.sh`, the rest are component level; regenerate with `./scripts/sync-status.sh`):
+Working / total tracked features per `crate-status.toml` (2026-12-29; 99 working entries marked [integrated] come from the beta gate `tests/e2e/run.sh`, the rest are component level; regenerate with `./scripts/sync-status.sh`):
 
 | Component | Repository | Status | Critical Gap |
 |-----------|------------|--------|--------------|
@@ -52,7 +52,7 @@ Working / total tracked features per `crate-status.toml` (2026-12-28; 98 working
 | **Node** | `/node` | ⚡ **75% (9/12)** | Builds the `hypermesh` program |
 | **Lib** | `/lib` | ⚡ **41% (17/41)** | Several canonical types have no consumer outside lib |
 | **STOQ** | `/stoq` | ⚡ **30% (16/53)** | PoS gate, extensions, adaptive tiers and multipath not called on a live path; sends no binding claim, so the 9292 gate drops its handshake (both guest qualifications FAILED) |
-| **TrustChain** | `/trustchain` | ⚡ **26% (19/72)** | Certificates, log and names per asset work between nodes; X.509 is ECDSA; the older CA, federation, threshold signing and CRL/OCSP propagation are not called by the daemon |
+| **TrustChain** | `/trustchain` | ⚡ **27% (20/73)** | Certificates, log and names per asset work between nodes; X.509 is ECDSA; the older CA, federation, threshold signing and CRL/OCSP propagation are not called by the daemon |
 | **HyperMesh SDK** | `/hypermesh-sdk` | ⚡ **85% (11/13)** | No event subscription; joining a domain is not offered, because the daemon does not check the invitation |
 | **HyperMesh FFI** | `/hypermesh-ffi` | ⚡ **22% (7/32)** | No recorded test loads the library against a daemon (done by hand from Python, 2026-12-27 and 2026-12-28); `dashboard_deploy` lacks fields the daemon requires |
 | **Base** | `/base` | ⚡ **25% (3/12)** | Address derivation called only by the substrate |
@@ -525,7 +525,7 @@ Every node carries a Catalog on its own chain (`node/src/types.rs`): it writes t
   scripts/release/package.sh <version> x86_64-unknown-linux-musl <folder with both programs> <output>
   scripts/deploy/deploy-to-gcp.sh trust.hypermesh.online <archive>
   ```
-- **Releases**: `docs/RELEASING.md`. GitHub builds a draft; its owner signs it
+- **Releases**: `docs/RELEASING.md`. GitHub builds a draft; a node of its owner signs it (`hypermesh trustchain sign`)
 - **STOQ is UDP-only**: `nc -z` (TCP) will always fail for STOQ ports. Use `nc -zu` for UDP check, but QUIC won't respond to raw UDP probes anyway. The real test is connecting a node.
 - **Data format**: a change that an earlier version would misread (the Block struct, shard maps, grants) raises `DATA_FORMAT` (`blockmatrix/src/persistence/blockchain_storage/metadata.rs`) and converts or refuses the format before it. A node refuses data of the alpha versions, which carry no number: move the data folder away on the remote before starting.
 - **Local multi-node test**: Use `HYPERMESH_SOCK=/tmp/hypermesh-e2e-test/node-X/ctl.sock` to isolate IPC sockets per node.
@@ -568,7 +568,7 @@ Every node carries a Catalog on its own chain (`node/src/types.rs`): it writes t
 - ❌ **HTTP/REST APIs**: REMOVED from the node - node-to-node traffic runs through STOQ; the gateway and `trustchain-http3-server` still serve HTTP/3 for browsers and SDK clients
 - ❌ **Lua VM Integration**: REMOVED - Remote execution on HyperMesh nodes only
 
-**Current Phase**: Beta, before its release; 252 of 821 tracked features working (2026-12-28), 4,308 Rust test functions in the 14 workspace crates (counted, not a pass result)
+**Current Phase**: Beta, before its release; 253 of 822 tracked features working (2026-12-29), 4,311 Rust test functions in the 14 workspace crates (counted, not a pass result)
 **Next Milestone**: `v0.2.0-beta.1`, by `docs/RELEASING.md`
 
 **Critical Understanding**:
