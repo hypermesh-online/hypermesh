@@ -261,10 +261,11 @@ jobs:
               --notes-file "docs/releases/$TAG.md" out/*
           echo "::notice title=Not signed yet::Its owner signs and publishes it: scripts/release/sign.sh $TAG"
 
-  # The desktop application is alpha: built to see that it can be, not part of the release.
+  # The desktop application is alpha and no part of the release: a run on a branch shows how far it is.
   desktop:
     name: Desktop bundle ${{ matrix.target }}
     needs: build
+    if: github.ref_type != 'tag'
     runs-on: ${{ matrix.runner }}
     continue-on-error: true
     strategy:
@@ -318,8 +319,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: pnpm
-          cache-dependency-path: ui/frontend/pnpm-lock.yaml
 
       - name: Install Tauri CLI
         run: cargo install tauri-cli --version "^2" --locked

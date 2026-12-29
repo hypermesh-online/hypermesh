@@ -26,7 +26,7 @@
 
 ---
 
-## 🎯 **Current Status: Beta 0.2.0-beta.1, not released yet**
+## 🎯 **Current Status: Beta 0.2.0-beta.1**
 
 **What holds**: the eight rules in `crate-status.toml` (`[rule.1]` to `[rule.8]`), shown as a table in README.md. A rule holds only if it names the scenarios of the beta gate that show it. That is the public status; the feature lists in each `crate-status.toml` are working notes
 **Repository Status**: 14 crates in the core workspace plus `ui/`, `desktop/` and `mobile/` (the last three are alpha and not part of the beta)

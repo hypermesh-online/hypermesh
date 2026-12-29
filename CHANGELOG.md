@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-## [0.2.0-beta.1]
+## [0.2.0-beta.1] - 2026-12-30
 
 The short version is in [docs/releases/v0.2.0-beta.1.md](docs/releases/v0.2.0-beta.1.md). An entry
 here records a change, not a verified capability: what holds is in the README's table of rules.
@@ -445,5 +445,6 @@ Earlier:
 - Instruction-based retrieval (send maps, not files)
 - hypermesh-lib shared types crate as single source of truth for all workspace members
 
-[Unreleased]: https://github.com/hypermesh-online/hypermesh/compare/v0.1.0-alpha...HEAD
+[Unreleased]: https://github.com/hypermesh-online/hypermesh/compare/v0.2.0-beta.1...HEAD
+[0.2.0-beta.1]: https://github.com/hypermesh-online/hypermesh/compare/v0.1.0-alpha...v0.2.0-beta.1
 [0.1.0-alpha]: https://github.com/hypermesh-online/hypermesh/releases/tag/v0.1.0-alpha
