@@ -82,7 +82,8 @@ def web(gate):
               browser.code(STRANGER, "/api/v1/trustchain/certificates/issue", "-d", "{}") == "403")
         big = gate.work / "big"
         big.write_bytes(b"x" * 1_000_000)
-        check("a lookup of a megabyte is refused", browser.code(STRANGER, LOOKUP, "--data-binary", f"@{big}") == "413")
+        told = [browser.code(STRANGER, LOOKUP, "--data-binary", f"@{big}") for _ in range(10)]
+        check("a lookup of a megabyte is refused, and the caller is told", told == ["413"] * 10, told)
         code = browser.code(STRANGER, "/health", "-H", f"x-long: {'x' * 100_000}")
         check("and so is a head of a hundred kilobytes", code in ("431", "none"), code)
         many = browser.curl(FLOOD, "/health?[1-400]", "-o", "/dev/null", "-w", "%{http_code} ", "-Z", "--parallel-max", "10")

@@ -12,11 +12,11 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use http::header::{ALT_SVC, STRICT_TRANSPORT_SECURITY};
 use http::{HeaderValue, Request, Response, StatusCode};
-use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
-use hyper::body::Incoming;
+use http_body_util::{BodyExt, Full};
+use hyper::body::{Body, Incoming};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
@@ -32,6 +32,9 @@ use crate::limits::Limits;
 use crate::router::{refusal, takes_body, GatewayRouter};
 use crate::server::{too_large, too_many_requests, too_slow, HEAD_BYTES};
 use crate::tls::load_from_files;
+
+/// So much of a body that is too large is read and thrown away.
+const DISCARDED_BYTES: usize = 4 * 1024 * 1024;
 
 pub struct Web {
     listener: TcpListener,
@@ -186,10 +189,10 @@ impl Site {
         if !reads_body {
             return self.router.route(request, None).await;
         }
-        let reading = Limited::new(body, self.limits.body_bytes()).collect();
+        let reading = read_body(body, self.limits.body_bytes());
         match timeout(self.limits.deadline(), reading).await {
-            Ok(Ok(body)) => self.router.route(request, Some(body.to_bytes())).await,
-            Ok(Err(e)) if e.is::<LengthLimitError>() => too_large(),
+            Ok(Ok(Some(body))) => self.router.route(request, Some(body)).await,
+            Ok(Ok(None)) => too_large(),
             Ok(Err(_)) => refusal(
                 StatusCode::BAD_REQUEST,
                 "Broken off",
@@ -198,4 +201,26 @@ impl Site {
             Err(_) => too_slow(),
         }
     }
+}
+
+/// The body, or nothing if it is larger than `limit`. The rest is read all the same: a caller whose
+/// connection closes while it is still sending never sees the answer.
+async fn read_body<B>(mut body: B, limit: usize) -> Result<Option<Bytes>, B::Error>
+where
+    B: Body<Data = Bytes> + Unpin,
+{
+    let (mut kept, mut seen) = (BytesMut::new(), 0);
+    while let Some(frame) = body.frame().await {
+        let Ok(data) = frame?.into_data() else {
+            continue;
+        };
+        seen += data.len();
+        if seen > DISCARDED_BYTES {
+            break;
+        }
+        if seen <= limit {
+            kept.extend_from_slice(&data);
+        }
+    }
+    Ok((seen <= limit).then(|| kept.freeze()))
 }
