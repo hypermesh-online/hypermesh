@@ -26,7 +26,7 @@ async fn test_trustchain_status_returns_json() {
     assert_eq!(result["signing_algorithm"], "FALCON-1024");
     assert_eq!(result["encryption_algorithm"], "Kyber-1024");
     assert_eq!(result["distributed_ca"], false);
-    assert_eq!(result["status"], "alpha");
+    assert_eq!(result["status"], "beta");
 }
 
 #[tokio::test]
@@ -55,7 +55,7 @@ async fn test_trustchain_certs_missing_cert_returns_empty() {
         assert!(certs[0]["valid_from"].is_string());
         assert!(certs[0]["valid_to"].is_string());
     }
-    assert_eq!(result["status"], "alpha");
+    assert_eq!(result["status"], "beta");
 }
 
 #[tokio::test]
@@ -190,7 +190,7 @@ async fn test_trustchain_identity_returns_json() {
     assert!(result["kyber"]["present"].is_boolean());
     assert_eq!(result["falcon"]["key_algorithm"], "FALCON-1024");
     assert_eq!(result["kyber"]["key_algorithm"], "Kyber-1024");
-    assert_eq!(result["status"], "alpha");
+    assert_eq!(result["status"], "beta");
 }
 
 #[tokio::test]
@@ -261,7 +261,7 @@ async fn test_trustchain_federation_keys() {
     assert_eq!(result["total_peers"], 0);
     assert_eq!(result["network_peers"], 0);
     assert!(result["trust_levels"].is_object());
-    assert_eq!(result["status"], "alpha");
+    assert_eq!(result["status"], "beta");
 
     // Legacy keys absent
     assert!(

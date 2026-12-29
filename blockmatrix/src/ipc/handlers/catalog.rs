@@ -90,10 +90,10 @@ fn empty_response(status: &str, note: Option<String>) -> serde_json::Value {
 /// }
 /// ```
 ///
-/// When the registry is not wired (alpha-default), returns:
+/// When the registry is not wired (the default without a Catalog), returns:
 /// ```json
 /// {
-///   "status": "alpha",
+///   "status": "beta",
 ///   "note": "catalog registry not wired",
 ///   "direct_deps": [], "transitive_deps": [], "missing": [], "total": 0
 /// }
@@ -106,7 +106,7 @@ async fn handle_dependencies(
         Some(r) => r.clone(),
         None => {
             return Ok(empty_response(
-                "alpha",
+                "beta",
                 Some("catalog registry not wired".to_string()),
             ));
         }
@@ -247,7 +247,7 @@ fn type_info_to_match(info: &CatalogTypeInfo, source: &str) -> serde_json::Value
 /// ```
 ///
 /// When the catalog registry is not wired, returns
-/// `{ "status": "alpha", "note": "catalog registry not wired", ... }`
+/// `{ "status": "beta", "note": "catalog registry not wired", ... }`
 /// — never a fabricated result list.
 async fn handle_search(
     state: &DaemonState,
@@ -278,7 +278,7 @@ async fn handle_search(
         Some(r) => r.clone(),
         None => {
             return Ok(serde_json::json!({
-                "status": "alpha",
+                "status": "beta",
                 "note": "catalog registry not wired",
                 "query": query,
                 "matches": [],

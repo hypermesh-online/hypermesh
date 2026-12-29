@@ -139,7 +139,7 @@ pub struct DaemonState {
     /// dependency resolution.
     ///
     /// Alpha-default inert: when `None`, the `catalog.dependencies` IPC
-    /// handler returns `{"status":"alpha","note":"catalog registry not
+    /// handler returns `{"status":"beta","note":"catalog registry not
     /// wired"}` with empty arrays — never a fabricated graph. Operators
     /// opt in by wiring an adapter that bridges
     /// `catalog::registry::CatalogRegistry` into this trait object at

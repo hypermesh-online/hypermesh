@@ -62,20 +62,23 @@ struct ReservedSection {
     domains: Vec<String>,
 }
 
+/// The section of generic names (`shop`, `app`), under which anybody may have a name of their own.
+const GENERIC: &str = "high_value_tld";
+
 lazy_static! {
     /// Compiled reserved-domain set (lowercase-folded, deduplicated).
-    static ref RESERVED: HashSet<String> = {
-        let parsed: ReservedFile = toml::from_str(RESERVED_TOML)
-            .expect("dns_reserved.toml must be valid TOML at compile time");
+    static ref RESERVED: HashSet<String> = names_of(|_| true);
+    /// Those that are reserved together with every name below them.
+    static ref OWNED: HashSet<String> = names_of(|section| section != GENERIC);
+}
 
-        let mut set = HashSet::new();
-        for (_section_name, section) in parsed.sections {
-            for name in section.domains {
-                set.insert(name.to_lowercase());
-            }
-        }
-        set
-    };
+fn names_of(wanted: impl Fn(&str) -> bool) -> HashSet<String> {
+    let parsed: ReservedFile = toml::from_str(RESERVED_TOML)
+        .expect("dns_reserved.toml must be valid TOML at compile time");
+    let sections = parsed.sections.into_iter();
+    let sections = sections.filter(|(name, _)| wanted(name));
+    let names = sections.flat_map(|(_, section)| section.domains);
+    names.map(|name| name.to_lowercase()).collect()
 }
 
 /// Returns `true` if `domain_name` is foundation-reserved.
@@ -83,7 +86,8 @@ lazy_static! {
 /// The check uses the *root* domain component (everything after the
 /// last `.`), case-folded to lowercase. This means `nike` and `NIKE`
 /// are both reserved, and a federated subdomain `admin.nike` is
-/// *also* considered reserved because its root is `nike`.
+/// *also* considered reserved because its root is `nike`. Generic names
+/// belong to nobody: `shop` is reserved, `cedarlane.shop` is not.
 ///
 /// Why root-component matching: registering `admin.nike` without a
 /// grant would let an attacker masquerade as Nike's authoritative DNS
@@ -106,7 +110,7 @@ pub fn is_reserved(domain_name: &str) -> bool {
     // Then check the root component (everything after the last `.`)
     // so subdomains of reserved roots are also caught.
     if let Some(root) = trimmed.rsplit('.').next() {
-        if RESERVED.contains(root) {
+        if OWNED.contains(root) {
             return true;
         }
     }
@@ -187,6 +191,15 @@ mod tests {
     fn subdomain_with_unreserved_root_is_not_reserved() {
         // admin.alephpt has root "alephpt" — not reserved
         assert!(!is_reserved("admin.alephpt"));
+    }
+
+    #[test]
+    fn a_name_below_a_generic_one_is_free() {
+        for generic in ["shop", "app", "www"] {
+            assert!(is_reserved(generic));
+            assert!(!is_reserved(&format!("cedarlane.{generic}")));
+        }
+        assert!(is_reserved("shop.nike"));
     }
 
     #[test]

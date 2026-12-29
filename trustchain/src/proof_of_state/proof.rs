@@ -194,12 +194,15 @@ pub async fn generate_time_with_ntp_sync() -> Result<TimeProof> {
 /// recorded descriptively — it is NOT gated against a minimum here. Device
 /// minimum-spec (R13) is an assessment-layer concern, not a proof-generation
 /// gate; the proof just binds this node to its storage location.
+///
+/// Whoever dials this node is shown the proof before saying who they are, so it tells only
+/// roughly how large the disk is: to the byte, it would tell one machine from all others.
 pub async fn generate_space_from_system(node_id: &str) -> Result<SpaceProof> {
-    let (total_storage, available_storage) = query_system_storage().await?;
+    let (total_storage, _) = query_system_storage().await?;
+    let total_storage = 1 << total_storage.max(1).ilog2();
     let storage_path = format!("/hypermesh/storage/{node_id}");
     let file_hash = generate_storage_commitment(&storage_path).await?;
     let mut proof = SpaceProof::new(node_id.to_string(), storage_path, total_storage);
-    proof.total_size = total_storage - available_storage;
     proof.file_hash = file_hash;
     Ok(proof)
 }

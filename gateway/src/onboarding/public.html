@@ -51,7 +51,8 @@ enough, and no port has to be opened, but it must have IPv6: nodes speak nothing
 <p>It installs only a release that carries our signature, and starts nothing.</p></li>
 <li><strong>Connect</strong>
 <pre><code>hypermesh --gateway trust.hypermesh.online:8443 connect public</code></pre>
-<p>The first start makes your node's identity. It stays on your machine.</p></li>
+<p>The first start makes your node's identity. It stays on your machine. The node runs until you stop
+it with Ctrl-C, so open a second terminal for the rest.</p></li>
 <li><strong>See that you are in</strong>
 <pre><code>hypermesh status
 hypermesh peer list</code></pre></li>
@@ -68,8 +69,7 @@ hypermesh peer connect '[&lt;their address&gt;]:9292'</code></pre>
 <pre><code>hypermesh share send &lt;asset-id&gt; --with &lt;node-id&gt;</code></pre>
 <p>They run <code>hypermesh share inbox</code>, <code>share accept</code> and then <code>fetch</code>.</p></li>
 </ol>
-<p>If your routers do not let it through, one of you opens UDP port 9292 to the node. <code>hypermesh
-disconnect</code> stops it.</p>
+<p>If your routers do not let it through, one of you opens UDP port 9292 to the node.</p>
 
 <h2>Before you store anything</h2>
 <ul>

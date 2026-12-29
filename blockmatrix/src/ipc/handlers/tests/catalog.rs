@@ -85,7 +85,7 @@ async fn test_catalog_dependencies_no_registry_returns_alpha() {
     let resp = handler.dispatch(req).await;
     assert!(resp.error.is_none(), "unexpected error: {:?}", resp.error);
     let result = resp.result.expect("test: result present");
-    assert_eq!(result["status"], "alpha");
+    assert_eq!(result["status"], "beta");
     assert!(
         result["note"]
             .as_str()
@@ -309,7 +309,7 @@ async fn test_catalog_search_no_registry_returns_alpha() {
     let resp = handler.dispatch(req).await;
     assert!(resp.error.is_none(), "unexpected error: {:?}", resp.error);
     let result = resp.result.expect("test: result");
-    assert_eq!(result["status"], "alpha");
+    assert_eq!(result["status"], "beta");
     assert!(result["note"]
         .as_str()
         .expect("test: note str")

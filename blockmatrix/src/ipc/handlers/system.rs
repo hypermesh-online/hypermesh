@@ -230,7 +230,7 @@ fn register_check_update(handler: &mut RequestHandler, state: &Arc<DaemonState>)
                             "up_to_date": true,
                             "current_version": current_version,
                             "channel": channel.as_str(),
-                            "note": "release feed not configured (alpha-default inert)",
+                            "note": "release feed not configured",
                         }));
                     }
                 };
@@ -339,7 +339,7 @@ async fn apply_update_impl(
 
     let subscriber = s.release_feed_subscriber.clone().ok_or_else(|| RpcError {
         code: INTERNAL_ERROR,
-        message: "release feed not configured (alpha-default inert); set \
+        message: "release feed not configured; set \
                   release_feed_subscriber on daemon startup to opt-in"
             .into(),
         data: None,

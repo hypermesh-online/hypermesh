@@ -176,12 +176,12 @@ impl From<PrivacyModeArg> for PrivacyMode {
 
 #[derive(Subcommand, Debug)]
 pub enum Commands {
-    /// Connect to the mesh (starts daemon if not running)
+    /// Start this node and connect it to the mesh. Runs until `disconnect` or Ctrl-C
     Connect {
         /// Privacy mode for network participation
         #[clap(value_enum, default_value = "public")]
         privacy: PrivacyModeArg,
-        /// Run in foreground (don't background)
+        /// Changes nothing: the node always runs in the foreground
         #[clap(long)]
         foreground: bool,
     },
@@ -191,7 +191,7 @@ pub enum Commands {
 
     /// Ping a remote HyperMesh node (STOQ handshake + RTT)
     Ping {
-        /// Target address (IPv4, IPv6, or hostname with optional :port, default port 9292)
+        /// Target: an IPv6 address or a hostname that has one, with optional :port (default 9292)
         target: String,
         /// Number of pings
         #[clap(short = 'c', long, default_value = "1")]
@@ -383,7 +383,7 @@ pub enum DnsAction {
     Register {
         /// Domain name to register (e.g., "persist")
         name: String,
-        /// IPv6 address to point to (default: this node's address)
+        /// IPv6 address to point to (default: ::1, which means something on this machine only)
         #[clap(short, long)]
         addr: Option<String>,
         /// The asset the name stands for: a certificate for it may carry the name

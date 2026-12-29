@@ -89,7 +89,7 @@ fn handle_status(state: &DaemonState) -> Result<serde_json::Value, RpcError> {
         "has_falcon_key": has_falcon,
         "has_kyber_key": has_kyber,
         "distributed_ca": false,
-        "status": "alpha",
+        "status": "beta",
     }))
 }
 
@@ -125,7 +125,7 @@ fn handle_certs(state: &DaemonState) -> Result<serde_json::Value, RpcError> {
                 "node_id": state.node_id,
                 "certificates": [],
                 "total": 0,
-                "status": "alpha",
+                "status": "beta",
             }));
         }
     };
@@ -135,13 +135,13 @@ fn handle_certs(state: &DaemonState) -> Result<serde_json::Value, RpcError> {
             "node_id": state.node_id,
             "certificates": [value],
             "total": 1,
-            "status": "alpha",
+            "status": "beta",
         })),
         Err(msg) => Ok(serde_json::json!({
             "node_id": state.node_id,
             "certificates": [],
             "total": 0,
-            "status": "alpha",
+            "status": "beta",
             "error": msg,
         })),
     }
@@ -199,7 +199,7 @@ fn handle_identity(state: &DaemonState) -> Result<serde_json::Value, RpcError> {
         "kyber": kyber_info,
         "created_at": created_at,
         "privacy_mode": state.privacy_mode,
-        "status": "alpha",
+        "status": "beta",
     }))
 }
 
@@ -225,7 +225,7 @@ async fn handle_federation(state: &DaemonState) -> Result<serde_json::Value, Rpc
             "conditional": 0,
             "untrusted": 0,
         },
-        "status": "alpha",
+        "status": "beta",
         "note": "distributed CA not yet active",
     }))
 }
