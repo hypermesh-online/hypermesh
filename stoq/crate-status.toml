@@ -2,7 +2,7 @@
 name = "STOQ Protocol"
 id = "stoq"
 description = "QUIC-based transport protocol over IPv6; kernel XDP gate not yet integrated"
-phase = "alpha"
+phase = "beta"
 
 [features.working]
 items = [

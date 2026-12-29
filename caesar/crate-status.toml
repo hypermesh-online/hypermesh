@@ -2,7 +2,7 @@
 name = "Caesar"
 id = "caesar"
 description = "Payments between nodes through their owners' own providers, and the prices they show"
-phase = "alpha"
+phase = "beta"
 
 [features.working]
 items = [

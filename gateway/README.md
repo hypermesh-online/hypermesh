@@ -1,10 +1,12 @@
 # Gateway
 
-HTTP/3 + STOQ gateway for `*.hypermesh.online`, serving as the clearnet entry point and inter-network bridge for the HyperMesh ecosystem.
+The way from the ordinary internet into a HyperMesh network. HTTP/3, and HTTPS for browsers if `web_addr` is set.
 
-**Status**: alpha, 11 of 45 tracked features working | 25 files | ~8,400 lines | 207 tests
+It lets new nodes into its network, shows browsers how to connect, and answers questions about names and certificates from the node beside it. `trust.hypermesh.online` runs it. How to run one: [Running a public node, and a gateway](../docs/guides/PUBLIC_ENDPOINTS.md).
 
 ## Four Roles
+
+The first works. The others are partly built, as said below.
 
 | Role | Protocol | Purpose |
 |------|----------|---------|
@@ -35,9 +37,9 @@ HTTP/3 + STOQ gateway for `*.hypermesh.online`, serving as the clearnet entry po
 
 HTTP/3 listens on port 8443. An optional STOQ accept loop (port 8444 by default, left off in `config/gateway.toml`) runs in its own task and currently only logs each connection. `ScopeRouter` and `FederationBridge` are library modules that the binary does not call yet.
 
-## 22 Modules
+## Modules
 
-`config`, `dashboard_server`, `domain_router`, `entry`, `error`, `federation`, `gateway_mode`, `limits`, `load_balancer`, `middleware`, `onboarding`, `outbound`, `pool`, `proxy`, `remote_proxy`, `router`, `scope_router`, `server`, `sse_ngauge`, `stoq_bridge`, `stoq_listener`, `tls`
+`config`, `dashboard_server`, `domain_router`, `entry`, `error`, `federation`, `gateway_mode`, `limits`, `load_balancer`, `middleware`, `onboarding`, `outbound`, `pool`, `proxy`, `remote_proxy`, `router`, `scope_router`, `server`, `sse_ngauge`, `stoq_bridge`, `stoq_listener`, `tls`, `web`
 
 ## Key Features
 
@@ -95,6 +97,7 @@ A caller's own share is counted first, so one that asks for too much takes nothi
 | `/`, `/index.html`, `/dashboard*` | Gateway internal (onboarding page) |
 | `/health` | Gateway internal: greets every backend and asks the node, at most every 2 s; `degraded` when no node can join |
 | `/api/v1/bootstrap` | Gateway internal: the way into the network, read from the node beside it |
+| `/api/v1/address` | Gateway internal: the address the caller comes from |
 
 Only TrustChain speaks HTTP/3 behind the gateway today; the other backends give no answer. The binary routes by path prefix only; `DomainRouter` (routing by SNI or Host) is not wired in.
 
@@ -116,6 +119,7 @@ hypermesh --gateway <host>:8443 connect public
 It checks the gateway's certificate, takes the network and node id from the answer, and connects to no other node than the one named. Details: [docs/guides/PUBLIC_ENDPOINTS.md](../docs/guides/PUBLIC_ENDPOINTS.md#joining-through-the-gateway). `tests/e2e/run.sh` runs this and the forwarding (scenarios `gateway`, `backends`, `limits`).
 
 ## Recent Changes
+- **Page for browsers** (2026-12-28): `web_addr` serves the page, `/health` and the lookups over HTTPS on TCP too, with the same limits; `/api/v1/address`
 - **Measurements** (2026-12-28): `/api/v1/ngauge/stream` sends how busy the node beside the gateway is, if that node is public; otherwise `503`
 - **TrustChain lookups** (2026-12-27): the root, the certificate log, single certificates and names come from the node beside the gateway; before, they came from a server that made them up or had none
 - **Limits** (2026-12-27): see above; an orderly stop on SIGTERM; lookups work again after TrustChain was restarted; the invented measurements of `/api/v1/ngauge/stream` are gone (`503`)

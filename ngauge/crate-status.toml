@@ -2,7 +2,7 @@
 name = "NGauge"
 id = "ngauge"
 description = "Work tracking, content receipts, capacity metrics, and network analytics for HyperMesh"
-phase = "alpha"
+phase = "beta"
 
 [features.working]
 items = [

@@ -2,7 +2,7 @@
 name = "HyperMesh SDK"
 id = "hypermesh-sdk"
 description = "Rust SDK: write assets, send them into the matrix and control who sees them, through the local node"
-phase = "alpha"
+phase = "beta"
 
 [features.working]
 items = [

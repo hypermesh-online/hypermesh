@@ -6,12 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-Compiled from the commit history after `v0.1.0-alpha` up to `02c7e53b` (2026-12-18). `main`
-held the entries up to 2026-07-29. An entry records a change, not a verified capability: the
-current state of each feature is in the `crate-status.toml` files and PLAN.md.
+## [0.2.0-beta.1]
+
+The short version is in [docs/releases/v0.2.0-beta.1.md](docs/releases/v0.2.0-beta.1.md). An entry
+here records a change, not a verified capability: what holds is in the README's table of rules.
 
 ### Added
 
+- A gateway can answer browsers over HTTPS (`web_addr`), with a page that says how to connect. `GET
+  /api/v1/address` tells a caller its address, so that two people at home can dial each other
+  (2026-12-28)
+- Releases are signed. GitHub builds a draft and records where it comes from, its owner signs it with
+  `scripts/release/sign.sh`, and `scripts/install.sh` installs nothing without that signature.
+  `--archive` installs one from the disk (2026-12-28)
+- The status is eight rules in `crate-status.toml`; one holds only if it names the scenarios of the
+  beta gate that show it (2026-12-28)
+- `scripts/deploy/public-node/`: a public node and gateway on a machine of their own, with certificate,
+  renewal and updates; targets for whoever wants to attack it, `docs/guides/BREAK_IT.md` (2026-12-28)
+- Scenario `homes`: two nodes behind routers that let nothing in link when both dial (2026-12-28)
 - A Linux release holds the gateway, its settings and the units of both; `scripts/release/package.sh`
   packs it, and `tests/e2e/installer.sh` tries it on a machine of its own. `gateway --version` and
   `--help` (2026-12-28)
@@ -132,6 +144,12 @@ current state of each feature is in the `crate-status.toml` files and PLAN.md.
 
 ### Changed
 
+- The public network is called `mesh`; it was `trustnet-test` (2026-12-28)
+- The units run the node and the gateway with no rights they do not need (2026-12-28)
+- No peer is given more shards of an asset than the asset can lose, if there are peers enough. Before,
+  one could get all of them although others were linked (2026-12-28)
+- Names below a generic one, such as `cedarlane.shop`, can be registered; only the generic name itself
+  is reserved (2026-12-28)
 - No source file with code in the shipped programs is longer than 500 lines: larger ones were split by
   subject and their tests put in files beside them, without changing the code. Files that no program
   ships yet are as they were (2026-12-28)
@@ -143,9 +161,9 @@ current state of each feature is in the `crate-status.toml` files and PLAN.md.
   (2026-12-28)
 - Caesar is part of every node; the build option `caesar` is gone. The node no longer opens the packet
   protocol's storage, which it did in the folder it was started from (2026-12-28)
-- Licence: the whole repository is under the Business Source License 1.1 and becomes Apache License 2.0
-  on February 16, 2030; it named the GPL before. The crates inherit the licence from the workspace;
-  most had said "MIT OR Apache-2.0" (2026-12-27)
+- Licence: the whole repository is under the Business Source License 1.1, in its official text, and
+  becomes Apache License 2.0 on February 16, 2030; it named the GPL before. The crates inherit the
+  licence from the workspace; most had said "MIT OR Apache-2.0" (2026-12-28)
 2026-12-28:
 
 - The id of a private asset is no longer the hash of its content but one only its owner can compute.
@@ -234,6 +252,8 @@ Earlier:
 
 2026-12-28:
 
+- A machine without IPv6 was told that a name could not be looked up, or nothing. Now it is told that it
+  has no IPv6, and that nodes speak nothing else
 - Every command opened the data folder of the running node a second time, beside it. Next to a loop of
   `hypermesh status`, 19 to 82 of 300 writes to the node failed, and the commands themselves now and then.
   A node now locks its folder; commands ask the running node, wait up to a minute for one that is
@@ -331,6 +351,8 @@ Earlier:
 
 ### Security
 
+- Every node told whoever dialled it the size of its disk and how full it is, to the byte, before the
+  caller had shown who it is. It now tells the size only, rounded to a power of two (2026-12-28)
 - Peers saw the hash of a private asset's content and could confirm a guess at what it is (2026-12-28)
 - Callers without a handshake could name themselves as having any shard, and ask who has it; both now
   take one (2026-12-28)

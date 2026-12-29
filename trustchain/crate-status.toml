@@ -2,7 +2,7 @@
 name = "TrustChain"
 id = "trustchain"
 description = "Certificate Authority with Proof of State validation — currently single-node, target: decentralized"
-phase = "alpha"
+phase = "beta"
 
 [features.working]
 items = [

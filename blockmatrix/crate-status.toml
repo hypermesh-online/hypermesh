@@ -2,7 +2,7 @@
 name = "Block-MATRIX"
 id = "block-matrix"
 description = "3D mesh topology, matrix-aware distributed computing, and asset pipeline"
-phase = "alpha"
+phase = "beta"
 
 [features.working]
 items = [

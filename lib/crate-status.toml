@@ -2,7 +2,7 @@
 name = "HyperMesh Lib"
 id = "hypermesh-lib"
 description = "Shared canonical types for the HyperMesh ecosystem"
-phase = "alpha"
+phase = "beta"
 
 [features.working]
 items = [

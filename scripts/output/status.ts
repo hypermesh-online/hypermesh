@@ -46,7 +46,7 @@ export const crateStatuses: CrateStatus[] = [
     "id": "block-matrix",
     "name": "Block-MATRIX",
     "description": "3D mesh topology, matrix-aware distributed computing, and asset pipeline",
-    "phase": "alpha",
+    "phase": "beta",
     "features": {
       "working": [
         "[component] 3D coordinate system (x,y,z positioning) — MatrixCoordinate construction, validation and cell derivation used for the node cell at start",
@@ -287,7 +287,7 @@ export const crateStatuses: CrateStatus[] = [
     "id": "caesar",
     "name": "Caesar",
     "description": "Payments between nodes through their owners' own providers, and the prices they show",
-    "phase": "alpha",
+    "phase": "beta",
     "features": {
       "working": [
         "[integrated] Exchange — one node asks, the other's provider sends, the first's receives, and each node signs what its own provider said; a statement holds for one exchange, only its own node can make it, and no second one replaces it (tests/e2e/run.sh payment)",
@@ -335,7 +335,7 @@ export const crateStatuses: CrateStatus[] = [
     "id": "caesar-sdk",
     "name": "Caesar SDK",
     "description": "What a payment provider has to answer, the sandbox, and providers that are programs of the owner's",
-    "phase": "alpha",
+    "phase": "beta",
     "features": {
       "working": [
         "[integrated] Provider contract — PaymentProvider: pay, was it paid, has it come; one key is one payment, and an answer is a movement, a refusal, or unclear (tests/e2e/run.sh payment)",
@@ -356,7 +356,7 @@ export const crateStatuses: CrateStatus[] = [
     "id": "catalog",
     "name": "Catalog",
     "description": "Asset package registry and template library",
-    "phase": "alpha",
+    "phase": "beta",
     "features": {
       "working": [
         "[component] Catalog STOQ API handlers behind catalog-server, called directly with no registry attached: catalog/health reports healthy with uptime, catalog/stats reports the in-process counters, catalog/browse reports the package counter as its total, catalog/package and catalog/publisher return NotFound; no server start or STOQ round trip is recorded",
@@ -449,7 +449,7 @@ export const crateStatuses: CrateStatus[] = [
     "id": "gateway",
     "name": "Gateway",
     "description": "HTTP/3 + STOQ gateway for *.hypermesh.online — 4 roles: bootstrap, inbound proxy, outbound proxy, inter-network",
-    "phase": "alpha",
+    "phase": "beta",
     "features": {
       "working": [
         "[component] StoqAuthMode { HttpProxy (default) | FullStoqPos } read from the stoq_auth_mode key of the --config TOML file (the STOQ_AUTH_MODE env var applies only when no --config is given and is untested; there is no CLI flag); HttpProxy accepts STOQ connections without a PoS handshake",
@@ -484,7 +484,7 @@ export const crateStatuses: CrateStatus[] = [
         "NGauge API routing (/api/v1/ngauge) — the same route as NGauge backend routing; only the two stream paths are answered, by the gateway itself (see NGauge SSE stream)",
         "Scope-aware dashboard server (DashboardServer with scope fallback, content-type detection, caching) — the router serves every request as DashboardScope::Public and determine_scope has no caller outside tests, so Private and Owner content is never served",
         "Dashboard load_from_directory and load_defaults — load_defaults runs once at startup and load_from_directory has no caller outside tests; the owner page is stored under the scope that reads it since 2026-12-27, but every request is served as Public",
-        "trust.hypermesh.online onboarding dashboard (public landing, private topology, owner controls) — only the public landing page is served (at /, /index.html and /dashboard*); its script fetches /api/status, which the router does not serve, so its live numbers stay empty; the private and owner pages are never served; public deployment is unverified",
+        "trust.hypermesh.online onboarding dashboard (private topology, owner controls) — the public page is served, over HTTPS too, and says how to connect; the private and owner pages are never served",
         "STOQ protocol bridge — stoq_bridge.rs and stoq_listener.rs are wired into main.rs and accept STOQ connections next to HTTP/3 (built-in default [::]:8444, HTTP/3-only if the bind fails), but the per-connection handler only logs: nothing is forwarded to a backend and StoqBridge::connect_backend has no caller",
         "Production config loader — GatewayConfig::load() (GATEWAY_CONFIG env, then ~/.hypermesh/gateway.toml, then defaults, with per-field env overrides) is unit-tested but main.rs never calls it: the binary reads --config <path> through from_file (no env overrides) or falls back to from_env (defaults plus env)",
         "DNS-over-HTTPS (DoH) endpoint — not built; names of public assets are answered as JSON at /api/v1/trustchain/dns/resolve",
@@ -525,19 +525,19 @@ export const crateStatuses: CrateStatus[] = [
         "[component] Step 01 TLS declarations — unused TLS dependency declarations removed from the root package, blockmatrix, stoq and trustchain, and rustls-pemfile is declared only by gateway; TLS is not gateway-only: stoq, trustchain, blockmatrix, catalog and the ngauge server feature still use quinn, rustls and rcgen",
         "[component] Bilateral FALCON-1024 handshake — two STOQ transports in one process on one host over loopback QUIC complete the handshake and the peer rejects a forged identity and a mismatched proof signer; not run between separate processes, installations or hosts",
         "[component] Received-block insertion over loopback QUIC — a block carried between two STOQ transports in one process on one host is hash-verified and inserted through NodeBlockchain::insert_received_block, also after a bilateral handshake; the wire framing is the test's own copy and no run spans processes, installations or hosts",
-        "[integrated] Beta gate — tests/e2e/run.sh drives the shipped programs (debug build) as separate processes in unprivileged network namespaces on one host, private and public: startup, transport, silent, hostile, anonymous, share, keys, sync, absent, restart, crash, offline, types, write, peers, sdk, gateway and backends all pass (2026-12-27); about 45 s. ci.yml runs it in an Arch Linux container (job gate); tried in that container by hand, not yet on GitHub",
+        "[integrated] Beta gate — tests/e2e/run.sh drives the shipped programs (debug build) as separate processes in unprivileged network namespaces on one host, private and public: startup, transport, silent, hostile, anonymous, share, keys, sync, absent, restart, crash, offline, types, write, peers, sdk, gateway and backends all pass (2026-12-27); run.sh lists the scenarios added since. It runs in ci.yml (job gate) and passed on GitHub on 2026-12-28",
+        "[integrated] Network sync between installations — tests/e2e/two_host.py ran the gate's scenarios between two real machines, 454 checks (2026-12-28)",
+        "[integrated] Public node trust.hypermesh.online — runs the beta's node and gateway since 2026-12-28; a node elsewhere joined through it, installed a package and fetched a public asset from it",
         "[component] Dependency check — cargo audit (exceptions with reasons in .cargo/audit.toml) and cargo deny (licences, sources; deny.toml) pass on the advisories of 2026-12-27 and fail ci.yml, security.yml and testing.yml when they do not; before, every workflow ignored the result"
       ],
       "inDevelopment": [
         "Reproducible locked builds — Cargo.lock is tracked since 2026-12-27 and the gate job builds with --locked; the toolchain is still whatever stable is on the day",
-        "Public alpha at trust.hypermesh.online — gateway, trustchain CA/DNS/CT and a blockmatrix reflector with the dual-CA split (http3:8444, stoq:8445) were recorded as deployed earlier in 2026 (F9); nothing deployed is recorded on this branch and the earlier result is not reproduced; requalification needs signed artifact identity, independent health and rollback evidence",
-        "Network sync between installations — on one host, separate daemons learn of each other's assets by presenting asset chains and serve them while the owner is away (beta gate, 2026-12-27); not run between two machines, and the local-to-GCP runs recorded earlier in 2026 are not reproduced on this branch",
         "First-Class Sovereign Asset-Chain Unification — AssetLineage, AssetChainIndex and HyperMeshAssetRecord exist with in-process tests, but per-asset chain sync between installations and HyperMeshAssetRecord unification are not demonstrated",
         "Network genesis adoption — NodeBlockchain::adopt_genesis (chain.rs:710) is called only from tests and the sync path records a verified network genesis without adopting it (sync_manager.rs:305-320); the design is being replaced by per-asset lineage sync, so joining nodes do not adopt a network genesis",
         "Mirror and sharding architecture correction (A-series) — Reed-Solomon sharding moved into NGauge, two-layer mirror retrieval, on-chain shard registration at publish and interest-scoped registration on fetch; the three-node flow in node/tests/a6_mirror_e2e.rs is #[ignore] by default and no run is recorded on this branch",
         "Handshake and identity layer migration — FalconIdentity, bilateral handshake and PoS exchange moving to the STOQ/TrustChain transport layer; STOQ sends no binding claim to the kernel gate yet",
         "Refactor / consolidation — Docker, Terraform, K8s and CloudFormation deployment artifacts removed (system-level daemon model; Dockerfile.build remains and no workflow references it), workspace lint config; repository artifact, no recorded test covers it",
-        "Documentation accuracy — crate READMEs, ARCHITECTURE.md and the CLAUDE.md files are not reconciled with the code: the root CLAUDE.md still reports whole crates as complete and base/CLAUDE.md still says scaffold-only; nothing checks the documents against the code",
+        "Documentation accuracy — README, the guides, SECURITY.md and the website were rewritten against the programs in 2026-12; the design chapters of the root CLAUDE.md and ARCHITECTURE.md describe targets beside what is there, and nothing checks the documents against the code",
         "Benchmarks — Criterion benchmark sources exist for blockmatrix (basic, phase1, tensor, transfer), stoq (throughput, real_throughput, ebpf_throughput) and trustchain (certificate_bench); no benchmark run is recorded on this branch",
         "Contribution documents — CONTRIBUTING.md, SECURITY.md and CHANGELOG.md are committed and CONTRIBUTING.md describes the workflow and a pre-commit hook; no tracked script installs the hooks, so a new clone has none",
         "Bug reporting templates — GitHub issue templates for bug reports (with a severity field, not severity labels) and feature requests, and security disclosure through SECURITY.md; committed, not exercised by a test",
@@ -545,7 +545,7 @@ export const crateStatuses: CrateStatus[] = [
         "Certificate lifecycle per scope — TrustChainCA sets validity by scope (untracked 15 minutes, tracked Device 7 days, tracked Network 90 days; trustchain/src/ca/trustchain_ca.rs:405-436), but no live request passes a scope, so live certificates get the configured default validity",
         "5 language SDKs (TypeScript, Python, C#, C++, Go) — clients, examples and guides exist; the HTTP clients request /api/v1 paths such as /api/v1/status that the gateway does not route; through hypermesh-ffi the Python one has driven a running node for status, topology, DNS and assets (by hand, 2026-12-27), the others are not run",
         "C ABI (hypermesh-ffi) — the direct functions in include/hypermesh.h (identity, signatures, PoS proof verification, AssetAddress, content hash) are exercised by tests/smoke.c; the trustchain wrappers drove two running nodes by hand (2026-12-27); most of the catalog and ngauge ones send method names the daemon does not register, for example ngauge.leases",
-        "Workspace version unification — [workspace.package] version = 1.0.0 and all 14 member crates inherit it with version.workspace (the ngauge and caesar skew was fixed in P7); a manifest invariant that no test asserts",
+        "Workspace version unification — [workspace.package] version = 0.2.0-beta.1 and all 14 member crates inherit it with version.workspace; scripts/release/package.sh refuses a tag that differs",
         "Private offline installer — scripts/install/hypermesh-install.sh installs a local prebuilt binary after a SHA-256 integrity check, with no network and no service start (01017579); the digest proves integrity, not publisher identity; its shell and python test runners are outside the recorded cargo run and the 2026-11-19 reproduction is not repeated on this branch",
         "S1 fixed the --features multi-node build (E0072 recursive type on main); the feature is not in blockmatrix default features, so no recorded default-feature run builds it",
         "PoS magnitude guard — scripts/check-no-pos-magnitude.sh scans the whole worktree by behaviour and shape (not identifier, not limited to src/) and fails closed on scan errors (93d4c607); the pre-push hook that would run it is not installed by any tracked script; it passes when run by hand on this branch, and no workflow runs it",
@@ -573,7 +573,7 @@ export const crateStatuses: CrateStatus[] = [
         "Tracked hook installation — pre-commit and pre-push hooks are not tracked and no tracked script installs them for a new clone (CONTRIBUTING.md describes a pre-commit hook)"
       ]
     },
-    "completion": 26
+    "completion": 30
   },
   {
     "id": "hypermesh-ebpf",
@@ -671,7 +671,7 @@ export const crateStatuses: CrateStatus[] = [
     "id": "hypermesh-lib",
     "name": "HyperMesh Lib",
     "description": "Shared canonical types for the HyperMesh ecosystem",
-    "phase": "alpha",
+    "phase": "beta",
     "features": {
       "working": [
         "[component] NodeId, AssetId, NetworkId, and ContentHash newtypes",
@@ -727,7 +727,7 @@ export const crateStatuses: CrateStatus[] = [
     "id": "hypermesh-sdk",
     "name": "HyperMesh SDK",
     "description": "Rust SDK: write assets, send them into the matrix and control who sees them, through the local node",
-    "phase": "alpha",
+    "phase": "beta",
     "features": {
       "working": [
         "[integrated] HyperMeshClient — one connection to the node's socket per call, a time limit, and raw_call for commands without a typed call (tests/e2e/run.sh sdk, examples/tour.rs)",
@@ -799,7 +799,7 @@ export const crateStatuses: CrateStatus[] = [
     "id": "ngauge",
     "name": "NGauge",
     "description": "Work tracking, content receipts, capacity metrics, and network analytics for HyperMesh",
-    "phase": "alpha",
+    "phase": "beta",
     "features": {
       "working": [
         "[component] ShardingConfig::adaptive_for_size delegates to hypermesh_lib ErasureCodingParams::for_asset_size (R14: RS(4,2) under 1 MB, RS(10,4) at 50 MB, RS(20,8) at 500 MB in the tests); the blockmatrix store pipeline applies it when the configured shape is the default; ngauge is a mandatory blockmatrix dependency, the intelligence feature gates only the analytics surface",
@@ -844,7 +844,7 @@ export const crateStatuses: CrateStatus[] = [
     "id": "node",
     "name": "HyperMesh Node",
     "description": "The hypermesh program: puts BlockMatrix, Catalog, STOQ and TrustChain together, start-up and command line",
-    "phase": "alpha",
+    "phase": "beta",
     "features": {
       "working": [
         "[integrated] First start — genesis, then the system types, then identity and measured hardware as assets of those types, with no network; a node that cannot write its types does not start (tests/e2e/run.sh types, startup)",
@@ -871,7 +871,7 @@ export const crateStatuses: CrateStatus[] = [
     "id": "stoq",
     "name": "STOQ Protocol",
     "description": "QUIC-based transport protocol over IPv6; kernel XDP gate not yet integrated",
-    "phase": "alpha",
+    "phase": "beta",
     "features": {
       "working": [
         "[component] QUIC/IPv6 transport via Quinn — binds an IPv6 address only (IPV6_V6ONLY is set before bind and a failure stops the start, tested in transport/manager/tests/construction.rs), connect and accept_next, bidirectional streams with length-prefixed write_msg/read_msg; used by the node binary. Connection pool never filled; congestion setting only logged; stoq's own connection tests fail in the full run with address in use (they share port 9292) and pass alone",
@@ -939,7 +939,7 @@ export const crateStatuses: CrateStatus[] = [
     "id": "trustchain",
     "name": "TrustChain",
     "description": "Certificate Authority with Proof of State validation — currently single-node, target: decentralized",
-    "phase": "alpha",
+    "phase": "beta",
     "features": {
       "working": [
         "[component] TrustChainCA::issue_certificate_local issues X.509 leaf certificates through rcgen, signed ECDSA P-256 by a root created in memory at each start; the node enrollment caller pairs the result with an unrelated private key, so it cannot serve as the node TLS identity",

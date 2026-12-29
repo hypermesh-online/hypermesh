@@ -212,6 +212,10 @@ jobs:
           pattern: release-*
           merge-multiple: true
 
+      # The installer in this commit would refuse the release.
+      - name: See that the installer has a key
+        run: grep -q "END PUBLIC KEY" scripts/install.sh
+
       - name: List what is in it
         run: scripts/release/manifest.sh "$TAG" "$GITHUB_REPOSITORY" built out
 

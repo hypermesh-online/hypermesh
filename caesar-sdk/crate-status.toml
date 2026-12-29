@@ -2,7 +2,7 @@
 name = "Caesar SDK"
 id = "caesar-sdk"
 description = "What a payment provider has to answer, the sandbox, and providers that are programs of the owner's"
-phase = "alpha"
+phase = "beta"
 
 [features.working]
 items = [

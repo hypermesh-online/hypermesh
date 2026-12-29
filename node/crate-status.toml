@@ -2,7 +2,7 @@
 name = "HyperMesh Node"
 id = "node"
 description = "The hypermesh program: puts BlockMatrix, Catalog, STOQ and TrustChain together, start-up and command line"
-phase = "alpha"
+phase = "beta"
 
 [features.working]
 items = [

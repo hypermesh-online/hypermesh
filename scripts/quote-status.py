@@ -22,6 +22,14 @@ def features(folder):
     return len(working), sum(map(len, lists.values())), sum(item.startswith("[integrated]") for item in working)
 
 
+def rules():
+    """The table of the eight rules in the root crate-status.toml."""
+    table = tomllib.loads((ROOT / "crate-status.toml").read_text())["rule"]
+    rows = [f"| {number} | {rule['says']} | {'yes' if rule['state'] == 'holds' else '**not yet**'} | {rule['open']} |\n"
+            for number, rule in table.items()]
+    return "| | | Holds | What to know |\n|---|---|---|---|\n" + "".join(rows)
+
+
 def main():
     folders = [str(f.parent.relative_to(ROOT)) for f in ROOT.glob("*/crate-status.toml")]
     count = {folder: features(folder) for folder in [*folders, "."]}
@@ -44,8 +52,9 @@ def main():
            (r"\*\*[\d,]+ Rust source files\*\* \| \*\*[\d,]+ lines( of Rust)?\*\* \| \*\*[\d,]+ test functions\*\*",
             rf"**{files} Rust source files** | **{lines} lines\1** | **{tests} test functions**"),
            (r"\*\*\d+ of \d+ tracked features working\*\*", f"**{working} of {total} tracked features working**")]
-    rewrite("README.md", [*top, (r"As of [\d-]+, \d+ of \d+ tracked features are working: \d+ are",
-                                 f"As of {today}, {working} of {total} tracked features are working: {integrated} are")])
+    rewrite("README.md", [*top[:1], (r"\*\*[\d,]+ Rust source files\*\* \| \*\*[\d,]+ lines of Rust\*\* \| \*\*[\d,]+ test functions\*\*",
+                                     f"**{files} Rust source files** | **{lines} lines of Rust** | **{tests} test functions**"),
+                          (r"(?s)(<!-- rules: .*? -->\n).*?(<!-- /rules -->)", lambda found: found[1] + rules() + found[2])])
     per_crate = [(rf"^(\*\*Crate\*\*: `{re.escape(folder)}/` \| )\*\*[\d,]+ lines\*\* \| \*\*[\d,]+ test functions\*\*(.*?)\d+ of \d+ tracked",
                   rf"\g<1>**{code[folder]['linesOfCode']:,} lines** | **{code[folder]['testCount']:,} test functions**\g<2>{count[folder][0]} of {count[folder][1]} tracked")
                  for folder in re.findall(r"^\*\*Crate\*\*: `(.*?)/`", (ROOT / "ARCHITECTURE.md").read_text(), re.M)]

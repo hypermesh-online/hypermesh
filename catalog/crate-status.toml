@@ -2,7 +2,7 @@
 name = "Catalog"
 id = "catalog"
 description = "Asset package registry and template library"
-phase = "alpha"
+phase = "beta"
 
 [features.working]
 items = [

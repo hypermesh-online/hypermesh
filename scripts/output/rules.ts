@@ -48,7 +48,7 @@ export const rules: Rule[] = [
       "anonymous",
       "gateway"
     ],
-    "open": "A home router lets two nodes link when both dial each other over IPv6. Behind routers with IPv4 only, one of them must open its port."
+    "open": "Over IPv6 only: a home without it cannot join."
   },
   {
     "id": 4,

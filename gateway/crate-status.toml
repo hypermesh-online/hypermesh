@@ -2,7 +2,7 @@
 name = "Gateway"
 id = "gateway"
 description = "HTTP/3 + STOQ gateway for *.hypermesh.online — 4 roles: bootstrap, inbound proxy, outbound proxy, inter-network"
-phase = "alpha"
+phase = "beta"
 
 [features.working]
 items = [
@@ -44,7 +44,7 @@ items = [
     "NGauge API routing (/api/v1/ngauge) — the same route as NGauge backend routing; only the two stream paths are answered, by the gateway itself (see NGauge SSE stream)",
     "Scope-aware dashboard server (DashboardServer with scope fallback, content-type detection, caching) — the router serves every request as DashboardScope::Public and determine_scope has no caller outside tests, so Private and Owner content is never served",
     "Dashboard load_from_directory and load_defaults — load_defaults runs once at startup and load_from_directory has no caller outside tests; the owner page is stored under the scope that reads it since 2026-12-27, but every request is served as Public",
-    "trust.hypermesh.online onboarding dashboard (public landing, private topology, owner controls) — only the public landing page is served (at /, /index.html and /dashboard*); its script fetches /api/status, which the router does not serve, so its live numbers stay empty; the private and owner pages are never served; public deployment is unverified",
+    "trust.hypermesh.online onboarding dashboard (private topology, owner controls) — the public page is served, over HTTPS too, and says how to connect; the private and owner pages are never served",
     "STOQ protocol bridge — stoq_bridge.rs and stoq_listener.rs are wired into main.rs and accept STOQ connections next to HTTP/3 (built-in default [::]:8444, HTTP/3-only if the bind fails), but the per-connection handler only logs: nothing is forwarded to a backend and StoqBridge::connect_backend has no caller",
     "Production config loader — GatewayConfig::load() (GATEWAY_CONFIG env, then ~/.hypermesh/gateway.toml, then defaults, with per-field env overrides) is unit-tested but main.rs never calls it: the binary reads --config <path> through from_file (no env overrides) or falls back to from_env (defaults plus env)",
     "DNS-over-HTTPS (DoH) endpoint — not built; names of public assets are answered as JSON at /api/v1/trustchain/dns/resolve",
