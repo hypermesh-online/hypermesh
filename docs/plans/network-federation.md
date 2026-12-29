@@ -357,6 +357,6 @@ Lists any transfer attempts that were blocked by policy, helping you identify mi
 
 ## Next Steps
 
-- [Setting Up a Private HyperMesh Network](PRIVATE_NETWORK.md) — prerequisite for federation
-- [Types and Packages in Your Network](PRIVATE_CATALOG.md)
-- [Exposing Services via Public Gateway](PUBLIC_ENDPOINTS.md) — alternative to federation for public access
+- [Setting Up a Private HyperMesh Network](../guides/PRIVATE_NETWORK.md) — prerequisite for federation
+- [Types and Packages in Your Network](../guides/PRIVATE_CATALOG.md)
+- [Exposing Services via Public Gateway](../guides/PUBLIC_ENDPOINTS.md) — alternative to federation for public access

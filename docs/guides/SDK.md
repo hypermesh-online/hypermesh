@@ -52,9 +52,11 @@ To start over, stop both nodes and delete `~/hm-try`.
 
 ## Your own program
 
+Beside a clone of this repository, in a folder of its own:
+
 ```toml
 [dependencies]
-hypermesh-sdk = { path = "../core/hypermesh-sdk" }
+hypermesh-sdk = { path = "../hypermesh/hypermesh-sdk" }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
@@ -80,7 +82,7 @@ async fn main() -> Result<(), hypermesh_sdk::SdkError> {
 }
 ```
 
-`connect_local` looks for the socket where the `hypermesh` command does: `$HYPERMESH_SOCK`, then `$XDG_RUNTIME_DIR/hypermesh/ctl.sock`, then `~/.hypermesh/ctl.sock`.
+`connect_local` looks for the socket where the `hypermesh` command does: `$HYPERMESH_SOCK`, then `$XDG_RUNTIME_DIR/hypermesh/ctl.sock` or `~/.hypermesh/ctl.sock`, and if no node answers there, `/run/hypermesh/ctl.sock`, where the installed service is.
 
 ## The controls
 
@@ -101,6 +103,21 @@ Good to know:
 - A type you publish is visible to every connected peer.
 - A type's full name is `name@<node id of its publisher>`. The bare name means your own type, or one that every node has.
 - Without a connected peer the shards stay on this node, and `placements` is empty.
+
+## Data that changes
+
+An asset never changes: its id is the hash of its content. A changed value is a new asset, and a name says which one counts:
+
+```rust
+let stored = node.asset().write("Todo", &list, Controls::private()).await?;
+node.dns().register_for(&stored.asset_id, "our-list", Ipv6Addr::LOCALHOST).await?;
+```
+
+Registering the name again moves it to the new asset. Another node asks with `find("our-list", Some(<your node id>))` and is told if the asset is public or shared with it. Three things to plan for:
+
+- Every version is shared by itself. Whoever loses access keeps what they had until their key runs out.
+- Nothing can be deleted yet, and another node keeps track of about 1,200 assets of one author. After that, `Stored::warning` says so.
+- Two programs that change the same thing at once do not notice each other: the later one wins. Let one program write.
 
 The network is controlled with `node.network()`: `peers()`, `connect(address, expected_node_id)` and `disconnect(node_id)`. A dropped peer stays out, also after a restart, until you connect to it again.
 

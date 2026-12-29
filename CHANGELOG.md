@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-## [0.2.0-beta.1] - 2026-12-30
+## [0.2.0-beta.1] - 2026-12-31
 
 The short version is in [docs/releases/v0.2.0-beta.1.md](docs/releases/v0.2.0-beta.1.md). An entry
 here records a change, not a verified capability: what holds is in the README's table of rules.
@@ -252,6 +252,26 @@ Earlier:
   `caesar/sqlite::memory:` (`2d0fa211`)
 
 ### Fixed
+
+2026-12-29, found by two testers who had only the documents:
+
+- A parameter that a command does not know was ignored, so `"privcy": "private"` stored a file for
+  everybody to read. Every command now refuses it and names those it takes
+- When another node has no room to list all your files, `store` and `status` say so (`warning`,
+  `not_listed_by`). Before, it looked as if they had arrived
+- A node goes back to the network it joined last. Restarted without `--gateway` it was alone;
+  `--gateway none` starts it so. `HYPERMESH_GATEWAY` names the gateway too, for the service in
+  `/etc/hypermesh/node.env`
+- Commands find the installed service, or say that it needs `sudo`. Only `connect` makes a node:
+  `store` made one in the home folder where there was none
+- A node whose neighbour in the same folder had crashed ran without its socket. It takes over a dead
+  socket, and stops if it cannot have one
+- `destroy` left the root key, shard maps and a certificate behind, so that the next node could not
+  sign for its assets. It deletes all of the node, and refuses while it runs
+- `config init` keeps settings that are there. `share send` and `message send` refuse what is no node id
+- Publishing the same type again is no error. Options may stand after `connect`. A mistyped gateway, a
+  file not yet accepted and a share that did not arrive are explained
+- At a terminal `connect` writes a few plain lines; the log is there with `--debug`
 
 2026-12-29:
 

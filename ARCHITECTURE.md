@@ -6,7 +6,7 @@ HyperMesh is a sovereign distributed computing platform. Each node runs as a sys
 
 The workspace holds 14 Rust crates, layered bottom-up across 9 layers. A React dashboard (`ui/`), a Tauri desktop shell (`desktop/`) and a React Native mobile shell (`mobile/`) sit outside the workspace.
 
-**14 workspace members** | **1,149 Rust source files** | **296,896 lines** | **4,322 test functions** (counted in the tree, not a pass result) | **253 of 822 tracked features working** (the `crate-status.toml` files, 2026-12-29)
+**14 workspace members** | **1,153 Rust source files** | **297,289 lines** | **4,326 test functions** (counted in the tree, not a pass result) | **253 of 822 tracked features working** (the `crate-status.toml` files, 2026-12-29)
 
 ## Design Philosophy
 
@@ -115,7 +115,7 @@ Manages decentralized identity through a Certificate Authority. X.509 certificat
 
 ## Layer 4 -- BlockMatrix (Matrix)
 
-**Crate**: `blockmatrix/` | **137,375 lines** | **2,031 test functions** | **Status**: beta, 113 of 226 tracked features working
+**Crate**: `blockmatrix/` | **137,645 lines** | **2,035 test functions** | **Status**: beta, 113 of 226 tracked features working
 
 The largest crate. Assigns every node a position in a 3D coordinate space (the Block-MATRIX) and manages the entire asset lifecycle.
 
@@ -209,7 +209,7 @@ Built and unit-tested, but unreachable from a shipped caller:
 
 ## Layer 7 -- Catalog (Registry)
 
-**Crate**: `catalog/` | **33,741 lines** | **363 test functions** | **Status**: beta, 8 of 39 tracked features working
+**Crate**: `catalog/` | **33,759 lines** | **363 test functions** | **Status**: beta, 8 of 39 tracked features working
 
 The types that assets are of. Every node carries a Catalog on its own chain: it writes the system types before it registers its hardware, holds values to their type (JSON Schema), and shows the types its user publishes to connected peers (`node/src/types.rs`). Packages are folders of files published under a node's name, in versions; the files are one public asset, the name is another whose chain lists the versions (`catalog/src/package/`). Catalog is a **registry and package manager**, not a marketplace and not an execution environment.
 
@@ -228,7 +228,7 @@ The types that assets are of. Every node carries a Catalog on its own chain: it 
 
 ## Layer 8 -- Gateway (Entry Point)
 
-**Crate**: `gateway/` | **8,058 lines** | **205 test functions** | **Status**: beta, 13 of 46 tracked features working
+**Crate**: `gateway/` | **8,061 lines** | **205 test functions** | **Status**: beta, 13 of 46 tracked features working
 
 HTTP/3 + STOQ dual-listener for `trust.hypermesh.online`. 4 operational roles:
 

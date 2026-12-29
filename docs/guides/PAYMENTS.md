@@ -67,7 +67,39 @@ never sees them.
 - If two minutes after the start of a payment `paid` still says that it was never made, the request
   can be paid again.
 
-`tests/e2e/bank.py` is such a program, for a bank that does not exist.
+A whole one, for a bank that does not exist. It moves nothing and writes a file for each payment, so
+both nodes have to see the same folder: try it with [two nodes on one
+machine](SDK.md#start-two-nodes-on-one-machine).
+
+```python
+#!/usr/bin/env python3
+"""A pretend bank. It moves no money: it writes one file for each payment."""
+import datetime
+import json
+import pathlib
+import sys
+
+BOOKS = pathlib.Path.home() / "pretend-bank"
+
+question = sys.argv[1]
+if question == "describe":
+    print(json.dumps({"name": "Pretend bank", "money": False}))
+    sys.exit()
+
+payment = json.load(sys.stdin)["payment"]
+entry = BOOKS / payment["key"]  # The same key is the same payment.
+
+if question == "pay" and not entry.exists():
+    BOOKS.mkdir(parents=True, exist_ok=True)
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    reference = "T-" + payment["key"][:8]
+    entry.write_text(json.dumps({"amount": payment["amount"], "reference": reference, "at": now}))
+
+# `pay`, `paid` and `received` all ask what the books say.
+print(json.dumps({"moved": json.loads(entry.read_text()) if entry.exists() else None}))
+```
+
+Make it executable with `chmod +x`.
 
 ## Prices
 

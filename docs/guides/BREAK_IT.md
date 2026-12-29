@@ -35,7 +35,7 @@ What none of the eight covers counts as well, if it breaks one of the [eight rul
 - Certificates are signed with ECDSA, which a large quantum computer would break. Links and stored files do not depend on them.
 - Messages have no forward secrecy: whoever gets a node's identity can read the messages it kept.
 - Whoever could read an asset once may have kept a copy.
-- One node id gets no more than an eighth of what a node keeps for others. Somebody with many ids counts as many, and eight can fill it: about 12,000 files known, 64 MB of messages, and the disk that is lent. A full list of files stays full.
+- One node id gets no more than an eighth of what a node keeps for others. Somebody with many ids counts as many, and eight can fill it: about 9,600 files known, 64 MB of messages, and the disk that is lent. A full list of files stays full.
 
 ## The rules
 

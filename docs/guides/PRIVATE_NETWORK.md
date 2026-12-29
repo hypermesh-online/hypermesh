@@ -90,4 +90,4 @@ The first ends the link, and refuses the node until you `peer connect` to it aga
 
 - [Types and packages](PRIVATE_CATALOG.md)
 - [What each key protects](../PQKD.md)
-- [Connecting networks with each other](PRIVATE_INTEGRATION.md): a plan, not built
+- [Connecting networks with each other](../plans/network-federation.md): a plan, not built

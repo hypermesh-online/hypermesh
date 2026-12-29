@@ -36,7 +36,7 @@ open = "While the owner is away nothing is repaired."
 [rule.5]
 says = "The owner decides who can read an asset, and for how long."
 state = "holds"
-shown_by = ["keys", "secret", "write"]
+shown_by = ["keys", "secret", "write", "mistakes"]
 open = "Who has read an asset can keep a copy: a key that ends stops the next reading, not the memory of the last."
 
 [rule.6]

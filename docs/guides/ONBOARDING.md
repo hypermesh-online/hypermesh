@@ -18,15 +18,23 @@ This is a beta. Keep another copy of whatever matters to you.
 curl -sSfL https://raw.githubusercontent.com/hypermesh-online/hypermesh/main/scripts/install.sh | sudo bash
 ```
 
-It checks our signature before it unpacks anything, puts the programs in `/usr/local/bin`, and starts nothing. Other ways are in [Installing HyperMesh](INSTALL.md).
+It checks our signature before it unpacks anything, and starts nothing. It puts the programs `hypermesh` and `gateway` in `/usr/local/bin`, and where there is systemd it adds a user `hypermesh` and two services, both switched off. Other ways, and how to remove it: [Installing HyperMesh](INSTALL.md).
 
 ## 2. Connect
+
+**Your node lends 10 % of this disk to the others from the first minute**, as they lend theirs to you. If you want another share, or none, say so first ([more about it](#5-what-you-lend)):
+
+```bash
+hypermesh config set lend.storage 5GB
+```
+
+Then:
 
 ```bash
 hypermesh --gateway trust.hypermesh.online:8443 connect public
 ```
 
-The gateway tells your node which network it is and whom to connect to; your node checks the gateway's certificate and then accepts only the node that was named. After the first time it also starts when the gateway is away.
+The gateway tells your node which network it is and whom to connect to; your node checks the gateway's certificate and then accepts only the node that was named. `Connected to the network` tells you that it worked. From then on `hypermesh connect public` is enough: the node goes back there by itself, also when the gateway is away.
 
 The node runs in this terminal until you stop it with Ctrl-C or `hypermesh disconnect`. Use a second one for everything below, or run it [as a service](INSTALL.md#as-a-service).
 
@@ -40,8 +48,10 @@ hypermesh disconnect      # stops the node
 
 ## 3. Store a file and get it back
 
+**What you store cannot be deleted yet**, neither from your node nor from those that keep pieces of it. Others can always read what you stored as public.
+
 ```bash
-hypermesh store letter.txt --privacy private
+hypermesh store letter.txt --privacy private     # answers with its asset_id: write it down
 hypermesh fetch <asset-id> -o copy.txt
 ```
 
@@ -50,6 +60,8 @@ hypermesh fetch <asset-id> -o copy.txt
 | `--privacy private` | You, and those you share it with. It is encrypted before it leaves your machine | That it is there, its size, when it was stored, and that it is yours |
 | `--privacy public` | Everybody | Everything |
 | `--scope device` | Nobody else learns of it, and no pieces leave your machine | Nothing |
+
+`hypermesh asset list` shows ids and no file names. It also has what the node writes about itself: the types it knows, your processor, memory, disk and network card. Those stay on your machine.
 
 Without `--privacy` a file is as private as the mode the node runs in: a node started with `connect public` stores in the clear.
 
@@ -69,7 +81,7 @@ Then each dials the other:
 hypermesh peer connect '[<their address>]:9292'
 ```
 
-Your router lets answers in, but not calls. Once both of you have called, each call looks like an answer, and the nodes link within seconds. If that does not work, one of you allows UDP port 9292 to the node in the router. Addresses at home change; when the link does not come back, exchange them again.
+Your router lets answers in, but not calls. Once both of you have called, each call looks like an answer, and the nodes link within seconds. If that does not work, one of you allows UDP port 9292 to the node in the router. A node that was restarted has to dial again. Addresses at home change; when the link does not come back, exchange them again.
 
 Now send it. `hypermesh peer list` shows their node id:
 
@@ -85,9 +97,16 @@ hypermesh share accept <invite-id>
 hypermesh fetch <asset-id> -o letter.txt
 ```
 
-Their key is good for 24 hours, and their node then asks yours for a new one. `--valid-for 7d` changes that, `hypermesh share revoke <asset-id> --with <node-id>` ends it. What somebody has read, they can keep. How the key is handed over: [Post-Quantum Key Distribution](../PQKD.md).
+Their key is good for 24 hours, and their node then asks yours for a new one. `--valid-for 7d` changes that. After `hypermesh share revoke <asset-id> --with <node-id>` they get no new key: **the one they have works until it runs out**, so choose a short time if you may change your mind. What somebody has read, they can keep. How the key is handed over: [Post-Quantum Key Distribution](../PQKD.md).
 
 Public files need none of this: whoever is on the network can `fetch` them by their id.
+
+Two linked nodes can also write to each other. Only the two of you can read it:
+
+```bash
+hypermesh message send --to <node-id> "Did the letter arrive?"
+hypermesh message inbox
+```
 
 ## 5. What you lend
 
@@ -105,12 +124,12 @@ hypermesh config set lend.peers '["<node id>"]'   # only to these; [] is every p
 
 ## Settings
 
-`hypermesh config init` writes `~/.hypermesh/config.toml`; `hypermesh config show`, `get` and `set` work on it. Options on the command line come before the file.
+`hypermesh config init` writes `~/.hypermesh/config.toml`, unless you have one; `hypermesh config show`, `get` and `set` work on it. Options on the command line come before the file.
 
 | Option | Without it | |
 |---|---|---|
 | `connect public`, `private` or `anonymous` | `public` | `private` encrypts what you store. `anonymous` waits to be dialled, and tells peers neither of your assets nor how busy you are. It does not hide you: they see your node id, and keep the pieces of what you store, readable unless you give `--privacy private` |
-| `--gateway <host:port>` | none | Join through this gateway |
+| `--gateway <host:port>` | the one used last | Join through this gateway. `none` starts without one |
 | `--bootstrap '[address]:port'` | none | Keep a link to this node; `<node id>@[address]:port` accepts only that one. More than one is fine |
 | `--network-id <name>` | `mesh` | Nodes of another network get nothing from yours |
 | `--stoq-port <port>` | `9292` | UDP |
@@ -125,7 +144,7 @@ hypermesh config set lend.peers '["<node id>"]'   # only to these; [] is every p
 
 Everything is in the data folder, and other users of the machine cannot open it. `identity/` is who your node is: keep a copy somewhere else, together with `identity/recovery_secret`. Nobody can give you a lost identity back, and only it opens your private files.
 
-`hypermesh destroy` deletes all of it, after asking.
+`hypermesh destroy` deletes all of it, after asking. Stop the node first. Pieces of your files that others keep stay with them until they have not been asked for them for 30 days; the private ones nobody can open then.
 
 ## When something is wrong
 
@@ -135,8 +154,9 @@ Everything is in the data folder, and other users of the machine cannot open it.
 | `gateway ... did not let this node in` | The reason follows. `https://trust.hypermesh.online` shows whether nodes can join just now |
 | `the server refused to accept a new connection` | That node is full: it takes 1,000 others, and 100 from one home. Yours keeps trying |
 | 0 peers | Outgoing UDP to port 9292 has to be allowed. `hypermesh --debug connect ...` says what fails |
-| `created_undelivered` after `share send` | The other node is not linked to yours: see [step 4](#4-give-it-to-somebody) |
-| `keeps no more for you` or `lends no more storage to you` | One person gets an eighth of what a node keeps for others: about 1,500 files it knows of, 8 MB of messages (some 2,500 short ones, which cannot be deleted yet), 8 MB of invites. Other nodes are not concerned |
+| `created_undelivered` after `share send` | The other node is not linked to yours: see [step 4](#4-give-it-to-somebody). Once it is, send it again |
+| `answers only its own user and root` | The node runs [as a service](INSTALL.md#as-a-service): put `sudo` before the command |
+| `keeps no more for you` or `lends no more storage to you` | One person gets an eighth of what a node keeps for others: about 1,200 files it knows of, 8 MB of messages (some 2,500 short ones, which cannot be deleted yet), 8 MB of invites. Other nodes are not concerned. `hypermesh status` shows under `not_listed_by` who no longer lists your files |
 | `a message has up to 65536 bytes` | Store the text as a file and share that |
 | `was written by an alpha version` | This version does not read that data folder, and has not touched it. Move it away to begin anew |
 | `Chain integrity violation` | The data on disk was damaged. Restore your copy of the folder, or begin anew |

@@ -72,7 +72,8 @@ export const rules: Rule[] = [
     "shownBy": [
       "keys",
       "secret",
-      "write"
+      "write",
+      "mistakes"
     ],
     "open": "Who has read an asset can keep a copy: a key that ends stops the next reading, not the memory of the last."
   },

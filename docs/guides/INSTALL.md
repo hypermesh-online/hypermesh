@@ -53,14 +53,18 @@ gh attestation verify hypermesh-*.tar.gz --repo hypermesh-online/hypermesh
 
 ## As a service
 
+The node then starts with the machine and runs without a terminal:
+
 ```bash
+echo HYPERMESH_GATEWAY=trust.hypermesh.online:8443 | sudo tee /etc/hypermesh/node.env
 sudo systemctl enable --now blockmatrix
-sudo HYPERMESH_SOCK=/run/hypermesh/ctl.sock hypermesh status
+sudo hypermesh status
 ```
 
-The unit runs a public node on the network `mesh` that also tells its peers of each other's assets (`--reflector`). It connects to nobody by itself: add `--gateway trust.hypermesh.online:8443` with `sudo systemctl edit --full blockmatrix`.
+It is a public node on the network `mesh` that also tells its peers of each other's assets (`--reflector`). Without the first line it connects to nobody by itself.
 
-- Set `HYPERMESH_SOCK` as above for every command, and use them as root or as the user `hypermesh`.
+- Put `sudo` before every command: the node belongs to the user `hypermesh`, and answers only that user and root. It is another node than one you started yourself before; a command asks yours while it runs, and otherwise the service.
+- Its settings are in a file of its own: `sudo hypermesh --config /var/lib/hypermesh/.hypermesh/config.toml config set lend.storage 25%`, then `sudo systemctl restart blockmatrix`.
 - The node, not the command, reads and writes the files you name. As a service it cannot see `/home`, and writes only below `/var/lib/hypermesh/blockmatrix`.
 - `journalctl -u blockmatrix` is its log.
 
@@ -93,7 +97,7 @@ sudo systemctl disable --now blockmatrix gateway
 sudo rm /usr/local/bin/hypermesh /usr/local/bin/gateway /etc/systemd/system/blockmatrix.service /etc/systemd/system/gateway.service
 ```
 
-Your node stays in `~/.blockmatrix`, or as a service in `/var/lib/hypermesh`. `hypermesh destroy` deletes it.
+This leaves your node, in case you come back. To delete it as well, with everything stored in it, run `hypermesh destroy` first. A service's node is in `/var/lib/hypermesh`, and `/etc/hypermesh` has its settings.
 
 ## Next
 

@@ -1,0 +1,125 @@
+# What we test, and what came out
+
+HyperMesh 0.2.0-beta.1, 29 December 2026. All of this ran against the programs that GitHub built for the release, unless a line says otherwise. We ran these tests ourselves: **nobody outside the project has audited it.**
+
+| Area | The question | Result | Not tested yet |
+|---|---|---|---|
+| [Completeness](#completeness) | Does it do what we say it is? | 6 of 8 rules hold | The two that do not hold |
+| [Security](#security) | What can a stranger do to a node? | 146 of 146 checks | An attack by somebody independent |
+| [Access](#access) | Does only the right person get in? | 268 of 268 checks | Several users on one node |
+| [Reliability](#reliability) | Is anything lost when machines fail, or with time? | 198 of 198 checks; 24-hour run under way | Weeks, and hundreds of real people |
+| [Speed](#speed) | How fast is it, and what does it need? | Measured below | ARM hardware; many files at once |
+| [Accessibility](#accessibility) | Can everybody read the website? | 156 of 156 page checks | A screen reader, used by a person |
+| [Ease of use](#ease-of-use) | Does a stranger get through the guide? | Yes, but 4 things would have stopped or misled one. Repaired | People. The tester was a program |
+| [Integration](#integration) | Can a developer build on it from the documents alone? | Yes, but 2 things were dangerous. Repaired | The C library; a real bank |
+| [Compliance](#compliance) | Licences, known holes, personal data | See below | Any certification |
+
+## Completeness
+
+Eight rules say what HyperMesh is; the [README](../README.md#what-it-is) shows them. A rule holds only if programs that do what a user does show it, on every change. [`tests/e2e/run.sh`](../tests/e2e/run.sh) starts real nodes as separate programs, in 33 scenarios, in a private and in a public network: 1,227 of 1,227 checks, and again when held to two processor cores.
+
+| Checks | About |
+|---|---|
+| 453 | Files, names, types, messages, packages, payments, the SDK |
+| 268 | Who may read, write and store |
+| 198 | Nodes that crash, leave, or come back |
+| 162 | Joining: the gateway, browsers, homes behind a router, crowds |
+| 146 | Strangers who send nonsense, too much, or nothing |
+
+Rules 7 and 8 do not hold: a network has no first block that a joining node adopts, and the kernel does not check traffic.
+
+## Security
+
+- **Strangers and hostile peers.** A peer that proves who it is and then sends nonsense, one that sends more than its share, callers that never finish, old encryption, too many requests: the node goes on serving the others.
+- **The public node, from outside.** Of all TCP ports, SSH (keys only) and HTTPS answer. HTTPS takes TLS 1.2 and 1.3 with modern ciphers only, and prefers a post-quantum key exchange.
+- **Dependencies.** No known hole that the shipped programs reach. We pass over 20 advisories, each with its reason in [`.cargo/audit.toml`](../.cargo/audit.toml). The library for FALCON-1024 signatures is no longer maintained and has to be replaced.
+- **Known weakness.** One node id cannot fill more than an eighth of what a node keeps for others, about 1,200 files, but somebody with eight identities still can fill all of it.
+
+Please [break it](guides/BREAK_IT.md).
+
+## Access
+
+A key opens an asset for whom the owner named, for as long as the owner said, and not after it is revoked. A node without permission is refused the content, the next version, and the knowledge that the asset exists. A certificate for an asset comes from its owner only. On the machine itself, only root and the user who runs the node can speak to it or read its folder.
+
+What cannot be taken back: a copy somebody made while they were allowed to read. The end of a key they already hold is kept by their own program, so somebody who changes that program can keep the key.
+
+## Reliability
+
+Nodes are stopped, killed in the middle of writing, cut off, and taken away for good. In these tests no stored file was lost, and missing pieces were made again while the owner was there. 120 newcomers joined one node at once; each found the files of all.
+
+The long run: three nodes in three virtual machines store, share and fetch for 24.5 hours, and one of two is stopped or killed every hour.
+
+## Speed
+
+One file of random bytes, public. "Fetch" is a node that had none of it. Seconds, for the whole command.
+
+| Line | File | Store | Fetch |
+|---|---|---|---|
+| Same machine, 24 cores | 1 MB | 0.4 | 0.3 |
+| | 10 MB | 0.6 | 0.4 |
+| | 100 MB | 1.7 | 0.8 |
+| | 300 MB | 6.8 | 2.3 |
+| Good: 100 Mbit/s, 50 ms there and back | 1 MB | 1.3 | 0.8 |
+| | 10 MB | 2.7 | 1.1 |
+| | 50 MB | 8.7 | 3.4 |
+| Poor: 20 Mbit/s, 100 ms, 1 packet in 100 lost | 1 MB | 2.1 | 1.6 |
+| | 10 MB | 7.6 to 31 | 27 |
+
+- Storing sends about one and a half times the file, because it can lose pieces. Fetching asks all who have some at once.
+- **On a line that loses packets it is slow**, and varies much from one try to the next.
+- **It needs about four times the size of the file in memory:** 1.1 to 1.3 GB for 300 MB. A file can be up to about 335 MB.
+- Small files: about 9 a second, stored one after another.
+- A node at rest takes about 30 MB. One with 120 others linked took 278 MB and no processor time.
+
+## Accessibility
+
+Every page of the website, light and dark, on a desktop and on a phone, against WCAG 2.2 level AA with axe-core. The first pass found over 2,000 places with too little contrast, eight pages wider than a phone, and a closed menu that the keyboard still reached. All are repaired. On the page of the gateway itself one block of code cannot be scrolled with the keyboard yet.
+
+A program finds perhaps half of what is wrong. The rest takes people.
+
+## Ease of use
+
+An AI agent that knew nothing of the project got the guide [How to connect](guides/ONBOARDING.md) and two empty machines. It joined, stored a file and got it back, shared it, and wrote a message. It also made the mistakes that people make. What it found, and what we did:
+
+| Found | Now |
+|---|---|
+| The guide said that `share revoke` ends access. The other person could still open the file until their key ran out | The guide says so |
+| `destroy` left keys behind, and the next node could not sign for its assets | It deletes all of the node |
+| A node that was restarted as the program advised was alone | It goes back to its network by itself |
+| `hypermesh status` did not see the installed service, and `store` quietly made a second node | Commands find the service. None but `connect` makes a node |
+| A second `config init` reset the settings | It refuses |
+| Sharing with a mistyped name "succeeded" | It is refused |
+| About a hundred lines of log at the start, and never "you are connected" | A few plain lines |
+
+**Still open:** a stored file cannot be deleted. The list of files shows ids and no names. Most answers are JSON.
+
+## Integration
+
+Another agent, in the part of a developer from outside, got the documents and the programs. It built a shared to-do list with the Rust SDK, talked to a node from Python, and connected a pretend bank.
+
+| Found | Now |
+|---|---|
+| **A misspelt field made private data public:** `"privcy": "private"` was stored in the clear, without a word | Every command refuses a field it does not know |
+| **After about 1,200 files of one author, other nodes had no room to list more, and nobody was told** | `store` and `status` say so |
+| After a crash a node could run without answering commands | It takes its socket back, or stops with an error |
+| Publishing the same type twice failed, so the example worked once | The same type twice is one type |
+| Guides: no word on how to change data, a wrong path, a payment example that did not run | Corrected |
+
+**Still open:** most errors have the same number and differ only in their text. Two programs that change the same thing at once do not notice each other. There are no events, no list of who has access, and no way to delete.
+
+## Compliance
+
+- **Licences.** Every dependency has a licence from a short list ([`deny.toml`](../deny.toml)). HyperMesh itself is under the Business Source License 1.1, which is not an open-source licence.
+- **Cryptography.** Key exchange by ML-KEM (FIPS 203) on the line and for sharing. Assets at rest still use Kyber-1024, the version before the standard, and signatures use FALCON-1024, whose standard is not final. No module is certified.
+- **Personal data.** The website has no counter of visitors. Its status page loads figures from GitHub, which then sees the visitor's address. The public node's log holds addresses of callers and is overwritten when it reaches 500 MB.
+- **Missing:** a privacy statement, a way to have one's data removed from the public node, a list of parts (SBOM) with each release, `security.txt`. We claim no certification.
+
+## Do it yourself
+
+```bash
+cargo build -p hypermesh-node -p gateway -p trustchain -p hypermesh-sdk --bins --examples
+cargo build -p blockmatrix --example hostile_peer
+tests/e2e/run.sh target/debug/hypermesh
+```
+
+The last line takes about a minute on a fast machine, needs no root, and touches no node you run.
