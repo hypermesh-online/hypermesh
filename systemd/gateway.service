@@ -1,10 +1,8 @@
 [Unit]
 Description=HyperMesh HTTP/3 Gateway
 Documentation=https://github.com/hypermesh-online/hypermesh
-# It asks the node on this machine who it is, and what TrustChain holds of its
-# assets. trustchain-http3.service is needed only for what else is asked of
-# TrustChain.
-After=network-online.target blockmatrix.service trustchain-http3.service
+# It asks the node on this machine who it is, and what TrustChain holds of its assets.
+After=network-online.target blockmatrix.service
 Wants=network-online.target blockmatrix.service
 
 [Service]
@@ -18,12 +16,32 @@ Group=hypermesh
 LimitNOFILE=65536
 Environment=RUST_LOG=info
 
+# For web_addr = "[::]:443": ports below 1024 are not open to every program.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+
 # Security hardening
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/hypermesh/gateway /var/log/hypermesh /etc/hypermesh/certs
+ReadWritePaths=/var/lib/hypermesh/gateway /var/log/hypermesh
 PrivateTmp=true
 NoNewPrivileges=true
+ProtectProc=invisible
+ProtectHostname=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RemoveIPC=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target

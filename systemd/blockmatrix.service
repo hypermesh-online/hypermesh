@@ -6,7 +6,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/hypermesh --privacy public --reflector --stoq-port 9292 --network-id trustnet-test --data-dir /var/lib/hypermesh/blockmatrix connect public --foreground
+ExecStart=/usr/local/bin/hypermesh --privacy public --reflector --stoq-port 9292 --network-id mesh --data-dir /var/lib/hypermesh/blockmatrix connect public --foreground
 WorkingDirectory=/var/lib/hypermesh/blockmatrix
 Restart=on-failure
 RestartSec=5
@@ -28,6 +28,22 @@ ProtectHome=true
 ReadWritePaths=/var/lib/hypermesh/blockmatrix /var/log/hypermesh
 PrivateTmp=true
 NoNewPrivileges=true
+ProtectProc=invisible
+ProtectHostname=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RemoveIPC=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target
