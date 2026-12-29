@@ -447,7 +447,10 @@ nobody gets more than an eighth of the chains (64 MiB, about 12,000), the messag
 on a network that anybody may join, the lent disk; peers named in `lend.peers` are not held to it. A message has up
 to 64 KB, and what a peer says up to 1 MB unless it is a shard or a chain. Announced shards, gossip and heartbeats
 are bounded too. New scenario `greedy`: a peer sends all of it, and is told; the build before does not get through it
-in 70 s. The same 1,080 files again: everybody finds the new one, a late newcomer after 35 s (debug build).
+in 70 s. The same 1,080 files again: everybody finds the new one, a late newcomer after 13 s; and the large messages:
+35 MB at most where it was 732. Gate 1,227 of 1,227, also on two cores; 120 newcomers 8 of 8. The release build of
+`971c7737` (`candidate6`) runs on `trust.hypermesh.online`; a fresh node here joined it and had the list of targets
+2.5 s later. The 24-hour run began again with it, and that of `candidate5` was stopped after 3.7 hours.
 
 **Known, not changed:** an eighth is of a node id, and ids cost nothing, so eight of them can still fill a node
 (`docs/guides/BREAK_IT.md` says so). Received chains never expire. All are shown again at every new link, one after
