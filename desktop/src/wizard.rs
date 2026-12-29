@@ -42,9 +42,9 @@ pub struct WizardState {
     /// to "private" until the user actually chooses on Page 2.
     #[serde(default = "default_privacy")]
     pub privacy_mode: String,
-    /// Whether the user opted into trustnet-test on Page 4.
+    /// Whether the user opted into the public network, mesh, on Page 4.
     #[serde(default)]
-    pub join_trustnet_test: bool,
+    pub join_public_mesh: bool,
     /// Whether the user requested a foundation grant on Page 5. The grant
     /// token itself is never persisted in plaintext — it is sent straight
     /// to the daemon's `dns.foundation_grant` IPC.
@@ -96,9 +96,9 @@ pub async fn set_privacy(mode: &str) -> anyhow::Result<()> {
     persist(&s).await
 }
 
-pub async fn set_trustnet_test(opt_in: bool) -> anyhow::Result<()> {
+pub async fn set_public_mesh(opt_in: bool) -> anyhow::Result<()> {
     let mut s = current_state().await;
-    s.join_trustnet_test = opt_in;
+    s.join_public_mesh = opt_in;
     persist(&s).await
 }
 

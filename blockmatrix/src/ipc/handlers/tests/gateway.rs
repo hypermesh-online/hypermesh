@@ -33,7 +33,7 @@ async fn test_state() -> Arc<DaemonState> {
         shard_transport: None,
         coordinate: coord,
         node_id: "gw-test".into(),
-        network_id: "trustnet-test".into(),
+        network_id: "mesh".into(),
         data_dir: crate::ipc::handlers::tests::unused_data_dir(),
         privacy_mode: hypermesh_lib::PrivacyMode::PRIVATE,
         started_at: Instant::now(),

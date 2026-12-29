@@ -65,7 +65,7 @@ async fn build_state_with_issuer(issuer: Option<Arc<CapabilityTokenIssuer>>) -> 
         shard_transport: None,
         coordinate: coord,
         node_id: "k1-test".into(),
-        network_id: "trustnet-test".into(),
+        network_id: "mesh".into(),
         data_dir: PathBuf::from("/tmp"),
         privacy_mode: hypermesh_lib::PrivacyMode::PRIVATE,
         started_at: Instant::now(),

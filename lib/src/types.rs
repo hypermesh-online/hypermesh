@@ -115,7 +115,7 @@ impl NetworkId {
     ///    hex-DECODED to its 16 bytes so it round-trips (`from_wire_str(x).to_string() == x`)
     ///    and equals the domain's own `derive_network_id`.
     ///  - **anything else** — a free-form label (e.g. the CLI default
-    ///    `"trustnet-test"`) is folded deterministically via `BLAKE3(s)[..16]`.
+    ///    `"mesh"`) is folded deterministically via `BLAKE3(s)[..16]`.
     ///
     /// No egress inverse exists: the wire string is always carried verbatim
     /// (it is retained at the CLI-parse + JSON-wire boundary), never

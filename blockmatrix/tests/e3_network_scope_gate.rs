@@ -76,9 +76,9 @@ async fn single_network_gate_is_a_no_op() {
     // NetworkId, so the gate always admits an authenticated peer — the STEP 6
     // enforcement is provably inert until a second network exists.
     let peers = new_authenticated_peers();
-    assert!(register_authenticated_peer(&peers, peer_in_network("peer-x", "trustnet-test")).await,);
+    assert!(register_authenticated_peer(&peers, peer_in_network("peer-x", "mesh")).await,);
     assert!(
-        verify_shard_proof_binding(&peers, "peer-x", "session-current", "trustnet-test").await,
+        verify_shard_proof_binding(&peers, "peer-x", "session-current", "mesh").await,
         "the only joined network must always admit its own authenticated peer",
     );
 }

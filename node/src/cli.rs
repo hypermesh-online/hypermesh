@@ -21,7 +21,7 @@ pub use cli_actions::{
 mod cli_bind_tests;
 
 /// The network a node belongs to unless told otherwise.
-pub const DEFAULT_NETWORK_ID: &str = "trustnet-test";
+pub const DEFAULT_NETWORK_ID: &str = "mesh";
 
 #[derive(Parser, Debug)]
 #[clap(name = "hypermesh")]

@@ -30,7 +30,7 @@ export interface WizardState {
   identity_path: string;
   state_path: string;
   privacy_mode: string;
-  join_trustnet_test: boolean;
+  join_public_mesh: boolean;
   requested_foundation_grant: boolean;
   completed: boolean;
   completed_at_unix: number | null;
@@ -98,15 +98,15 @@ export const wizard = {
       identity_path: '',
       state_path: '',
       privacy_mode: 'private',
-      join_trustnet_test: false,
+      join_public_mesh: false,
       requested_foundation_grant: false,
       completed: true,
       completed_at_unix: null,
     }),
   setPrivacy: (mode: string) =>
     invokeOrFallback<void>('wizard_set_privacy', { mode }, undefined),
-  setTrustnetTest: (optIn: boolean) =>
-    invokeOrFallback<void>('wizard_set_trustnet_test', { optIn }, undefined),
+  setPublicMesh: (optIn: boolean) =>
+    invokeOrFallback<void>('wizard_set_public_mesh', { optIn }, undefined),
   setFoundationGrant: (requested: boolean) =>
     invokeOrFallback<void>('wizard_set_foundation_grant', { requested }, undefined),
   complete: () => invokeOrFallback<WizardState | null>('wizard_complete', undefined, null),

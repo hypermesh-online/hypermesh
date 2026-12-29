@@ -26,11 +26,11 @@ fn network_id_from_wire_dns_hex_roundtrips() {
 
 #[test]
 fn network_id_from_wire_free_form_is_deterministic() {
-    // The CLI default "trustnet-test" is NOT 32-hex, so it folds via BLAKE3.
+    // The CLI default "mesh" is NOT 32-hex, so it folds via BLAKE3.
     // Deterministic + distinct from other labels; two nodes with the same
     // wire string map to the same NetworkId (so they still agree).
-    let a = NetworkId::from_wire_str("trustnet-test");
-    let b = NetworkId::from_wire_str("trustnet-test");
+    let a = NetworkId::from_wire_str("mesh");
+    let b = NetworkId::from_wire_str("mesh");
     assert_eq!(a, b);
     assert_ne!(a, NetworkId::from_wire_str("other-net"));
     // Never accidentally collides with the default sentinel.

@@ -407,7 +407,7 @@ Only expose the STOQ port if you want other nodes to connect to you. Outbound co
 | `--bootstrap <addr>` | none | Peer to keep a link to: `[ipv6]:port`, or `<node id>@[ipv6]:port` to accept only that node (can repeat) |
 | `--gateway <host:port>` | none | Join the network of this gateway ([how](PUBLIC_ENDPOINTS.md#joining-through-the-gateway)) |
 | `--gateway-cert <file>` | public authorities | Certificate to trust the gateway by |
-| `--network-id <name>` | `trustnet-test` | Network to belong to; peers of another one get nothing |
+| `--network-id <name>` | `mesh` | Network to belong to; peers of another one get nothing |
 | `--stoq-port <port>` | `9292` | STOQ listener port (UDP/QUIC) |
 | `--coord-x/y/z <n>` | `0` | Matrix cell override (`0` on all three: derive the cell from the device identity) |
 | `--reflector` | off | Run as a public relay node |

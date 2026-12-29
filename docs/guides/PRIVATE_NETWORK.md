@@ -33,7 +33,7 @@ On each node, start the node with `private` as the argument to `connect`:
 hypermesh connect private
 ```
 
-`connect` takes the privacy mode as its argument (default `public`) and overrides the global `--privacy` flag (`node/src/dispatch.rs`), so `hypermesh --privacy private connect` runs in public mode. The config file `~/.hypermesh/config.toml` has a `network.privacy` key, but the node does not read it. The packaged unit `systemd/blockmatrix.service` runs `connect public --foreground` with `--network-id trustnet-test`; for a private network, change `connect public` to `connect private` in its `ExecStart`, and give every node the same `--network-id` of your own, since nodes reject peer messages from a different network ID.
+`connect` takes the privacy mode as its argument (default `public`) and overrides the global `--privacy` flag (`node/src/dispatch.rs`), so `hypermesh --privacy private connect` runs in public mode. The config file `~/.hypermesh/config.toml` has a `network.privacy` key, but the node does not read it. The packaged unit `systemd/blockmatrix.service` runs `connect public --foreground` with `--network-id mesh`; for a private network, change `connect public` to `connect private` in its `ExecStart`, and give every node the same `--network-id` of your own, since nodes reject peer messages from a different network ID.
 
 In private mode the node uses the local TrustChain (`local://trustchain`): it signs its own X.509 certificate and contacts no external CA (`stoq/src/transport/certificates/trustchain_client.rs`). The certificate is not FALCON-signed; FALCON-1024 is the node's identity key in the handshake.
 

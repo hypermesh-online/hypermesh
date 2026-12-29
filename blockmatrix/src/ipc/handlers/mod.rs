@@ -191,7 +191,7 @@ pub(crate) mod tests {
             shard_transport: None,
             coordinate: coord,
             node_id: TEST_NODE_ID.to_string(),
-            network_id: "trustnet-test".to_string(),
+            network_id: "mesh".to_string(),
             data_dir,
             privacy_mode: hypermesh_lib::PrivacyMode::PRIVATE,
             started_at: Instant::now(),

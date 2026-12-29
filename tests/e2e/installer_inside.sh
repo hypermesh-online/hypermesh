@@ -71,7 +71,7 @@ person() {
     runuser -u person -- env -C /home/person HOME=/home/person HYPERMESH_SOCK=/home/person/ctl.sock \
         hypermesh --data-dir /home/person/data --stoq-port 9393 "$@"
 }
-person --gateway localhost:8443 --gateway-cert gateway.pem --network-id trustnet-test connect public \
+person --gateway localhost:8443 --gateway-cert gateway.pem --network-id mesh connect public \
     >/home/person/log 2>&1 &
 check "another node starts, knowing only the gateway" within 20 person --json status
 check "and is linked to the node the gateway names" within 20 eval 'person --json peer list | grep -q "${first:12:16}"'

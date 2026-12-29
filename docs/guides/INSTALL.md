@@ -119,7 +119,7 @@ sh scripts/install/hypermesh-install.sh
 | `HYPERMESH_OFFLINE` | `0` by default; accepts only `0` or `1`. `1` requires the complete offline combination above. |
 | `HYPERMESH_NO_START` | `0` by default; accepts only `0` or `1`. `1` never executes the artifact, including connect/status/version. |
 | `HYPERMESH_TARGET` | Non-offline build target; defaults to `x86_64-unknown-linux-musl`. |
-| `HYPERMESH_STOQ_PORT`, `HYPERMESH_NETWORK_ID` | Startup parameters only; defaults `9292` and `trustnet`. |
+| `HYPERMESH_STOQ_PORT`, `HYPERMESH_NETWORK_ID` | Startup parameters only; defaults `9292` and `mesh`. |
 
 Offline mode never builds, downloads, or executes the artifact; it does not
 invoke Cargo, rustup, sudo, services, or key generation. The installer prepares
@@ -202,7 +202,7 @@ sudo HYPERMESH_SOCK=/run/hypermesh/ctl.sock hypermesh status
 ```
 
 `blockmatrix.service` runs the node, alone and complete: it needs no other
-service. It starts it in public mode as a reflector on the network `trustnet-test`;
+service. It starts it in public mode as a reflector on the network `mesh`;
 `sudo systemctl edit blockmatrix` changes that.
 
 For a gateway, set `stoq_public_endpoint` in `/etc/hypermesh/gateway.toml`, put its

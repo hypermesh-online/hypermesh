@@ -17,7 +17,7 @@ cargo build --release --target x86_64-unknown-linux-musl -p hypermesh-node --bin
 # Run — dials the public bootstrap node trust.hypermesh.online
 ./target/x86_64-unknown-linux-musl/release/hypermesh \
   --name yourname \
-  --network-id trustnet-test \
+  --network-id mesh \
   --stoq-port 9292 \
   --bootstrap "[::ffff:35.208.78.211]:9292" \
   connect public
@@ -212,7 +212,7 @@ sudo systemctl enable --now blockmatrix
 
 ### trust.hypermesh.online
 
-The public bootstrap node at `35.208.78.211:9292` (GCP, Debian 12), recorded as a reflector with `--network-id trustnet-test`. Not verified since 2026-11-09: health probes on port 8443 timed out, and the GCP project and instance behind the address are not established. Requalifying it needs signed artifact identity, independent health and rollback evidence ([PLAN.md](PLAN.md)).
+The public bootstrap node at `35.208.78.211:9292` (GCP, Debian 12), recorded as a reflector with `--network-id mesh`. Not verified since 2026-11-09: health probes on port 8443 timed out, and the GCP project and instance behind the address are not established. Requalifying it needs signed artifact identity, independent health and rollback evidence ([PLAN.md](PLAN.md)).
 
 ---
 

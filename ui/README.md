@@ -30,7 +30,7 @@ Dashboard for monitoring and managing the HyperMesh ecosystem. Built with React,
 - Caesar wallet, transaction and rewards views
 - NGauge analytics pages
 - Native desktop shell (Tauri: Linux/macOS/Windows), see `../desktop/`
-- First-run setup wizard pages (privacy mode, identity, trustnet-test, foundation grant)
+- First-run setup wizard pages (privacy mode, identity, public network, foundation grant)
 - E2E test suite (Playwright)
 - Component unit tests (Vitest)
 

@@ -66,7 +66,7 @@ hypermesh --gateway trust.hypermesh.online:8443 connect public
 The node asks `GET /api/v1/bootstrap` and gets the network's id, the id of the node behind the gateway and its STOQ address:
 
 ```json
-{"network_id":"trustnet-test","node_id":"<64 hex digits>","stoq_endpoint":"trust.hypermesh.online:9292"}
+{"network_id":"mesh","node_id":"<64 hex digits>","stoq_endpoint":"trust.hypermesh.online:9292"}
 ```
 
 - The gateway's certificate must be valid for its name and come from a public certificate authority. For a gateway of your own, give its certificate, or its issuer's, with `--gateway-cert file.pem`. To make one for a gateway that is known by the name `gate.lan` (OpenSSL takes it for an authority's unless told `CA:FALSE`, and nodes then refuse it):
@@ -101,7 +101,7 @@ Start the node with `public` as the argument to `connect`:
 hypermesh connect public --foreground
 ```
 
-`connect` takes the privacy mode as its argument (default `public`) and overrides the global `--privacy` flag (`node/src/dispatch.rs`). The config file `~/.hypermesh/config.toml` has a `network.privacy` key, but the node does not read it. The packaged unit `systemd/blockmatrix.service` already runs `connect public --foreground` as a reflector on STOQ port 9292 with network ID `trustnet-test`.
+`connect` takes the privacy mode as its argument (default `public`) and overrides the global `--privacy` flag (`node/src/dispatch.rs`). The config file `~/.hypermesh/config.toml` has a `network.privacy` key, but the node does not read it. The packaged unit `systemd/blockmatrix.service` already runs `connect public --foreground` as a reflector on STOQ port 9292 with network ID `mesh`.
 
 ### Configure the gateway
 

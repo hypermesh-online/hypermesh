@@ -52,7 +52,7 @@ async fn test_state_at(data_dir: PathBuf, inbox: Option<Arc<InboxStore>>) -> Arc
         shard_transport: None,
         coordinate: coord,
         node_id: TEST_NODE_ID.into(),
-        network_id: "trustnet-test".into(),
+        network_id: "mesh".into(),
         data_dir,
         privacy_mode: hypermesh_lib::PrivacyMode::PRIVATE,
         started_at: Instant::now(),

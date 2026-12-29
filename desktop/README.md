@@ -3,7 +3,7 @@
 Tauri 2 native shell for the HyperMesh stack:
 
 - **System tray** with daemon health indicator + start/stop/quit actions
-- **First-run wizard** (privacy mode, identity page that does not generate a key yet, optional trustnet-test, optional foundation grant)
+- **First-run wizard** (privacy mode, identity page that does not generate a key yet, optional public network, optional foundation grant)
 - **Daemon subprocess management** — spawns the bare `hypermesh` binary and watches the IPC socket
 - **Embedded WebView** hosting the existing React UI from `../ui/frontend/`
 
@@ -108,7 +108,7 @@ yet a dependency of `ui/frontend`, so the React side cannot call them today:
 | `wizard_should_show` | – | `bool` |
 | `wizard_state` | – | `WizardState` |
 | `wizard_set_privacy` | `{ mode }` | `()` |
-| `wizard_set_trustnet_test` | `{ optIn }` | `()` |
+| `wizard_set_public_mesh` | `{ optIn }` | `()` |
 | `wizard_set_foundation_grant` | `{ requested }` | `()` |
 | `wizard_complete` | – | `WizardState` |
 

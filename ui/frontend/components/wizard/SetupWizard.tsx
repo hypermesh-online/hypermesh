@@ -7,7 +7,7 @@
 //   1. Welcome
 //   2. Privacy mode (Anonymous / Private / Public)
 //   3. Identity generation (calls daemon `auth.create_session` IPC)
-//   4. Optional: join trustnet-test
+//   4. Optional: join the public network, mesh
 //   5. Optional: foundation grant token
 //   6. Done
 //
@@ -26,13 +26,13 @@ import { Separator } from '@/components/ui/separator';
 import { isTauri, wizard, daemon } from './tauriBridge';
 import { blockMatrixClient } from '@/lib/blockmatrix-api';
 
-type Page = 'welcome' | 'privacy' | 'identity' | 'trustnet' | 'grant' | 'done';
+type Page = 'welcome' | 'privacy' | 'identity' | 'network' | 'grant' | 'done';
 
 interface Props {
   onClose: () => void;
 }
 
-const PAGE_ORDER: Page[] = ['welcome', 'privacy', 'identity', 'trustnet', 'grant', 'done'];
+const PAGE_ORDER: Page[] = ['welcome', 'privacy', 'identity', 'network', 'grant', 'done'];
 
 export function SetupWizard({ onClose }: Props) {
   const [page, setPage] = useState<Page>('welcome');
@@ -40,7 +40,7 @@ export function SetupWizard({ onClose }: Props) {
   const [identityProgress, setIdentityProgress] = useState(0);
   const [identityFingerprint, setIdentityFingerprint] = useState<string | null>(null);
   const [identityError, setIdentityError] = useState<string | null>(null);
-  const [joinTrustnet, setJoinTrustnet] = useState(false);
+  const [joinPublic, setJoinPublic] = useState(false);
   const [foundationGrantToken, setFoundationGrantToken] = useState('');
   const [foundationStatus, setFoundationStatus] = useState<string | null>(null);
 
@@ -114,8 +114,8 @@ export function SetupWizard({ onClose }: Props) {
               }}
             />
           )}
-          {page === 'trustnet' && (
-            <TrustnetPage value={joinTrustnet} onChange={setJoinTrustnet} />
+          {page === 'network' && (
+            <NetworkPage value={joinPublic} onChange={setJoinPublic} />
           )}
           {page === 'grant' && (
             <GrantPage
@@ -144,7 +144,7 @@ export function SetupWizard({ onClose }: Props) {
               Back
             </Button>
             <div className="flex gap-2">
-              {page === 'trustnet' || page === 'grant' ? (
+              {page === 'network' || page === 'grant' ? (
                 <Button variant="outline" onClick={next}>
                   Skip
                 </Button>
@@ -278,7 +278,7 @@ function IdentityPage({
   );
 }
 
-function TrustnetPage({
+function NetworkPage({
   value,
   onChange,
 }: {
@@ -287,14 +287,14 @@ function TrustnetPage({
 }) {
   return (
     <div className="space-y-3">
-      <h2 className="text-lg font-semibold">Join trustnet-test? (optional)</h2>
+      <h2 className="text-lg font-semibold">Join the public network? (optional)</h2>
       <p className="text-sm text-zinc-400">
-        trustnet-test is the foundation-operated public testnet. Joining lets
+        The network is called mesh and runs the public beta. Joining lets
         your node participate in the live mesh without committing to mainnet.
       </p>
       <label className="flex items-center gap-2 text-sm text-zinc-200">
         <input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} />
-        Yes, join trustnet-test on first daemon launch
+        Yes, join it when the node first starts
       </label>
     </div>
   );

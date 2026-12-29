@@ -101,7 +101,7 @@ mod tests {
             shard_store: Arc::new(crate::network::shard_store::ShardStore::new()),
             coordinate,
             node_id: "domain-test".into(),
-            network_id: "trustnet-test".into(),
+            network_id: "mesh".into(),
             data_dir,
             dns_resolver: DnsResolver::default(),
         }));

@@ -74,8 +74,8 @@ async fn wizard_set_privacy(mode: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn wizard_set_trustnet_test(opt_in: bool) -> Result<(), String> {
-    wizard::set_trustnet_test(opt_in).await.map_err(|e| e.to_string())
+async fn wizard_set_public_mesh(opt_in: bool) -> Result<(), String> {
+    wizard::set_public_mesh(opt_in).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -151,7 +151,7 @@ fn main() {
             wizard_should_show,
             wizard_state,
             wizard_set_privacy,
-            wizard_set_trustnet_test,
+            wizard_set_public_mesh,
             wizard_set_foundation_grant,
             wizard_complete,
         ])
