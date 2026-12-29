@@ -6,12 +6,15 @@
 #   --version <tag>   Install specific version (default: the newest release, betas included)
 #   --prefix <dir>    Install prefix (default: auto-detected)
 #   --no-systemd      Skip systemd unit installation (Linux only)
-#   --no-verify       Skip SHA-256 verification against release-manifest.json
+#   --no-verify       Install without checking the signature
 #   --target <triple> Force a specific Rust target triple
 #
 # To update, run it again. `hypermesh update` needs the foundation's signed
 # release feed, which no node follows yet.
 set -euo pipefail
+
+# Whose releases this installs: the public half of the release key (scripts/release/sign.sh).
+SIGNER=""
 
 VERSION=""
 PREFIX=""
@@ -125,7 +128,6 @@ echo "Installing HyperMesh $VERSION for $TARGET..."
 
 ARCHIVE="hypermesh-${VERSION}-${TARGET}.tar.gz"
 DOWNLOAD_URL="https://github.com/$GITHUB_ORG/$GITHUB_REPO/releases/download/$VERSION/$ARCHIVE"
-MANIFEST_URL="https://github.com/$GITHUB_ORG/$GITHUB_REPO/releases/download/$VERSION/release-manifest.json"
 
 TMPDIR="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR"' EXIT
@@ -141,50 +143,44 @@ if ! curl -sSfL "$DOWNLOAD_URL" -o "$TMPDIR/$ARCHIVE"; then
     exit 1
 fi
 
-tar xzf "$TMPDIR/$ARCHIVE" -C "$TMPDIR"
-STAGE_DIR="$TMPDIR/hypermesh-${VERSION}-${TARGET}"
-
 # ---------------------------------------------------------------------------
-# SHA-256 verification against release-manifest.json
+# Check that it is what was signed, before anything in it is touched
 # ---------------------------------------------------------------------------
+refuse() {
+    echo "ERROR: $1" >&2
+    echo "Nothing was installed. --no-verify installs it all the same." >&2
+    exit 1
+}
 sha256() {
     if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
 }
 
-# The manifest lies beside the archive, so this finds a damaged or mixed-up
-# archive, not a dishonest publisher: that takes the foundation's signature,
-# which this script does not check.
-verify() { # <program>
-    local key="$TARGET" expected actual
-    [ "$1" = hypermesh ] || key="$1-$TARGET"
-    expected=$(grep -oE "\"$key\": *\"[0-9a-f]{64}\"" "$TMPDIR/release-manifest.json" | grep -oE '[0-9a-f]{64}' | head -1) || true
-    actual=$(sha256 "$STAGE_DIR/$1")
-    if [ -z "$expected" ]; then
-        echo "ERROR: release-manifest.json has no hash for $key. Use --no-verify to install all the same." >&2
-        exit 1
-    elif [ "$expected" != "$actual" ]; then
-        echo "ERROR: SHA-256 mismatch for $1 ($TARGET):" >&2
-        echo "  expected: $expected" >&2
-        echo "  actual:   $actual" >&2
-        exit 1
-    fi
-    echo "  OK $1 ($actual)"
+verify() {
+    local file expected
+    command -v openssl >/dev/null 2>&1 || refuse "openssl is needed to check the signature, and is not there."
+    for file in SHA256SUMS SHA256SUMS.sig; do
+        curl -sSfL "${DOWNLOAD_URL%/*}/$file" -o "$TMPDIR/$file" || refuse "Release $VERSION is not signed: it has no $file."
+    done
+    printf '%s\n' "$SIGNER" > "$TMPDIR/signer.pem"
+    openssl dgst -sha256 -verify "$TMPDIR/signer.pem" -signature "$TMPDIR/SHA256SUMS.sig" "$TMPDIR/SHA256SUMS" >/dev/null 2>&1 ||
+        refuse "The signature of release $VERSION is not ours."
+    expected=$(awk -v archive="$ARCHIVE" '$2 == archive { print $1 }' "$TMPDIR/SHA256SUMS")
+    [ "$expected" = "$(sha256 "$TMPDIR/$ARCHIVE")" ] || refuse "$ARCHIVE is not the one that was signed."
+    echo "  OK $ARCHIVE is signed by the HyperMesh Foundation"
 }
+if $VERIFY; then
+    echo "Checking the signature..."
+    verify
+fi
 
+tar xzf "$TMPDIR/$ARCHIVE" -C "$TMPDIR"
+STAGE_DIR="$TMPDIR/hypermesh-${VERSION}-${TARGET}"
 for bin in $BINARIES; do
     if [ ! -f "$STAGE_DIR/$bin" ]; then
         echo "ERROR: $ARCHIVE holds no $bin." >&2
         exit 1
     fi
 done
-if $VERIFY; then
-    echo "Verifying SHA-256 against release-manifest.json..."
-    if ! curl -sSfL "$MANIFEST_URL" -o "$TMPDIR/release-manifest.json"; then
-        echo "ERROR: Release $VERSION has no release-manifest.json. Use --no-verify to install all the same." >&2
-        exit 1
-    fi
-    for bin in $BINARIES; do verify "$bin"; done
-fi
 
 # ---------------------------------------------------------------------------
 # Install binaries
@@ -215,7 +211,8 @@ case "$TARGET" in
                 useradd -r -s /usr/sbin/nologin -d /var/lib/hypermesh hypermesh
             install -d -o hypermesh -g hypermesh /var/lib/hypermesh/{blockmatrix,gateway}
             install -d -o hypermesh -g hypermesh /var/log/hypermesh
-            install -d -o hypermesh -g hypermesh /etc/hypermesh/certs
+            install -d /etc/hypermesh
+            install -d -m 750 -g hypermesh /etc/hypermesh/certs
             if [ ! -e /etc/hypermesh/gateway.toml ]; then
                 install -m 644 "$STAGE_DIR/gateway.toml" /etc/hypermesh/gateway.toml
             fi

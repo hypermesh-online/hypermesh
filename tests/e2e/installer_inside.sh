@@ -26,12 +26,13 @@ releases=/web/hypermesh-online/hypermesh/releases/download/$version
 api=/web/repos/hypermesh-online/hypermesh
 mkdir -p "$releases" "$api"
 cp "/packed/$archive" "$releases/"
-manifest() { # <hash of the gateway>
-    local node
-    node=$(grep "  $target$" "/packed/$target.sha256" | cut -d' ' -f1)
-    printf '{\n  "binary_hashes": {\n    "gateway-%s": "%s",\n    "%s": "%s"\n  }\n}\n' "$target" "$1" "$target" "$node"
+signer() { # <name>
+    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "/web/$1.pem" 2>/dev/null
 }
-manifest "$(grep "  gateway-$target$" "/packed/$target.sha256" | cut -d' ' -f1)" > "$releases/release-manifest.json"
+sign() { # <name>
+    (cd "$releases" && sha256sum -- *.tar.gz > SHA256SUMS && openssl dgst -sha256 -sign "/web/$1.pem" -out SHA256SUMS.sig SHA256SUMS)
+}
+signer ours && signer another
 printf '[{"url": "x", "tag_name": "%s", "prerelease": true}]' "$version" > "$api/releases?per_page=1"
 certificate() { # <file without ending> <names>
     openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj "/CN=test" \
@@ -42,15 +43,22 @@ certificate /web/github "DNS:github.com,DNS:api.github.com"
 within 10 curl -s -o /dev/null "https://api.github.com/repos/hypermesh-online/hypermesh/releases?per_page=1"
 within 30 systemctl is-system-running --quiet
 
-install_it() { bash < /install.sh; }
+# The script as it is, but for whose signature it trusts
+ours=$(openssl pkey -in /web/ours.pem -pubout)
+sed -z "s|\nSIGNER=\"[^\"]*\"|\nSIGNER=\"${ours//$'\n'/\\n}\"|" /install.sh > /web/install.sh
+install_it() { bash < /web/install.sh; }
+nothing_there() { [ ! -e /usr/local/bin/hypermesh ] && [ ! -e /etc/hypermesh ]; }
 node_id() { hypermesh --json status | grep -oE '"node_id": *"[0-9a-f]+"' | head -1; }
 unit_is_up() { systemctl is-active --quiet "$1" && [ "$(systemctl show -p NRestarts --value "$1")" = 0 ]; }
 
-check "a manifest that names another gateway stops the installer" eval '
-    cp "$releases/release-manifest.json" /web/right
-    manifest "$(printf %064d 0)" > "$releases/release-manifest.json"
-    refused install_it && [ ! -e /usr/local/bin/hypermesh ]'
-mv /web/right "$releases/release-manifest.json"
+check "a release that nobody signed is not installed" eval 'refused install_it && nothing_there'
+sign another
+check "nor one that somebody else signed" eval 'refused install_it && nothing_there'
+sign ours
+cp "$releases/$archive" /web/right
+echo more >> "$releases/$archive"
+check "nor an archive that is not the signed one" eval 'refused install_it && nothing_there'
+mv /web/right "$releases/$archive"
 check "without --version it finds the beta and installs it" install_it
 check "both programs start" eval 'hypermesh --version && gateway --version'
 
@@ -60,13 +68,15 @@ first=$(node_id)
 
 certificate /etc/hypermesh/certs/server "DNS:localhost"
 mv /etc/hypermesh/certs/server.pem /etc/hypermesh/certs/server.crt
-chown hypermesh /etc/hypermesh/certs/*
+chown root:hypermesh /etc/hypermesh/certs/* && chmod 640 /etc/hypermesh/certs/*
 sed -i 's|^stoq_public_endpoint = .*|stoq_public_endpoint = "[::1]:9292"|' /etc/hypermesh/gateway.toml
+# 443 is taken by what stands in for GitHub; 444 needs the same permission.
+sed -i 's|^# web_addr = .*|web_addr = "[::]:444"|' /etc/hypermesh/gateway.toml
 check "the gateway's unit starts" systemctl enable --now gateway
 
 # A person on the same machine, whose node knows nothing but the gateway
 useradd -m person
-cp /etc/hypermesh/certs/server.crt /home/person/gateway.pem
+install -m 644 /etc/hypermesh/certs/server.crt /home/person/gateway.pem
 person() {
     runuser -u person -- env -C /home/person HOME=/home/person HYPERMESH_SOCK=/home/person/ctl.sock \
         hypermesh --data-dir /home/person/data --stoq-port 9393 "$@"
@@ -76,6 +86,8 @@ person --gateway localhost:8443 --gateway-cert gateway.pem --network-id mesh con
 check "another node starts, knowing only the gateway" within 20 person --json status
 check "and is linked to the node the gateway names" within 20 eval 'person --json peer list | grep -q "${first:12:16}"'
 
+check "a browser gets the page" eval '
+    curl -s --cacert /etc/hypermesh/certs/server.crt https://localhost:444/ | grep -q "How to connect"'
 check "both units are up and were never restarted" eval 'unit_is_up blockmatrix && unit_is_up gateway'
 echo "# mine" >> /etc/hypermesh/gateway.toml
 check "installing again over a running node" install_it
