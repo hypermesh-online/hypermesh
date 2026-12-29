@@ -109,7 +109,7 @@ jobs:
       options: --privileged
     steps:
       - name: Install tools
-        run: pacman -Syu --noconfirm --needed base-devel clang curl git iproute2 lld openssl python rust
+        run: pacman -Syu --noconfirm --needed base-devel clang curl git iproute2 lld nftables openssl python rust
 
       - uses: actions/checkout@v4
 

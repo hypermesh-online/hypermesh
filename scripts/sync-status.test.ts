@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { parseToml } from "./sync-status.ts";
+import { parseToml, readRules } from "./sync-status.ts";
 
 function items(toml: string, table = "features.working"): string[] | string {
   return parseToml(toml, "test.toml")[table]["items"];
@@ -105,4 +105,14 @@ test("every crate-status.toml in the repository parses into string lists", () =>
       assert.ok(Array.isArray(list), `${path}: features.${kind}.items is a list`);
     }
   }
+});
+
+test("a rule that holds names scenarios the gate runs, and one that is missing names none", () => {
+  const rule = (state: string, shownBy: string) =>
+    readRules(parseToml(`[rule.1]\nsays = "a"\nstate = "${state}"\nshown_by = [${shownBy}]\nopen = "b"\n`), "x\nscenarios=(sync share)\n");
+  assert.deepEqual(rule("holds", '"sync"'), [{ id: 1, says: "a", state: "holds", shownBy: ["sync"], open: "b" }]);
+  assert.equal(rule("missing", "")[0].state, "missing");
+  assert.throws(() => rule("holds", ""), /shown_by/);
+  assert.throws(() => rule("missing", '"sync"'), /shown_by/);
+  assert.throws(() => rule("holds", '"syncs"'), /does not run syncs/);
 });

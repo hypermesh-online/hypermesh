@@ -171,7 +171,8 @@ impl Server {
     ) -> Result<()> {
         let deadline = self.limits.deadline();
         let resolving = timeout(deadline, request.resolve_request());
-        let (request, mut stream) = resolving.await.context("no request in time")??;
+        let (mut request, mut stream) = resolving.await.context("no request in time")??;
+        request.extensions_mut().insert(address);
         let began = Instant::now();
         let (method, path) = (request.method().clone(), request.uri().path().to_string());
         let answer = if !self.limits.request(address) {

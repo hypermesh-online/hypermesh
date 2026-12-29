@@ -76,6 +76,7 @@ def web(gate):
         check("the page may ask nobody but this gateway", "default-src 'none'" in page and "connect-src 'self'" in page, page[:600])
         check("it shows whether nodes can join", '"lets_nodes_in":true' in browser.curl(STRANGER, "/health"))
         check("and which network this is", '"beta-gate"' in browser.curl(STRANGER, "/api/v1/bootstrap"))
+        check("and a caller's own address", f'"address":"{STRANGER}"' in browser.curl(STRANGER, "/api/v1/address"))
         check("measurements are streamed over HTTP/3 only", browser.code(STRANGER, "/api/v1/ngauge/stream") == "501")
         check("nothing that changes something is passed on",
               browser.code(STRANGER, "/api/v1/trustchain/certificates/issue", "-d", "{}") == "403")

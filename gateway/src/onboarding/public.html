@@ -57,10 +57,16 @@ hypermesh peer list</code></pre></li>
 <pre><code>hypermesh store hello.txt --privacy private
 hypermesh fetch &lt;asset-id&gt; -o copy.txt</code></pre></li>
 <li><strong>Give it to somebody</strong>
+<p>What is private goes straight from node to node, so the two of you connect first. Each looks up its
+address, tells it to the other, and dials the other's:</p>
+<pre><code>curl -6 https://trust.hypermesh.online/api/v1/address
+hypermesh peer connect '[&lt;their address&gt;]:9292'</code></pre>
+<p>When both have dialled, home routers let it through. Then you send it, to the node id that
+<code>hypermesh peer list</code> shows:</p>
 <pre><code>hypermesh share send &lt;asset-id&gt; --with &lt;node-id&gt;</code></pre>
-<p>They run <code>hypermesh share inbox</code>, <code>share accept</code> and then <code>fetch</code>.
-<code>hypermesh disconnect</code> stops your node.</p></li>
+<p>They run <code>hypermesh share inbox</code>, <code>share accept</code> and then <code>fetch</code>.</p></li>
 </ol>
+<p>Without IPv6, one of you has to open UDP port 9292. <code>hypermesh disconnect</code> stops your node.</p>
 
 <h2>Before you store anything</h2>
 <ul>

@@ -8,6 +8,8 @@
 #   --no-systemd      Skip systemd unit installation (Linux only)
 #   --no-verify       Install without checking the signature
 #   --target <triple> Force a specific Rust target triple
+#   --archive <file>  Install this archive, with SHA256SUMS and SHA256SUMS.sig beside it, from the
+#                     disk instead of downloading one
 #
 # To update, run it again. `hypermesh update` needs the foundation's signed
 # release feed, which no node follows yet.
@@ -21,6 +23,7 @@ PREFIX=""
 INSTALL_SYSTEMD=true
 VERIFY=true
 FORCE_TARGET=""
+FROM_DISK=""
 GITHUB_ORG="hypermesh-online"
 GITHUB_REPO="hypermesh"
 
@@ -32,8 +35,9 @@ while [[ $# -gt 0 ]]; do
         --no-systemd) INSTALL_SYSTEMD=false; shift ;;
         --no-verify)  VERIFY=false; shift ;;
         --target)     FORCE_TARGET="$2"; shift 2 ;;
+        --archive)    FROM_DISK="$2"; shift 2 ;;
         -h|--help)
-            echo "Usage: install.sh [--version <tag>] [--prefix <dir>] [--no-systemd] [--no-verify] [--target <triple>]"
+            echo "Usage: install.sh [--version <tag>] [--prefix <dir>] [--no-systemd] [--no-verify] [--target <triple>] [--archive <file>]"
             exit 0 ;;
         *) echo "Unknown option: $1"; exit 1 ;;
     esac
@@ -113,7 +117,10 @@ fi
 # ---------------------------------------------------------------------------
 # Determine version
 # ---------------------------------------------------------------------------
-if [ -z "$VERSION" ]; then
+if [ -n "$FROM_DISK" ]; then
+    VERSION=$(basename "$FROM_DISK" "-$TARGET.tar.gz")
+    VERSION=${VERSION#hypermesh-}
+elif [ -z "$VERSION" ]; then
     echo "Fetching latest release..."
     # Not `releases/latest`: that one leaves out betas.
     VERSION=$(curl -sSfL "https://api.github.com/repos/$GITHUB_ORG/$GITHUB_REPO/releases?per_page=1" \
@@ -133,10 +140,17 @@ TMPDIR="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR"' EXIT
 
 # ---------------------------------------------------------------------------
-# Download archive
+# Get the archive
 # ---------------------------------------------------------------------------
-echo "Downloading $DOWNLOAD_URL..."
-if ! curl -sSfL "$DOWNLOAD_URL" -o "$TMPDIR/$ARCHIVE"; then
+get() { # <file of the release>
+    if [ -n "$FROM_DISK" ]; then
+        cp "$(dirname "$FROM_DISK")/$1" "$TMPDIR/$1"
+    else
+        curl -sSfL "${DOWNLOAD_URL%/*}/$1" -o "$TMPDIR/$1"
+    fi
+}
+echo "Getting ${FROM_DISK:-$DOWNLOAD_URL}..."
+if ! get "$ARCHIVE"; then
     echo "ERROR: Failed to download $ARCHIVE." >&2
     echo "Check that release $VERSION includes a build for $TARGET at:" >&2
     echo "  https://github.com/$GITHUB_ORG/$GITHUB_REPO/releases/tag/$VERSION" >&2
@@ -159,7 +173,7 @@ verify() {
     local file expected
     command -v openssl >/dev/null 2>&1 || refuse "openssl is needed to check the signature, and is not there."
     for file in SHA256SUMS SHA256SUMS.sig; do
-        curl -sSfL "${DOWNLOAD_URL%/*}/$file" -o "$TMPDIR/$file" || refuse "Release $VERSION is not signed: it has no $file."
+        get "$file" || refuse "Release $VERSION is not signed: it has no $file."
     done
     printf '%s\n' "$SIGNER" > "$TMPDIR/signer.pem"
     openssl dgst -sha256 -verify "$TMPDIR/signer.pem" -signature "$TMPDIR/SHA256SUMS.sig" "$TMPDIR/SHA256SUMS" >/dev/null 2>&1 ||

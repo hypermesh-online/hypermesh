@@ -6,7 +6,7 @@ HyperMesh is a sovereign distributed computing platform. Each node runs as a sys
 
 The workspace holds 14 Rust crates, layered bottom-up across 9 layers. A React dashboard (`ui/`), a Tauri desktop shell (`desktop/`) and a React Native mobile shell (`mobile/`) sit outside the workspace.
 
-**14 workspace members** | **1,137 Rust source files** | **295,663 lines** | **4,305 test functions** (counted in the tree, not a pass result) | **250 of 821 tracked features working** (the `crate-status.toml` files, 2026-12-28)
+**14 workspace members** | **1,138 Rust source files** | **295,906 lines** | **4,305 test functions** (counted in the tree, not a pass result) | **250 of 821 tracked features working** (the `crate-status.toml` files, 2026-12-28)
 
 ## Design Philosophy
 
@@ -228,7 +228,7 @@ The types that assets are of. Every node carries a Catalog on its own chain: it 
 
 ## Layer 8 -- Gateway (Entry Point)
 
-**Crate**: `gateway/` | **7,790 lines** | **205 test functions** | **Status**: alpha, 13 of 46 tracked features working
+**Crate**: `gateway/` | **8,033 lines** | **205 test functions** | **Status**: alpha, 13 of 46 tracked features working
 
 HTTP/3 + STOQ dual-listener for `trust.hypermesh.online`. 4 operational roles:
 

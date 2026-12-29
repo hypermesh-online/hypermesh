@@ -146,7 +146,12 @@ impl Site {
         Ok(())
     }
 
-    async fn answer(&self, request: Request<Incoming>, address: IpAddr) -> Response<Full<Bytes>> {
+    async fn answer(
+        &self,
+        mut request: Request<Incoming>,
+        address: IpAddr,
+    ) -> Response<Full<Bytes>> {
+        request.extensions_mut().insert(address);
         let began = Instant::now();
         let (method, path) = (request.method().clone(), request.uri().path().to_string());
         let allowed = self.limits.request(address);

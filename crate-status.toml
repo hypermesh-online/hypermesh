@@ -2,7 +2,60 @@
 name = "HyperMesh Repository"
 id = "hypermesh"
 description = "Cross-cutting repository-wide milestones and meta-tasks"
-phase = "alpha"
+phase = "beta"
+
+# What HyperMesh is, in eight rules (VISION.md). This is the public status; the feature lists here and
+# in the crates are the notes of those who work on it.
+# shown_by: scenarios of the beta gate, tests/e2e/run.sh. A rule that holds has at least one.
+# open: what is missing, or what holding it does not cover.
+
+[rule.1]
+says = "An asset is its content plus its own signed history. There is no central ledger."
+state = "holds"
+shown_by = ["write", "sync", "restart", "crash", "offline"]
+open = "An asset can be up to about 335 MB."
+
+[rule.2]
+says = "Every peer checks the proof itself. Nobody votes, and nobody has to be believed."
+state = "holds"
+shown_by = ["sync", "absent", "hostile", "load"]
+open = "That a forged history is refused is tested between two connections in one program, not yet between separate nodes."
+
+[rule.3]
+says = "Nodes meet over one encrypted transport, and each proves who it is."
+state = "holds"
+shown_by = ["startup", "transport", "silent", "peers", "homes", "anonymous", "gateway"]
+open = "A home router lets two nodes link when both dial each other over IPv6. Behind routers with IPv4 only, one of them must open its port."
+
+[rule.4]
+says = "Content is split and spread over peers, found again, and repaired when one of them is gone."
+state = "holds"
+shown_by = ["share", "lend", "gone", "departed", "parted", "crowd"]
+open = "While the owner is away nothing is repaired."
+
+[rule.5]
+says = "The owner decides who can read an asset, and for how long."
+state = "holds"
+shown_by = ["keys", "secret", "write"]
+open = "Who has read an asset can keep a copy: a key that ends stops the next reading, not the memory of the last."
+
+[rule.6]
+says = "Names and certificates belong to the asset, not to a machine."
+state = "holds"
+shown_by = ["certificate", "share"]
+open = "A name is known to the peers who may know of the asset. There is no directory of the whole network."
+
+[rule.7]
+says = "A network is defined by its first block, and joining it means adopting that block."
+state = "missing"
+shown_by = []
+open = "A network is a name today. Nodes that give the same name meet; there are no rules of the network to adopt."
+
+[rule.8]
+says = "Traffic is checked at the port, before any program sees it, and what cannot be checked is dropped."
+state = "missing"
+shown_by = []
+open = "The kernel filter exists and is off: nodes do not yet send what it wants to see. The checks are made in the program instead."
 
 [features.working]
 items = [

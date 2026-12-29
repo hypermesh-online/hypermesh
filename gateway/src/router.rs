@@ -6,7 +6,7 @@ use anyhow::{anyhow, Context, Result};
 use bytes::Bytes;
 use http::{HeaderMap, Method, Request, Response, StatusCode};
 use serde_json::json;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
@@ -84,6 +84,10 @@ const HEALTH_KEPT: Duration = Duration::from_secs(2);
 const PAGE_MAY: &str =
     "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; \
      connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+/// Where a caller learns from which address it calls: what another node has to dial, and what a
+/// machine at home cannot see for itself.
+const ADDRESS: &str = "/api/v1/address";
 
 /// Lookups that carry what they look up in a body.
 const LOOKUPS: [&str; 2] = ["/api/v1/trustchain/dns/resolve", "/api/v1/trustchain/ocsp"];
@@ -204,7 +208,8 @@ impl GatewayRouter {
             .apply_cors(asked.get(http::header::ORIGIN), answer);
     }
 
-    /// Answer a request, here or by the service it is for.
+    /// Answer a request, here or by the service it is for. What took it in has put the caller's
+    /// address ([`IpAddr`]) among its extensions.
     pub async fn route(&self, mut req: Request<()>, body: Option<Bytes>) -> Response<Bytes> {
         let asked = req.headers().clone();
         RequestIdMiddleware::add_request_id(req.headers_mut(), uuid::Uuid::new_v4());
@@ -235,6 +240,9 @@ impl GatewayRouter {
             .await
         {
             answer
+        } else if let (ADDRESS, Some(caller)) = (path, req.extensions().get::<IpAddr>()) {
+            let caller = caller.to_canonical();
+            Ok(answer(StatusCode::OK, &json!({ "address": caller })))
         } else if path == "/health" {
             Ok(self.health().await)
         } else if path == "/" || path == "/index.html" || path.starts_with("/dashboard") {

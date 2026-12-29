@@ -423,8 +423,8 @@ export const crateStatuses: CrateStatus[] = [
         "System tray: status label, Open Dashboard, Start/Stop daemon, Update available, Quit — menu built; not run on this branch; Start spawns with an empty privacy mode, the status label pings a socket path that skips XDG_RUNTIME_DIR, and the Update entry cannot appear while the daemon reports up_to_date",
         "Tray icon state colours (green/yellow/red) via state-icon swap — code present but the three PNGs are resolved from the Resource directory and tauri.conf.json declares no bundle.resources, so the swap is skipped; not run on this branch",
         "Daemon subprocess manager (spawn/stop/status, IPC ping over Unix socket) — implemented; not run on this branch; the tray Start passes an empty privacy mode the CLI rejects, resolve_socket_path never checks XDG_RUNTIME_DIR where the daemon binds, and --network is not a flag of connect",
-        "Tauri commands surface: daemon_start/stop/status, daemon_check_update, wizard_should_show/state/set_*/complete — all 10 registered in main.rs; not run on this branch; the React bridge cannot invoke them and no UI code calls the daemon_* commands or wizard_set_trustnet_test",
-        "First-run wizard scaffolding (6 React pages: welcome → privacy → identity → trustnet → grant → done) — not run on this branch; wizard.rs gates on ~/.hypermesh/identity.falcon, which no code writes, so the wizard always shows; the identity page makes no key; the trustnet choice never reaches Rust",
+        "Tauri commands surface: daemon_start/stop/status, daemon_check_update, wizard_should_show/state/set_*/complete — all 10 registered in main.rs; not run on this branch; the React bridge cannot invoke them and no UI code calls the daemon_* commands or wizard_set_public_mesh",
+        "First-run wizard scaffolding (6 React pages: welcome → privacy → identity → network → grant → done) — not run on this branch; wizard.rs gates on ~/.hypermesh/identity.falcon, which no code writes, so the wizard always shows; the identity page makes no key; the choice of the network never reaches Rust",
         "Tauri bridge with graceful no-op fallback (UI builds standalone for Gateway use case) — @tauri-apps/api is declared nowhere and vite marks it external, so the lazy import has no module to resolve and every call takes the fallback; no call that reaches Rust is demonstrated",
         "UpdateBanner ↔ tray bridge (update-available event from the daemon system.check_update IPC) — main.rs emits the event; the React listener depends on the same unresolvable @tauri-apps/api import, and the daemon reports up_to_date because release_feed_subscriber is unset; not run on this branch",
         "Hide-to-tray on window close (true exit only via tray Quit) — implemented at main.rs:163-172 and tray.rs:183-186; not run on this branch",
@@ -510,7 +510,7 @@ export const crateStatuses: CrateStatus[] = [
     "id": "hypermesh",
     "name": "HyperMesh Repository",
     "description": "Cross-cutting repository-wide milestones and meta-tasks",
-    "phase": "alpha",
+    "phase": "beta",
     "features": {
       "working": [
         "[component] Cross-crate type checks — tests/cross_crate_integration.rs and tests/integration (asset_pipeline, blockchain_scope, privacy_consistency) assert that lib, blockmatrix and trustchain types agree; compile-time and in-process only, no servers or network",
@@ -1083,7 +1083,7 @@ export const crateStatuses: CrateStatus[] = [
         "CatalogInstalled: registered assets with category badges — routed at /catalog/installed; no data reaches it",
         "CatalogCreate: asset creation form — routed at /catalog/create; the asset.register call has no answering server",
         "Tauri 2 desktop shell scaffolding (desktop/ — system tray, daemon subprocess manager, IPC bridge) — not built or run on this branch; tray Start spawns hypermesh connect with an empty privacy mode, the IPC ping ignores the daemon XDG_RUNTIME_DIR socket, and React cannot invoke the Rust commands",
-        "First-run setup wizard (6 pages: welcome, privacy mode, identity, trustnet-test, foundation grant, done) — renders only when the Tauri bridge answers, which it cannot; the identity page generates no key, the trustnet-test choice never reaches Rust, and the grant page records intent only",
+        "First-run setup wizard (6 pages: welcome, privacy mode, identity, public network, foundation grant, done) — renders only when the Tauri bridge answers, which it cannot; the identity page generates no key, the mesh choice never reaches Rust, and the grant page records intent only",
         "Tray ↔ UpdateBanner bridge (update-available event from the daemon system.check_update IPC) — main.rs emits the event but UpdateBanner depends on the unresolvable @tauri-apps/api import, and the daemon reports up_to_date because release_feed_subscriber is unset; not run on this branch",
         "Tauri bridge with graceful no-op fallback (UI builds standalone for Gateway use case) — @tauri-apps/api is declared nowhere and vite marks it external, so the lazy import has no module to resolve and every call takes the fallback; no call that reaches Rust is demonstrated",
         "Single Gateway entry — UI path prefixes match the Gateway select_backend table, but no backend answers them over HTTP/3, the Gateway serves only its built-in onboarding page (not the built UI), and .env.development points at plain http://localhost:8443 where the Gateway listens on QUIC only",
