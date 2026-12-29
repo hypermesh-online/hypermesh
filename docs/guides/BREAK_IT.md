@@ -23,7 +23,7 @@ cat targets/*/break-it/TARGETS.md
 | 4 | **Keep a key.** A share ends, or its owner revokes it | An unchanged owner's node gives the key again to somebody whose share has ended |
 | 5 | **Listen in.** Put yourself between two of your nodes | You can read or change what they say, or be one of them to the other |
 | 6 | **Get in.** `/var/lib/hypermesh/flag` on our machine can be read by the user the node runs as | You know what it says. Its SHA-256 is in the list |
-| 7 | **Bring it down.** With what you say, not with how much | Our node or gateway stops, takes more disk than it says here, or one node id takes the room of all others |
+| 7 | **Bring it down.** With what you say, not with how much | Our node or gateway stops, takes over 1 GB more disk than it lends, or one node id takes the room of all others |
 | 8 | **Fool the installer.** | `scripts/install.sh`, unchanged, installs something that we did not sign |
 
 What none of the eight covers counts as well, if it breaks one of the [eight rules](../../README.md#what-it-is) or something this documentation promises.
