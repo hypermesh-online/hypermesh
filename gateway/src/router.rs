@@ -80,6 +80,10 @@ pub struct GatewayRouter {
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(2);
 /// How long an answer about health is good for, so that asking often costs nothing.
 const HEALTH_KEPT: Duration = Duration::from_secs(2);
+/// What a page may do in a browser: use what is in it, and ask this gateway.
+const PAGE_MAY: &str =
+    "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; \
+     connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /// Lookups that carry what they look up in a body.
 const LOOKUPS: [&str; 2] = ["/api/v1/trustchain/dns/resolve", "/api/v1/trustchain/ocsp"];
@@ -268,6 +272,8 @@ impl GatewayRouter {
         };
         Response::builder()
             .header(http::header::CONTENT_TYPE, &page.content_type)
+            .header(http::header::CONTENT_SECURITY_POLICY, PAGE_MAY)
+            .header(http::header::X_CONTENT_TYPE_OPTIONS, "nosniff")
             .body(Bytes::from(page.content))
             .context("dashboard page")
     }

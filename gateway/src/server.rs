@@ -26,7 +26,7 @@ use crate::sse_ngauge::SseResponse;
 use crate::tls::load_from_files;
 
 /// Largest head of a request.
-const HEAD_BYTES: u64 = 16 * 1024;
+pub(crate) const HEAD_BYTES: u64 = 16 * 1024;
 /// Requests a connection may have open at once.
 const REQUESTS_AT_ONCE: u32 = 100;
 /// Unread bytes held for a connection.
@@ -34,19 +34,23 @@ const UNREAD_BYTES: u32 = 256 * 1024;
 /// How often callers that are gone are forgotten, and refusals reported.
 const TIDY: Duration = Duration::from_secs(10);
 /// Time to finish what was begun when the gateway is told to stop.
-const DRAIN: Duration = Duration::from_secs(5);
+pub const DRAIN: Duration = Duration::from_secs(5);
 
 type Stream = RequestStream<h3_quinn::BidiStream<Bytes>, Bytes>;
 
 pub struct Server {
     endpoint: quinn::Endpoint,
-    router: GatewayRouter,
+    router: Arc<GatewayRouter>,
     limits: Arc<Limits>,
 }
 
 impl Server {
     /// Listen on the configured address with the configured certificate.
-    pub fn bind(config: &GatewayConfig, router: GatewayRouter) -> Result<Arc<Self>> {
+    pub fn bind(
+        config: &GatewayConfig,
+        router: Arc<GatewayRouter>,
+        limits: Arc<Limits>,
+    ) -> Result<Arc<Self>> {
         let (certificate, key) = load_from_files(&config.cert_path, &config.key_path)?;
         let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let mut tls = rustls::ServerConfig::builder_with_provider(provider)
@@ -65,7 +69,6 @@ impl Server {
         let endpoint = quinn::Endpoint::server(quic, config.listen_addr)
             .with_context(|| format!("cannot listen on {}", config.listen_addr))?;
         info!("HTTP/3 server listening on {}", config.listen_addr);
-        let limits = Limits::new(config.limits.clone());
         Ok(Arc::new(Self {
             endpoint,
             router,
@@ -190,17 +193,9 @@ impl Server {
             let reading = read_body(&mut stream, self.limits.body_bytes());
             match timeout(deadline, reading).await {
                 Ok(Ok(Some(body))) => self.router.route(request, Some(body)).await,
-                Ok(Ok(None)) => refusal(
-                    StatusCode::PAYLOAD_TOO_LARGE,
-                    "Too large",
-                    "No request to this gateway needs that much.",
-                ),
+                Ok(Ok(None)) => too_large(),
                 Ok(Err(broken)) => return Err(broken),
-                Err(_) => refusal(
-                    StatusCode::REQUEST_TIMEOUT,
-                    "Too slow",
-                    "The request was not finished in time.",
-                ),
+                Err(_) => too_slow(),
             }
         } else {
             self.router.route(request, None).await
@@ -213,7 +208,23 @@ impl Server {
     }
 }
 
-fn too_many_requests() -> Response<Bytes> {
+pub(crate) fn too_large() -> Response<Bytes> {
+    refusal(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "Too large",
+        "No request to this gateway needs that much.",
+    )
+}
+
+pub(crate) fn too_slow() -> Response<Bytes> {
+    refusal(
+        StatusCode::REQUEST_TIMEOUT,
+        "Too slow",
+        "The request was not finished in time.",
+    )
+}
+
+pub(crate) fn too_many_requests() -> Response<Bytes> {
     let mut answer = refusal(
         StatusCode::TOO_MANY_REQUESTS,
         "Too many requests",

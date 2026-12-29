@@ -24,6 +24,7 @@ peers    a peer is dropped, stays out across a restart, and is connected to agai
 gateway  a node that knows only a gateway joins, and connects to no other node than the one it names
 backends the gateway passes lookups on to TrustChain, and nothing that changes something
 limits   a gateway among callers that ask for too much, and what it tells and keeps to itself
+web      a browser opens the gateway's address: the page, and the same limits over TCP
 lend     a node keeps for others as much as it lends, for those it lends to, and tells the rest
 gone     shards that a crashed or unwilling peer does not take go to another, without delay
 departed a peer that keeps shards is gone, another loses one, then the owner is gone: nothing is lost
@@ -59,6 +60,7 @@ from lend_scenario import gone, lend  # noqa: E402
 from load_scenario import load  # noqa: E402
 from package_scenario import package  # noqa: E402
 from payment_scenario import payment  # noqa: E402
+from web_scenario import web  # noqa: E402
 
 
 def startup(gate):
@@ -316,7 +318,7 @@ def offline(gate):
 
 
 SCENARIOS = {scenario.__name__: scenario for scenario in (
-    startup, transport, silent, hostile, anonymous, share, keys, sync, absent, restart, crash, offline, clients, types, write, peers, sdk, gateway, backends, limits, lend, gone, departed, parted, crowd, secret, load, certificate, package, payment)}
+    startup, transport, silent, hostile, anonymous, share, keys, sync, absent, restart, crash, offline, clients, types, write, peers, sdk, gateway, backends, limits, web, lend, gone, departed, parted, crowd, secret, load, certificate, package, payment)}
 
 
 def main():

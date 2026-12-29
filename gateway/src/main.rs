@@ -8,10 +8,12 @@ use tracing::{error, info};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use gateway::config::{GatewayConfig, StoqAuthMode};
+use gateway::limits::Limits;
 use gateway::router::GatewayRouter;
 use gateway::server::Server;
 use gateway::stoq_bridge::{StoqBridge, StoqBridgeConfig};
 use gateway::stoq_listener::StoqListener;
+use gateway::web::Web;
 
 /// Resolve the directory used to persist this gateway node's FALCON-1024
 /// identity in full-STOQ-PoS mode. Uses `HYPERMESH_DATA` if set, else
@@ -107,14 +109,16 @@ async fn main() -> Result<()> {
     info!("Configuration loaded: listening on {}", config.listen_addr);
 
     // Initialize router
-    let router = GatewayRouter::new(&config).await?;
+    let router = Arc::new(GatewayRouter::new(&config).await?);
     info!("Router initialized with backends:");
     info!("  - TrustChain: {}", config.trustchain_addr);
     info!("  - BlockMatrix: {}", config.blockmatrix_addr);
     info!("  - Caesar: {}", config.caesar_addr);
     info!("  - Catalog: {}", config.catalog_addr);
 
-    let server = Server::bind(&config, router)?;
+    let limits = Limits::new(config.limits.clone());
+    let web = Web::bind(&config, router.clone(), limits.clone()).await?;
+    let server = Server::bind(&config, router, limits)?;
 
     // Start STOQ listener if configured (graceful degradation on failure)
     let stoq_bridge: Option<Arc<StoqBridge>> = if let Some(stoq_addr) = config.stoq_listen_addr {
@@ -210,7 +214,13 @@ async fn main() -> Result<()> {
 
     let stop = told_to_stop()?;
     info!("Gateway ready — press Ctrl+C to stop");
+    let (stopping, stopped) = tokio::sync::watch::channel(false);
+    let web = web.map(|web| tokio::spawn(web.serve(stopped)));
     server.serve(stop).await;
+    let _ = stopping.send(true);
+    if let Some(web) = web {
+        let _ = tokio::time::timeout(gateway::server::DRAIN, web).await;
+    }
 
     // Shutdown STOQ bridge gracefully
     if let Some(bridge) = stoq_bridge.as_ref() {

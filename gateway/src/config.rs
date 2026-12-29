@@ -68,6 +68,10 @@ pub struct GatewayConfig {
     /// Gateway listening address
     pub listen_addr: SocketAddr,
 
+    /// Where the same answers are given over HTTPS on TCP, for browsers. Without it, only HTTP/3.
+    #[serde(default)]
+    pub web_addr: Option<SocketAddr>,
+
     /// Socket of the node behind this gateway. Without it, the gateway looks
     /// where the `hypermesh` command does.
     #[serde(default)]
@@ -200,6 +204,7 @@ impl Default for GatewayConfig {
             listen_addr: "[::]:8443"
                 .parse()
                 .expect("hardcoded default listen addr is valid"),
+            web_addr: None,
             node_socket: None,
             stoq_public_endpoint: None,
             trustchain_addr: "[::1]:8444"
@@ -321,6 +326,9 @@ impl GatewayConfig {
     fn apply_env_overrides(&mut self) -> Result<()> {
         if let Ok(addr) = std::env::var("GATEWAY_LISTEN_ADDR") {
             self.listen_addr = addr.parse()?;
+        }
+        if let Ok(addr) = std::env::var("WEB_ADDR") {
+            self.web_addr = Some(addr.parse()?);
         }
         if let Ok(path) = std::env::var("NODE_SOCKET") {
             self.node_socket = Some(path.into());

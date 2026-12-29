@@ -23,5 +23,6 @@ pub mod sse_ngauge;
 pub mod stoq_bridge;
 pub mod stoq_listener;
 pub mod tls;
+pub mod web;
 
 pub mod onboarding;

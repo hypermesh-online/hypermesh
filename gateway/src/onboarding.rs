@@ -9,13 +9,13 @@
 //! - **Private**: Authenticated peer view with topology, blocks, DNS, and catalog.
 //! - **Admin**: Operator view with service health, config, and rate-limiter stats.
 //!
-//! All pages use inline CSS/JS with no external dependencies. The JavaScript
-//! polls the gateway's `/api/status` endpoint for live data.
+//! All pages use inline CSS/JS with no external dependencies. The public page asks `/health` and
+//! the gateway's entry for what it shows; the endpoints the other two poll do not exist yet, and
+//! nothing serves these two.
 
 /// Landing page shown to unauthenticated visitors at trust.hypermesh.online.
 ///
-/// Displays live network stats (refreshed every 10 s via `/api/status`) and a
-/// step-by-step onboarding guide for joining the mesh.
+/// Says whether nodes can join now, and how to connect one.
 pub const GATEWAY_PUBLIC_HTML: &str = include_str!("onboarding/public.html");
 
 /// Dashboard shown to authenticated peers (PoS-validated identities).
@@ -44,11 +44,8 @@ mod tests {
     fn public_html_is_valid_document() {
         assert!(GATEWAY_PUBLIC_HTML.starts_with("<!DOCTYPE html>"));
         assert!(GATEWAY_PUBLIC_HTML.contains("<title>HyperMesh Network</title>"));
-        assert!(GATEWAY_PUBLIC_HTML.contains("/api/status"));
-        assert!(GATEWAY_PUBLIC_HTML.contains("node-count"));
-        assert!(GATEWAY_PUBLIC_HTML.contains("chain-height"));
-        assert!(GATEWAY_PUBLIC_HTML.contains("uptime"));
-        assert!(GATEWAY_PUBLIC_HTML.contains("Get Started"));
+        assert!(GATEWAY_PUBLIC_HTML.contains("How to connect"));
+        assert!(GATEWAY_PUBLIC_HTML.contains(hypermesh_lib::GatewayEntry::PATH));
         assert!(GATEWAY_PUBLIC_HTML.contains("hypermesh/main/scripts/install.sh"));
     }
 

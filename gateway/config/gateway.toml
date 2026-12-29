@@ -6,7 +6,10 @@
 # All fields match GatewayConfig serde names.
 # Duration fields use { secs = N, nanos = 0 } format.
 
-listen_addr = "[::]:8443"
+listen_addr = "[::]:8443" # HTTP/3, for nodes
+
+# The same over HTTPS on TCP, where a browser looks first. Take away the # to have it.
+# web_addr = "[::]:443"
 
 # Lets nodes join with `hypermesh --gateway trust.hypermesh.online:8443 connect`:
 # the gateway asks the node on this machine who it is, and tells them where to
