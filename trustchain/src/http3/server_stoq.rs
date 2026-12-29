@@ -52,6 +52,7 @@ fn server_transport_config(addr: SocketAddr, ipv6_addr: std::net::Ipv6Addr) -> S
         wan_enabled: false,
         public_ipv6: None,
         connection_migration_timeout_ms: 3000,
+        ..Default::default()
     }
 }
 

@@ -132,6 +132,7 @@ Everything is in the data folder, and other users of the machine cannot open it.
 |---|---|
 | `This machine has no IPv6 connection` | See [What you need](#what-you-need) |
 | `gateway ... did not let this node in` | The reason follows. `https://trust.hypermesh.online` shows whether nodes can join just now |
+| `the server refused to accept a new connection` | That node is full: it takes 1,000 others, and 100 from one home. Yours keeps trying |
 | 0 peers | Outgoing UDP to port 9292 has to be allowed. `hypermesh --debug connect ...` says what fails |
 | `created_undelivered` after `share send` | The other node is not linked to yours: see [step 4](#4-give-it-to-somebody) |
 | `was written by an alpha version` | This version does not read that data folder, and has not touched it. Move it away to begin anew |

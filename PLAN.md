@@ -426,6 +426,17 @@ digit with what the gateway had read and written again; the 17th digit may diffe
 That takes a minute and shows such checks before GitHub does: `systemd-run --user --scope -p CPUQuota=200%
 tests/e2e/run.sh …`.
 
+**A public node let in about 50 others and nobody after them (found 2026-12-29, before an announcement):** the
+gateway sends every newcomer to the same node, and homes cannot be dialled, so the public network held about 50
+nodes. No scenario had more than ten. Of 120 newcomers at once 57 got in and 63 had nobody. Two limits, 50 peers in
+the node and 100 connections in STOQ, are one now: 1,000, and 100 from one home, so that one home cannot take every
+place. `tests/e2e/newcomers.py`, with the public node on two cores like the cloud machine: 400 joined within 3 s, each
+stored a file, the last one heard of all 400 after 13 s, and the public node held 141 MB. CI runs it with 70. The
+program changed, so the 24-hour run begins again with this build (`candidate5`).
+
+**Known, not changed:** `trust.hypermesh.online` lends 2.1 GB, 10 % of its disk, and is every newcomer's only peer
+until two people dial each other. When that is full, files stay on their owner's node alone.
+
 This closes the way "Step 05" below could break a deployed node. STOQ still sends no binding claim,
 so the filter protects nothing yet.
 

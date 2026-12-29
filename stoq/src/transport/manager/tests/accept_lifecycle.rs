@@ -13,16 +13,15 @@ use crate::transport::certificate_strategy::NetworkType;
 use crate::transport::config::TransportConfig;
 
 async fn server() -> Result<StoqTransport> {
-    server_for(TransportConfig::default().max_connections).await
+    server_for(TransportConfig::default()).await
 }
 
-async fn server_for(max_connections: Option<u32>) -> Result<StoqTransport> {
+async fn server_for(limits: TransportConfig) -> Result<StoqTransport> {
     let config = TransportConfig {
-        max_connections,
         bind_address: Ipv6Addr::LOCALHOST,
         port: 0,
         enable_kernel_acceleration: false,
-        ..TransportConfig::default()
+        ..limits
     };
     StoqTransport::new_for_network(config, NetworkType::Anonymous).await
 }
@@ -83,7 +82,24 @@ async fn bad_alpn_is_error_and_later_good_connection_is_accepted() -> Result<()>
 
 #[tokio::test]
 async fn a_full_server_refuses_until_a_connection_closes() -> Result<()> {
-    let server = server_for(Some(1)).await?;
+    refuses_a_second_until_the_first_closes(TransportConfig {
+        max_connections: Some(1),
+        ..TransportConfig::default()
+    })
+    .await
+}
+
+#[tokio::test]
+async fn a_home_with_its_share_is_refused_until_one_of_its_connections_closes() -> Result<()> {
+    refuses_a_second_until_the_first_closes(TransportConfig {
+        max_connections_per_home: 1,
+        ..TransportConfig::default()
+    })
+    .await
+}
+
+async fn refuses_a_second_until_the_first_closes(limits: TransportConfig) -> Result<()> {
+    let server = server_for(limits).await?;
     let addr = server.local_addr()?;
     let caller = client(&server, false).await?;
     let dial = || caller.connect(addr, "localhost");

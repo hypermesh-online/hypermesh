@@ -24,7 +24,7 @@ That starts the node once, in `~/.local/share/hypermesh-release`, and writes its
 
 1. **The version** in `Cargo.toml` (`[workspace.package]`): the archive is refused if it differs from the tag.
 2. **The notes** in `docs/releases/<tag>.md`, and the changes in `CHANGELOG.md`.
-3. **The tests**, on the commit to be released: `tests/e2e/run.sh`, and `tests/e2e/two_host.py` between machines.
+3. **The tests**, on the commit to be released: `tests/e2e/run.sh`, `tests/e2e/newcomers.py`, and `tests/e2e/two_host.py` between machines.
 4. **Merge** to `main`, and wait for its checks.
 5. **The tag.** One with a hyphen becomes a pre-release.
 

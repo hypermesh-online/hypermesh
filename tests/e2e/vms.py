@@ -3,7 +3,7 @@
 # Licensed under the Business Source License 1.1.
 """Throwaway virtual machines for two_host.py: each its own kernel, network card and root user.
 
-Needs qemu, /dev/kvm, gcc, mkfs.ext4 and the running kernel's modules; no root, nothing downloaded.
+Needs qemu, /dev/kvm, gcc, mkfs.ext4 and an installed kernel; no root, nothing downloaded.
 A VM sees this machine's /usr and one seed folder, both read-only. The VMs share a network that ends
 at this machine's loopback; the only other way in is SSH on a loopback port, with a key made for the run.
 """
@@ -17,6 +17,12 @@ HERE = pathlib.Path(__file__).resolve().parent
 MODULES = ("failover", "net_failover", "virtio_net", "netfs", "9pnet", "9pnet_virtio", "9p")
 
 
+def kernel():
+    """The running kernel, or another that is installed: an upgrade takes the running one's modules away."""
+    installed = sorted(path.parent for path in pathlib.Path("/usr/lib/modules").glob("*/vmlinuz"))
+    return next((path for path in installed if path.name == os.uname().release), installed[0])
+
+
 def free_port(kind=socket.SOCK_STREAM):
     with socket.socket(socket.AF_INET, kind) as s:
         s.bind(("127.0.0.1", 0))
@@ -27,7 +33,7 @@ class Vms:
     def __init__(self, count, work, memory=2048):
         self.work, self.running = pathlib.Path(work), []
         self.work.mkdir(parents=True)
-        self.kernel = pathlib.Path("/usr/lib/modules") / os.uname().release
+        self.kernel = kernel()
         self._seed()
         self._initramfs()
         self.wire = free_port(socket.SOCK_DGRAM)

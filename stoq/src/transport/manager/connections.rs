@@ -77,7 +77,7 @@ impl StoqTransport {
             adaptive_conn.set_adaptation_enabled(false);
         }
         self.adaptive_connections.insert(conn_id, adaptive_conn);
-        self.keep_while_open(&connection);
+        self.keep_while_open(&connection, None);
 
         info!(
             "Connected to {} with adaptive optimization (pool_size={})",

@@ -121,6 +121,11 @@ jobs:
       - name: Run every scenario in both privacy modes
         run: tests/e2e/run.sh target/debug/hypermesh gate-logs
 
+      - name: Let many strangers join one public node at once
+        run: |
+          unshare -Urn --kill-child sh -c 'ip link set lo up && exec python3 -I "$@"' sh \
+            tests/e2e/newcomers.py target/debug/hypermesh /usr/lib/persist/hypermesh/tmp/newcomers 70
+
       - name: Keep the logs
         if: failure()
         uses: actions/upload-artifact@v4

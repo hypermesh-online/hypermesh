@@ -26,6 +26,7 @@ mod accept;
 mod connections;
 mod construction;
 mod constructors;
+mod homes;
 mod kernel_acceleration;
 mod monitoring;
 mod trait_impl;
@@ -43,6 +44,7 @@ pub struct StoqTransport {
     pub(crate) endpoint: Arc<quinn::Endpoint>,
     pub(crate) connections: Arc<DashMap<String, Arc<Connection>>>,
     pub(crate) handshakes: accept::Handshakes,
+    pub(crate) homes: homes::Homes,
     pub(crate) connection_pool: Arc<DashMap<String, Vec<Arc<Connection>>>>,
     pub cert_manager: Arc<CertificateManager>,
     pub(crate) metrics: Arc<TransportMetrics>,
@@ -94,6 +96,7 @@ impl Clone for StoqTransport {
             endpoint: self.endpoint.clone(),
             connections: self.connections.clone(),
             handshakes: self.handshakes.clone(),
+            homes: self.homes.clone(),
             connection_pool: self.connection_pool.clone(),
             cert_manager: self.cert_manager.clone(),
             metrics: self.metrics.clone(),

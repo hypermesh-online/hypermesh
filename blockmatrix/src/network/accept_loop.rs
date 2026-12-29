@@ -25,7 +25,10 @@ impl NetworkManager {
 
     async fn accept_one(&self, peer_ctx: &Option<Arc<PeerContext>>) -> bool {
         match self.transport.accept_next().await {
-            Ok(Some(connection)) => self.dispatch_accepted(connection, peer_ctx).await,
+            Ok(Some(connection)) => {
+                self.spawn_incoming_handler(connection, peer_ctx.clone());
+                true
+            }
             Ok(None) => {
                 info!("STOQ endpoint closed; incoming accept loop stopped");
                 false
@@ -35,20 +38,6 @@ impl NetworkManager {
                 true
             }
         }
-    }
-
-    async fn dispatch_accepted(
-        &self,
-        connection: Arc<stoq::Connection>,
-        peer_ctx: &Option<Arc<PeerContext>>,
-    ) -> bool {
-        if self.nodes.read().await.len() >= 50 {
-            warn!("Max peers (50) reached, rejecting connection");
-            connection.close();
-            return true;
-        }
-        self.spawn_incoming_handler(connection, peer_ctx.clone());
-        true
     }
 
     fn spawn_incoming_handler(

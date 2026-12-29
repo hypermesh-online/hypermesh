@@ -106,6 +106,8 @@ pub struct TransportConfig {
     pub port: u16,
     /// Callers are refused while this many connections are open (None = unlimited)
     pub max_connections: Option<u32>,
+    /// Callers of one home (an IPv6 /64) are refused while it has this many
+    pub max_connections_per_home: usize,
     /// How long the handshake may take, dialling and dialled
     pub connection_timeout: Duration,
     /// Enable connection migration
@@ -197,7 +199,8 @@ impl Default for TransportConfig {
         Self {
             bind_address: std::net::Ipv6Addr::UNSPECIFIED, // Accept connections from any interface
             port,
-            max_connections: Some(100), // Limited for DoS protection
+            max_connections: Some(1000), // About 0.4 MB each at a public node
+            max_connections_per_home: 100, // An office may be one home
             connection_timeout: Duration::from_secs(10), // As long as a dialling node waits
             enable_migration: true,
             enable_0rtt: false, // Disabled due to replay attack vulnerability

@@ -12,6 +12,7 @@ use tokio::sync::Mutex;
 use tokio::task::JoinSet;
 use tracing::{debug, info};
 
+use super::homes::Place;
 use super::StoqTransport;
 use crate::transport::connection::{Connection, Endpoint};
 
@@ -20,7 +21,7 @@ use crate::transport::connection::{Connection, Endpoint};
 const BUSY: usize = 16;
 
 /// Handshakes under way, started by [`StoqTransport::accept_next`].
-pub(crate) type Handshakes = Arc<Mutex<JoinSet<Result<quinn::Connection>>>>;
+pub(crate) type Handshakes = Arc<Mutex<JoinSet<Result<(quinn::Connection, Place)>>>>;
 
 fn accepted_endpoint(remote_addr: SocketAddr) -> Result<Endpoint> {
     let SocketAddr::V6(addr) = remote_addr else {
@@ -49,7 +50,10 @@ impl StoqTransport {
                     Some(incoming) => self.start_handshake(incoming, &mut handshakes),
                     None => return Ok(None),
                 },
-                Some(done) = handshakes.join_next() => return self.accepted(done??).map(Some),
+                Some(done) = handshakes.join_next() => {
+                    let (connected, place) = done??;
+                    return self.accepted(connected, place).map(Some);
+                }
             }
         }
     }
@@ -57,7 +61,7 @@ impl StoqTransport {
     fn start_handshake(
         &self,
         incoming: quinn::Incoming,
-        handshakes: &mut JoinSet<Result<quinn::Connection>>,
+        handshakes: &mut JoinSet<Result<(quinn::Connection, Place)>>,
     ) {
         let caller = incoming.remote_address();
         let limit = self.config.max_connections.map(|max| max as usize);
@@ -70,16 +74,21 @@ impl StoqTransport {
             let _ = incoming.retry();
             return;
         }
+        let most = self.config.max_connections_per_home;
+        let Some(place) = self.homes.enter(caller, most) else {
+            debug!("Refusing {caller}: its home has {most} connections");
+            return incoming.refuse();
+        };
         let deadline = self.config.connection_timeout;
         handshakes.spawn(async move {
             match tokio::time::timeout(deadline, incoming).await {
-                Ok(connected) => Ok(connected?),
+                Ok(connected) => Ok((connected?, place)),
                 Err(_) => Err(anyhow!("{caller} did not complete the handshake in time")),
             }
         });
     }
 
-    fn accepted(&self, connected: quinn::Connection) -> Result<Arc<Connection>> {
+    fn accepted(&self, connected: quinn::Connection, place: Place) -> Result<Arc<Connection>> {
         let caller = connected.remote_address();
         let connection = Arc::new(Connection::new_optimized(
             connected,
@@ -89,13 +98,14 @@ impl StoqTransport {
             self.config.frame_batch_size,
             self.config.connection_idle_timeout,
         ));
-        self.keep_while_open(&connection);
+        self.keep_while_open(&connection, Some(place));
         info!("Accepted connection from {caller}");
         Ok(connection)
     }
 
-    /// List a connection until it closes, whichever side closes it.
-    pub(super) fn keep_while_open(&self, connection: &Arc<Connection>) {
+    /// List a connection until it closes, whichever side closes it. A caller's
+    /// place is kept as long.
+    pub(super) fn keep_while_open(&self, connection: &Arc<Connection>, place: Option<Place>) {
         let (id, open) = (connection.id(), connection.inner.clone());
         self.connections.insert(id.clone(), connection.clone());
         self.metrics.record_connection_established();
@@ -109,6 +119,7 @@ impl StoqTransport {
             adaptive.remove(&id);
             manager.unregister_connection(&id);
             metrics.record_connection_closed();
+            drop(place);
         });
     }
 }

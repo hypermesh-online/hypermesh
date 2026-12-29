@@ -53,6 +53,7 @@ fn client_transport_config(config: &TrustChainStoqConfig) -> TransportConfig {
         wan_enabled: false,
         public_ipv6: None,
         connection_migration_timeout_ms: 3000,
+        ..Default::default()
     }
 }
 

@@ -383,7 +383,10 @@ Earlier:
   liked, without a key. Each caller's handshake now runs by itself; with many under way, a caller
   must first show that it receives replies; who has not proven an identity after 10 s is cut off
   (2026-12-27)
-- STOQ refuses callers over `max_connections` (100 by default); the setting had no effect (2026-12-27)
+- A public node let in about 50 others and nobody after them, though the gateway sends every newcomer to it. It now
+  takes 1,000, and at most 100 from one home (an IPv6 /64), so that one home cannot take every place;
+  `tests/e2e/newcomers.py` lets 120 strangers join at once (2026-12-29)
+- STOQ refuses callers over `max_connections`; the setting had no effect (2026-12-27)
 - Gossip and metrics were also taken from callers that skipped the handshake; such callers are now
   refused (2026-12-27)
 - Dependencies with known holes updated, among them `quinn-proto` (a remote peer could exhaust a
