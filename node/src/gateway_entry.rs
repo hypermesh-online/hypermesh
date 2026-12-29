@@ -10,7 +10,7 @@
 //! so a node that joined once starts again without its gateway.
 
 use std::future::poll_fn;
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -44,7 +44,10 @@ pub(crate) async fn enter(cli: &mut Cli, data_dir: &Path) -> Result<()> {
     };
     let file = data_dir.join("gateway_entry.json");
     let asked = tokio::time::timeout(TIMEOUT, ask(&gateway, cli.gateway_cert.as_deref())).await;
-    let asked = asked.unwrap_or_else(|_| Err(anyhow!("no answer within {}s", TIMEOUT.as_secs())));
+    let asked = asked.unwrap_or_else(|_| {
+        let secs = TIMEOUT.as_secs();
+        Err(anyhow!("no answer within {secs}s{}", want_of_ipv6()))
+    });
     let entry = match asked {
         Ok(entry) => {
             remember(&file, &gateway, &entry)?;
@@ -101,13 +104,25 @@ fn remembered(file: &Path, gateway: &str) -> Result<GatewayEntry> {
 /// The address of `host:port`, IPv6 if it has one.
 async fn resolve(host_port: &str) -> Result<SocketAddr> {
     let found = tokio::net::lookup_host(host_port).await;
-    let found = found.with_context(|| format!("look up {host_port}"))?;
+    let found = found.with_context(|| format!("look up {host_port}{}", want_of_ipv6()))?;
     let address = found.min_by_key(SocketAddr::is_ipv4);
     let mut address = address.ok_or_else(|| anyhow!("{host_port} has no address"))?;
     if let IpAddr::V4(ip) = address.ip() {
         address.set_ip(ip.to_ipv6_mapped().into()); // Our sockets are IPv6.
     }
     Ok(address)
+}
+
+/// Nodes speak IPv6 only, and many homes have none: said where that is why nothing answers.
+fn want_of_ipv6() -> &'static str {
+    // Sends nothing, only asks the system for a way to the addresses of the internet.
+    let way = UdpSocket::bind("[::]:0").and_then(|socket| socket.connect("[2000::1]:443"));
+    match way {
+        Ok(()) => "",
+        Err(_) => {
+            ". This machine has no IPv6 connection to the internet, and nodes speak nothing else"
+        }
+    }
 }
 
 async fn ask(gateway: &str, certificate: Option<&Path>) -> Result<GatewayEntry> {
