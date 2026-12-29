@@ -394,6 +394,24 @@ threshold stays 60 %. Joined: 64.7 % of 67,096 lines (64.5 % in CI's container),
 **Open, seen on the way:** `PosTokenValidator` (called by no program) keeps its answer by token id
 only, so a forged token with a known id would pass; to be fixed or removed before it is used.
 
+**Self-signing, fourth candidate (2026-12-29, `548c1098`):** the owner asked that signing come from a
+node's own proof at its first start, not from a separate key. A node now makes its root before it goes
+online and proves it with its own state proof (`trustchain/src/ca/asset/own_proof.rs`). The same root and
+a state proof made for the file sign text files: `trustchain sign`, `verify`. One such node on the
+owner's machine signs releases, and `scripts/install.sh` names it. A node of an earlier build gets its
+proof on the next start and keeps id and root. Also: the gateway answered a request that was too large
+and hung up while the caller was still sending, so 4 of 60 callers lost the 413 (seen in CI); it now reads
+the rest first. Gate 64 of 64 runs, 1,201 checks; 4,296 tests; Clippy clean; installer 16 of 16, with a
+release signed by a node made for the test. `trust.hypermesh.online` runs this build; a fresh node here
+joined it, installed from it and was refused the private file. The 24-hour run of the third candidate was
+stopped after an hour, the one of this build began.
+
+**Release workflow, first trial on GitHub (run 52455292896):** both Linux archives build, and the x86_64
+one passes the installer test there. macOS and Windows do not compile: `hypermesh-ebpf` needs `aya`, which
+is for Linux only; Windows had not even begun, because its shell could not read the command. An ARM Mac
+was waited for for 40 minutes. A release therefore builds for Linux only; a run on a branch still tries
+the others.
+
 This closes the way "Step 05" below could break a deployed node. STOQ still sends no binding claim,
 so the filter protects nothing yet.
 
