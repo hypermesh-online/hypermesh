@@ -1,6 +1,6 @@
 # Block-MATRIX - Distributed Computing Node
 
-**Status: Alpha | 518 source files | ~172K lines | 2,279 test functions | feature status in [crate-status.toml](crate-status.toml)**
+**Status**: part of the beta. What holds is in [the eight rules](../README.md#what-it-is), notes on single features in [crate-status.toml](crate-status.toml).
 
 Block-MATRIX is the core node daemon for the HyperMesh ecosystem. Every device runs one. It implements a 3D mesh topology where each node is a cell at (x,y,z) coordinates; shard placement uses measured QUIC round-trip time and matrix octants across connected peers (the PoS eligibility check currently admits every peer, `src/distribution/pos_validator.rs:266`), and tensor math answers topology queries. Everything in the mesh is an Asset -- CPU, GPU, memory, storage, network interfaces, containers, identity, and value packets. In HyperMesh, **assets have blockchains, not nodes (`node ≡ asset ≡ index`)**: each asset owns its sovereign provenance chain (`AssetLineage`), while nodes maintain local BlockMatrix indices that cache, validate via Proof of State, and sign asset entries.
 

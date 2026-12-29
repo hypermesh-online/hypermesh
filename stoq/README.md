@@ -2,7 +2,7 @@
 
 QUIC-based transport protocol over IPv6 with optional XDP packet classification for the HyperMesh ecosystem.
 
-**Status**: alpha (12 of 51 tracked features working, see `crate-status.toml`) | 74 files | ~21,800 lines | 391 test functions
+**Status**: part of the beta. What holds is in [the eight rules](../README.md#what-it-is), notes on single features in [crate-status.toml](crate-status.toml).
 
 STOQ is QUIC with HyperMesh extensions. The shipped path today is IPv6 QUIC with length-prefixed messages, two certificate modes, BLAKE3 content hashing, protocol-version negotiation and the bilateral handshake (in development). Proof of State token validation, receive-side token and shard processing, and matrix positioning are built in the crate but not called on a live connection, and there is no tensor-aware routing.
 

@@ -2,7 +2,7 @@
 
 The certificate authority, certificate transparency log and proofs behind each asset: every node is the authority of its own assets. Also FALCON-1024 identities, Proof of State signing and validation.
 
-**Status**: alpha, 17 of 72 status items working (24%) | 101 files | ~42,800 lines | 453 test functions
+**Status**: part of the beta. What holds is in [the eight rules](../README.md#what-it-is), notes on single features in [crate-status.toml](crate-status.toml).
 
 ## Core Architecture
 
@@ -77,7 +77,7 @@ Every DNS asset and certificate operation requires ALL FOUR proofs:
 3. Initialize local DNS namespace
 4. Establish matrix position
 5. Node is fully functional for localhost operations
-6. Optional: join public network via `trust.hypermesh.online` (public alpha unverified since 2026-11-09: health probes timed out)
+6. Optional: join public network via `trust.hypermesh.online`
 7. Optional: register DNS on blockchain for CAESAR rewards
 
 ## Quick Start

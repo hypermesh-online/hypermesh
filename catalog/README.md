@@ -2,7 +2,7 @@
 
 The types that HyperMesh assets are of, and packages. In every node, Catalog writes the system types on the node's chain, publishes the user's types to connected peers, holds values to their type, and publishes and resolves packages (`tests/e2e/run.sh`, scenarios `types`, `write` and `package`). It is not a marketplace, not a VM, and does not execute code locally.
 
-**Status**: Alpha, 5 of 36 tracked features working
+**Status**: part of the beta. What holds is in [the eight rules](../README.md#what-it-is), notes on single features in [crate-status.toml](crate-status.toml).
 
 **Network Address**: `catalog.hypermesh.online` is not deployed, and `catalog-server` binds `[::1]:9295` by default
 

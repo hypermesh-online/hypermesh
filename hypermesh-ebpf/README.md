@@ -2,7 +2,7 @@
 
 Unified eBPF intelligence layer -- the single source of truth for all eBPF code in the HyperMesh ecosystem. It holds the XDP program, the AF_XDP sockets and the policy maps meant to enforce Proof of State, asset hash verification, matrix routing, and privacy policies at kernel level. On the shipped binary the XDP program attach and AF_XDP socket creation are reached; policy enforcement and AF_XDP traffic are not live, and no latency has been measured (see `crate-status.toml`). The shipped XDP program default-denies IPv6/UDP 9292 unless a binding is admitted (see Kernel binding gate below); nothing admits one yet, so in the guest runs attaching it drops the STOQ handshake (both STOQ guest qualifications FAILED).
 
-**Status**: alpha (feature status in `crate-status.toml`) | 19 files | ~9,200 lines | 144 test functions
+**Status**: alpha, switched off in the beta: STOQ sends no binding claim, so the filter would keep every other node out. Notes on single features in [crate-status.toml](crate-status.toml).
 
 ## Architecture
 

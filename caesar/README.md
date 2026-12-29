@@ -1,6 +1,6 @@
 # Caesar - payments and prices (Layer 5)
 
-**Status: Alpha** (`crate-status.toml` lists the state of each feature)
+**Status**: part of the beta. What holds is in [the eight rules](../README.md#what-it-is), notes on single features in [crate-status.toml](crate-status.toml).
 
 One node asks another for money. The other pays through its owner's own provider, a bank, a card
 processor or a wallet, and each node signs what its own provider said. Caesar holds nothing: no

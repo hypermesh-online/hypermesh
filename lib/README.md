@@ -2,7 +2,7 @@
 
 Canonical shared types for the HyperMesh ecosystem. Every workspace crate except `hypermesh-sdk` depends on this library as the single source of truth for identifiers, enums, and cross-cutting type definitions.
 
-**Status**: Alpha (41% complete: 17 of 41 tracked features working) | 19 files | ~8,300 lines | 204 tests
+**Status**: part of the beta. What holds is in [the eight rules](../README.md#what-it-is), notes on single features in [crate-status.toml](crate-status.toml).
 
 ## Core Types
 

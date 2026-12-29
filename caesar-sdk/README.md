@@ -1,6 +1,6 @@
 # Caesar SDK - payment providers
 
-**Status: Alpha** (`crate-status.toml` lists the state of each feature)
+**Status**: part of the beta. What holds is in [the eight rules](../README.md#what-it-is), notes on single features in [crate-status.toml](crate-status.toml).
 
 What moves the money of a node's owner: a bank, a card processor, a wallet. Caesar holds nothing; the
 node asks the provider to pay, whether it paid, and what came.

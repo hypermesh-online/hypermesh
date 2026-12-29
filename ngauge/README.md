@@ -1,6 +1,6 @@
 # NGauge — The Gauge for Total Set N (Localized Metrics & Collective Reflection - Layer 6)
 
-**Status: Alpha | 41 files | ~13.8K lines | 266 tests | 7 of 29 tracked features working**
+**Status**: part of the beta. What holds is in [the eight rules](../README.md#what-it-is), notes on single features in [crate-status.toml](crate-status.toml).
 
 **NGauge (N - Gauge)** is the gauge for the total set $N$, measuring $n$ for every $n \in N$. It provides localized metrics, capacity tracking, content receipts, erasure-coding sharding authority, and network routing intelligence for the HyperMesh ecosystem. 
 
