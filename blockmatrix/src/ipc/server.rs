@@ -51,18 +51,31 @@ impl IpcServer {
         })
     }
 
-    /// Run the server, accepting connections until shutdown is signalled.
+    /// Listen, and answer until shutdown is signalled.
     pub async fn run(&self) -> Result<()> {
-        self.prepare_socket_path()
-            .context("failed to prepare socket path")?;
+        self.answer(self.listen()?).await;
+        Ok(())
+    }
 
-        let listener =
-            UnixListener::bind(&self.socket_path).context("failed to bind unix socket")?;
+    /// Open the socket. An error if somebody else answers there.
+    pub fn listen(&self) -> Result<UnixListener> {
+        let path = &self.socket_path;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).context("failed to create socket directory")?;
+        }
+        if std::os::unix::net::UnixStream::connect(path).is_ok() {
+            anyhow::bail!("another node answers at {} already", path.display());
+        }
+        // One that was killed leaves its socket behind.
+        let _ = std::fs::remove_file(path);
+        let listener = UnixListener::bind(path)
+            .with_context(|| format!("cannot listen at {}", path.display()))?;
+        tracing::info!(path = %path.display(), "IPC server listening");
+        Ok(listener)
+    }
 
-        self.write_pid_file()?;
-
-        tracing::info!(path = %self.socket_path.display(), "IPC server listening");
-
+    /// Answer who asks at `listener`, until shutdown is signalled.
+    pub async fn answer(&self, listener: UnixListener) {
         let mut shutdown_rx = self.shutdown_rx.clone();
 
         loop {
@@ -92,8 +105,7 @@ impl IpcServer {
             }
         }
 
-        self.cleanup();
-        Ok(())
+        let _ = std::fs::remove_file(&self.socket_path);
     }
 
     /// Signal the server to shut down.
@@ -104,59 +116,6 @@ impl IpcServer {
     /// Path where the server socket is bound.
     pub fn socket_path(&self) -> &PathBuf {
         &self.socket_path
-    }
-
-    /// Compute the PID file path as a sibling to the socket path.
-    fn pid_path(&self) -> PathBuf {
-        let mut p = self.socket_path.clone();
-        p.set_file_name("daemon.pid");
-        p
-    }
-
-    /// Ensure the parent directory exists and remove stale socket files.
-    fn prepare_socket_path(&self) -> Result<()> {
-        if let Some(parent) = self.socket_path.parent() {
-            std::fs::create_dir_all(parent).context("failed to create socket directory")?;
-        }
-
-        if self.socket_path.exists() {
-            let pid_path = self.pid_path();
-            let stale = if pid_path.exists() {
-                let pid_str = std::fs::read_to_string(&pid_path).unwrap_or_default();
-                let pid: u32 = pid_str.trim().parse().unwrap_or(0);
-                pid == 0 || !process_alive(pid)
-            } else {
-                true
-            };
-
-            if stale {
-                tracing::debug!("removing stale socket file");
-                let _ = std::fs::remove_file(&self.socket_path);
-                let _ = std::fs::remove_file(&pid_path);
-            } else {
-                anyhow::bail!(
-                    "socket already exists and owning process is alive: {}",
-                    self.socket_path.display()
-                );
-            }
-        }
-
-        Ok(())
-    }
-
-    /// Write current process PID to the pid file.
-    fn write_pid_file(&self) -> Result<()> {
-        let pid_path = self.pid_path();
-        std::fs::write(&pid_path, std::process::id().to_string())
-            .context("failed to write PID file")?;
-        Ok(())
-    }
-
-    /// Remove socket and PID files on shutdown.
-    fn cleanup(&self) {
-        let _ = std::fs::remove_file(&self.socket_path);
-        let _ = std::fs::remove_file(self.pid_path());
-        tracing::debug!("IPC socket and PID file cleaned up");
     }
 }
 
@@ -221,21 +180,6 @@ async fn handle_connection(
     }
 
     Ok(())
-}
-
-/// Check whether a process with the given PID is alive.
-#[allow(unsafe_code)]
-fn process_alive(pid: u32) -> bool {
-    #[cfg(unix)]
-    {
-        // SAFETY: kill(pid, 0) only checks process existence, sends no signal
-        unsafe { libc::kill(pid as i32, 0) == 0 }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = pid;
-        false
-    }
 }
 
 #[cfg(test)]
@@ -335,6 +279,24 @@ mod tests {
             !sock.exists(),
             "test: socket should be removed after shutdown"
         );
+    }
+
+    #[tokio::test]
+    async fn a_dead_nodes_socket_is_taken_over_and_a_living_ones_is_not() {
+        let tmp = TempDir::new().expect("test: tempdir");
+        let sock = test_socket_path(&tmp);
+        // What a killed node leaves behind, in a folder where another one lives.
+        drop(std::os::unix::net::UnixListener::bind(&sock).expect("test: bind"));
+        std::fs::write(
+            tmp.path().join("daemon.pid"),
+            std::process::id().to_string(),
+        )
+        .expect("test: pid");
+        let server = || IpcServer::with_path(make_ping_handler(), sock.clone());
+        let first = server().expect("test: create server");
+        let _listener = first.listen().expect("test: the dead node's socket");
+        let second = server().expect("test: create server").listen();
+        assert!(second.is_err_and(|e| e.to_string().contains("another node")));
     }
 
     #[tokio::test]

@@ -165,6 +165,8 @@ pub struct NetworkManager {
     pub(super) kept_links: std::sync::Mutex<std::collections::HashSet<SocketAddr>>,
     /// What this node measured of itself last.
     pub(super) measured: std::sync::Mutex<Option<super::load::Measured>>,
+    /// Who does not list all of this node's assets.
+    pub(super) unlisted: std::sync::Mutex<Vec<super::asset_presenter::Unlisted>>,
     /// What a dialled peer's messages are handled with.
     pub(super) peer_ctx: std::sync::OnceLock<Arc<PeerContext>>,
 }

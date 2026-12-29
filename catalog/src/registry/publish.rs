@@ -28,7 +28,8 @@ pub enum CatalogError {
 
 impl CatalogRegistry {
     /// Publish `definition` as a type of the node that its state proof names:
-    /// the first version of a new type, or a newer version of one it has.
+    /// the first version of a new type, or a newer version of one it has. The
+    /// newest version, given again, is left as it is.
     pub async fn publish(
         &self,
         definition: AssetTypeDefinition,
@@ -59,6 +60,9 @@ impl CatalogRegistry {
         let _one_at_a_time = self.registering.lock().await;
         let newest = self.own_definition(&name).await;
         if let Some(newest) = newest {
+            if newest.says_the_same_as(&definition) {
+                return Ok(newest);
+            }
             let current = &newest.metadata.version;
             if Version::parse(current).is_ok_and(|current| version <= current) {
                 return refused(format!(

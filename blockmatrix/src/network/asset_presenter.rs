@@ -7,8 +7,9 @@
 //! every chain once per connection and again whenever one grows, so a node
 //! that joins late catches up as soon as it is linked.
 
-use std::collections::HashMap;
-use std::sync::Arc;
+use serde::Serialize;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 use tokio::time::timeout;
 use tracing::{debug, info};
@@ -23,6 +24,16 @@ const INTERVAL: Duration = Duration::from_secs(2);
 /// How long one peer may hold up a round. What is left goes in the next one.
 const PEER_BUDGET: Duration = Duration::from_secs(10);
 
+/// That a linked peer does not list some of this node's assets. Whoever asks it for them is told
+/// that there is no such asset.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Unlisted {
+    pub node_id: String,
+    pub assets: usize,
+    /// What it said to the last one.
+    pub why: String,
+}
+
 /// What one peer has been shown on its current connection.
 #[derive(Default)]
 struct Shown {
@@ -34,6 +45,8 @@ struct Shown {
     refused: usize,
     /// What it said when it refused the last one.
     why: Option<String>,
+    /// Those of our own that it does not list.
+    unlisted: HashSet<[u8; 32]>,
 }
 
 pub struct AssetPresenter {
@@ -96,7 +109,18 @@ impl AssetPresenter {
             .await
             .into_iter()
             .collect();
+        self.network.note_unlisted(self.unlisted());
         self.say_what_became_of_them();
+    }
+
+    fn unlisted(&self) -> Vec<Unlisted> {
+        let refusing = self.peers.iter().filter(|(_, it)| !it.unlisted.is_empty());
+        let told = refusing.map(|(node_id, it)| Unlisted {
+            node_id: node_id.clone(),
+            assets: it.unlisted.len(),
+            why: it.why.clone().unwrap_or_default(),
+        });
+        told.collect()
     }
 
     /// One line for a round: a line for each asset and peer would drown the log of a busy node.
@@ -127,12 +151,13 @@ impl AssetPresenter {
                 continue;
             }
             let chain = self.blockchain.presentable_chain(asset, &us).await;
-            // A peer needs no copy of its own asset.
-            let theirs = |chain: &PresentedAssetChain| {
+            let of = |chain: &PresentedAssetChain, whom: &str| {
                 let head = chain.head();
-                head.is_some_and(|entry| author(entry) == peer.node_id)
+                head.is_some_and(|entry| author(entry) == whom)
             };
-            if let Some(chain) = chain.filter(|chain| !theirs(chain)) {
+            // A peer needs no copy of its own asset.
+            if let Some(chain) = chain.filter(|chain| !of(chain, &peer.node_id)) {
+                let ours = of(&chain, &us);
                 // What was written since `heads` was read may need an asset
                 // that is not in `heads`: it waits for the next round.
                 let chain = chain.up_to(*seq);
@@ -140,6 +165,7 @@ impl AssetPresenter {
                 match present_asset_chain(connection, &chain).await {
                     Ok(Receipt::Accepted) => {
                         shown.taken += 1;
+                        shown.unlisted.remove(asset);
                         debug!("Peer {} has the chain of asset {id}", peer.node_id);
                     }
                     // The peer's answer will not change until the chain does.
@@ -150,6 +176,9 @@ impl AssetPresenter {
                         );
                         shown.refused += 1;
                         shown.why = Some(why);
+                        if ours {
+                            shown.unlisted.insert(*asset);
+                        }
                     }
                     Err(e) => {
                         debug!("Will present to {} again: {e:#}", peer.node_id);
@@ -159,6 +188,18 @@ impl AssetPresenter {
             }
             shown.heads.insert(*asset, *seq);
         }
+    }
+}
+
+impl NetworkManager {
+    fn note_unlisted(&self, now: Vec<Unlisted>) {
+        *self.unlisted.lock().unwrap_or_else(PoisonError::into_inner) = now;
+    }
+
+    /// The linked peers that do not list all of this node's assets.
+    pub fn unlisted(&self) -> Vec<Unlisted> {
+        let unlisted = self.unlisted.lock();
+        unlisted.unwrap_or_else(PoisonError::into_inner).clone()
     }
 }
 

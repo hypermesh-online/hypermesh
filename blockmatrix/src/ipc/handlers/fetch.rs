@@ -81,7 +81,10 @@ pub(super) async fn fetch_asset(state: &DaemonState, asset_id: &str) -> anyhow::
     let map = if files.has_map(asset_id) {
         files.load_map(asset_id)?
     } else {
-        map_from_chain(state, asset_id).await?
+        match map_from_chain(state, asset_id).await {
+            Ok(map) => map,
+            Err(e) => return Err(invited(state, asset_id).await.unwrap_or(e)),
+        }
     };
     let desk = state.key_desk();
     let key = desk
@@ -91,6 +94,16 @@ pub(super) async fn fetch_asset(state: &DaemonState, asset_id: &str) -> anyhow::
     let sources = &sources;
     let obtain = |shard| async move { Ok(sources.obtain(shard).await?.data) };
     retrieve(&files, &map, key.as_ref(), obtain).await
+}
+
+/// That the asset was shared with this node, and only waits to be accepted.
+async fn invited(state: &DaemonState, asset_id: &str) -> Option<anyhow::Error> {
+    let invites = state.inbox_store.as_ref()?.list().await;
+    let invite = invites.into_iter().find(|it| it.asset_id == asset_id)?;
+    let accept = format!("hypermesh share accept {}", invite.invite_id);
+    Some(anyhow!(
+        "it was shared with you and waits to be accepted: `{accept}`"
+    ))
 }
 
 /// The map of an asset known only from the chain a peer presented.

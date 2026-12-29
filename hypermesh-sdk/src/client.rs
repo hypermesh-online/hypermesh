@@ -25,7 +25,8 @@ pub enum ConnectionMode {
     Local {
         /// The socket. `None` looks where the `hypermesh` command does:
         /// `$HYPERMESH_SOCK`, `$XDG_RUNTIME_DIR/hypermesh/ctl.sock`,
-        /// `~/.hypermesh/ctl.sock`.
+        /// `~/.hypermesh/ctl.sock`, or else the machine's service at
+        /// `/run/hypermesh/ctl.sock`.
         socket_path: Option<PathBuf>,
     },
 }
@@ -223,6 +224,9 @@ pub(crate) fn parse<T: DeserializeOwned>(reply: Value) -> Result<T, SdkError> {
     serde_json::from_value(reply).map_err(|e| SdkError::Serialization(e.to_string()))
 }
 
+/// Where the node of `systemd/blockmatrix.service` answers.
+const SERVICE_SOCKET: &str = "/run/hypermesh/ctl.sock";
+
 fn default_socket() -> PathBuf {
     let dir = |name| std::env::var_os(name).map(PathBuf::from);
     if let Some(socket) = dir("HYPERMESH_SOCK") {
@@ -234,7 +238,11 @@ fn default_socket() -> PathBuf {
             .unwrap_or_else(|| "/tmp".into())
             .join(".hypermesh"),
     };
-    folder.join("ctl.sock")
+    let (own, service) = (folder.join("ctl.sock"), PathBuf::from(SERVICE_SOCKET));
+    if service.exists() && std::os::unix::net::UnixStream::connect(&own).is_err() {
+        return service;
+    }
+    own
 }
 
 #[cfg(test)]

@@ -9,6 +9,7 @@ pub mod client;
 pub mod config;
 pub mod handler;
 pub mod handlers;
+mod params;
 pub mod protocol;
 pub mod server;
 pub mod state;

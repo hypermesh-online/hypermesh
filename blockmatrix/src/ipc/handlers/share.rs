@@ -135,7 +135,7 @@ async fn handle_share_send(
     state: &DaemonState,
 ) -> Result<serde_json::Value, RpcError> {
     let asset_id = required(&params, "asset_id")?;
-    let recipient = required(&params, "recipient")?;
+    let recipient = super::a_node(&params, "recipient")?;
     let map = state
         .shard_files()
         .load_map(asset_id)
@@ -192,7 +192,8 @@ async fn handle_share_send(
         "status": if delivery.is_ok() { "delivered" } else { "created_undelivered" },
     });
     if let Err(e) = delivery {
-        response["delivery_error"] = e.to_string().into();
+        response["delivery_error"] =
+            format!("{e:#}. Send it again once that node is linked to yours").into();
     }
     Ok(response)
 }
@@ -262,7 +263,7 @@ async fn handle_share_revoke(
     state: &DaemonState,
 ) -> Result<serde_json::Value, RpcError> {
     let asset_id = required(&params, "asset_id")?;
-    let recipient = required(&params, "recipient")?;
+    let recipient = super::a_node(&params, "recipient")?;
     let revoked = state
         .key_desk()
         .revoke(asset_id, recipient)

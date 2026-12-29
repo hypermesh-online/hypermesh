@@ -153,6 +153,9 @@ pub(super) struct Stored {
     /// Where in the matrix its shards were placed. This node keeps all of them too.
     placements: Vec<Placed>,
     distributed: Distributed,
+    /// That others may not find it, although it was stored.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    warning: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -221,7 +224,23 @@ pub(super) async fn put(state: &DaemonState, asset: NewAsset) -> Result<Stored, 
         registered_block,
         placements,
         distributed,
+        warning: (controls.scope == BlockchainScope::Network)
+            .then(|| peers_that_list_no_more(state))
+            .flatten(),
     })
+}
+
+/// Peers without room for some of our assets may have none for the next one. They count bytes, so a
+/// small one may still fit.
+fn peers_that_list_no_more(state: &DaemonState) -> Option<String> {
+    let unlisted = state.network.as_ref()?.unlisted();
+    let last = unlisted.last()?;
+    Some(format!(
+        "{} linked peer(s) no longer list all of your assets, and those who ask them may not find \
+         this one. The last said: {}. `hypermesh status` names them",
+        unlisted.len(),
+        last.why
+    ))
 }
 
 /// Keep the shards on disk, and the key of a private asset sealed beside them.
@@ -297,6 +316,7 @@ async fn already_stored(
         registered_block,
         placements: Vec::new(),
         distributed: Distributed::default(),
+        warning: None,
     }))
 }
 

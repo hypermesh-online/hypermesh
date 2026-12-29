@@ -17,7 +17,7 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 use tokio::sync::RwLock;
-use tracing::{info, warn};
+use tracing::info;
 
 use crate::blockchain::block::Block;
 use crate::blockchain::node_chain::NodeBlockchain;
@@ -361,36 +361,12 @@ impl NodeBootstrap {
             // Enable ephemeral connections (no DNS registration)
             info!("Anonymous mode: ephemeral connections enabled, no DNS registration");
         } else if mode == PrivacyMode::PUBLIC {
-            // Register DNS as blockchain asset
-            // Connect to network head
-            // Participate in state proof validation
-            info!("Public mode: registering with network");
-            self.register_with_network().await?;
+            info!("Public mode: open to every node of the network");
         } else {
             info!("Custom privacy mode: {:?}", mode);
         }
 
         *self.privacy_mode.write().await = mode;
-        Ok(())
-    }
-
-    /// Register with network (Public mode only)
-    async fn register_with_network(&self) -> Result<()> {
-        info!("Registering node with network");
-
-        // 1. Register DNS name as blockchain asset
-        // DNS registration requires full Proof of State:
-        // - PoSpace (WHERE): Node's matrix position + storage commitment
-        // - PoStake (WHO): Ownership, economic stake in the name
-        // - PoWork (WHAT): Computational proof of registration work
-        // - PoTime (WHEN): Temporal ordering, prevents replay attacks
-
-        // TODO: Implement DNS-as-Asset registration
-        // TODO: Connect to network head
-        // TODO: Enable state proof participation
-        // TODO: Start CAESAR rewards
-
-        warn!("Network registration not yet implemented");
         Ok(())
     }
 

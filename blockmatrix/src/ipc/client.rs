@@ -31,10 +31,10 @@ pub struct IpcClient {
 }
 
 impl IpcClient {
-    /// Create a client using the default socket path.
+    /// Create a client for the node that runs here: the user's own, or else the machine's service.
     pub fn new() -> Self {
         Self {
-            socket_path: protocol::socket_path(),
+            socket_path: protocol::client_socket_path(),
         }
     }
 
@@ -60,6 +60,12 @@ impl IpcClient {
         }
         // Attempt a connection — if it fails, daemon is not running
         UnixStream::connect(&self.socket_path).await.is_ok()
+    }
+
+    /// Whether a node is there, but not for this user.
+    pub async fn is_closed_to_us(&self) -> bool {
+        let refused = UnixStream::connect(&self.socket_path).await.err();
+        refused.is_some_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
     }
 
     /// Send an RPC request and wait for the response: up to 30 s, or an hour if it moves an asset.

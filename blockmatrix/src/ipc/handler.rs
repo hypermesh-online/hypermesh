@@ -8,6 +8,7 @@
 use crate::auth::{Capability, CapabilityToken, CapabilityTokenIssuer, RevocationRegistry};
 use crate::ipc::handlers::auth::CAPABILITY_DENIED;
 use crate::ipc::handlers::capability_registry;
+use crate::ipc::params;
 use crate::ipc::protocol::{
     RpcError, RpcRequest, RpcResponse, IPC_PROTOCOL_VERSION, METHOD_NOT_FOUND,
 };
@@ -209,7 +210,7 @@ impl RequestHandler {
         }
 
         match self.handlers.get(&request.method) {
-            Some(handler) => match handler(request.params).await {
+            Some(handler) => match self.run(handler, &request.method, request.params).await {
                 Ok(result) => RpcResponse::success(request.id, result),
                 Err(rpc_err) => RpcResponse {
                     jsonrpc: "2.0".to_string(),
@@ -225,6 +226,16 @@ impl RequestHandler {
                 format!("method not found: {}", request.method),
             ),
         }
+    }
+
+    async fn run(
+        &self,
+        handler: &HandlerFn,
+        method: &str,
+        given: serde_json::Value,
+    ) -> Result<serde_json::Value, RpcError> {
+        params::check(method, &given)?;
+        handler(given).await
     }
 }
 

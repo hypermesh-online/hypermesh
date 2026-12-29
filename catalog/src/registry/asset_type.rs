@@ -53,6 +53,20 @@ pub struct AssetTypeDefinition {
     pub asset_kind: hypermesh_lib::AssetKind,
 }
 
+impl AssetTypeDefinition {
+    /// Whether a publisher gave the same for both.
+    pub(super) fn says_the_same_as(&self, other: &Self) -> bool {
+        let (ours, theirs) = (&self.metadata, &other.metadata);
+        self.type_name == other.type_name
+            && self.schema == other.schema
+            && self.dependencies == other.dependencies
+            && ours.version == theirs.version
+            && ours.description == theirs.description
+            && ours.tags == theirs.tags
+            && ours.license == theirs.license
+    }
+}
+
 /// Type metadata
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TypeMetadata {

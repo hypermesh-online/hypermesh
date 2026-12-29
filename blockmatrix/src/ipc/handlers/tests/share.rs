@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 use trustchain::FalconIdentity;
 
-const TEST_NODE_ID: &str = "share-test-node";
+use crate::ipc::handlers::tests::TEST_NODE_ID;
 
 /// Create the node's identity where the daemon keeps it.
 ///
@@ -147,10 +147,7 @@ async fn test_share_send_missing_asset_id() {
     let mut handler = RequestHandler::new();
     register(&mut handler, &state);
 
-    let req = RpcRequest::new(
-        "share.send",
-        serde_json::json!({"recipient": "peer-node-xyz"}),
-    );
+    let req = RpcRequest::new("share.send", serde_json::json!({"recipient": TEST_NODE_ID}));
     let resp = handler.dispatch(req).await;
     let err = resp.error.expect("test: error");
     assert_eq!(err.code, INVALID_PARAMS);
@@ -233,7 +230,7 @@ impl Node {
 
 #[tokio::test]
 async fn sending_an_asset_lets_the_recipient_ask_for_its_key_and_a_certificate() {
-    let (sender, recipient) = (node().await, "peer");
+    let (sender, recipient) = (node().await, TEST_NODE_ID);
     let secret = &sender.stored("secret", "private", "network").await;
     let open = &sender.stored("open", "public", "network").await;
     let grants = crate::sharing::grants::Grants::in_data_dir(sender.dir.path());
@@ -278,13 +275,13 @@ async fn an_asset_that_peers_cannot_get_is_not_shared() {
     );
 
     for kept in [&secret, &open] {
-        let params = serde_json::json!({ "asset_id": kept, "recipient": "peer" });
+        let params = serde_json::json!({ "asset_id": kept, "recipient": TEST_NODE_ID });
         let refused = sender.call("share.send", params).await;
         let refused = refused.expect_err("test: device only");
         assert!(refused.contains("not on the network"), "{refused}");
     }
     let grants = crate::sharing::grants::Grants::in_data_dir(sender.dir.path());
-    assert_eq!(grants.valid_secs(&secret, "peer"), None);
+    assert_eq!(grants.valid_secs(&secret, TEST_NODE_ID), None);
 }
 
 #[tokio::test]
@@ -349,7 +346,7 @@ async fn only_the_owner_of_an_asset_can_share_its_key() {
         .save_map(&borrowed)
         .expect("test: save");
 
-    let params = serde_json::json!({ "asset_id": "secret", "recipient": "peer" });
+    let params = serde_json::json!({ "asset_id": "secret", "recipient": TEST_NODE_ID });
     let refused = us
         .call("share.send", params)
         .await

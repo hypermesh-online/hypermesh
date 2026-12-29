@@ -151,6 +151,7 @@ impl NetworkManager {
             dropped: DroppedPeers::default(),
             kept_links: std::sync::Mutex::default(),
             measured: std::sync::Mutex::default(),
+            unlisted: std::sync::Mutex::default(),
             peer_ctx: std::sync::OnceLock::new(),
         })
     }

@@ -6,6 +6,7 @@
 //! Wire protocol: newline-delimited JSON (`<json>\n`) over Unix domain sockets.
 
 use serde::{Deserialize, Serialize};
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -204,11 +205,17 @@ pub fn socket_path() -> PathBuf {
         .join("ctl.sock")
 }
 
-/// Resolve the PID file path (sibling to the socket).
-pub fn pid_file_path() -> PathBuf {
-    let mut path = socket_path();
-    path.set_file_name("daemon.pid");
-    path
+/// Where the node of `systemd/blockmatrix.service` answers.
+const SERVICE_SOCKET: &str = "/run/hypermesh/ctl.sock";
+
+/// Where to ask for a node: one that runs at [`socket_path`], or else the machine's service.
+pub fn client_socket_path() -> PathBuf {
+    let (own, service) = (socket_path(), PathBuf::from(SERVICE_SOCKET));
+    let named = std::env::var_os("HYPERMESH_SOCK").is_some();
+    if named || !service.exists() || UnixStream::connect(&own).is_ok() {
+        return own;
+    }
+    service
 }
 
 #[cfg(test)]

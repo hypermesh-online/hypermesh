@@ -78,7 +78,7 @@ async fn handle_message_send(
     params: serde_json::Value,
     state: &DaemonState,
 ) -> Result<serde_json::Value, RpcError> {
-    let recipient = required(&params, "recipient")?;
+    let recipient = super::a_node(&params, "recipient")?;
     let body = required(&params, "body")?;
     let content_type = params["content_type"].as_str().unwrap_or("text/plain");
     let reply_to = params["reply_to"].as_str().map(String::from);
@@ -262,7 +262,7 @@ mod tests {
         let req = RpcRequest::new(
             "message.send",
             serde_json::json!({
-                "recipient": "peer-xyz",
+                "recipient": crate::ipc::handlers::tests::TEST_NODE_ID,
                 "body": "Hello!",
             }),
         );
@@ -281,7 +281,8 @@ mod tests {
             .contains("recipient"),);
 
         // Missing body
-        let req = RpcRequest::new("message.send", serde_json::json!({"recipient": "peer"}));
+        let to = crate::ipc::handlers::tests::TEST_NODE_ID;
+        let req = RpcRequest::new("message.send", serde_json::json!({"recipient": to}));
         let resp = handler.dispatch(req).await;
         assert!(resp.error.is_some());
         assert!(resp.error.expect("test: error").message.contains("body"),);

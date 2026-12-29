@@ -40,6 +40,7 @@ pub mod write;
 use std::sync::Arc;
 
 use crate::ipc::handler::RequestHandler;
+use crate::ipc::protocol::{RpcError, INVALID_PARAMS};
 use crate::ipc::state::DaemonState;
 
 /// Register all built-in IPC handlers (ping, shutdown, status, and domain
@@ -77,6 +78,7 @@ pub fn register_all(handler: &mut RequestHandler, state: Arc<DaemonState>) {
                         Some(net) => net.get_connected_nodes().await.len(),
                         None => 0,
                     };
+                    let unlisted = s.network.as_ref().map(|net| net.unlisted());
                     let uptime = s.started_at.elapsed().as_secs();
                     let (used, limit) = s.shard_store.lent();
                     Ok(serde_json::json!({
@@ -90,6 +92,7 @@ pub fn register_all(handler: &mut RequestHandler, state: Arc<DaemonState>) {
                         "chain_height": height,
                         "privacy_mode": s.privacy_mode,
                         "peers": peer_count,
+                        "not_listed_by": unlisted.unwrap_or_default(),
                         "lending": { "used_bytes": used, "limit_bytes": limit },
                         "uptime_secs": uptime,
                     }))
@@ -138,6 +141,23 @@ pub fn register_all(handler: &mut RequestHandler, state: Arc<DaemonState>) {
         );
         handler.set_capability_context(ctx);
     }
+}
+
+/// The node that `name` gives. What is meant for a mistyped one would wait for nobody.
+fn a_node<'a>(params: &'a serde_json::Value, name: &str) -> Result<&'a str, RpcError> {
+    let given = params[name].as_str().unwrap_or_default();
+    let mut id = [0u8; 32];
+    if hex::decode_to_slice(given, &mut id).is_ok() && given == hex::encode(id) {
+        return Ok(given);
+    }
+    Err(RpcError {
+        code: INVALID_PARAMS,
+        message: format!(
+            "'{name}' must be a node id, 64 characters as `hypermesh peer list` shows them, \
+             not '{given}'"
+        ),
+        data: None,
+    })
 }
 
 #[cfg(test)]
