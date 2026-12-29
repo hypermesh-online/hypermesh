@@ -36,6 +36,7 @@ secret   the id of a private asset does not tell what it is
 load     nodes tell their peers how busy they are; a full one is not asked to keep more; a gateway shows it
 certificate  a node gets, checks and loses a certificate for another's asset; the log, the names
 mistakes what people get wrong in their first hour gives nothing away and loses nothing
+full     a node without room for more of somebody's assets says so to them
 package  folders of files published by one node and installed by another, with what they need
 sdk      the examples of hypermesh-sdk, built next to the binary, against two nodes
 
@@ -62,7 +63,7 @@ from homes_scenario import homes
 from keeping_scenarios import crowd, departed, parted, secret  # noqa: E402
 from lend_scenario import gone, lend  # noqa: E402
 from load_scenario import load  # noqa: E402
-from mistakes_scenario import mistakes  # noqa: E402
+from mistakes_scenario import full, mistakes  # noqa: E402
 from package_scenario import package  # noqa: E402
 from payment_scenario import payment  # noqa: E402
 from web_scenario import web  # noqa: E402
@@ -326,7 +327,7 @@ def offline(gate):
 
 
 SCENARIOS = {scenario.__name__: scenario for scenario in (
-    startup, transport, silent, hostile, greedy, anonymous, share, keys, sync, absent, restart, crash, offline, clients, types, write, peers, sdk, gateway, backends, limits, web, lend, gone, departed, parted, homes, crowd, secret, load, certificate, mistakes, package, payment)}
+    startup, transport, silent, hostile, greedy, anonymous, share, keys, sync, absent, restart, crash, offline, clients, types, write, peers, sdk, gateway, backends, limits, web, lend, gone, departed, parted, homes, crowd, secret, load, certificate, mistakes, full, package, payment)}
 
 
 def main():

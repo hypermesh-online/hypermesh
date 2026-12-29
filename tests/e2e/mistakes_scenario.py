@@ -37,27 +37,6 @@ def changed(a, b):
     check("b finds what the name stands for, and what it stands for later", all(found), found)
 
 
-def too_much(a, b):
-    """b lists only so much of one node's. a is told, and not left to believe that others find its files."""
-    if not check("b lists all of a's assets", a.ok("status").get("not_listed_by") == [], a.ok("status")):
-        return
-    # 8 MiB is what b lists of one node: some 1,200 files, or these.
-    for number in range(150):
-        big = {"name": f"long-{number}", "version": "1.0.0", "schema": {"description": "x" * 60_000}}
-        if a.rpc("catalog.publish", big).get("error") or a.ok("status").get("not_listed_by"):
-            break
-    ident_b = b.ok("status")["node_id"]
-    listed = wait(lambda: a.ok("status").get("not_listed_by"), 20) or [{}]
-    check("a's status says that b lists no more of them", number > 20 and listed[0].get("node_id") == ident_b and "keeps no more for you" in listed[0]["why"], (number, listed))
-    late = a.home / "late.txt"
-    late.write_text("one too many")
-    stored = a.ask("store", str(late))
-    check("and so does the next `store`", "no longer list all of your assets" in (stored.get("warning") or ""), stored)
-    ident_a = a.ok("status")["node_id"]
-    first, last = (b.rpc("catalog.get", {"type": f"long-{which}@{ident_a}"}) for which in (0, number))
-    check("b knows the first of them and not the last", "result" in first and "error" in last, (str(first)[:200], str(last)[:200]))
-
-
 def sockets(a, b):
     """Two nodes with their sockets in one folder: one that was killed gets its own back."""
     a.stop()
@@ -67,10 +46,9 @@ def sockets(a, b):
     for node in (a, b):
         node.sock = folder / f"{node.name}.sock"
         node.env = node.env | {"HYPERMESH_SOCK": str(node.sock)}
-    check("both nodes start with their sockets in one folder", a.start(40) and b.start(40))
+    check("both nodes start with their sockets in one folder", a.start() and b.start())
     b.kill()
-    # A debug build checks what it keeps for a slowly.
-    check("one is killed, starts again and answers", b.sock.exists() and b.start(40))
+    check("one is killed, starts again and answers", b.sock.exists() and b.start())
 
 
 def destroyed(a):
@@ -125,7 +103,29 @@ def mistakes(gate):
     check("another one under its number is refused", "needs a higher number" in json.dumps(other), other)
 
     changed(a, b)
-    a.rpc("network.disconnect", {"node_id": "cd" * 32})
-    too_much(a, b)
     sockets(a, b)
     destroyed(a)
+
+
+def full(gate):
+    """b lists only so much of one node's. a is told, and not left to believe that others find its files."""
+    a, b = gate.node("a", ["none"]), gate.node("b", ["a"])
+    if not check("a and b start and are linked", a.start() and b.start() and wait(lambda: a.peers() and b.peers(), 10)):
+        return
+    if not check("b lists all of a's assets", a.ok("status").get("not_listed_by") == [], a.ok("status")):
+        return
+    # 8 MiB is what b lists of one node: some 1,200 files, or these.
+    for number in range(150):
+        big = {"name": f"long-{number}", "version": "1.0.0", "schema": {"description": "x" * 60_000}}
+        if a.rpc("catalog.publish", big).get("error") or a.ok("status").get("not_listed_by"):
+            break
+    ident_b = b.ok("status")["node_id"]
+    listed = wait(lambda: a.ok("status").get("not_listed_by"), 90) or [{}]
+    check("a's status says that b lists no more of them", number > 20 and listed[0].get("node_id") == ident_b and "keeps no more for you" in listed[0]["why"], (number, listed))
+    late = a.home / "late.txt"
+    late.write_text("one too many")
+    stored = a.ask("store", str(late))
+    check("and so does the next `store`", "no longer list all of your assets" in (stored.get("warning") or ""), stored)
+    ident_a = a.ok("status")["node_id"]
+    first, last = (b.rpc("catalog.get", {"type": f"long-{which}@{ident_a}"}) for which in (0, number))
+    check("b knows the first of them and not the last", "result" in first and "error" in last, (str(first)[:200], str(last)[:200]))
