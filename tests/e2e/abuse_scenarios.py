@@ -26,7 +26,14 @@ def one_way(target):
 def silent(gate):
     """Callers that never finish what they began must not keep a node from its peers."""
     a, b = gate.node("a", ["none"]), gate.node("b", ["a"])
-    if not check("node a starts", a.start()):
+
+    def seconds_to_link():
+        began = time.time()
+        return time.time() - began if b.start() and wait(lambda: a.peers() >= 1 and b.peers() >= 1, 20) else None
+
+    # How long a node takes to start is the machine's business, so b does it once without the callers.
+    alone = seconds_to_link() if a.start() else None
+    if not check("node a starts, and b reaches it", alone is not None and b.stop(), alone):
         return
     there = (ADDR["a"], PORT)
     calls = [("::1", one_way(there)) for _ in range(40)] + [there] * 10
@@ -34,9 +41,8 @@ def silent(gate):
                                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for host, port in calls]
     try:
         time.sleep(1)
-        began = time.time()
-        linked = b.start() and wait(lambda: a.peers() >= 1 and b.peers() >= 1, 20)
-        check("b reaches a within 5 s although 50 callers went silent", linked and time.time() - began < 5, f"after {time.time() - began:.1f}s")
+        crowded = seconds_to_link()
+        check("50 silent callers keep b from a for less than 5 s", crowded is not None and crowded < alone + 5, f"{alone:.1f} s without them, {crowded} s with them")
         cut = lambda: a.log.read_text(errors="replace").count("did not prove who it is in time")
         check("a cuts off the 10 that connected and never said who they are", wait(lambda: cut() == 10, 15), cut())
         check("b is still linked", a.peers() >= 1 and b.peers() >= 1)

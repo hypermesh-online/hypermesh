@@ -412,6 +412,11 @@ is for Linux only; Windows had not even begun, because its shell could not read 
 was waited for for 40 minutes. A release therefore builds for Linux only; a run on a branch still tries
 the others.
 
+**Check `silent` compares now:** on a slow machine at GitHub, with instrumented programs, node b needed 5.7
+and 6.5 s of the 5 it had, about 4 of them to start at all. The check now starts b once without the silent
+callers and allows 5 s more with them. It still fails on a program that has the fault (one of 27 December,
+before the repair): there b does not get through at all. The plain gate took as long as before.
+
 This closes the way "Step 05" below could break a deployed node. STOQ still sends no binding claim,
 so the filter protects nothing yet.
 
