@@ -15,7 +15,7 @@ use hypermesh_lib::{ContentHash, PrivacyMode};
 
 use crate::assets::pipeline::sharding::Shard;
 use crate::distribution::ShardPlacement;
-use crate::network::placement::place_shards;
+use crate::network::placement::{place_shards, Held};
 use crate::network::shard_transport::{peer_shard_id, ShardTransport};
 use crate::network::NetworkNode;
 
@@ -41,13 +41,14 @@ impl NetworkDistributionResult {
 }
 
 /// Send every shard to the peer in `placements`, which was computed over `peers`, or else to
-/// another of them.
+/// another of them. `held` is what they keep of the asset already.
 pub async fn distribute_to_peers(
     shards: &[Shard],
     asset_id: &str,
     privacy: PrivacyMode,
     mut placements: Vec<ShardPlacement>,
     mut peers: Vec<NetworkNode>,
+    held: &Held,
     transport: &dyn ShardTransport,
 ) -> NetworkDistributionResult {
     let began = Instant::now();
@@ -63,7 +64,11 @@ pub async fn distribute_to_peers(
             break;
         }
         peers.retain(|peer| !result.reasons.contains_key(&peer.node_id));
-        placements = place_shards(&peers, &left, asset_id, privacy).await;
+        let mut held = held.clone();
+        for (placement, _) in result.placed.values().filter(|(_, kept)| *kept) {
+            *held.entry(placement.node_id.clone()).or_default() += 1;
+        }
+        placements = place_shards(&peers, &left, &held, asset_id, privacy).await;
     }
     let kept = result.placed.values().filter(|(_, kept)| *kept).count();
     tracing::info!(
@@ -161,14 +166,17 @@ mod tests {
         for id in away {
             transport.set_unreachable(&peer_shard_id(id)).await;
         }
-        let placements = place_shards(&peers, &shards, "asset", PrivacyMode::PUBLIC).await;
+        let placements =
+            place_shards(&peers, &shards, &Held::new(), "asset", PrivacyMode::PUBLIC).await;
         assert_eq!(placements.len(), if ids.is_empty() { 0 } else { 6 });
+        let nothing_yet = Held::new();
         let result = distribute_to_peers(
             &shards,
             "asset",
             PrivacyMode::PUBLIC,
             placements,
             peers,
+            &nothing_yet,
             &transport,
         );
         let result = result.await;

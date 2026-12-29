@@ -118,6 +118,9 @@ def crowd(gate):
     fetched = [z.fetches(asset["asset_id"], sha(node.home / f"file-{30_000 + i}.bin"), i)
                for i, (asset, node) in enumerate(zip(assets, crowd))]
     check("it fetches every one of them", all(ok for ok, _ in fetched), [said for ok, said in fetched if not ok][:2])
+    kept = keepers(z, store(z, 36_000)["asset_id"])
+    check("nobody keeps more than 2 of the 6 shards of its own: 4 are left without any one peer",
+          len(kept) == 6 and None not in kept and max(map(kept.count, kept)) <= 2, kept)
 
 
 def secret(gate):

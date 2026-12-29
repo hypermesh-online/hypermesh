@@ -33,6 +33,9 @@
 //! shard local (exactly what `distribute_to_peers` already does for an empty
 //! peer set). No synthetic geometry is ever produced.
 
+use std::collections::BTreeMap;
+
+use hypermesh_lib::protocol::ErasureCodingParams;
 use hypermesh_lib::{AccessScope, PrivacyMode};
 
 use crate::assets::pipeline::sharding::Shard;
@@ -86,6 +89,61 @@ fn those_with_room(peers: &[NetworkNode], shards: &[Shard]) -> Vec<NetworkNode> 
     with_room
 }
 
+/// How many of an asset's shards a peer keeps already, by its node id.
+pub type Held = BTreeMap<String, usize>;
+
+/// Choose a peer for each of an asset's `shards`, in such a way that the asset outlives any one of
+/// them: none is to keep more shards than the asset can lose, counting what it has `held` already.
+/// Where there are too few peers for that, proximity alone decides.
+pub async fn place_shards(
+    peers: &[NetworkNode],
+    shards: &[Shard],
+    held: &Held,
+    asset_id: &str,
+    privacy_mode: PrivacyMode,
+) -> Vec<ShardPlacement> {
+    let mut peers = those_with_room(peers, shards);
+    let mut chosen = choose_peers(&peers, shards, asset_id, privacy_mode).await;
+    let Some(most) = most_per_peer(&peers, shards.len(), held) else {
+        return chosen;
+    };
+    let mut held = held.clone();
+    let mut placements = Vec::with_capacity(chosen.len());
+    loop {
+        let mut too_many = Vec::new();
+        for placement in chosen {
+            let count = held.entry(placement.node_id.clone()).or_default();
+            if *count < most {
+                *count += 1;
+                placements.push(placement);
+            } else {
+                too_many.push(placement.shard_index);
+            }
+        }
+        if too_many.is_empty() {
+            return placements;
+        }
+        peers.retain(|peer| held.get(&peer.node_id).is_none_or(|count| *count < most));
+        let left = shards.iter();
+        let left = left.filter(|shard| too_many.contains(&shard.metadata.index));
+        let left: Vec<Shard> = left.cloned().collect();
+        chosen = choose_peers(&peers, &left, asset_id, privacy_mode).await;
+    }
+}
+
+/// How many shards of an asset one peer may keep, so that the asset can do without that peer.
+/// `None` if `peers` are too few to hold all `shards` that way.
+fn most_per_peer(peers: &[NetworkNode], shards: usize, held: &Held) -> Option<usize> {
+    let total = shards + held.values().sum::<usize>();
+    let most = usize::from(ErasureCodingParams::for_total_shards(total)?.parity_shards);
+    let has = |peer: &NetworkNode| held.get(&peer.node_id).copied().unwrap_or(0);
+    let room: usize = peers
+        .iter()
+        .map(|peer| most.saturating_sub(has(peer)))
+        .sum();
+    (room >= shards).then_some(most)
+}
+
 /// Choose a live, PoS-eligible peer for each of an asset's shards, by proximity.
 ///
 /// Returns one [`ShardPlacement`] per shard, at the matrix cell of the chosen
@@ -93,7 +151,7 @@ fn those_with_room(peers: &[NetworkNode], shards: &[Shard]) -> Vec<NetworkNode> 
 /// another node, so it is not what the placement says. On cold start (no peers) or when no peer is eligible,
 /// returns an empty vector — the store path keeps every shard local. Never
 /// fabricates positions.
-pub async fn place_shards(
+async fn choose_peers(
     peers: &[NetworkNode],
     shards: &[Shard],
     asset_id: &str,
@@ -104,7 +162,6 @@ pub async fn place_shards(
     }
 
     let tier = privacy_tier(privacy_mode);
-    let peers = &those_with_room(peers, shards);
 
     // WHERE: proximity coordinates for each live peer (P3).
     let locality = provider_from_nodes(peers);
@@ -181,7 +238,8 @@ mod tests {
 
     #[tokio::test]
     async fn cold_start_no_peers_keeps_local() {
-        let placements = place_shards(&[], &[shard(0)], "asset", PrivacyMode::PUBLIC).await;
+        let placements =
+            place_shards(&[], &[shard(0)], &Held::new(), "asset", PrivacyMode::PUBLIC).await;
         assert!(placements.is_empty(), "no peers → no remote placement");
     }
 
@@ -192,8 +250,14 @@ mod tests {
         let peers = vec![peer("peer-a", 10, 0, 0), peer("peer-b", -10, 0, 0)];
         let shards = vec![shard(0), shard(1)];
 
-        let placements =
-            place_shards(&peers, &shards, "round-trip-asset", PrivacyMode::PUBLIC).await;
+        let placements = place_shards(
+            &peers,
+            &shards,
+            &Held::new(),
+            "round-trip-asset",
+            PrivacyMode::PUBLIC,
+        )
+        .await;
 
         assert_eq!(placements.len(), 2, "one placement per shard");
 
@@ -214,6 +278,52 @@ mod tests {
                 "placement must name a real eligible peer, got {}",
                 pl.node_id,
             );
+        }
+    }
+
+    /// Six shards, of which four are enough, over peers that are all in the same octant.
+    async fn counts(ids: &[&str], held: &Held) -> Held {
+        let peers: Vec<_> = ids
+            .iter()
+            .zip(1..)
+            .map(|(id, x)| peer(id, x * 7, 1, 1))
+            .collect();
+        let given = 6 - held.values().sum::<usize>();
+        let shards: Vec<_> = (0..given).map(shard).collect();
+        let placed = place_shards(&peers, &shards, held, "asset", PrivacyMode::PUBLIC).await;
+        let indices: std::collections::BTreeSet<_> = placed.iter().map(|p| p.shard_index).collect();
+        assert_eq!(
+            (placed.len(), indices.len()),
+            (given, given),
+            "each shard once"
+        );
+        let mut counts = held.clone();
+        for placement in placed {
+            *counts.entry(placement.node_id).or_default() += 1;
+        }
+        counts
+    }
+
+    #[tokio::test]
+    async fn an_asset_outlives_any_one_of_its_keepers() {
+        for ids in [&["a", "b", "c"][..], &["a", "b", "c", "d", "e", "f", "g"]] {
+            let counts = counts(ids, &Held::new()).await;
+            assert!(counts.values().all(|count| *count <= 2), "{counts:?}");
+        }
+        let held = Held::from([("a".to_string(), 2), ("b".to_string(), 1)]);
+        let counts = counts(&["a", "b", "c", "d"], &held).await;
+        assert!(counts.values().all(|count| *count <= 2), "{counts:?}");
+    }
+
+    #[tokio::test]
+    async fn too_few_peers_keep_all_the_same() {
+        let held = Held::from([("a".to_string(), 2), ("b".to_string(), 2)]);
+        for (ids, held) in [
+            (&["a"][..], &Held::new()),
+            (&["a", "b"], &Held::new()),
+            (&["a", "b"], &held),
+        ] {
+            assert_eq!(counts(ids, held).await.values().sum::<usize>(), 6);
         }
     }
 }

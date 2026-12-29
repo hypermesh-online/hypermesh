@@ -26,7 +26,7 @@ use crate::distribution::ShardPlacement;
 use crate::ipc::protocol::{RpcError, INTERNAL_ERROR, INVALID_PARAMS};
 use crate::ipc::state::DaemonState;
 use crate::matrix::coordinate::MatrixCoordinate;
-use crate::network::placement::place_shards;
+use crate::network::placement::{place_shards, Held};
 use crate::network::shard_distribution::distribute_to_peers;
 use crate::network::NetworkNode;
 use crate::sharing::retrieve::LARGEST_UNKNOWN;
@@ -332,7 +332,8 @@ async fn place(
     let mut peers = network.get_connected_nodes().await;
     peers.retain(|peer| peer.connection.is_some());
     let shards = &processed.shards;
-    let placements = place_shards(&peers, shards, &processed.asset_id, controls.privacy).await;
+    let id = &processed.asset_id;
+    let placements = place_shards(&peers, shards, &Held::new(), id, controls.privacy).await;
     (peers, placements)
 }
 
@@ -396,12 +397,14 @@ async fn distribute(
     let Some(transport) = &state.shard_transport else {
         return Default::default();
     };
+    let nothing_yet = Held::new();
     let result = distribute_to_peers(
         &asset.shards,
         &asset.asset_id,
         controls.privacy,
         placements,
         peers,
+        &nothing_yet,
         transport.as_ref(),
     );
     let result = result.await;

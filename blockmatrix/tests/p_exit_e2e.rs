@@ -39,7 +39,7 @@ use std::net::SocketAddr;
 
 use blockmatrix::assets::pipeline::{Asset, AssetPipeline, PipelineInputMetadata};
 use blockmatrix::matrix::MatrixCoordinate;
-use blockmatrix::network::placement::place_shards;
+use blockmatrix::network::placement::{place_shards, Held};
 use blockmatrix::network::NetworkNode;
 use hypermesh_lib::{MatrixPosition, PrivacyMode};
 use ngauge::LocalityProvider;
@@ -191,7 +191,14 @@ async fn p_exit_capstone_proximity_placement_end_to_end() {
         "P4: the pipeline must NOT fabricate placements"
     );
 
-    let placements = place_shards(&peers, &processed.shards, &asset_id, PrivacyMode::PRIVATE).await;
+    let placements = place_shards(
+        &peers,
+        &processed.shards,
+        &Held::new(),
+        &asset_id,
+        PrivacyMode::PRIVATE,
+    )
+    .await;
 
     // A5: with eligible peers present, real placement occurs.
     assert!(

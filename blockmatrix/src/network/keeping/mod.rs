@@ -26,7 +26,7 @@ pub(crate) use question::{handle_shard_question, ShardQuestion, SHARD_QUESTION_T
 
 use self::absence::Absences;
 use self::question::{proof, Errand, PROOFS, SHARDS};
-use super::placement::place_shards;
+use super::placement::{place_shards, Held};
 use super::shard_distribution::distribute_to_peers;
 use super::shard_store::ShardStore;
 use super::shard_transport::ShardTransport;
@@ -403,7 +403,15 @@ impl ShardKeeper {
                 Some(Shard { data, metadata })
             })
             .collect();
-        let placements = place_shards(peers, &shards, asset, privacy).await;
+        let mut held = Held::new();
+        for holder in holders
+            .shards
+            .iter()
+            .filter_map(|shard| shard.holder.clone())
+        {
+            *held.entry(holder).or_default() += 1;
+        }
+        let placements = place_shards(peers, &shards, &held, asset, privacy).await;
         let transport = self.transport.as_ref();
         let given = distribute_to_peers(
             &shards,
@@ -411,6 +419,7 @@ impl ShardKeeper {
             privacy,
             placements,
             peers.to_vec(),
+            &held,
             transport,
         );
         let given = given.await;
