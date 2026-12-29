@@ -109,7 +109,7 @@ It holds for what a package needs too, and is checked before anything is fetched
 
 ## Limits
 
-A node keeps the chains of at most 1,024 assets of its peers. A package takes one for its name and one per version for its files, so this is enough for a team, not for a public library.
+A node knows about 1,500 assets of one publisher, and about 12,000 in all. A package takes one for its name and one per version for its files, so this is enough for a team, not for a large public library.
 
 ## Next steps
 

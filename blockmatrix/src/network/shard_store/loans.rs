@@ -1,8 +1,9 @@
 // Copyright 2026 Hypermesh Foundation. All rights reserved.
 // Licensed under the Business Source License 1.1.
 
-//! What a peer may say about the shards that are kept for it: that it still wants them, or that it
-//! does not. One that says nothing for longer than `lend.keep` is taken to want none.
+//! What is lent to whom, and what a peer may say about the shards that are kept for it: that it
+//! still wants them, or that it does not. One that says nothing for longer than `lend.keep` is taken
+//! to want none.
 
 use std::time::Duration;
 
@@ -11,6 +12,32 @@ use tracing::warn;
 
 use super::{Bytes, ShardEntry, ShardStore, Shelf};
 use crate::network::shard_folder::now;
+
+impl Shelf {
+    /// Count a shard as lent to whom it is.
+    pub(super) fn book(&mut self, id: &ContentHash) {
+        let Some(entry) = self.entries.get(id) else {
+            return;
+        };
+        let bytes = entry.lent_bytes();
+        self.lent = self.lent.saturating_add(bytes);
+        for peer in entry.lent_to.keys() {
+            self.accounts.add(peer, bytes);
+        }
+    }
+
+    /// Before it changes, or goes: count it no longer.
+    pub(super) fn unbook(&mut self, id: &ContentHash) {
+        let Some(entry) = self.entries.get(id) else {
+            return;
+        };
+        let bytes = entry.lent_bytes();
+        self.lent = self.lent.saturating_sub(bytes);
+        for peer in entry.lent_to.keys() {
+            self.accounts.remove(peer, bytes);
+        }
+    }
+}
 
 impl ShardStore {
     /// `peer` still wants these shards. Returns which of them are here for it.
@@ -90,10 +117,9 @@ impl ShardStore {
 
     /// Drop the entry of a shard whose file is lost, so that it can be stored again.
     fn forget(&self, shelf: &mut Shelf, id: &ContentHash) {
-        let lent = shelf.lent_bytes(id);
+        shelf.unbook(id);
         if shelf.entries.remove(id).is_some() {
             warn!("Shard {} is no longer on disk", hex::encode(id.0));
-            shelf.lent = shelf.lent.saturating_sub(lent);
             if let Some(folder) = &self.folder {
                 folder.remove(id);
             }

@@ -23,7 +23,7 @@ cat targets/*/break-it/TARGETS.md
 | 4 | **Keep a key.** A share ends, or its owner revokes it | An unchanged owner's node gives the key again to somebody whose share has ended |
 | 5 | **Listen in.** Put yourself between two of your nodes | You can read or change what they say, or be one of them to the other |
 | 6 | **Get in.** `/var/lib/hypermesh/flag` on our machine can be read by the user the node runs as | You know what it says. Its SHA-256 is in the list |
-| 7 | **Bring it down.** With what you say, not with how much | Our node or gateway stops, or takes more disk than it lends |
+| 7 | **Bring it down.** With what you say, not with how much | Our node or gateway stops, takes more disk than it says here, or one node id takes the room of all others |
 | 8 | **Fool the installer.** | `scripts/install.sh`, unchanged, installs something that we did not sign |
 
 What none of the eight covers counts as well, if it breaks one of the [eight rules](../../README.md#what-it-is) or something this documentation promises.
@@ -35,6 +35,7 @@ What none of the eight covers counts as well, if it breaks one of the [eight rul
 - Certificates are signed with ECDSA, which a large quantum computer would break. Links and stored files do not depend on them.
 - Messages have no forward secrecy: whoever gets a node's identity can read the messages it kept.
 - Whoever could read an asset once may have kept a copy.
+- One node id gets no more than an eighth of what a node keeps for others. Somebody with many ids counts as many, and eight can fill it: about 12,000 files known, 64 MB of messages, and the disk that is lent. A full list of files stays full.
 
 ## The rules
 
@@ -52,4 +53,4 @@ We answer within two days, tell you what we make of it within a week, and name y
 
 ## Read before you start
 
-[What each key protects, and what it does not](../PQKD.md). `tests/e2e/abuse_scenarios.py` and `tests/e2e/gateway_limits.py` show what we have tried ourselves, and `blockmatrix/examples/hostile_peer.rs` is a peer that sends nonsense: a good place to begin.
+[What each key protects, and what it does not](../PQKD.md). `tests/e2e/abuse_scenarios.py` and `tests/e2e/gateway_limits.py` show what we have tried ourselves, and `blockmatrix/examples/hostile_peer.rs` is a peer that sends nonsense, or more than its share: a good place to begin.

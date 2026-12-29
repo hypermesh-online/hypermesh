@@ -18,7 +18,7 @@ open = "An asset can be up to about 335 MB."
 [rule.2]
 says = "Every peer checks the proof itself. Nobody votes, and nobody has to be believed."
 state = "holds"
-shown_by = ["sync", "absent", "hostile", "load"]
+shown_by = ["sync", "absent", "hostile", "greedy", "load"]
 open = "That a forged history is refused is tested between two connections in one program, not yet between separate nodes."
 
 [rule.3]

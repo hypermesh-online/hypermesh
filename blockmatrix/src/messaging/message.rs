@@ -48,7 +48,28 @@ pub struct DirectMessage {
     pub signature: Vec<u8>,
 }
 
+/// The longest text of a message. What is larger is sent as a file.
+pub const LONGEST_BODY: usize = 64 * 1024;
+
 impl DirectMessage {
+    /// What it takes of the room for messages.
+    pub fn kept_bytes(&self) -> u64 {
+        let texts = [
+            &self.message_id,
+            &self.sender_node_id,
+            &self.recipient_node_id,
+            &self.content_type,
+        ];
+        let texts: usize = texts.iter().map(|text| text.len()).sum();
+        let maybe = [&self.sender_name, &self.reply_to];
+        let maybe: usize = maybe
+            .iter()
+            .filter_map(|text| Some(text.as_ref()?.len()))
+            .sum();
+        let bytes = self.encrypted_body.len() + self.kem_ciphertext.len() + self.signature.len();
+        (size_of::<Self>() + texts + maybe + bytes) as u64
+    }
+
     /// Create a new message. Call [`encrypt_body`] and [`sign`] before sending.
     pub fn new(
         sender_node_id: String,

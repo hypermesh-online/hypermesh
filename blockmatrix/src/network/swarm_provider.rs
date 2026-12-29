@@ -8,6 +8,7 @@
 //! locally and announces availability. This makes the consumer a provider,
 //! creating self-scaling distribution where popularity drives replication.
 
+use parking_lot::Mutex;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -24,6 +25,10 @@ use hypermesh_lib::{ContentHash, NetworkId};
 /// keeps its record alive. 5 min matches the DNS default and the swarm
 /// analytics window.
 pub const DEFAULT_PROVIDER_TTL: Duration = Duration::from_secs(300);
+
+/// So many shards one node may be known to have: what it says is kept in memory. Announced are the
+/// shards of what a node has just fetched, and no file has more than 112.
+const SHARDS_OF_ONE: usize = 10_000;
 
 /// A single provider record with TTL bookkeeping.
 ///
@@ -93,6 +98,8 @@ pub struct ShardLocationIndex {
     /// default network, every key's network is [`DEFAULT_NETWORK`] and lookup /
     /// iteration is identical to the flat `ContentHash`-keyed map.
     locations: Arc<RwLock<HashMap<(NetworkId, ContentHash), Providers>>>,
+    /// How many shards each node is known to have. Changed only while `locations` is locked.
+    announced: Mutex<HashMap<String, usize>>,
     /// TTL applied to newly-registered / refreshed provider records.
     ttl: Duration,
 }
@@ -107,6 +114,7 @@ impl ShardLocationIndex {
     pub fn with_ttl(ttl: Duration) -> Self {
         Self {
             locations: Arc::new(RwLock::new(HashMap::new())),
+            announced: Mutex::default(),
             ttl,
         }
     }
@@ -131,12 +139,17 @@ impl ShardLocationIndex {
         ttl: Duration,
     ) {
         let mut locs = self.locations.write().await;
+        let mut announced = self.announced.lock();
+        let count = announced.entry(node_id.to_string()).or_default();
         for shard_id in shard_ids {
-            let providers = locs.entry((network_id, *shard_id)).or_default();
-            providers
-                .entry(node_id.to_string())
-                .and_modify(|e| e.refresh(ttl))
-                .or_insert_with(|| ProviderEntry::new(ttl));
+            let key = (network_id, *shard_id);
+            if let Some(known) = locs.get_mut(&key).and_then(|p| p.get_mut(node_id)) {
+                known.refresh(ttl);
+            } else if *count < SHARDS_OF_ONE {
+                let providers = locs.entry(key).or_default();
+                providers.insert(node_id.to_string(), ProviderEntry::new(ttl));
+                *count += 1;
+            }
         }
     }
 
@@ -240,6 +253,7 @@ impl ShardLocationIndex {
             providers.remove(node_id);
         }
         locs.retain(|_, providers| !providers.is_empty());
+        self.announced.lock().remove(node_id);
     }
 
     /// Get all known, non-expired providers for a shard within a specific network,
@@ -280,6 +294,11 @@ impl ShardLocationIndex {
             removed += before - providers.len();
         }
         locs.retain(|_, providers| !providers.is_empty());
+        let mut left = HashMap::new();
+        for node in locs.values().flat_map(HashMap::keys) {
+            *left.entry(node.clone()).or_default() += 1;
+        }
+        *self.announced.lock() = left;
         removed
     }
 

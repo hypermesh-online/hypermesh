@@ -8,7 +8,6 @@ use tracing::{debug, info};
 
 use blockmatrix::matrix::coordinate::MatrixCoordinate;
 use blockmatrix::network::reflector_pool::ReflectorPool;
-use blockmatrix::network::shard_store::ShardStore;
 use blockmatrix::network::NetworkManager;
 
 pub(super) fn spawn_peer_report_loop(network: std::sync::Arc<NetworkManager>) {
@@ -56,7 +55,6 @@ async fn send_reflector_heartbeat(
 pub(super) async fn spawn_gossip_loop(
     gossip_proto: std::sync::Arc<blockmatrix::network::gossip::GossipProtocol>,
     network: std::sync::Arc<NetworkManager>,
-    shard_store: std::sync::Arc<ShardStore>,
     coord: MatrixCoordinate,
 ) {
     gossip_proto.start().await;
@@ -69,7 +67,7 @@ pub(super) async fn spawn_gossip_loop(
             if network.is_anonymous().await {
                 continue;
             }
-            gossip_round(&gossip_ref, &network, &shard_store, coord).await;
+            gossip_round(&gossip_ref, &network, coord).await;
         }
     });
     info!("Gossip protocol started (interval=15s, fanout=3)");
@@ -107,14 +105,10 @@ pub(super) use peer_upkeep::PeerUpkeep;
 async fn gossip_round(
     gossip_ref: &blockmatrix::network::gossip::GossipProtocol,
     network: &NetworkManager,
-    shard_store: &ShardStore,
     coord: MatrixCoordinate,
 ) {
-    let shard_count = shard_store.count().await;
-    let asset_ids: Vec<String> = (0..shard_count.min(100))
-        .map(|i| format!("shard-{i}"))
-        .collect();
-    gossip_ref.update_local(coord, asset_ids).await;
+    // Which assets it has, a node says by presenting their chains.
+    gossip_ref.update_local(coord, Vec::new()).await;
     gossip_ref.prune_stale(300).await;
 
     let nodes = network.get_connected_nodes().await;

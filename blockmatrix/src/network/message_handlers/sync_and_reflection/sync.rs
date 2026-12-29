@@ -18,6 +18,10 @@ pub(in crate::network::message_handlers) async fn handle_sync_message(
             return;
         }
     };
+    if !concerns_us(&msg, &ctx.network_id) {
+        debug!("Peer {sender_node_id} sent a sync message that is not for this node");
+        return;
+    }
 
     let sender_pos = hypermesh_lib::MatrixPosition {
         x: sender_coord.x as f64,
@@ -40,6 +44,16 @@ pub(in crate::network::message_handlers) async fn handle_sync_message(
         send_sync_reply(stream, &reply_msg).await;
     }
 }
+
+/// Nodes exchange no whole blocks, so all a peer has to say here is that it is there, and on which
+/// network. What it says of another one would only be kept.
+fn concerns_us(msg: &MatrixMessage, ours: &str) -> bool {
+    matches!(msg, MatrixMessage::ReflectorHeartbeat { network_id, .. } if network_id == ours)
+}
+
+#[cfg(test)]
+#[path = "tests/sync.rs"]
+mod tests;
 
 pub(in crate::network::message_handlers) async fn register_peer_as_reflector(
     ctx: &PeerContext,

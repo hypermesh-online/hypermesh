@@ -54,7 +54,7 @@ items = [
 [features.planned]
 items = [
     "Private packages — a package is public; the files of a private one would have to be shared with share.send",
-    "Install packages of a public library — a node keeps the chains of 1,024 assets of peers, and a package takes one and one more per version",
+    "Install packages of a public library — a node keeps the chains of about 1,500 assets of one author and 12,000 in all, and a package takes one and one more per version",
     "Rename security/reputation.rs → publisher_authenticator (W2-5) — the module file survives the ReputationSystem→PublisherAuthenticator rename and re-introduces the banned 'reputation' concept at every import site (catalog::security::reputation::PublisherAuthenticator)",
     # Changed 2026-12-27: beta gate tests/e2e/run.sh on the uncommitted tree over d12a44f2
     "System types for Container, Economic and Blockchain — registry::system_payload answers NotYetDefined for these three of the 15 kinds",

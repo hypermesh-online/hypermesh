@@ -73,11 +73,13 @@ def lend(gate):
 
 def bounded(gate, a, b, ident_a, ident_b):
     shutil.rmtree(next((b.home / "data").glob("*/shards")))
-    set_lend(b, "storage", f"{LIMIT // 1000}KB")
+    # On a public network a stranger gets an eighth of what is lent, on a private one all of it.
+    lends = LIMIT * (8 if gate.mode == "public" else 1)
+    set_lend(b, "storage", f"{lends // 1000}KB")
     restart(gate, a, b)
     first = store(a, 900_000)
     sent, failed, why = spread(first)
-    check("b lends 500 KB: two shards of 225 KB fit, the others do not", (sent, failed) == (2, 4), (sent, failed))
+    check("b lends a 500 KB: two shards of 225 KB fit, the others do not", (sent, failed) == (2, 4), (sent, failed))
     check("a is told why", "lends no more storage" in why, why)
     at_b = [p["shard"] for p in first["placements"] if p["sent"]]
     check("and which shards b has", len(at_b) == 2, first["placements"][:1])

@@ -33,17 +33,16 @@
 //! The received store is now fed by the network, so its bounds are what protect
 //! against a flood: the 64 MiB
 //! [`MAX_RECEIVED_STORE_BYTES`](crate::blockchain::MAX_RECEIVED_STORE_BYTES)
-//! budget and the
-//! [`MAX_RECEIVED_CHAINS`](crate::blockchain::MAX_RECEIVED_CHAINS) /
+//! budget, an eighth of it for each author, and the
 //! [`MAX_RECEIVED_CHAIN_ENTRIES`](crate::blockchain::MAX_RECEIVED_CHAIN_ENTRIES)
-//! guards, all reject-not-evict — a full store refuses newcomers rather than
+//! guard, all reject-not-evict — a full store refuses newcomers rather than
 //! displacing verified history. `accept_asset_chain` judges every bound (and the
 //! entry cap) BEFORE any signature work, and adopts under one write lock after
 //! all judgement passes, so a refused chain leaves the store byte-for-byte where
 //! it was.
 
 use anyhow::{anyhow, Result};
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use crate::blockchain::{NodeBlockchain, PresentedAssetChain};
 
@@ -62,34 +61,48 @@ pub(super) async fn handle_asset_chain(
     blockchain: &NodeBlockchain,
     files: &ReceivedChainFiles,
 ) {
-    let outcome = adopt(data, peer_node_id, blockchain).await;
-    if let Ok(asset) = outcome {
-        // The peer presents a chain until it is acknowledged and not again
-        // after a restart of this node, so the chain has to be on disk first.
-        if let Err(e) = files.keep(blockchain, asset).await {
-            warn!("Could not keep a received asset chain, so it is not acknowledged: {e:#}");
-            return;
+    let receipt = match adopt(data, peer_node_id, blockchain).await {
+        Ok(asset) => {
+            // The peer presents a chain until it is acknowledged and not again
+            // after a restart of this node, so the chain has to be on disk first.
+            if let Err(e) = files.keep(blockchain, asset).await {
+                warn!("Could not keep a received asset chain, so it is not acknowledged: {e:#}");
+                return;
+            }
+            Receipt::Accepted
         }
-    }
-    let short_id = hypermesh_lib::shorten(peer_node_id, 8);
-    Receipt::reply(outcome.map(drop), stream, short_id).await;
+        Err(refused) => Receipt::Refused(refused.to_string()),
+    };
+    receipt.send(stream, peer_node_id).await;
 }
 
 async fn adopt(data: &[u8], peer_node_id: &str, blockchain: &NodeBlockchain) -> Result<[u8; 32]> {
-    let chain = decode_presented_asset_chain(data)?;
+    let refuse = |why: String| {
+        warn!("Refused an asset chain from peer {peer_node_id}: {why}");
+        anyhow!(why)
+    };
+    let chain = decode_presented_asset_chain(data).map_err(|e| refuse(e.to_string()))?;
     // The ONE gate: internal lineage, every signer's FALCON envelope, the
     // already-on-spine refusal and the bounded received store — all of it inside
     // `accept_asset_chain`, none of it restated here.
-    let receipt = blockchain
-        .accept_asset_chain(chain)
-        .await
-        .map_err(|refused| anyhow!("{refused}"))?;
-    info!(
-        asset = %hex::encode(receipt.asset_hash),
-        entries = receipt.entries,
-        added = receipt.added,
-        "Received an asset chain from peer {peer_node_id}"
-    );
+    let accepted = blockchain.accept_asset_chain(chain).await;
+    let receipt = accepted.map_err(|refused| match refused.is_routine() {
+        true => anyhow!("{refused}"),
+        false => refuse(refused.to_string()),
+    })?;
+    let asset = hex::encode(receipt.asset_hash);
+    let (entries, added) = (receipt.entries, receipt.added);
+    // A peer shows everything again whenever it links.
+    match added {
+        0 => debug!(
+            asset,
+            entries, "Peer {peer_node_id} showed an asset chain again"
+        ),
+        _ => info!(
+            asset,
+            entries, added, "Received an asset chain from peer {peer_node_id}"
+        ),
+    }
     Ok(receipt.asset_hash)
 }
 

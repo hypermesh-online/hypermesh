@@ -324,13 +324,7 @@ async fn spawn_base_loops(
         network_id: ctx.network_id.clone(),
         is_reflector: cli.reflector,
     });
-    spawn_gossip_loop(
-        core.gossip.clone(),
-        network.clone(),
-        shards.store.clone(),
-        ctx.our_coordinate,
-    )
-    .await;
+    spawn_gossip_loop(core.gossip.clone(), network.clone(), ctx.our_coordinate).await;
 }
 
 /// Sync assets with peers. A reflector also passes on what it receives.

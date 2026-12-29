@@ -29,6 +29,11 @@ struct Shown {
     connection_id: String,
     /// Newest sequence number the peer has answered for, by asset.
     heads: HashMap<[u8; 32], u64>,
+    /// How many chains it has taken in this round, and refused.
+    taken: usize,
+    refused: usize,
+    /// What it said when it refused the last one.
+    why: Option<String>,
 }
 
 pub struct AssetPresenter {
@@ -71,6 +76,7 @@ impl AssetPresenter {
         let this = &*self;
         let rounds = linked.into_iter().map(|(peer, connection)| {
             let mut shown = before.remove(&peer.node_id).unwrap_or_default();
+            (shown.taken, shown.refused) = (0, 0);
             if shown.connection_id != connection.id() {
                 shown = Shown {
                     connection_id: connection.id(),
@@ -90,6 +96,22 @@ impl AssetPresenter {
             .await
             .into_iter()
             .collect();
+        self.say_what_became_of_them();
+    }
+
+    /// One line for a round: a line for each asset and peer would drown the log of a busy node.
+    fn say_what_became_of_them(&self) {
+        let peers = || self.peers.values();
+        let taken: usize = peers().map(|shown| shown.taken).sum();
+        let refused: usize = peers().map(|shown| shown.refused).sum();
+        if refused > 0 {
+            let refusing = peers().filter(|shown| shown.refused > 0);
+            let why = refusing.filter_map(|shown| shown.why.as_deref()).last();
+            let why = why.unwrap_or_default();
+            info!("Peers took {taken} asset chains and refused {refused}, the last because: {why}");
+        } else if taken > 0 {
+            info!("Peers took {taken} asset chains");
+        }
     }
 
     async fn show(
@@ -114,15 +136,20 @@ impl AssetPresenter {
                 // What was written since `heads` was read may need an asset
                 // that is not in `heads`: it waits for the next round.
                 let chain = chain.up_to(*seq);
+                let id = hex::encode(asset);
                 match present_asset_chain(connection, &chain).await {
-                    Ok(Receipt::Accepted) => info!(
-                        "Peer {} has the chain of asset {}",
-                        peer.node_id,
-                        hex::encode(asset)
-                    ),
+                    Ok(Receipt::Accepted) => {
+                        shown.taken += 1;
+                        debug!("Peer {} has the chain of asset {id}", peer.node_id);
+                    }
                     // The peer's answer will not change until the chain does.
                     Ok(Receipt::Refused(why)) => {
-                        debug!("Peer {} refused a chain: {why}", peer.node_id)
+                        debug!(
+                            "Peer {} refused the chain of asset {id}: {why}",
+                            peer.node_id
+                        );
+                        shown.refused += 1;
+                        shown.why = Some(why);
                     }
                     Err(e) => {
                         debug!("Will present to {} again: {e:#}", peer.node_id);

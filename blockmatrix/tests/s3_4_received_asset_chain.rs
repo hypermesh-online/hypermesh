@@ -18,15 +18,15 @@
 //   NON-DESTRUCT — device genesis and previously-adopted chains survive every
 //                  accept; a locally-held asset cannot be shadowed; an adopted
 //                  chain may only be EXTENDED, never replaced or truncated.
-//   BOUND        — the received-chain store is capped and refuses NEW chains at
-//                  capacity without evicting anything already adopted.
+//   BOUND        — the received-chain store is capped, for everybody and for each
+//                  author, and evicts nothing already adopted.
 
 use blockmatrix::blockchain::block::{Block, BlockAssetEntry, StoragePointer};
 use blockmatrix::blockchain::{
     chain_footprint_bytes, entry_footprint_bytes, AcceptReject, LineageBreak, NodeBlockchain,
-    PresentedAssetChain, ReceivedAssetStore, StoreBound, MAX_RECEIVED_CHAINS,
-    MAX_RECEIVED_CHAIN_ENTRIES, MAX_RECEIVED_STORE_BYTES,
+    PresentedAssetChain, ReceivedAssetStore, MAX_RECEIVED_CHAIN_ENTRIES, MAX_RECEIVED_STORE_BYTES,
 };
+use blockmatrix::fair_share::{share_of, NoRoom};
 use blockmatrix::matrix::coordinate::MatrixCoordinate;
 use hypermesh_lib::NodeSigner;
 use trustchain::identity::FalconIdentity;
@@ -483,70 +483,70 @@ async fn s3_4_an_adopted_chain_may_only_be_extended() {
 
 // ── BOUND ──────────────────────────────────────────────────────────────────
 
-#[tokio::test]
-async fn s3_4_received_store_bound_holds_and_evicts_nothing() {
-    let chain = NodeBlockchain::new(coord());
-    // One identity, many assets: the store is keyed by asset, so a single
-    // keypair is enough to fill it — which is exactly why it must be bounded.
-    let stranger = FalconIdentity::generate();
+fn numbered(n: u64) -> [u8; 32] {
+    let mut asset = [0u8; 32];
+    asset[..8].copy_from_slice(&n.to_le_bytes());
+    asset
+}
 
-    let mut first: Option<PresentedAssetChain> = None;
-    for n in 0..MAX_RECEIVED_CHAINS {
-        let mut asset = [0u8; 32];
-        asset[..8].copy_from_slice(&(n as u64).to_le_bytes());
-        let presented = received_chain(&stranger, asset, 2);
-        if first.is_none() {
-            // Adopt only the FIRST entry of this one, so the same history is
-            // available later as a genuine extension.
-            chain
-                .accept_asset_chain(PresentedAssetChain::new(
-                    asset,
-                    presented.entries[..1].to_vec(),
-                ))
-                .await
-                .expect("test: accepted below capacity");
-            first = Some(presented);
-            continue;
+/// Present one-entry chains of `by` until there is no room for one more. Returns how many fitted.
+async fn fill_share(chain: &NodeBlockchain, by: &FalconIdentity) -> u64 {
+    for n in 0.. {
+        let one = received_chain(by, numbered(n), 1);
+        if let Err(refused) = chain.accept_asset_chain(one).await {
+            assert_eq!(refused, AcceptReject::StoreFull(NoRoom::ForYou));
+            return n;
         }
-        chain
-            .accept_asset_chain(presented)
-            .await
-            .expect("test: accepted below capacity");
     }
-    assert_eq!(chain.received_chain_count().await, MAX_RECEIVED_CHAINS);
+    unreachable!("the store is bounded")
+}
 
-    // At capacity a NEW chain is refused...
-    let overflow = [0xFFu8; 32];
-    assert_eq!(
-        chain
-            .accept_asset_chain(received_chain(&stranger, overflow, 1))
-            .await,
-        Err(AcceptReject::StoreFull(StoreBound::Chains {
-            held: MAX_RECEIVED_CHAINS,
-            limit: MAX_RECEIVED_CHAINS,
-        }))
-    );
-    assert!(!chain.has_received_asset_chain(&overflow).await);
+#[tokio::test]
+async fn s3_4_one_author_fills_its_share_and_evicts_nothing() {
+    let chain = NodeBlockchain::new(coord());
+    let (greedy, other) = (FalconIdentity::generate(), FalconIdentity::generate());
+    let fitted = fill_share(&chain, &greedy).await;
+    println!("one author has room for {fitted} assets");
+    assert!(fitted > 1000, "a library of packages must fit: {fitted}");
+    assert!(chain.received_chain_bytes().await <= MAX_RECEIVED_STORE_BYTES / 8);
+    assert!(chain.has_received_asset_chain(&numbered(0)).await);
+    assert!(chain.has_received_asset_chain(&numbered(fitted - 1)).await);
 
-    // ...and NOTHING already adopted was evicted to make room.
-    assert_eq!(chain.received_chain_count().await, MAX_RECEIVED_CHAINS);
-    let first = first.expect("test: at least one chain");
-    assert!(chain.has_received_asset_chain(&first.asset_hash).await);
+    // What everybody else publishes still gets in.
+    let others = received_chain(&other, [0xEE; 32], 2);
+    let accepted = chain.accept_asset_chain(others).await;
+    assert_eq!(accepted.expect("test: room for another author").added, 2);
 
-    // Extending an ALREADY-held chain is still admitted at capacity: it takes
-    // no new slot.
-    let first_asset = first.asset_hash;
-    chain
-        .accept_asset_chain(first)
-        .await
-        .expect("test: extension of a held chain is admitted at capacity");
+    // Showing again what is held adds nothing, so it is no matter of room.
+    let again = received_chain(&greedy, numbered(0), 1);
+    let entries = chain.received_asset_lineage(&numbered(0)).await;
+    let held = entries.expect("test: held").entries;
+    let shown = PresentedAssetChain::new(again.asset_hash, held);
+    let accepted = chain.accept_asset_chain(shown).await;
+    assert_eq!(accepted.expect("test: a re-presentation").added, 0);
 
     // Space is reclaimed only by a LOCAL decision, never by traffic.
-    assert_eq!(chain.forget_received_asset_chain(&first_asset).await, 2);
-    chain
-        .accept_asset_chain(received_chain(&stranger, overflow, 1))
-        .await
-        .expect("test: room was made explicitly");
+    assert_eq!(chain.forget_received_asset_chain(&numbered(0)).await, 1);
+    let overflow = received_chain(&greedy, [0xFF; 32], 1);
+    let accepted = chain.accept_asset_chain(overflow).await;
+    accepted.expect("test: room was made explicitly");
+}
+
+#[tokio::test]
+async fn s3_4_an_entry_is_on_the_account_of_who_signed_it() {
+    // Anybody may be able to add to a chain. It must not cost its author room.
+    let chain = NodeBlockchain::new(coord());
+    let (author, adds) = (FalconIdentity::generate(), FalconIdentity::generate());
+    fill_share(&chain, &adds).await;
+    let mut entries = received_chain(&author, [0xAA; 32], 1).entries;
+    let prev = entries.last().map(BlockAssetEntry::lineage_id);
+    entries.push(received_entry(&adds, [0xAA; 32], prev, 1));
+    assert_eq!(
+        chain
+            .accept_asset_chain(PresentedAssetChain::new([0xAA; 32], entries))
+            .await,
+        Err(AcceptReject::StoreFull(NoRoom::ForYou))
+    );
 }
 
 // ── A2: THE BOUND IS A BYTE BUDGET ─────────────────────────────────────────
@@ -570,26 +570,7 @@ async fn s3_4_the_store_bound_is_a_byte_budget_that_fits_r13() {
          + the StateProof held twice); measured {footprint}"
     );
 
-    // THE DEFECT, quantified: the count caps alone do not bound this store.
-    let counts_only = MAX_RECEIVED_CHAINS * MAX_RECEIVED_CHAIN_ENTRIES * footprint;
-    println!(
-        "count-caps-only worst case: {counts_only} bytes ({} MiB)",
-        counts_only / (1024 * 1024)
-    );
-    assert!(
-        counts_only > R13_MIN_RAM_BYTES / 2,
-        "this assertion documents WHY the byte budget exists: {MAX_RECEIVED_CHAINS} x \
-         {MAX_RECEIVED_CHAIN_ENTRIES} x {footprint} = {counts_only} bytes — more than HALF \
-         a minimum-spec node's entire RAM, for an off-spine cache. That is the figure \
-         that must NOT be the store's effective bound"
-    );
-
-    // THE FIX: the byte budget is the binding bound, and it fits R13 with the
-    // rest of the node's working set still in play.
-    assert!(
-        MAX_RECEIVED_STORE_BYTES < counts_only,
-        "the byte budget must bind before the count caps ever could"
-    );
+    // The budget fits R13 with the rest of the node's working set still in play.
     const {
         assert!(
             MAX_RECEIVED_STORE_BYTES <= R13_MIN_RAM_BYTES / 32,
@@ -600,18 +581,13 @@ async fn s3_4_the_store_bound_is_a_byte_budget_that_fits_r13() {
     // And it is ENFORCED at the byte boundary, not merely declared.
     let store = ReceivedAssetStore::new();
     assert_eq!(store.bytes_held(), 0);
+    let fits = share_of(MAX_RECEIVED_STORE_BYTES as u64) as usize / footprint;
+    let most = vec![entry.clone(); fits];
+    assert_eq!(store.admission_check(&most), Ok(()));
+    let more = vec![entry; fits + 1];
     assert_eq!(
-        store.admission_check(true, MAX_RECEIVED_STORE_BYTES),
-        Ok(())
-    );
-    assert_eq!(
-        store.admission_check(true, MAX_RECEIVED_STORE_BYTES + 1),
-        Err(AcceptReject::StoreFull(StoreBound::Bytes {
-            held: 0,
-            incoming: MAX_RECEIVED_STORE_BYTES + 1,
-            budget: MAX_RECEIVED_STORE_BYTES,
-        })),
-        "the byte budget must refuse, and must name itself as the bound that refused"
+        store.admission_check(&more),
+        Err(AcceptReject::StoreFull(NoRoom::ForYou))
     );
 
     // A single message can never blow the budget on its own — the per-message
@@ -619,8 +595,8 @@ async fn s3_4_the_store_bound_is_a_byte_budget_that_fits_r13() {
     // which is precisely why it must be accounted rather than assumed.
     let biggest_single_message = MAX_RECEIVED_CHAIN_ENTRIES * footprint;
     assert!(
-        biggest_single_message < MAX_RECEIVED_STORE_BYTES,
-        "one message ({biggest_single_message} B) must not be able to exhaust the budget"
+        biggest_single_message < MAX_RECEIVED_STORE_BYTES / 8,
+        "one message ({biggest_single_message} B) must not be able to exhaust a share"
     );
 }
 
@@ -700,26 +676,7 @@ async fn s3_4_capacity_is_refused_before_any_falcon_verification() {
     let chain = NodeBlockchain::new(coord());
     let stranger = FalconIdentity::generate();
 
-    // Keep one 3-entry history back, adopting only its first entry, so a
-    // genuine EXTENSION of a held chain is available to present at capacity.
-    let mut extendable = [0u8; 32];
-    extendable[..8].copy_from_slice(&0u64.to_le_bytes());
-    let extendable_history = received_chain(&stranger, extendable, 3);
-
-    for n in 0..MAX_RECEIVED_CHAINS {
-        let mut asset = [0u8; 32];
-        asset[..8].copy_from_slice(&(n as u64).to_le_bytes());
-        let presented = if n == 0 {
-            PresentedAssetChain::new(extendable, extendable_history.entries[..1].to_vec())
-        } else {
-            received_chain(&stranger, asset, 1)
-        };
-        chain
-            .accept_asset_chain(presented)
-            .await
-            .expect("test: accepted below capacity");
-    }
-    assert_eq!(chain.received_chain_count().await, MAX_RECEIVED_CHAINS);
+    fill_share(&chain, &stranger).await;
 
     // A NEW chain, at capacity, whose LAST entry carries a corrupted signature.
     // The two possible verdicts are an ordering oracle:
@@ -736,34 +693,10 @@ async fn s3_4_capacity_is_refused_before_any_falcon_verification() {
 
     assert_eq!(
         chain.accept_asset_chain(poisoned).await,
-        Err(AcceptReject::StoreFull(StoreBound::Chains {
-            held: MAX_RECEIVED_CHAINS,
-            limit: MAX_RECEIVED_CHAINS,
-        })),
+        Err(AcceptReject::StoreFull(NoRoom::ForYou)),
         "at capacity the refusal must cost O(1), not {MAX_RECEIVED_CHAIN_ENTRIES} FALCON \
          verifications"
     );
-
-    // The early probe and the authoritative check are the SAME function asked
-    // the same question, so they cannot name different bounds.
-    let store_view = ReceivedAssetStore::new();
-    assert_eq!(
-        store_view.admission_check(true, MAX_RECEIVED_STORE_BYTES + 1),
-        Err(AcceptReject::StoreFull(StoreBound::Bytes {
-            held: 0,
-            incoming: MAX_RECEIVED_STORE_BYTES + 1,
-            budget: MAX_RECEIVED_STORE_BYTES,
-        }))
-    );
-
-    // An EXTENSION of a held chain is not growth and is still admitted at
-    // capacity — the early probe must not have turned into a blanket refusal.
-    let receipt = chain
-        .accept_asset_chain(extendable_history)
-        .await
-        .expect("test: extending a held chain is admitted at capacity");
-    assert_eq!(receipt.added, 2);
-    assert_eq!(chain.received_chain_count().await, MAX_RECEIVED_CHAINS);
 }
 
 // ── A4: THE INVERSE ORDERING (adopt received X, then spine X) ───────────────

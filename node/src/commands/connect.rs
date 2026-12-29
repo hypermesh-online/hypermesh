@@ -44,8 +44,8 @@ impl Desks {
         let messages = MessageStore::new(Some(folder.join("messages")));
         // Both write their whole file on every change, so what is there must be
         // read before anything arrives.
-        inbox.load().await?;
-        messages.load().await?;
+        inbox.load().await;
+        messages.load().await;
         Ok(Self {
             inbox: Arc::new(inbox),
             messages: Arc::new(messages),

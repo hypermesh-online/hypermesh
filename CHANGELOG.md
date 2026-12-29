@@ -255,6 +255,14 @@ Earlier:
 
 2026-12-29:
 
+- One person's ordinary use could fill a node for everybody: it knew 1,024 files of others, whoever came
+  first, for good, and after that nobody on the public network could find a new one. Files known, messages,
+  invites and, on the public network, lent disk now have one rule: nobody gets more than an eighth
+- About 16 messages of 3 MB could use up the memory of a small node, and every message rewrote all the
+  others on disk. A message has up to 64 KB now, everything but shards and asset chains up to 1 MB, and
+  messages and invites are kept one to a file
+- A peer could name shards, networks and nodes that do not exist without end, and a node remembered them all
+- After every new link a node wrote two lines for each file into its log. It writes one for all of them
 - The gateway refused a request that was too large and hung up while the caller was still sending, so that
   the caller now and then saw a broken connection and not the 413. It now reads the rest, up to 4 MiB, first
 

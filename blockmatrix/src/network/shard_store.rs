@@ -10,6 +10,7 @@
 use super::lending::{Lending, Refusal};
 use super::shard_dedup::{DedupPolicy, ShardStoreResult};
 use super::shard_folder::{bytes_on_disk, now, Loans, ShardFolder};
+use crate::fair_share::Shares;
 use hypermesh_lib::ContentHash;
 use parking_lot::RwLock;
 use std::collections::HashMap;
@@ -75,17 +76,13 @@ impl ShardEntry {
     }
 }
 
-/// The shards, and how many bytes of them are lent.
+/// The shards, how many bytes of them are lent, and to whom. What several peers have stored is lent
+/// once, and is on the account of each.
 #[derive(Default)]
 struct Shelf {
     entries: HashMap<ContentHash, ShardEntry>,
     lent: u64,
-}
-
-impl Shelf {
-    fn lent_bytes(&self, id: &ContentHash) -> u64 {
-        self.entries.get(id).map_or(0, ShardEntry::lent_bytes)
-    }
+    accounts: Shares,
 }
 
 /// Local shard storage with optional disk persistence.
@@ -128,8 +125,8 @@ impl ShardStore {
                 mirror_refs: 0,
                 lent_to: found.lent_to,
             };
-            shelf.lent += entry.lent_bytes();
             shelf.entries.insert(found.id, entry);
+            shelf.book(&found.id);
         }
         info!(
             "Loaded {} shards from {}",
@@ -169,7 +166,7 @@ impl ShardStore {
         fresh: Option<Vec<u8>>,
         change: impl FnOnce(&mut ShardEntry) -> R,
     ) -> Option<(R, std::io::Result<()>)> {
-        let before = shelf.lent_bytes(id);
+        shelf.unbook(id);
         if let Some(data) = fresh {
             shelf
                 .entries
@@ -182,7 +179,7 @@ impl ShardStore {
         if entry.holders() == 0 {
             shelf.entries.remove(id);
         }
-        shelf.lent = shelf.lent.saturating_sub(before) + shelf.lent_bytes(id);
+        shelf.book(id);
         Some((result, settled))
     }
 
@@ -292,7 +289,7 @@ impl ShardStore {
             false => bytes_on_disk(data.len() as u64),
         };
         self.lending
-            .grants(peer, shelf.lent, more)
+            .grants(peer, shelf.lent, shelf.accounts.of(peer), more)
             .inspect_err(|refusal| self.say_once(*refusal))?;
         self.said_full.store(false, Ordering::Relaxed);
         let lend = |entry: &mut ShardEntry| {

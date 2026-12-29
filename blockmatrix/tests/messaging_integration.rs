@@ -239,11 +239,11 @@ async fn test_conversation_history_ordering() {
 }
 
 // -----------------------------------------------------------------------
-// 6. MessageStore with YAML persistence roundtrip
+// 6. MessageStore: messages survive a restart
 // -----------------------------------------------------------------------
 
 #[tokio::test]
-async fn test_message_store_yaml_persistence() {
+async fn test_message_store_persistence() {
     let dir = tempfile::tempdir().expect("test: tempdir");
     let msg_dir = dir.path().join("msg_store");
 
@@ -261,15 +261,10 @@ async fn test_message_store_yaml_persistence() {
         .add(make_message("y3", "carol", "alice", 3000))
         .await
         .expect("test: add y3");
-    store1.persist().await.expect("test: persist");
-
-    // Verify YAML file exists
-    let yaml_path = msg_dir.join("messages.yaml");
-    assert!(yaml_path.exists(), "YAML file must be created");
 
     // Store 2: reload from disk
     let store2 = MessageStore::new(Some(msg_dir));
-    store2.load().await.expect("test: load");
+    store2.load().await;
     assert_eq!(store2.count().await, 3, "all 3 messages must reload");
 
     // Verify individual messages survived the roundtrip

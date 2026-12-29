@@ -30,6 +30,7 @@ pub(crate) use protocol::{
     TAG_TRANSFER_REGISTER_REQ, TAG_TRANSFER_RELEASE, TAG_TRANSFER_ROLLBACK,
 };
 
+pub(crate) use protocol::largest_message;
 pub use protocol::{TAG_GOSSIP, TAG_METRICS};
 
 // Public entry points used by the network module.

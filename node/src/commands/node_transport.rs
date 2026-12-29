@@ -191,12 +191,18 @@ pub(super) struct ShardBase {
     pub(super) transport: Arc<blockmatrix::network::shard_transport::StoqShardTransport>,
 }
 
-/// The shards on this node's disk, and as much room for those of others as it lends.
+/// The shards on this node's disk, and as much room for those of others as it lends: on a network
+/// that anybody may join, no more than a share of it to each.
 pub(crate) fn open_shard_store(cli: &Cli, data_dir: &Path, nid: &str) -> Result<Arc<ShardStore>> {
     let lend = crate::config::load_config(cli)?.lend;
     let dir = data_dir.join(nid).join("shards");
     let store = ShardStore::new_with_dir(dir.clone());
-    Ok(Arc::new(store.lending(Lending::new(&lend, &dir))))
+    let lending = Lending::new(&lend, &dir);
+    let lending = match PrivacyMode::from(cli.privacy) {
+        PrivacyMode::PRIVATE => lending,
+        _ => lending.to_strangers(),
+    };
+    Ok(Arc::new(store.lending(lending)))
 }
 
 impl ShardBase {

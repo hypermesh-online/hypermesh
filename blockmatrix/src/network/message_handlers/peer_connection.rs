@@ -23,11 +23,11 @@ use super::distributed_ca::{
 };
 use super::message_utils::ingest_gossip;
 use super::protocol::{
-    TAG_ASSET_CHAIN, TAG_CA_KEY_SHARE, TAG_CA_SIGN_REQUEST, TAG_CA_SIGN_RESPONSE, TAG_CERTIFICATE,
-    TAG_CRL_REQUEST, TAG_CRL_RESPONSE, TAG_DIRECT_MESSAGE, TAG_GOSSIP, TAG_KEY_REQUEST,
-    TAG_KEY_ROTATION, TAG_METRICS, TAG_MIRROR_ATTEST, TAG_PAYMENT, TAG_SHARD_ANNOUNCE,
-    TAG_SHARD_FETCH, TAG_SHARD_LOCATE, TAG_SHARD_QUESTION, TAG_SHARD_SEND, TAG_SHARE_INVITE,
-    TAG_SYNC_MESSAGE, TAG_TRANSFER, TAG_TRANSFER_LOCK, TAG_TRANSFER_REGISTER_ACK,
+    largest_message, TAG_ASSET_CHAIN, TAG_CA_KEY_SHARE, TAG_CA_SIGN_REQUEST, TAG_CA_SIGN_RESPONSE,
+    TAG_CERTIFICATE, TAG_CRL_REQUEST, TAG_CRL_RESPONSE, TAG_DIRECT_MESSAGE, TAG_GOSSIP,
+    TAG_KEY_REQUEST, TAG_KEY_ROTATION, TAG_METRICS, TAG_MIRROR_ATTEST, TAG_PAYMENT,
+    TAG_SHARD_ANNOUNCE, TAG_SHARD_FETCH, TAG_SHARD_LOCATE, TAG_SHARD_QUESTION, TAG_SHARD_SEND,
+    TAG_SHARE_INVITE, TAG_SYNC_MESSAGE, TAG_TRANSFER, TAG_TRANSFER_LOCK, TAG_TRANSFER_REGISTER_ACK,
     TAG_TRANSFER_REGISTER_REQ, TAG_TRANSFER_RELEASE, TAG_TRANSFER_ROLLBACK,
 };
 use super::sync_and_reflection::{
@@ -198,8 +198,17 @@ async fn accept_peer_stream(connection: &stoq::Connection, short_id: &str) -> Op
 
 async fn receive_peer_message(stream: &mut stoq::Stream, short_id: &str) -> Option<bytes::Bytes> {
     match stream.receive_limited(MAX_PEER_MESSAGE_BYTES).await {
-        Ok(data) if !data.is_empty() => Some(data),
-        Ok(_) => None,
+        Ok(data) => {
+            let most = largest_message(*data.first()?);
+            if data.len() > most {
+                warn!(
+                    "Dropped a message of {} bytes from {short_id}: {most} are the most",
+                    data.len()
+                );
+                return None;
+            }
+            Some(data)
+        }
         Err(e) => {
             warn!("Dropped a message from {}: {}", short_id, e);
             None

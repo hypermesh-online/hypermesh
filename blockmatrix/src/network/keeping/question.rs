@@ -21,8 +21,8 @@ pub(crate) const SHARD_QUESTION_TAG: u8 = 0x58;
 const SILENCE: Duration = Duration::from_secs(5);
 /// Reading a shard takes time, so nobody has to show more of them for one question.
 pub(super) const PROOFS: usize = 4;
-/// So many shards are named in one question.
-pub(super) const SHARDS: usize = 100_000;
+/// So many shards are named in one question. They fit into the 1 MiB it may have.
+pub(super) const SHARDS: usize = 30_000;
 const MAX_ANSWER_BYTES: usize = 2 * SHARDS;
 
 #[derive(Debug, Serialize, Deserialize)]

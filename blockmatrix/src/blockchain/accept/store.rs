@@ -8,61 +8,35 @@
 use std::collections::HashMap;
 
 use crate::blockchain::block::BlockAssetEntry;
+use crate::blockchain::present::author;
+use crate::fair_share::Shares;
 
-use super::presented::{AcceptReject, StoreBound};
+use super::presented::AcceptReject;
 
-/// Total bytes of received asset-chain material this container will hold
-/// aside from its own block chain. **This is the bound that binds.**
+/// Total bytes of received asset-chain material this container will hold aside from its own block
+/// chain. One author gets an eighth of it ([`crate::fair_share`]).
 ///
 /// # Why a byte budget and not a count
 ///
-/// The count caps below cannot bound memory on their own. A real FALCON-signed
-/// entry measures **7,038 bytes** (`s3_4_the_store_bound_is_a_byte_budget_that_fits_r13`
-/// prints it): the entry carries its `StateProof` TWICE — once parsed, once as
-/// the `proof_bytes` the envelope signs — plus a 1793-byte public key and a
-/// ~1280-byte signature. 1024 × 512 × 7,038 B = **3.44 GiB**, i.e. **86 % of
-/// R13's entire 4 GB minimum-spec RAM**, claimed by a cache of other
-/// containers' titles. (It does not quite *exceed* 4 GB, as the QA advisory
-/// estimated — it is 3.44 GiB, not 2.6 GiB, and it is under the line rather
-/// than over it. The conclusion is unchanged: a cache permitted 86 % of a
-/// conforming device's RAM is not a bound.)
+/// A count cannot bound memory: a real FALCON-signed entry measures about 5.6 KB
+/// (`s3_4_the_store_bound_is_a_byte_budget_that_fits_r13` prints it), because it carries its
+/// `StateProof` TWICE — once parsed, once as the `proof_bytes` the envelope signs — plus a
+/// 1793-byte public key and a ~1280-byte signature, and a chain has up to
+/// [`MAX_RECEIVED_CHAIN_ENTRIES`] of them. A budget bounds the count as well, since no signed entry
+/// is charged less than its key and signature.
 ///
 /// # The number, against R13
 ///
-/// R13's floor is 4 GB RAM. 64 MiB is **1.6 %** of it — twice the
-/// mirror-attestation pool's byte budget
-/// ([`MAX_ATTESTATION_POOL_BYTES`](crate::blockchain::attestations::MAX_ATTESTATION_POOL_BYTES),
-/// 32 MiB), which is the sanity reference for what "bounded" means in this
-/// crate. (That reference used to be quoted here as "8192 × ~3.3 KiB ≈ 27 MiB",
-/// an ESTIMATE, and the estimate was wrong by 8.9×: the pool was count-bounded
-/// only, `spine_point` was an unbounded attacker-chosen `String` held twice, and
-/// QA measured 30,758 resident bytes per attestation — 240 MiB of real RSS from
-/// one keypair. F1 capped the field and gave the pool a measured byte budget of
-/// its own, so the reference is now a bound rather than an assumption. The ratio
-/// is deliberate: this store caches other containers' titles, the pool holds
-/// live third-party statements about assets we already hold.) A
-/// minimum-spec node keeps ~3.9 GB for the block store, the matrix, STOQ
-/// buffers and the asset pipeline's streaming windows (which R13 already
-/// requires to be bounded), so this store cannot be the thing that OOMs it.
-///
-/// At the measured 7,038-byte entry footprint, 64 MiB is ~9,500 adopted
-/// entries — e.g. 1024 chains averaging 9 entries, or a few hundred long
-/// histories. That is a working set, not an archive; the received-chain store is a
-/// cache of other containers' titles, and an operator reclaims space
-/// explicitly with
+/// R13's floor is 4 GB RAM. 64 MiB is **1.6 %** of it — twice the mirror-attestation pool's budget
+/// ([`MAX_ATTESTATION_POOL_BYTES`](crate::blockchain::attestations::MAX_ATTESTATION_POOL_BYTES)).
+/// It holds the chains of about 12,000 assets with one entry each, 1,500 of one author. That is a
+/// working set, not an archive; an operator reclaims space explicitly with
 /// [`forget_received_asset_chain`](crate::blockchain::chain::NodeBlockchain::forget_received_asset_chain).
 pub const MAX_RECEIVED_STORE_BYTES: usize = 64 * 1024 * 1024;
 
-/// Maximum number of distinct received asset-chains held.
-///
-/// SECONDARY guard. [`MAX_RECEIVED_STORE_BYTES`] is the memory bound; this one
-/// bounds the *key* space, so a flood of one-entry chains cannot cost
-/// unbounded `HashMap` bookkeeping under the byte budget.
-pub const MAX_RECEIVED_CHAINS: usize = 1024;
-
 /// Maximum number of entries in one received asset-chain.
 ///
-/// SECONDARY guard, and a CPU one: verification cost is O(entries) FALCON-1024
+/// A guard of the CPU: verification cost is O(entries) FALCON-1024
 /// verifications, so an unbounded chain is a compute-exhaustion primitive as
 /// much as a memory one. The cap is applied BEFORE any signature work.
 pub const MAX_RECEIVED_CHAIN_ENTRIES: usize = 512;
@@ -77,7 +51,7 @@ pub const MAX_RECEIVED_CHAIN_ENTRIES: usize = 512;
 const UNMEASURED_ENTRY_BYTES: usize = 64 * 1024;
 
 /// Per-entry allocator and container bookkeeping: the `Vec` slot, the
-/// `HashMap` bucket amortised over the chain, and allocator size-class
+/// `HashMap` bucket of a chain with this entry alone, and allocator size-class
 /// rounding on each of the entry's several small allocations.
 const ENTRY_BOOKKEEPING_BYTES: usize = 512;
 
@@ -129,24 +103,21 @@ pub fn chain_footprint_bytes(entries: &[BlockAssetEntry]) -> usize {
         .fold(0usize, usize::saturating_add)
 }
 
+/// Who is charged how much for `entries`: each author for what they signed, so that nobody can use
+/// up the share of another by adding to their chain.
+fn charges<'a>(entries: impl IntoIterator<Item = &'a BlockAssetEntry>) -> Shares {
+    let charged = |entry| (author(entry), entry_footprint_bytes(entry) as u64);
+    entries.into_iter().map(charged).collect()
+}
+
 /// Storage for verified received asset-chains, held aside from the node's own block chain.
 ///
-/// # Bound: a byte budget, with the counts as secondary guards
+/// # Bound: a byte budget, and an eighth of it for each author
 ///
-/// The store is fed from outside this container, so it is bounded — and the
-/// bound that binds is **[`MAX_RECEIVED_STORE_BYTES`] (64 MiB)**, measured per
-/// entry by [`entry_footprint_bytes`] and maintained incrementally in
-/// `bytes_held`. [`MAX_RECEIVED_CHAINS`] and [`MAX_RECEIVED_CHAIN_ENTRIES`]
-/// remain, as a key-space guard and a per-message compute guard respectively,
-/// but neither is load-bearing for memory: their product at the measured
-/// 7,038-byte entry footprint is 3.44 GiB — 86 % of R13's 4 GB minimum-spec
-/// RAM.
-///
-/// Worst-case footprint of this store, stated plainly: **64 MiB of entry
-/// material**, plus `MAX_RECEIVED_CHAINS` × (32-byte key + `Vec` header) ≈
-/// 56 KiB of map overhead — call it 64.1 MiB. Against R13 (1 Mb/s, 50 GB,
-/// 4 GB RAM, 2-core 1 GHz) that is 1.6 % of RAM, leaving the rest of the node
-/// its working set. See [`MAX_RECEIVED_STORE_BYTES`] for the derivation.
+/// The store is fed from outside this container, so it is bounded: by
+/// [`MAX_RECEIVED_STORE_BYTES`] (64 MiB), measured per entry by [`entry_footprint_bytes`] and
+/// maintained incrementally in `held`. Without the share, whoever publishes most would fill it, and
+/// a node that everybody meets at would pass on nobody else's assets.
 ///
 /// # Why eviction is refused
 ///
@@ -161,16 +132,13 @@ pub fn chain_footprint_bytes(entries: &[BlockAssetEntry]) -> usize {
 #[derive(Clone, Debug, Default)]
 pub struct ReceivedAssetStore {
     chains: HashMap<[u8; 32], Vec<BlockAssetEntry>>,
-    /// Charged bytes across every held chain, maintained incrementally so the
-    /// byte budget is O(1) to test rather than a walk of every entry.
+    /// Charged bytes across every held chain by author, maintained incrementally so the
+    /// budget is O(1) to test rather than a walk of every entry.
     ///
-    /// INVARIANT: `bytes_held == chains.values().flatten().map(entry_footprint_bytes).sum()`.
-    /// Every mutation of `chains` goes through [`Self::adopt`] or
-    /// [`Self::forget`], and both re-establish it; `debug_assert_accounting`
-    /// checks it after each so a future prune/expiry that touches `chains`
-    /// directly fails loudly in debug and test builds instead of silently
-    /// desyncing the bound.
-    bytes_held: usize,
+    /// INVARIANT: it is what [`charges`] makes of every chain. Every mutation of `chains` goes
+    /// through [`Self::adopt`] or [`Self::forget`], and both re-establish it;
+    /// `debug_assert_accounting` checks it after each.
+    held: Shares,
 }
 
 impl ReceivedAssetStore {
@@ -186,33 +154,22 @@ impl ReceivedAssetStore {
 
     /// Charged bytes across every held chain.
     pub fn bytes_held(&self) -> usize {
-        self.bytes_held
-    }
-
-    /// Recompute the byte accounting from the entries actually held.
-    ///
-    /// The definition `bytes_held` is a cache OF. Used by the debug assertion
-    /// and by the tests that prove the two cannot drift.
-    pub fn recomputed_bytes(&self) -> usize {
-        self.chains
-            .values()
-            .map(|entries| chain_footprint_bytes(entries))
-            .fold(0usize, usize::saturating_add)
+        usize::try_from(self.held.all()).unwrap_or(usize::MAX)
     }
 
     /// A6 — tie the incrementally-maintained counter to its definition.
     ///
     /// Compiled out of release builds (the walk is O(entries)), but any test or
     /// debug run of a future prune/expiry path that mutates `chains` without
-    /// adjusting `bytes_held` aborts here rather than quietly widening the
+    /// adjusting `held` aborts here rather than quietly widening the
     /// bound. The equivalent guard for the attestation pool's `total` lives in
     /// [`MirrorAttestationPool`](crate::blockchain::attestations::MirrorAttestationPool).
     #[inline]
     fn debug_assert_accounting(&self) {
         debug_assert_eq!(
-            self.bytes_held,
-            self.recomputed_bytes(),
-            "ReceivedAssetStore.bytes_held desynced from the entries held — a mutation \
+            self.held,
+            charges(self.chains.values().flatten()),
+            "ReceivedAssetStore.held desynced from the entries held — a mutation \
              bypassed adopt()/forget()"
         );
     }
@@ -243,8 +200,7 @@ impl ReceivedAssetStore {
     /// Drop the chain held for `asset_hash`; returns how many entries went.
     pub fn forget(&mut self, asset_hash: &[u8; 32]) -> usize {
         let dropped = self.chains.remove(asset_hash);
-        let released = dropped.as_deref().map_or(0, chain_footprint_bytes);
-        self.bytes_held = self.bytes_held.saturating_sub(released);
+        self.charge(dropped.as_deref().unwrap_or(&[]), Shares::remove);
         self.debug_assert_accounting();
         dropped.map_or(0, |c| c.len())
     }
@@ -262,34 +218,23 @@ impl ReceivedAssetStore {
     /// Both are required. The lock is not held between them, so the early probe
     /// is only an optimization and can never be the sole gate. Because they
     /// call THIS function — not two transcriptions of the same rule — they
-    /// cannot disagree about whether the store is full or about which
-    /// [`StoreBound`] refused, which is the divergence class that failed S3.3's
-    /// gate.
+    /// cannot disagree about whether the store is full or for whom, which is
+    /// the divergence class that failed S3.3's gate.
     ///
-    /// `incoming_bytes` is what the admission would ADD. An extension charges
-    /// only its tail; a new chain charges all of it. `is_new_chain` distinguishes
-    /// growth of the key space from growth of an existing chain — extending a
-    /// held chain is not a new key and is never refused by the chain-count
-    /// guard.
-    pub fn admission_check(
-        &self,
-        is_new_chain: bool,
-        incoming_bytes: usize,
-    ) -> Result<(), AcceptReject> {
-        if is_new_chain && self.chains.len() >= MAX_RECEIVED_CHAINS {
-            return Err(AcceptReject::StoreFull(StoreBound::Chains {
-                held: self.chains.len(),
-                limit: MAX_RECEIVED_CHAINS,
-            }));
+    /// `incoming` is what the admission would ADD: of an extension only its tail, of a new chain
+    /// all of it.
+    pub fn admission_check(&self, incoming: &[BlockAssetEntry]) -> Result<(), AcceptReject> {
+        let room = MAX_RECEIVED_STORE_BYTES as u64;
+        let admitted = self.held.admit(&charges(incoming), room);
+        admitted.map_err(AcceptReject::StoreFull)
+    }
+
+    /// Put `entries` on their authors' accounts, or take them off.
+    fn charge(&mut self, entries: &[BlockAssetEntry], change: fn(&mut Shares, &str, u64)) {
+        for entry in entries {
+            let bytes = entry_footprint_bytes(entry) as u64;
+            change(&mut self.held, author(entry), bytes);
         }
-        if self.bytes_held.saturating_add(incoming_bytes) > MAX_RECEIVED_STORE_BYTES {
-            return Err(AcceptReject::StoreFull(StoreBound::Bytes {
-                held: self.bytes_held,
-                incoming: incoming_bytes,
-                budget: MAX_RECEIVED_STORE_BYTES,
-            }));
-        }
-        Ok(())
     }
 
     /// Adopt `entries` for `asset_hash`, which the caller has ALREADY verified.
@@ -344,12 +289,12 @@ impl ReceivedAssetStore {
         };
 
         let tail: &[BlockAssetEntry] = entries.get(split_at..).unwrap_or(&[]);
-        let incoming_bytes = chain_footprint_bytes(tail);
 
         // A3 — the authoritative capacity gate, under the write lock, charging
         // exactly the bytes this admission adds. Same function as the early
         // probe, so the same inputs give the same verdict.
-        self.admission_check(is_new_chain, incoming_bytes)?;
+        self.admission_check(tail)?;
+        self.charge(tail, Shares::add);
 
         let added = tail.len();
         let mut entries = entries;
@@ -366,7 +311,6 @@ impl ReceivedAssetStore {
                 }
             }
         }
-        self.bytes_held = self.bytes_held.saturating_add(incoming_bytes);
         self.debug_assert_accounting();
         Ok(added)
     }

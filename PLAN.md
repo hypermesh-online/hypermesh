@@ -255,7 +255,7 @@ are allowed or blocked. Seen on the way and fixed: an older version of a type wa
 text, licence and needs of the newest; a few bytes from another node could unpack to more than fits in
 memory (now no more than its owner said, or 1 GiB); two orphaned files are gone (`versioning.rs`,
 `validation/dependency.rs`, both in the archive branch). Open: public packages only; no command to
-uninstall; a peer keeps 1,024 received chains, so about 500 packages; the check for keys knows the common
+uninstall; a peer keeps 1,024 received chains, so about 500 packages (since 2026-12-29 about 1,500 chains of one author); the check for keys knows the common
 kinds. A node that runs as a service reads and writes the files itself, so it cannot reach a user's home
 (`docs/guides/INSTALL.md`). New scenario `package`, which fails on the build before. Gate 56 of 56,
 1,001 checks, debug build, one host; all 134 test programs of the workspace pass (4,125 tests).
@@ -436,6 +436,22 @@ program changed, so the 24-hour run begins again with this build (`candidate5`).
 
 **Known, not changed:** `trust.hypermesh.online` lends 2.1 GB, 10 % of its disk, and is every newcomer's only peer
 until two people dial each other. When that is full, files stay on their owner's node alone.
+
+**One person could fill a node for everybody (found and repaired 2026-12-29):** the 24-hour run of `candidate2`
+passed 1,541 of 1,542 checks. The one that failed was real: the log grew from 61 to 140 KB an hour, because all
+asset chains are shown again after every new link and each wrote two or three lines. Behind it was worse. A node
+kept 1,024 chains of others, first come, first served, for good: after 1,080 files by six people a new file was
+found by nobody, neither then nor by who joined later. And messages had no limit: each of 3 MB cost the receiver
+117 MB of memory, so about 16 would have ended the public node. Now one rule, `blockmatrix/src/fair_share.rs`:
+nobody gets more than an eighth of the chains (64 MiB, about 12,000), the messages (64 MB), the invites (64 MB) and,
+on a network that anybody may join, the lent disk; peers named in `lend.peers` are not held to it. A message has up
+to 64 KB, and what a peer says up to 1 MB unless it is a shard or a chain. Announced shards, gossip and heartbeats
+are bounded too. New scenario `greedy`: a peer sends all of it, and is told; the build before does not get through it
+in 70 s. The same 1,080 files again: everybody finds the new one, a late newcomer after 35 s (debug build).
+
+**Known, not changed:** an eighth is of a node id, and ids cost nothing, so eight of them can still fill a node
+(`docs/guides/BREAK_IT.md` says so). Received chains never expire. All are shown again at every new link, one after
+another, about 50 a second on one machine and 16 KB each; that is what a newcomer waits for.
 
 This closes the way "Step 05" below could break a deployed node. STOQ still sends no binding claim,
 so the filter protects nothing yet.

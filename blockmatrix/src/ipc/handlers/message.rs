@@ -10,7 +10,7 @@ use std::sync::Arc;
 use crate::ipc::handler::RequestHandler;
 use crate::ipc::protocol::{RpcError, INTERNAL_ERROR, INVALID_PARAMS};
 use crate::ipc::state::DaemonState;
-use crate::messaging::message::DirectMessage;
+use crate::messaging::message::{DirectMessage, LONGEST_BODY};
 use crate::network::message_handlers::TAG_DIRECT_MESSAGE;
 
 /// Register message-related IPC methods.
@@ -108,6 +108,10 @@ async fn deliver(state: &DaemonState, mut msg: DirectMessage, body: &[u8]) -> an
     let (Some(network), Some(store)) = (&state.network, &state.message_store) else {
         anyhow::bail!("this node is running without a network");
     };
+    anyhow::ensure!(
+        body.len() <= LONGEST_BODY,
+        "a message has up to {LONGEST_BODY} bytes. Store a longer text as a file, and share that"
+    );
     let identity = state.keys().identity()?;
     let recipient = msg.recipient_node_id.clone();
     let recipient_key = network

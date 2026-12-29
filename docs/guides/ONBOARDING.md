@@ -100,6 +100,7 @@ hypermesh config set lend.peers '["<node id>"]'   # only to these; [] is every p
 
 - It is 10 % of the disk unless you say otherwise, and a change counts from the next start.
 - The last 5 % of the disk, or the last 10 GB of a large one, are never lent.
+- On the public network nobody gets more than an eighth of it, so that one person cannot take it all. Whoever `lend.peers` names is not held to that.
 - What others have stored stays until its owner no longer needs it, or has not asked for it for 30 days (`lend.keep`).
 
 ## Settings
@@ -135,6 +136,8 @@ Everything is in the data folder, and other users of the machine cannot open it.
 | `the server refused to accept a new connection` | That node is full: it takes 1,000 others, and 100 from one home. Yours keeps trying |
 | 0 peers | Outgoing UDP to port 9292 has to be allowed. `hypermesh --debug connect ...` says what fails |
 | `created_undelivered` after `share send` | The other node is not linked to yours: see [step 4](#4-give-it-to-somebody) |
+| `keeps no more for you` or `lends no more storage to you` | One person gets an eighth of what a node keeps for others: about 1,500 files it knows of, 8 MB of messages (some 2,500 short ones, which cannot be deleted yet), 8 MB of invites. Other nodes are not concerned |
+| `a message has up to 65536 bytes` | Store the text as a file and share that |
 | `was written by an alpha version` | This version does not read that data folder, and has not touched it. Move it away to begin anew |
 | `Chain integrity violation` | The data on disk was damaged. Restore your copy of the folder, or begin anew |
 

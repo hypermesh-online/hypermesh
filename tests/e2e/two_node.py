@@ -9,6 +9,7 @@ startup  two nodes list each other as peers and start together (docs/guides/PRIV
 transport  OpenSSL, as an outsider, connects with the hybrid post-quantum key exchange and no other
 silent   callers that never finish what they began do not keep a node from its peers
 hostile  a linked peer sends malformed messages of every type, and the node carries on
+greedy   a linked peer sends more than its share of whatever a node keeps
 anonymous  an anonymous node reports nothing to its peers, not even its assets
 share    store, fetch, share, message and dns between two connected nodes
 keys     a shared asset's key is handed over, expires, is renewed, and is refused once revoked
@@ -49,7 +50,7 @@ import sys
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # -I leaves it out.
-from abuse_scenarios import anonymous, hostile, silent  # noqa: E402
+from abuse_scenarios import anonymous, greedy, hostile, silent  # noqa: E402
 from asset_scenarios import peers, sdk, types, write  # noqa: E402
 from client_scenario import clients  # noqa: E402
 from gateway_limits import limits  # noqa: E402
@@ -260,8 +261,9 @@ def restart(gate):
 
 
 def crash(gate):
-    a, b, up = gate.pair()
-    if not up:
+    a, b = gate.node("a", ["none"]), gate.node("b", ["a"])
+    a.base.append("--debug")  # to be told of each asset that b acknowledges
+    if not check("a and b start and are linked", a.start() and b.start() and wait(lambda: a.peers() == 1, 10)):
         return
     c = gate.node("c", ["b"])
     check("c starts and is linked to b", c.start() and wait(lambda: c.peers() == 1, 10), c.peers())
@@ -320,7 +322,7 @@ def offline(gate):
 
 
 SCENARIOS = {scenario.__name__: scenario for scenario in (
-    startup, transport, silent, hostile, anonymous, share, keys, sync, absent, restart, crash, offline, clients, types, write, peers, sdk, gateway, backends, limits, web, lend, gone, departed, parted, homes, crowd, secret, load, certificate, package, payment)}
+    startup, transport, silent, hostile, greedy, anonymous, share, keys, sync, absent, restart, crash, offline, clients, types, write, peers, sdk, gateway, backends, limits, web, lend, gone, departed, parted, homes, crowd, secret, load, certificate, package, payment)}
 
 
 def main():

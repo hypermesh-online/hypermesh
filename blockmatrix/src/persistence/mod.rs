@@ -12,6 +12,7 @@ pub use hypermesh_lib::replace_file;
 pub mod blockchain_storage;
 pub mod manager;
 pub mod matrix_state;
+pub mod record_files;
 pub mod recovery;
 pub mod snapshots;
 pub mod topology_backup;

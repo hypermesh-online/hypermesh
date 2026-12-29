@@ -186,12 +186,12 @@ pub(super) async fn send_tagged(
     tag: u8,
     payload: &[u8],
 ) -> Result<stoq::Stream> {
-    let size = 1 + payload.len();
-    if size > super::MAX_PEER_MESSAGE_BYTES {
-        return Err(anyhow!(
-            "message of {size} bytes exceeds the {} byte limit",
-            super::MAX_PEER_MESSAGE_BYTES
-        ));
+    let (size, most) = (
+        1 + payload.len(),
+        super::message_handlers::largest_message(tag),
+    );
+    if size > most {
+        return Err(anyhow!("a message of {size} bytes; {most} are the most"));
     }
     let mut framed = Vec::with_capacity(size);
     framed.push(tag);

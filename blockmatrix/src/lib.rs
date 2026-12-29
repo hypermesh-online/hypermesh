@@ -265,6 +265,9 @@ pub mod ipc;
 // Dashboard asset manifest and lifecycle
 pub mod dashboard;
 
+// How much of what a node keeps for others one of them may have
+pub mod fair_share;
+
 // P2P file sharing: invite types, key wrapping, inbox storage
 pub mod sharing;
 mod text_bytes;

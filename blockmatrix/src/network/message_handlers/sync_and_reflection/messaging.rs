@@ -106,7 +106,7 @@ async fn accept_share_invite(
         "Received share invite {} from {peer_node_id} for asset {}",
         invite.invite_id, invite.asset_id,
     );
-    inbox.add(invite).await
+    inbox.receive(invite).await
 }
 
 /// A peer may only speak for itself, and only to us.
@@ -215,7 +215,7 @@ async fn accept_direct_message(
         return same_or_refuse(held.signature == msg.signature);
     }
     info!("Received message {} from {peer_node_id}", msg.message_id);
-    store.add(msg).await
+    store.receive(msg).await
 }
 
 fn log_key_rotation(peer_node_id: &str, old_fp: &str, new_fp: &str, reason: &str) {

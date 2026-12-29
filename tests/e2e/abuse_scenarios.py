@@ -2,12 +2,14 @@
 # Copyright 2026 Hypermesh Foundation. All rights reserved.
 # Licensed under the Business Source License 1.1.
 """Scenarios of two_node.py about strangers and hostile peers, and about what a node keeps to itself."""
+import json
 import socket
 import subprocess
 import threading
 import time
 
 from harness import ADDR, ALPN, PORT, check, wait
+from lend_scenario import resident
 from load_scenario import loads
 
 
@@ -64,6 +66,32 @@ def hostile(gate):
         return
     asset, want = gate.store(a, 36_000)
     check("a still serves b", a.peers() >= 1 and a.fetches(asset, want, "after")[0])
+
+
+def greedy(gate):
+    """What one peer can make a node keep has an end, and leaves room for what others bring."""
+    a, b, up = gate.pair()
+    if not up:
+        return
+    before = resident(a)
+    program = [str(gate.binary.parent / "examples" / "hostile_peer"), f"[{ADDR['a']}]:{PORT}", "beta-gate", gate.mode, "greedy"]
+    run = subprocess.run(program, env={**a.env, "HOME": str(gate.work)}, capture_output=True, text=True, timeout=70)
+    said = [line[:200] for line in run.stdout.splitlines()]
+    if not check("a peer that sends without end is told so, and a is still there", run.returncode == 0 and a.proc.poll() is None, said + [run.stderr[-200:]]):
+        return
+    refused = [line for line in said if "keeps no more for you" in line]
+    check("a takes some of its messages and assets, and no more", len(refused) == 2 and "message 1:" not in run.stdout and "chain 1:" not in run.stdout, said)
+    check("and nothing larger than a message may be", said[0].startswith("message of 3 MB") and "Accepted" not in said[0], said[0])
+    grown, kept = (resident(a) - before) // 1_000_000, sum(f.stat().st_size for f in (a.home / "data").rglob("*") if f.is_file()) // 1_000_000
+    check("a has not grown much by it", grown < 150 and kept < 100, f"{grown} MB of memory, {kept} MB on disk")
+    asset, _ = gate.store(b, 36_000)
+    check("a learns of b's asset all the same", wait(lambda: a.knows(asset), 10))
+    ident_a = a.ok("status")["node_id"]
+    b.rpc("message.send", {"recipient": ident_a, "body": "is there room?"})
+    check("and gets b's message", "is there room?" in json.dumps(a.ok("message.inbox")))
+    long = b.rpc("message.send", {"recipient": ident_a, "body": "x" * 70_000})
+    check("a longer text than fits a message is not sent, and b is told what to do", "as a file" in json.dumps(long.get("error")), long)
+    check("a starts again with all of it", a.stop() and a.start(30) and a.knows(asset) and "is there room?" in json.dumps(a.ok("message.inbox")))
 
 
 def anonymous(gate):

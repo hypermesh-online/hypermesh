@@ -6,6 +6,15 @@
 
 // ── Wire-protocol tag bytes ──────────────────────────────────────────
 
+/// How long a message with this tag may be. Only shards and asset chains are large; what is said
+/// about them is not, and is kept or made into something larger.
+pub(crate) fn largest_message(tag: u8) -> usize {
+    match tag {
+        TAG_SHARD_SEND | TAG_ASSET_CHAIN => crate::network::MAX_PEER_MESSAGE_BYTES,
+        _ => 1024 * 1024,
+    }
+}
+
 /// Shard send (store a shard on this node).
 pub(crate) const TAG_SHARD_SEND: u8 = 0x01;
 /// Shard fetch (retrieve a shard from this node).

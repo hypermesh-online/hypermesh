@@ -2,13 +2,14 @@
 // Licensed under the Business Source License 1.1.
 
 //! A peer that proves who it is and then sends nonsense, for the gate's scenario `hostile`, or lies,
-//! for `load`.
+//! for `load`, or sends more than its share, for `greedy`.
 //!
-//! usage: hostile_peer <[ipv6]:port of a node> <network id> <private|public> [node id]
+//! usage: hostile_peer <[ipv6]:port of a node> <network id> <private|public> [node id | greedy]
 //!
 //! With a node id it says how busy that node is, then that it is busier than possible itself, prints
-//! its own node id, and stays until its input ends. Without, for every message type, known or not: lengths that are too large, cut-off messages, and text whose
-//! characters lie across the places where a node might cut it.
+//! its own node id, and stays until its input ends. With `greedy` it sends whatever a node keeps
+//! ([`greedy`]). Without either, for every message type, known or not: lengths that are too large,
+//! cut-off messages, and text whose characters lie across the places where a node might cut it.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,6 +24,9 @@ use hypermesh_lib::{NodeSigner, PrivacyMode, StateProofProvider};
 use ngauge::streaming::{LoadSnapshot, MetricsFrame, MetricsPayload};
 use stoq::{StoqTransport, TransportConfig};
 use tokio::io::AsyncReadExt;
+
+#[path = "hostile/greedy.rs"]
+mod greedy;
 
 /// `é` takes two bytes: here bytes 7-8 and 15-16.
 const TEXT: &str = "0123456é89abcdéfghij0123456é";
@@ -82,15 +86,18 @@ async fn report(target: &NetworkNode, node: &str, cpu: f64) -> Result<()> {
     target.send_tagged(TAG_METRICS, &frame.encode()?).await
 }
 
-async fn connect(node: &str, network: &str, mode: PrivacyMode) -> Result<(NetworkManager, String)> {
+async fn connect(
+    node: &str,
+    network: &str,
+    mode: PrivacyMode,
+    identity: Arc<FalconIdentity>,
+) -> Result<NetworkManager> {
     let config = TransportConfig {
         port: 0,
         ..TransportConfig::default()
     };
-    let identity = FalconIdentity::generate();
     let key = SignedEncryptionKey::issue(&identity)?;
-    let signer: Arc<dyn NodeSigner> = Arc::new(identity);
-    let own_id = signer.node_id().to_string();
+    let signer: Arc<dyn NodeSigner> = identity;
     let proofs: Arc<dyn StateProofProvider> = Arc::new(BlockMatrixProofProvider::new(
         signer.node_id().to_string(),
         signer.clone(),
@@ -101,7 +108,7 @@ async fn connect(node: &str, network: &str, mode: PrivacyMode) -> Result<(Networ
         NetworkManager::new(at, transport, mode, vec![], signer, proofs, network.into()).await?;
     let manager = manager.with_encryption_key(key);
     manager.connect_to_peer(node.parse()?, None).await?;
-    Ok((manager, own_id))
+    Ok(manager)
 }
 
 #[tokio::main]
@@ -117,11 +124,16 @@ async fn main() -> Result<()> {
     } else {
         PrivacyMode::PRIVATE
     };
-    let lies_about = args.next();
-    let (manager, own_id) = connect(&node, &network, mode).await?;
+    let about = args.next();
+    let identity = Arc::new(FalconIdentity::generate());
+    let own_id = identity.node_id().to_string();
+    let manager = connect(&node, &network, mode, identity.clone()).await?;
     let peers = manager.get_connected_nodes().await;
     let target = peers.first().context("not linked")?;
-    if let Some(other) = lies_about {
+    if about.as_deref() == Some("greedy") {
+        return greedy::run(target, &identity).await;
+    }
+    if let Some(other) = about {
         report(target, &other, 0.999).await?;
         report(target, &own_id, 1e300).await?;
         println!("{own_id}");

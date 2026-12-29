@@ -45,6 +45,21 @@ pub struct ShareInvite {
 }
 
 impl ShareInvite {
+    /// What it takes of the room for invites.
+    pub fn kept_bytes(&self) -> u64 {
+        let texts = [
+            &self.invite_id,
+            &self.asset_id,
+            &self.sender_node_id,
+            &self.recipient_node_id,
+            &self.asset_name,
+        ];
+        let texts: usize = texts.iter().map(|text| text.len()).sum();
+        let name = self.sender_name.as_ref().map_or(0, String::len);
+        let bytes = self.shard_map_json.len() + self.signature.len();
+        (size_of::<Self>() + texts + name + bytes) as u64
+    }
+
     /// Create a new invite with all fields. Signature is empty until [`sign`] is called.
     #[allow(clippy::too_many_arguments)]
     pub fn new(

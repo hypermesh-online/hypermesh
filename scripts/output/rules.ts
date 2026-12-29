@@ -31,6 +31,7 @@ export const rules: Rule[] = [
       "sync",
       "absent",
       "hostile",
+      "greedy",
       "load"
     ],
     "open": "That a forged history is refused is tested between two connections in one program, not yet between separate nodes."

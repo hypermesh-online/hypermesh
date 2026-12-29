@@ -14,6 +14,7 @@ use hypermesh_lib::Period;
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
+use crate::fair_share::share_of;
 use crate::os_integration::{create_os_abstraction, OsAbstraction, StorageInfo};
 
 /// Lent storage never takes the last 5 % of a disk, or the last 10 GB of a large one.
@@ -131,6 +132,8 @@ pub enum Refusal {
     NotForYou,
     #[error("this node lends no more storage")]
     Full,
+    #[error("this node lends no more storage to you, so that there is some for others")]
+    YourShare,
     #[error("this node could not write the shard")]
     NotWritten,
 }
@@ -141,6 +144,8 @@ pub struct Lending {
     pub(super) keep: Duration,
     /// `None`: to every peer of the network.
     peers: Option<HashSet<String>>,
+    /// The most one peer may have.
+    each: u64,
     /// The folder the shards are in, and what tells how full its disk is.
     disk: Option<(PathBuf, Box<dyn OsAbstraction>)>,
 }
@@ -152,8 +157,19 @@ impl Lending {
             limit,
             keep: LendConfig::default().keep.into(),
             peers: None,
+            each: limit,
             disk: None,
         }
+    }
+
+    /// The same, on a network that anybody may join: unless its peers are named, nobody gets more
+    /// than their share.
+    pub fn to_strangers(self) -> Self {
+        let each = match self.peers {
+            Some(_) => self.limit,
+            None => share_of(self.limit),
+        };
+        Self { each, ..self }
     }
 
     /// Lend as configured, of the disk that `folder` is on.
@@ -187,6 +203,7 @@ impl Lending {
             limit,
             keep: config.keep.into(),
             peers: (named > 0).then(|| config.peers.iter().cloned().collect()),
+            each: limit,
             disk,
         }
     }
@@ -195,8 +212,15 @@ impl Lending {
         self.limit
     }
 
-    /// Whether `bytes` more may be kept for `peer`, with `lent` bytes lent already.
-    pub(super) fn grants(&self, peer: &str, lent: u64, bytes: u64) -> Result<(), Refusal> {
+    /// Whether `bytes` more may be kept for `peer`, with `lent` bytes lent already, `theirs` of them
+    /// to this peer.
+    pub(super) fn grants(
+        &self,
+        peer: &str,
+        lent: u64,
+        theirs: u64,
+        bytes: u64,
+    ) -> Result<(), Refusal> {
         if self
             .peers
             .as_ref()
@@ -204,9 +228,13 @@ impl Lending {
         {
             return Err(Refusal::NotForYou);
         }
-        self.has_room(lent, bytes)
-            .then_some(())
-            .ok_or(Refusal::Full)
+        if !self.has_room(lent, bytes) {
+            return Err(Refusal::Full);
+        }
+        if bytes > 0 && theirs.saturating_add(bytes) > self.each {
+            return Err(Refusal::YourShare);
+        }
+        Ok(())
     }
 
     /// Whether `bytes` more may be kept for others at all.
@@ -282,15 +310,33 @@ mod tests {
             ..LendConfig::default()
         };
         let lending = Lending::new(&config, Path::new("/nonexistent"));
-        assert_eq!(lending.grants(&friend, 40, 60), Ok(()));
-        assert_eq!(lending.grants(&friend, 41, 60), Err(Refusal::Full));
-        assert_eq!(lending.grants(&friend, u64::MAX, 60), Err(Refusal::Full));
-        assert_eq!(lending.grants("cd", 0, 1), Err(Refusal::NotForYou));
+        assert_eq!(lending.grants(&friend, 40, 40, 60), Ok(()));
+        assert_eq!(lending.grants(&friend, 41, 0, 60), Err(Refusal::Full));
+        assert_eq!(lending.grants(&friend, u64::MAX, 0, 60), Err(Refusal::Full));
+        assert_eq!(lending.grants("cd", 0, 0, 1), Err(Refusal::NotForYou));
         assert_eq!((lending.room(40), lending.room(500)), (60, 0));
         assert!(
             lending.has_room(500, 0),
             "what is here anyway takes nothing"
         );
+    }
+
+    #[test]
+    fn where_anybody_may_join_one_gets_an_eighth_unless_it_is_named() {
+        let open = Lending::up_to(800).to_strangers();
+        assert_eq!(open.grants("a", 90, 90, 10), Ok(()));
+        assert_eq!(open.grants("a", 100, 100, 1), Err(Refusal::YourShare));
+        assert_eq!(open.grants("a", 100, 100, 0), Ok(()), "it is here anyway");
+        assert_eq!(open.grants("b", 100, 0, 100), Ok(()));
+
+        let friend = "ab".repeat(32);
+        let config = LendConfig {
+            storage: Amount::Bytes(800),
+            peers: vec![friend.clone()],
+            ..LendConfig::default()
+        };
+        let named = Lending::new(&config, Path::new("/nonexistent")).to_strangers();
+        assert_eq!(named.grants(&friend, 100, 100, 700), Ok(()));
     }
 
     // What the store makes of it.
@@ -344,6 +390,35 @@ mod tests {
         store.remove(&c).await;
         assert_eq!(store.get(&c).await, Some(data_c));
         assert_eq!(store.lent().0, 24_576);
+    }
+
+    #[tokio::test]
+    async fn a_strangers_share_comes_back_when_it_wants_a_shard_no_longer() {
+        let dir = tempfile::tempdir().expect("test: folder");
+        // An eighth is one shard with its record.
+        let open = || {
+            let lending = Lending::up_to(8 * 3 * 4096).to_strangers();
+            ShardStore::new_with_dir(dir.path().to_path_buf()).lending(lending)
+        };
+        let [(a, data_a), (b, data_b)] = [shard(1), shard(2)];
+        let store = open();
+        assert_eq!(store.store_for_peer(a, &data_a, "p"), Ok(()));
+        assert_eq!(
+            store.store_for_peer(b, &data_b, "p"),
+            Err(Refusal::YourShare)
+        );
+        assert_eq!(store.store_for_peer(b, &data_b, "q"), Ok(()));
+        drop(store);
+
+        let store = open();
+        let (c, data_c) = shard(3);
+        let refused = store.store_for_peer(c, &data_c, "p");
+        assert_eq!(refused, Err(Refusal::YourShare), "after a restart too");
+        store.end_loans_of("p", &[a]);
+        assert_eq!(store.store_for_peer(c, &data_c, "p"), Ok(()));
+        // What the node holds for itself as well is no longer on anybody's account.
+        store.store(c, data_c).await;
+        assert_eq!(store.store_for_peer(a, &data_a, "p"), Ok(()));
     }
 
     #[tokio::test]

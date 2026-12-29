@@ -249,12 +249,11 @@ async fn test_inbox_persistence_across_restarts() {
             .add(make_test_invite("inv-persist-2"))
             .await
             .expect("test: add 2");
-        inbox.persist().await.expect("test: persist");
     }
 
     // Load into a fresh inbox (simulates restart)
     let inbox2 = InboxStore::new(Some(inbox_path));
-    inbox2.load().await.expect("test: load");
+    inbox2.load().await;
 
     assert_eq!(inbox2.count().await, 2, "Both invites must survive restart");
     assert!(inbox2.get("inv-persist-1").await.is_some());

@@ -48,8 +48,7 @@ pub mod validation;
 
 pub use accept::{
     chain_footprint_bytes, entry_footprint_bytes, AcceptReceipt, AcceptReject, PresentedAssetChain,
-    ReceivedAssetStore, StoreBound, MAX_RECEIVED_CHAINS, MAX_RECEIVED_CHAIN_ENTRIES,
-    MAX_RECEIVED_STORE_BYTES,
+    ReceivedAssetStore, MAX_RECEIVED_CHAIN_ENTRIES, MAX_RECEIVED_STORE_BYTES,
 };
 pub use asset_index::{AssetChainIndex, AssetEntryLocator, AssetHighWater};
 pub use attestations::{

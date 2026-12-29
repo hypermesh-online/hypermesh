@@ -54,3 +54,16 @@ async fn a_question_that_asks_too_much_is_not_answered() {
         .await
         .is_err());
 }
+
+#[test]
+fn the_longest_question_may_be_sent() {
+    let errand = Errand {
+        keep: vec![[1; 32]; SHARDS],
+        prove: vec![0; PROOFS],
+        nonce: [7; 32],
+        release: Vec::new(),
+    };
+    let question = bincode::serialize(&ShardQuestion::Kept(errand)).expect("test: bytes");
+    let most = crate::network::message_handlers::largest_message(SHARD_QUESTION_TAG);
+    assert!(question.len() < most, "{} of {most}", question.len());
+}

@@ -68,7 +68,11 @@ impl Receipt {
                 Self::Refused(e.to_string())
             }
         };
-        let bytes = serde_json::to_vec(&receipt).unwrap_or_default();
+        receipt.send(stream, peer).await;
+    }
+
+    pub(crate) async fn send(&self, stream: &mut stoq::Stream, peer: &str) {
+        let bytes = serde_json::to_vec(self).unwrap_or_default();
         if let Err(e) = stream.send(&bytes).await {
             debug!("Could not send a receipt to peer {peer}: {e}");
         }
