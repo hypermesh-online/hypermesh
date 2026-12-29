@@ -2,7 +2,7 @@
 
 # Installing HyperMesh
 
-For 64-bit Linux on x86 or ARM. The programs are static: they need no library and no particular distribution. Archives for Windows and macOS are made as well, but nobody has tried them yet.
+For 64-bit Linux on x86 or ARM. The programs are static: they need no library and no particular distribution. There is nothing for Windows and macOS yet.
 
 ## With the installer
 
@@ -37,6 +37,12 @@ A release has a list of its files, `SHA256SUMS`, and our signature of that list.
 ```bash
 openssl dgst -sha256 -verify signer.pem -signature SHA256SUMS.sig SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
+```
+
+Once you have a node, it can check the same list by the FALCON-1024 signature of the node that signed it. That node's id is in the same script, after `SIGNER_NODE=`, and `SHA256SUMS.proof` has to lie beside the list:
+
+```bash
+hypermesh trustchain verify SHA256SUMS --by <node id>
 ```
 
 GitHub also records which commit and which workflow made each archive:

@@ -6,7 +6,8 @@ name: Release
 # The jobs that run code of others (compilers, dependencies, their build scripts) may only read.
 # The one job that may write runs none.
 #
-# macOS and Windows are built to see how far they are. They may fail without holding up the release.
+# A release holds programs for Linux only. The programs do not compile for macOS and Windows yet; a trial
+# on a branch shows how far they are.
 
 on:
   push:
@@ -29,42 +30,14 @@ env:
 jobs:
   build:
     name: Build ${{ matrix.target }}
-    runs-on: ${{ matrix.runner }}
-    continue-on-error: ${{ matrix.experimental }}
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
           # Static programs, which need nothing of the machine they run on.
           - target: x86_64-unknown-linux-musl
-            runner: ubuntu-latest
-            archive_ext: tar.gz
-            zig: true
-            experimental: false
-
           - target: aarch64-unknown-linux-musl
-            runner: ubuntu-latest
-            archive_ext: tar.gz
-            zig: true
-            experimental: false
-
-          - target: x86_64-apple-darwin
-            runner: macos-latest
-            archive_ext: tar.gz
-            zig: false
-            experimental: true
-
-          - target: aarch64-apple-darwin
-            runner: macos-latest
-            archive_ext: tar.gz
-            zig: false
-            experimental: true
-
-          - target: x86_64-pc-windows-msvc
-            runner: windows-latest
-            archive_ext: zip
-            zig: false
-            experimental: true
 
     steps:
       - uses: actions/checkout@v4
@@ -78,15 +51,13 @@ jobs:
 
       # zig brings the C compiler and the musl library of each target. The compiler `cross` has for
       # ARM is too old for the FALCON-1024 code.
-      - name: Install zig and cargo-zigbuild (Linux)
-        if: matrix.zig == true
+      - name: Install zig and cargo-zigbuild
         run: |
           python3 -m venv "$RUNNER_TEMP/zig"
           "$RUNNER_TEMP/zig/bin/pip" install cargo-zigbuild==0.25.1 ziglang==0.17.1
           echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
 
-      - name: Build (Linux)
-        if: matrix.zig == true
+      - name: Build
         run: |
           cargo zigbuild \
             --release \
@@ -95,8 +66,85 @@ jobs:
             -p gateway --bin gateway \
             --locked
 
-      - name: Build (native — macOS/Windows)
-        if: matrix.zig == false
+      - name: Strip
+        run: |
+          for program in hypermesh gateway; do
+            strip "target/${{ matrix.target }}/release/$program" || true # One that knows no ARM
+          done
+
+      - name: Package
+        run: |
+          scripts/release/package.sh \
+            "$TAG" \
+            "${{ matrix.target }}" \
+            "target/${{ matrix.target }}/release" \
+            packed
+
+      # Installs it as a user would, on a machine of its own, before anybody can download it.
+      - name: Try the archive (x86_64 Linux)
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: tests/e2e/installer.sh packed
+
+      - name: Collect archive and hashes
+        run: |
+          mkdir -p hashes
+          mv "packed/${{ matrix.target }}.sha256" hashes/
+          mv packed/*.tar.gz .
+          ls -lh ./*.tar.gz
+
+      - name: Hand over the archive and its hashes
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: |
+            hypermesh-*.tar.gz
+            hashes/${{ matrix.target }}.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+      # The desktop bundle carries the node with it.
+      - name: Hand over the node for the desktop bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: hypermesh-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/hypermesh
+          if-no-files-found: error
+          retention-days: 7
+
+  # Not on a tag: these machines are few, and a run can wait hours for one.
+  elsewhere:
+    name: Trial for ${{ matrix.target }}
+    if: github.ref_type != 'tag'
+    runs-on: ${{ matrix.runner }}
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-apple-darwin
+            runner: macos-latest
+            archive_ext: tar.gz
+
+          - target: aarch64-apple-darwin
+            runner: macos-latest
+            archive_ext: tar.gz
+
+          - target: x86_64-pc-windows-msvc
+            runner: windows-latest
+            archive_ext: zip
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Build
+        shell: bash
         run: |
           cargo build \
             --release \
@@ -105,19 +153,11 @@ jobs:
             --bin hypermesh \
             --locked
 
-      - name: Strip binary (Unix)
+      - name: Strip binary (macOS)
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          for BIN in hypermesh gateway; do
-            BIN="target/${{ matrix.target }}/release/$BIN"
-            [ -f "$BIN" ] || continue
-            if [[ "${{ matrix.target }}" == *darwin* ]]; then
-              strip -x "$BIN" || true
-            else
-              strip "$BIN" || true
-            fi
-          done
+          strip -x "target/${{ matrix.target }}/release/hypermesh"
 
       - name: Compute SHA-256 (Windows)
         if: runner.os == 'Windows'
@@ -132,7 +172,7 @@ jobs:
           $hash = (Get-FileHash -Algorithm SHA256 $bin).Hash.ToLower()
           "sha256=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
-      - name: Package (Unix tar.gz)
+      - name: Package (macOS tar.gz)
         if: runner.os != 'Windows'
         shell: bash
         run: |
@@ -142,12 +182,7 @@ jobs:
             "target/${{ matrix.target }}/release" \
             packed
 
-      # Installs it as a user would, on a machine of its own, before anybody can download it.
-      - name: Try the archive (x86_64 Linux)
-        if: matrix.target == 'x86_64-unknown-linux-musl'
-        run: tests/e2e/installer.sh packed
-
-      - name: Collect archive and hashes (Unix)
+      - name: Collect archive and hashes (macOS)
         if: runner.os != 'Windows'
         shell: bash
         run: |
@@ -175,22 +210,11 @@ jobs:
       - name: Hand over the archive and its hashes
         uses: actions/upload-artifact@v4
         with:
-          name: release-${{ matrix.target }}
+          name: trial-${{ matrix.target }}
           path: |
             hypermesh-*.${{ matrix.archive_ext }}
             hashes/${{ matrix.target }}.sha256
           if-no-files-found: error
-          retention-days: 7
-
-      # The desktop bundle carries the node with it.
-      - name: Hand over the node for the desktop bundle
-        uses: actions/upload-artifact@v4
-        with:
-          name: hypermesh-${{ matrix.target }}
-          path: |
-            target/${{ matrix.target }}/release/hypermesh
-            target/${{ matrix.target }}/release/hypermesh.exe
-          if-no-files-found: ignore
           retention-days: 7
 
   # Runs when both Linux archives are there.
