@@ -417,6 +417,15 @@ and 6.5 s of the 5 it had, about 4 of them to start at all. The check now starts
 callers and allows 5 s more with them. It still fails on a program that has the fault (one of 27 December,
 before the repair): there b does not get through at all. The plain gate took as long as before.
 
+**Two more checks depended on the machine, the program did not change:** `limits` asked four times whether a
+second address of a home is refused while the first one floods, and now and then a request fell into a gap of
+the flood and was rightly answered. It now lets both flood and adds up what they get: about 140 here, one home's share, where
+a gateway that counts every address alone gives 140 to each and fails. `load` compared a share digit for
+digit with what the gateway had read and written again; the 17th digit may differ (5 of 24 runs on two cores;
+0 of 24 since). The whole gate then passed four times on one and a half to two cores (1,201 of 1,201 each).
+That takes a minute and shows such checks before GitHub does: `systemd-run --user --scope -p CPUQuota=200%
+tests/e2e/run.sh …`.
+
 This closes the way "Step 05" below could break a deployed node. STOQ still sends no binding claim,
 so the filter protects nothing yet.
 

@@ -7,6 +7,7 @@ import pathlib
 import re
 import subprocess
 import time
+import tomllib
 
 from gateway_scenario import address, Gateway, joins_through
 from harness import ADDR, PASSED_ON, check, wait
@@ -60,13 +61,22 @@ class Callers:
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
 
+def one_home(callers):
+    """Two addresses of one home, both asking without end, share what one home may have."""
+    may = tomllib.loads(SHIPPED.read_text())["limits"]
+    began = time.time()
+    floods = [callers.flood(source, "/health", 500) for source in (FLOOD, SAME_HOME)]
+    served = [flood.communicate()[0].split().count("200") for flood in floods]
+    most = may["burst"] + may["requests_per_second"] * (time.time() - began) + 1
+    check("a second address of the same home is not another caller", may["burst"] <= sum(served) <= most,
+          f"served {served}, {most:.0f} at most")
+
+
 def too_many_requests(callers, a, b):
     flood = callers.flood(FLOOD, "/health", 3000)
     time.sleep(0.5)
-    same_home = [callers.code(SAME_HOME, "/health") for _ in range(4)]
     others = [callers.code(STRANGER, "/health") for _ in range(4)]
     check("while one address asks without end, another is served", others == ["200"] * 4, others)
-    check("a second address of the same home is not another caller", "429" in same_home, same_home)
     joins_through(b, callers.way_in.cert)
     check("a node still joins", b.start() and wait(lambda: a.peers() == 1, 8), b.log.read_text(errors="replace")[-300:])
     codes = flood.communicate()[0].split()
@@ -127,6 +137,7 @@ def limits(gate):
     check("node a and the gateway start", a.start() and way_in.start(), way_in.log.read_text()[-300:])
     callers = Callers(way_in)
     try:
+        one_home(callers)
         too_many_requests(callers, a, b)
         too_much(callers)
         too_many_streams(callers)

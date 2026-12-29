@@ -2,6 +2,7 @@
 # Licensed under the Business Source License 1.1.
 """How busy nodes are: measured, told to peers, used to place shards, and shown."""
 import json
+import math
 import subprocess
 import time
 
@@ -25,6 +26,12 @@ def memory_in_use():
 
 def is_share(value):
     return isinstance(value, float) and 0 <= value <= 1
+
+
+def same_report(one, other):
+    """The gateway reads a share and writes it again, which may change its last digit."""
+    return bool(one and other) and one.keys() == other.keys() and all(
+        math.isclose(one[key], other[key], rel_tol=1e-12) if is_share(one[key]) else one[key] == other[key] for key in one)
 
 
 def lies(gate, a, victim):
@@ -54,12 +61,15 @@ def shown_outside(gate, way_in, a, b, ident):
     if gate.mode == "private":
         return check("a private node tells the outside nothing", code == "503" and not events, code)
 
+    seen = {}
+
     def same():
         _, events = watched(way_in)
-        return events and events[0]["payload"]["Load"] == loads(b).get(ident)
+        seen.update(outside=events and events[0]["payload"]["Load"], b_heard=loads(b).get(ident))
+        return same_report(seen["outside"], seen["b_heard"])
 
     check("the gateway streams a's load to anybody", code == "200" and events, (code, events))
-    check("the same that a told its peers, so that asking often tells no more", wait(same, 8))
+    check("the same that a told its peers, so that asking often tells no more", wait(same, 8), seen)
 
 
 def load(gate):
