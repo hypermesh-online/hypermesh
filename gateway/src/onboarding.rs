@@ -82,17 +82,14 @@ mod tests {
         assert!(GATEWAY_ADMIN_HTML.contains("panel-catalog"));
     }
 
+    /// The colours of hypermesh.online, light and dark: whoever comes from there has to see that
+    /// this page belongs to it.
     #[test]
-    fn all_pages_use_dark_theme() {
-        for html in [
-            GATEWAY_PUBLIC_HTML,
-            GATEWAY_PRIVATE_HTML,
-            GATEWAY_ADMIN_HTML,
-        ] {
-            assert!(html.contains("#0a0a0a"), "background color missing");
-            assert!(html.contains("#00ff88"), "accent color missing");
-            assert!(html.contains("monospace"), "monospace font missing");
+    fn public_html_looks_like_the_website() {
+        for colour in ["#fafaf2", "#1a1a2e", "#396b74", "#0a0a0f", "#00d4aa"] {
+            assert!(GATEWAY_PUBLIC_HTML.contains(colour), "{colour} missing");
         }
+        assert!(GATEWAY_PUBLIC_HTML.contains("prefers-color-scheme:dark"));
     }
 
     #[test]

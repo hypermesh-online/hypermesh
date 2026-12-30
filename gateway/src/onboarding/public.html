@@ -6,102 +6,113 @@
 <meta name="description" content="How to connect a node to the public HyperMesh network.">
 <title>HyperMesh Network</title>
 <style>
+:root{color-scheme:light dark;--bg:#fafaf2;--card:#f5f5ec;--code:#f0f0e8;--text:#1a1a2e;--soft:#464654;--dim:#646172;--accent:#396b74;--line:#dddcda;--on:#fafaf2}
+@media(prefers-color-scheme:dark){:root{--bg:#0a0a0f;--card:#12121a;--code:#1a1a25;--text:#f0f0f5;--soft:#9898a8;--dim:#8d8da1;--accent:#00d4aa;--line:#2a2a38;--on:#0a0a0f}}
 *{margin:0;padding:0;box-sizing:border-box}
-body{background:#0a0a0a;color:#d0d0d0;font-family:'Courier New',monospace;line-height:1.6;padding:2rem 1rem}
-a{color:#00ff88}
-h1{color:#00ff88;font-size:2rem}
-h2{color:#00ff88;font-size:1.25rem;margin:2.5rem 0 1rem}
-main{max-width:800px;margin:0 auto}
-p{margin:.5rem 0}
-.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:1rem;margin-top:1.5rem}
-.facts div{background:#111;border:1px solid #222;border-radius:4px;padding:1rem}
-dt{color:#999;font-size:.8rem}
-dd{color:#00ff88;font-size:1.15rem;font-weight:bold;overflow-wrap:anywhere}
-ol{list-style:none;counter-reset:step}
-ol li{counter-increment:step;margin-bottom:1.5rem}
-ol li strong::before{content:counter(step) ". "}
-strong{color:#00ff88}
-pre{background:#111;border:1px solid #222;border-radius:4px;padding:1rem;overflow-x:auto;font-size:.85rem;margin:.5rem 0}
-code{color:#e8e8e8;font-family:inherit}
-ul{padding-left:1.25rem}
-ul li{margin:.5rem 0}
-footer{color:#999;font-size:.8rem;margin-top:3rem}
+body{background:var(--bg);color:var(--soft);font:1rem/1.65 Inter,system-ui,sans-serif}
+a{color:var(--accent);text-underline-offset:3px}
+.wide{max-width:960px;margin:0 auto;padding:0 1.5rem}
+header{border-bottom:1px solid var(--line)}
+header .wide,.row{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem 1.5rem}
+header .wide{min-height:64px;justify-content:space-between}
+.brand{display:flex;align-items:center;gap:.6rem;min-height:44px;font-size:1.125rem;font-weight:700;color:var(--text);text-decoration:none}
+.brand svg{width:27px;height:30px;fill:var(--text)}
+.brand b{color:var(--accent);font-weight:inherit}
+nav a,footer a{color:var(--soft);font-size:.875rem;text-decoration:none;padding:.7rem 0}
+a:hover{text-decoration:underline}
+h1,h2,h3{color:var(--text);line-height:1.15;letter-spacing:-.02em}
+h1{font-size:clamp(2.1rem,6vw,3.5rem);margin:.75rem 0 1.25rem}
+h2{font-size:clamp(1.5rem,4vw,2rem);margin:4rem 0 .75rem}
+h3{font-size:1.125rem}
+.lead{font-size:1.125rem;max-width:40rem}
+.label{padding-top:4rem;color:var(--accent);font-size:.8rem;font-weight:600;letter-spacing:.1em;text-transform:uppercase}
+.facts{display:flex;flex-wrap:wrap;gap:1rem 3rem;margin-top:2.25rem;padding:1.25rem 1.5rem;background:var(--card);border:1px solid var(--line);border-radius:12px}
+dt{color:var(--dim);font-size:.8rem}
+dd{color:var(--text);font-weight:600}
+#joining.open::before{content:"";display:inline-block;width:.6rem;height:.6rem;margin-right:.5rem;border-radius:50%;background:var(--accent)}
+ol{list-style:none;counter-reset:n}
+ol li{counter-increment:n;position:relative;padding:1.75rem 0 0 3.5rem}
+ol li::before{content:counter(n);position:absolute;left:0;top:1.4rem;width:2.25rem;height:2.25rem;border:1px solid var(--line);border-radius:50%;background:var(--card);color:var(--accent);font-weight:600;text-align:center;line-height:2.15rem}
+.code{display:flex;margin:.75rem 0;background:var(--code);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+pre{flex:1;min-width:0;padding:.8rem 1rem;white-space:pre-wrap;overflow-wrap:anywhere}
+code{font:.85rem/1.7 ui-monospace,Menlo,Consolas,monospace;color:var(--text)}
+button{min-width:4.5rem;border:0;border-left:1px solid var(--line);background:none;color:var(--accent);font:inherit;font-size:.8rem;font-weight:600;cursor:pointer}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:1rem;margin-top:1.5rem}
+.cards div{padding:1.5rem;background:var(--card);border:1px solid var(--line);border-radius:12px;font-size:.925rem}
+.cards p{margin-top:.5rem}
+.go{display:inline-block;margin-top:1.25rem;padding:.75rem 1.5rem;border-radius:8px;background:var(--accent);color:var(--on);font-weight:600;text-decoration:none}
+footer{margin-top:5rem;border-top:1px solid var(--line);background:var(--card);padding:1.25rem 0}
+@media(max-width:520px){ol li{padding-left:0}ol li h3{padding-left:3.25rem;min-height:2.25rem}}
 </style>
 </head>
 <body>
-<main>
-<h1>HyperMesh</h1>
-<p>This is the entrance to the public network. Your node asks here which network it is and whom to
-connect to; after that it talks to the other nodes directly.</p>
-
+<header><div class="wide">
+<a class="brand" href="https://hypermesh.online/"><svg viewBox="70 43 387 436" aria-hidden="true"><path d="M71 44h61l128 105-45 37-86-69v290l175-145-36-31 45-37 83 68-262 216H71zM456 478h-61L267 375l46-37 85 69V117L222 262l38 31-45 37-83-68L397 44h59z"/></svg><span>Hyper<b>Mesh</b></span></a>
+<nav class="row"><a href="https://hypermesh.online/developers/docs/start/connect/">Guide</a><a href="https://hypermesh.online/status/">Status</a><a href="https://github.com/hypermesh-online/hypermesh">Source</a></nav>
+</div></header>
+<main class="wide">
+<p class="label">Public network &middot; Beta</p>
+<h1>Join the network</h1>
+<p class="lead">This is the entrance. Your node asks here which network it is and whom to connect to. After that it
+talks to the other nodes directly.</p>
 <dl class="facts" aria-live="polite">
-<div><dt>Nodes can join</dt><dd id="joining">&mdash;</dd></div>
+<div><dt>Entrance</dt><dd id="joining">&mdash;</dd></div>
 <div><dt>Network</dt><dd id="network">&mdash;</dd></div>
 <div><dt>Version</dt><dd id="version">&mdash;</dd></div>
 <div><dt>Running for</dt><dd id="uptime">&mdash;</dd></div>
 </dl>
 
 <h2>How to connect</h2>
-<p>You need a 64-bit Linux machine, x86 or ARM. A home connection is
-enough, and no port has to be opened, but it must have IPv6: nodes speak nothing else.
-<code>curl -6 https://trust.hypermesh.online/health</code> answers if yours does.</p>
+<p>You need 64-bit Linux, x86 or ARM, and IPv6. A home connection is enough, and no port has to be opened.</p>
 <ol>
-<li><strong>Install</strong>
-<pre tabindex="0"><code>curl -sSfL https://raw.githubusercontent.com/hypermesh-online/hypermesh/main/scripts/install.sh | sudo bash</code></pre>
-<p>It installs only a release that carries our signature, and starts nothing.</p></li>
-<li><strong>Connect</strong>
-<pre tabindex="0"><code>hypermesh --gateway trust.hypermesh.online:8443 connect public</code></pre>
-<p>The first start makes your node's identity. It stays on your machine. The node runs until you stop
-it with Ctrl-C, so open a second terminal for the rest.</p></li>
-<li><strong>See that you are in</strong>
-<pre tabindex="0"><code>hypermesh status
-hypermesh peer list</code></pre></li>
-<li><strong>Store a file, and get it back</strong>
-<pre tabindex="0"><code>hypermesh store hello.txt --privacy private
-hypermesh fetch &lt;asset-id&gt; -o copy.txt</code></pre></li>
-<li><strong>Give it to somebody</strong>
-<p>What is private goes straight from node to node, so the two of you connect first. Each looks up its
-address, tells it to the other, and dials the other's:</p>
-<pre tabindex="0"><code>curl -6 https://trust.hypermesh.online/api/v1/address
-hypermesh peer connect '[&lt;their address&gt;]:9292'</code></pre>
-<p>When both have dialled, most home routers let it through. Then you send it, to the node id that
-<code>hypermesh peer list</code> shows:</p>
-<pre tabindex="0"><code>hypermesh share send &lt;asset-id&gt; --with &lt;node-id&gt;</code></pre>
-<p>They run <code>hypermesh share inbox</code>, <code>share accept</code> and then <code>fetch</code>.</p></li>
+<li><h3>Check that you have IPv6</h3>
+<div class="code"><pre><code>curl -6 https://trust.hypermesh.online/api/v1/address</code></pre></div>
+<p>It answers with your address.</p></li>
+<li><h3>Install</h3>
+<div class="code"><pre><code>curl -sSfL https://raw.githubusercontent.com/hypermesh-online/hypermesh/main/scripts/install.sh | sudo bash</code></pre></div>
+<p>It installs only a release that carries our signature, and starts nothing.
+<a href="https://github.com/hypermesh-online/hypermesh/blob/main/scripts/install.sh">Read the script first</a>.</p></li>
+<li><h3>Connect</h3>
+<div class="code"><pre><code>hypermesh --gateway trust.hypermesh.online:8443 connect public</code></pre></div>
+<p>The first start makes your node's identity, which stays on your machine. The node runs until you press
+Ctrl-C, so open a second terminal for the rest.</p></li>
+<li><h3>Store a file, and get it back</h3>
+<div class="code"><pre><code>hypermesh store hello.txt --privacy private
+hypermesh fetch &lt;asset-id&gt; -o copy.txt</code></pre></div>
+<p>How to share it with somebody is in the <a href="https://hypermesh.online/developers/docs/start/connect/">full guide</a>.</p></li>
 </ol>
-<p>If your routers do not let it through, one of you opens UDP port 9292 to the node.</p>
 
 <h2>Before you store anything</h2>
-<ul>
-<li>This is a beta. Keep another copy of whatever matters to you.</li>
-<li>With <code>--privacy public</code>, which is what a node started as above does by itself, anybody can read
-what you store. With <code>--privacy private</code> it is encrypted, and others see only that it is there, its
-size, when it was stored and that it is yours.</li>
-<li>Your node lends 10 % of its disk to others. <code>hypermesh config set lend.storage 25%</code> changes
-that, up to 100 %; 0 lends nothing.</li>
-</ul>
+<div class="cards">
+<div><h3>It is a beta</h3><p>Keep another copy of whatever matters to you. What you store cannot be deleted yet.</p></div>
+<div><h3>Public means public</h3><p>Without <code>--privacy private</code>, anybody can read what you store. With it, others see only
+that it is there, its size, when it was stored and that it is yours.</p></div>
+<div><h3>You lend some disk</h3><p>10 % of it, for others. <code>hypermesh config set lend.storage 25%</code> changes that; 0 lends
+nothing.</p></div>
+</div>
 
 <h2>Try to break it</h2>
-<p>You are invited to. What to attack, where, and how to tell us:
-<a href="https://hypermesh.online/developers/docs/start/break-it/">Break it</a>.</p>
-
-<footer>
-<a href="https://hypermesh.online/developers/docs/start/connect/">Full guide</a> &middot;
-<a href="https://github.com/hypermesh-online/hypermesh">Source</a> &middot;
-<a href="https://hypermesh.online/status/">What works today</a>
-</footer>
+<p>What to attack, where, and how to tell us.</p>
+<a class="go" href="https://hypermesh.online/developers/docs/start/break-it/">See the targets</a>
 </main>
+<footer><div class="wide row"><a href="https://hypermesh.online/">hypermesh.online</a><a href="https://discord.gg/G2VECMu7mP">Discord</a><a href="https://t.me/hypermesh_online">Telegram</a><a href="mailto:security@hypermesh.online">Report a security hole</a></div></footer>
 <script>
 (function(){
   function show(id,said){document.getElementById(id).textContent=said}
   function ask(path){return fetch(path).then(function(r){return r.json()})}
   function time(s){var h=Math.floor(s/3600);return h>47?Math.floor(h/24)+" days":h?h+" h":Math.floor(s/60)+" min"}
+  function joining(open,said){show("joining",said);document.getElementById("joining").className=open?"open":""}
   function refresh(){
     ask("/health").then(function(d){
-      show("joining",d.lets_nodes_in?"yes":"not now");show("version",d.version);show("uptime",time(d.uptime_seconds))
-    }).catch(function(){show("joining","no answer")});
+      joining(d.lets_nodes_in,d.lets_nodes_in?"Open to new nodes":"Closed right now");show("version",d.version);show("uptime",time(d.uptime_seconds))
+    }).catch(function(){joining(false,"No answer")});
     ask("/api/v1/bootstrap").then(function(d){if(d.network_id)show("network",d.network_id)}).catch(function(){})
   }
+  if(navigator.clipboard)document.querySelectorAll(".code").forEach(function(box){
+    var b=document.createElement("button");b.textContent="Copy";box.append(b);
+    b.onclick=function(){navigator.clipboard.writeText(box.querySelector("code").textContent).then(function(){
+      b.textContent="Copied";setTimeout(function(){b.textContent="Copy"},2000)})}
+  });
   refresh();
   setInterval(refresh,15000);
 })();
