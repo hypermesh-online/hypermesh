@@ -48,7 +48,7 @@ export const crateStats: CrateStats[] = [
   {
     "id": "gateway",
     "files": 29,
-    "linesOfCode": 8061,
+    "linesOfCode": 8058,
     "testCount": 205
   },
   {
@@ -121,7 +121,7 @@ export const crateStats: CrateStats[] = [
 
 export const totalStats = {
   "totalFiles": 1379,
-  "totalLines": 327200,
+  "totalLines": 327197,
   "totalTests": 4333,
   "crateCount": 18
 };

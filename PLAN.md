@@ -456,6 +456,18 @@ in 70 s. The same 1,080 files again: everybody finds the new one, a late newcome
 (`docs/guides/BREAK_IT.md` says so). Received chains never expire. All are shown again at every new link, one after
 another, about 50 a second on one machine and 16 KB each; that is what a newcomer waits for.
 
+**The 24-hour run of `candidate6` ended clean (2026-12-30, 07:32):** 1,542 of 1,542 checks in 24.5 hours; memory of
+node a 27.5 to 33 MB, its log 55 KB an hour at first and 44 at the end. It is not the build that gets released: the
+one with the repairs from two testers is `candidate7`, and its run decides.
+
+**A node that comes back stops when names cannot be looked up (found 2026-12-30, not repaired):** every half hour a node
+here goes back to `trust.hypermesh.online`, stores, leaves, and a stranger fetches. Round 28 failed: this computer had no
+name lookup for some five seconds, and the node ended with exit 1. Reproduced with the release program and no network:
+exit 1 after 10 s; nothing is lost, and `--gateway none` starts it. `node/src/gateway_entry.rs` says a node starts again
+without its gateway, but it remembers the public node's name and not its address, and looks it up again (line 88).
+The systemd unit starts it again after 5 s; by hand one has to. In the release notes; first repair after the release:
+remember the address, and go on dialling. A repair now would change the program and begin the 24 hours again.
+
 This closes the way "Step 05" below could break a deployed node. STOQ still sends no binding claim,
 so the filter protects nothing yet.
 
