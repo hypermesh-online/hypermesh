@@ -76,7 +76,7 @@ A node can do without a gateway: `hypermesh --bootstrap '[<address>]:9292' conne
 | Request | Answer |
 |---|---|
 | `/` | The page that says how to connect |
-| `GET /health` | Whether nodes can join, the version, how long it has been running |
+| `GET /health` | Whether nodes can join (`lets_nodes_in`), the version, how long it has been running. `backends` are separate servers behind the gateway: `down` is normal for all but `blockmatrix`, because the node does their work itself |
 | `GET /api/v1/bootstrap` | See above |
 | `GET /api/v1/address` | The address you are calling from |
 | `GET /api/v1/ngauge/stream` | How busy the node is, as it changes (HTTP/3 only) |

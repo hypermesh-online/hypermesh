@@ -9,7 +9,7 @@ This is a beta. Keep another copy of whatever matters to you.
 ## What you need
 
 - A 64-bit Linux machine, x86 or ARM.
-- **IPv6.** Nodes speak nothing else. `curl -6 https://trust.hypermesh.online/health` answers if you have it. If it does not, look for IPv6 in the settings of your router, or ask your provider.
+- **IPv6.** Nodes speak nothing else. `curl -6 https://trust.hypermesh.online/api/v1/address` answers with your address if you have it. If it does not, look for IPv6 in the settings of your router, or ask your provider.
 - No open port. To let strangers' nodes call yours, see [Running a public node](PUBLIC_ENDPOINTS.md).
 
 ## 1. Install
