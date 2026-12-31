@@ -10,16 +10,18 @@ use crate::protocol::{
     StoqProtocolHandler,
 };
 use crate::transport::config::{CongestionControl, TransportConfig};
+use crate::transport::congestion::SparingConfig;
 use crate::transport::connection::MemoryPool;
 use crate::transport::falcon::FalconTransport;
 use crate::transport::unread;
 use anyhow::{anyhow, Result};
 use parking_lot::RwLock;
+use quinn::congestion::{ControllerFactory, CubicConfig, NewRenoConfig};
 use quinn::TransportConfig as QuinnTransportConfig;
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::Arc;
 use std::time::Duration;
-use tracing::{debug, info, warn};
+use tracing::{info, warn};
 
 /// For a connection that lets its peer send so many bytes before they are `unread` no more.
 pub(super) fn quinn_transport(
@@ -35,16 +37,17 @@ pub(super) fn quinn_transport(
     transport.send_window(config.send_buffer_size as u64);
     transport.receive_window(unread.into());
     transport.stream_receive_window(unread::on_one_stream(unread).into());
+    transport.congestion_controller_factory(congestion(config));
     transport.datagram_receive_buffer_size(Some(config.max_datagram_size));
     transport.datagram_send_buffer_size(config.max_datagram_size);
     Ok(transport)
 }
 
-pub(super) fn log_congestion(config: &TransportConfig) {
+fn congestion(config: &TransportConfig) -> Arc<dyn ControllerFactory + Send + Sync> {
     match config.congestion_control {
-        CongestionControl::Bbr2 => debug!("Using BBR-optimized settings for high performance"),
-        CongestionControl::Cubic => debug!("Using CUBIC congestion control"),
-        CongestionControl::NewReno => debug!("Using NewReno congestion control"),
+        CongestionControl::Sparing => Arc::new(SparingConfig::default()),
+        CongestionControl::Cubic => Arc::new(CubicConfig::default()),
+        CongestionControl::NewReno => Arc::new(NewRenoConfig::default()),
     }
 }
 

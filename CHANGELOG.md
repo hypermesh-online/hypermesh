@@ -298,6 +298,10 @@ Earlier:
 
 2026-12-31, found by many programs at once on nodes that were killed, frozen and cut off meanwhile:
 
+- `TransportConfig.congestion_control` was only written to the log: every link used CUBIC, which takes
+  each lost packet for a full line. It holds now, and its default is `Sparing`, CUBIC that lets up to
+  two lost packets in a hundred pass while nothing queues. 10 MB over 20 Mbit/s with one packet in a
+  hundred lost: 3 s to fetch, not 27. `CongestionControl::Bbr2` is gone; it never was BBR. Scenario `lossy`
 - Somebody linked only to the public node could not open files whose owner had other peers too. A reflector
   now passes on the pieces of the assets it tells of, by way of at most one more reflector
 - A node that could not write something told whoever had sent it the path of the file on its own machine,

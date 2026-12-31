@@ -110,7 +110,6 @@ impl StoqTransport {
         cert_manager: Arc<CertificateManager>,
     ) -> Result<Self> {
         let client_transport_config = construction::quinn_transport(&config, unread::MOST)?;
-        construction::log_congestion(&config);
         let rustls_server_config = cert_manager.server_crypto_config().await?;
         let server_config = construction::server_config(rustls_server_config)?;
         let rustls_client_config = cert_manager.client_crypto_config().await?;

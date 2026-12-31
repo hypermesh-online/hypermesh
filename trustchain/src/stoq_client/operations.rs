@@ -32,7 +32,7 @@ fn client_transport_config(config: &TrustChainStoqConfig) -> TransportConfig {
         connection_pool_size: 10,
         enable_zero_copy: true,
         max_datagram_size: 65507,
-        congestion_control: stoq::transport::CongestionControl::Bbr2,
+        congestion_control: stoq::transport::CongestionControl::Sparing,
         health_check_interval: 10,
         connection_idle_timeout: 30,
         enable_memory_pool: true,

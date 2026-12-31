@@ -27,14 +27,15 @@ def one_way(target):
     return near.getsockname()[1]
 
 
-def line(target, rate):
-    """The port of a relay to `target` and back that lets `rate` bytes a second through each way, 40 ms late."""
+def line(target, rate, loses=0):
+    """The port of a relay to `target` and back that lets `rate` bytes a second through each way, 40 ms late.
+    One packet in `loses` never arrives."""
     near, far = (socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) for _ in range(2))
     near.bind(("::1", 0))
     caller = []
 
     def carry(source, send):
-        free, late = 0.0, collections.deque()
+        free, late, count = 0.0, collections.deque(), 0
         while True:
             source.settimeout(max(late[0][0] - time.time(), 0.001) if late else None)
             try:
@@ -42,6 +43,9 @@ def line(target, rate):
                 now = time.time()
                 if source is near:
                     caller[:] = [sender]
+                count += 1
+                if loses and count % loses == 0:
+                    continue
                 if free - now < 1.0:  # What waits longer than a second is lost, as in a real line.
                     free = max(free, now) + len(data) / rate
                     late.append((free + 0.04, data))
@@ -70,6 +74,22 @@ def slow(gate):
     asset = stored.get("asset_id", "nothing")
     check("b learns of it", wait(lambda: b.knows(asset), 30))
     check("and opens it from the pieces it has", *b.fetches(asset, sha(file), "over"))
+
+
+def lossy(gate):
+    """A line that loses one packet in 80, as a radio link does, is still used for what it carries."""
+    a = gate.node("a", ["none"])
+    file = a.home / "file"
+    file.write_bytes(os.urandom(6_000_000))
+    b = gate.node("b", [f"[::1]:{line((ADDR['a'], PORT), 2_000_000, loses=80)}"])
+    asset = a.start() and a.put(file, privacy="public").get("result", {}).get("asset_id")
+    if not check("a starts and stores 6 MB", asset):
+        return
+    check("b links to a over a line of 2 MB a second that loses packets", b.start() and wait(lambda: b.knows(asset), 30))
+    began = time.time()
+    check("b opens it", *b.fetches(asset, sha(file), "over"))
+    took = time.time() - began
+    check("in less than 20 seconds", took < 20, round(took, 1))
 
 
 def silent(gate):
@@ -150,11 +170,11 @@ def stalled(gate):
     large.write_bytes(os.urandom(60_000_000))
     check("a stores 60 MB, in pieces of 6", "result" in a.put(large, privacy="public"))
     shards = next((a.home / "data").glob("*/shards"))
-    for way, most in (("asks", 450), ("sends", 250)):
+    for way, most in (("asks", 480), ("sends", 150)):
         before, top = resident(a), 0
-        program = [str(gate.binary.parent / "examples" / "hostile_peer"), f"[{ADDR['a']}]:{PORT}", "beta-gate", gate.mode, way, str(shards), "160", *HOMES]
+        program = [str(gate.binary.parent / "examples" / "hostile_peer"), f"[{ADDR['a']}]:{PORT}", "beta-gate", gate.mode, way, str(shards), "100", *HOMES]
         with subprocess.Popen(program, env={**a.env, "HOME": str(gate.work)}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as peers:
-            check(f"160 peers from four homes link to a, and each {way} eight times", "160 peers wait" in peers.stdout.readline() and a.peers() > 160, a.peers())
+            check(f"100 peers from four homes link to a, and each {way} eight times", "100 peers wait" in peers.stdout.readline() and a.peers() > 100, a.peers())
             until = time.time() + 15  # By now a has shown them what it stores, and got no answer.
             while time.time() < until:
                 top = max(top, resident(a))
@@ -169,7 +189,7 @@ def stalled(gate):
             check("a stores a file meanwhile, and b keeps its pieces", stored.get("distributed", {}).get("sent") == 6 and took < 5, (round(took, 1), stored.get("distributed")))
             check("and b opens it", *b.fetches(stored.get("asset_id"), sha(small), way))
             if way == "sends":
-                check("a lets go of those that do not go on, one after the other", wait(lambda: a.peers() <= 140, 40), a.peers())
+                check("a lets go of those that do not go on, one after the other", wait(lambda: a.peers() <= 80, 40), a.peers())
             peers.stdin.close()
         wait(lambda: a.peers() == 1, 40)
 

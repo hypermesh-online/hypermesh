@@ -23,6 +23,8 @@ async-trait = { workspace = true }
 
 # QUIC implementation
 quinn = { workspace = true }
+# Only for the type that a congestion controller gets.
+quinn-proto = { version = "0.11", default-features = false }
 rustls = { workspace = true }
 rcgen = { workspace = true }
 

@@ -38,7 +38,7 @@ fn test_parameter_application() {
         max_datagram_size: 9000,
         keep_alive_interval: Some(Duration::from_secs(30)),
         idle_timeout: Duration::from_secs(120),
-        congestion_control: CongestionControl::Bbr2,
+        congestion_control: CongestionControl::Sparing,
         send_buffer_size: 8 * 1024 * 1024,
         receive_buffer_size: 8 * 1024 * 1024,
     };

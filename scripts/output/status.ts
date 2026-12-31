@@ -877,7 +877,8 @@ export const crateStatuses: CrateStatus[] = [
     "features": {
       "working": [
         "[component] QUIC/IPv6 transport via Quinn — binds an IPv6 address only (IPV6_V6ONLY is set before bind and a failure stops the start, tested in transport/manager/tests/construction.rs), connect and accept_next, bidirectional streams with length-prefixed write_msg/read_msg; used by the node binary. Connection pool never filled; congestion setting only logged; stoq's own connection tests fail in the full run with address in use (they share port 9292) and pass alone",
-        "[integrated] What peers may send before it is read has a fixed total — a new connection gets less, the more there are (transport/unread.rs), and is told how much (gate: stalled, 160 peers from four homes)",
+        "[integrated] What peers may send before it is read has a fixed total — a new connection gets less, the more there are (transport/unread.rs), and is told how much (gate: stalled, 100 peers from four homes)",
+        "[integrated] Congestion control that a line with losses does not stop — CUBIC that lets up to two lost packets in a hundred pass while no queue builds up (transport/congestion.rs); TransportConfig.congestion_control reaches quinn (gate: lossy)",
         "[component] Certificate management — two modes: Anonymous (an ephemeral self-signed certificate, a new one on each get_certificate call) and Authenticated (requested from a TrustChain endpoint; with local://trustchain, which the node binary uses for Private and Public, the node signs its own certificate)",
         "[component] BLAKE3 hashing — the declared node_id must equal BLAKE3 of the FALCON public key in the bilateral handshake, and packet tokens and shard hashes in extensions.rs use it (send side only)",
         "[component] Certificate store persistence across restarts (~/.stoq/certs/, keyed by node id) — a persisted certificate is reloaded by the next CertificateManager",
@@ -936,7 +937,7 @@ export const crateStatuses: CrateStatus[] = [
         "Single eBPF orchestrator — stoq attaches XDP on its own HyperMeshEbpf and never receives the peer validations that blockmatrix's mirror_peer_auth_to_kernel writes to a second instance that never attaches (W2-93)"
       ]
     },
-    "completion": 31
+    "completion": 33
   },
   {
     "id": "trustchain",

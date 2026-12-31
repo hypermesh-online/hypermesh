@@ -313,7 +313,7 @@ impl AdaptiveConnection {
                 params.max_datagram_size = 9000;
                 params.keep_alive_interval = Some(Duration::from_secs(30));
                 params.idle_timeout = Duration::from_secs(120);
-                params.congestion_control = CongestionControl::Bbr2;
+                params.congestion_control = CongestionControl::Sparing;
                 params.send_buffer_size = 4 * 1024 * 1024;
                 params.receive_buffer_size = 4 * 1024 * 1024;
 
@@ -326,7 +326,7 @@ impl AdaptiveConnection {
                 params.max_datagram_size = 9000;
                 params.keep_alive_interval = Some(Duration::from_secs(20));
                 params.idle_timeout = Duration::from_secs(90);
-                params.congestion_control = CongestionControl::Bbr2;
+                params.congestion_control = CongestionControl::Sparing;
                 params.send_buffer_size = 8 * 1024 * 1024;
                 params.receive_buffer_size = 8 * 1024 * 1024;
 
@@ -339,7 +339,7 @@ impl AdaptiveConnection {
                 params.max_datagram_size = 9000;
                 params.keep_alive_interval = Some(Duration::from_secs(10));
                 params.idle_timeout = Duration::from_secs(60);
-                params.congestion_control = CongestionControl::Bbr2;
+                params.congestion_control = CongestionControl::Sparing;
                 params.send_buffer_size = 16 * 1024 * 1024;
                 params.receive_buffer_size = 16 * 1024 * 1024;
 

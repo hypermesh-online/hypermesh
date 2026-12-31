@@ -63,7 +63,7 @@ impl Default for ConnectionParameters {
             max_datagram_size: 1500,
             keep_alive_interval: Some(Duration::from_secs(30)),
             idle_timeout: Duration::from_secs(120),
-            congestion_control: CongestionControl::Bbr2,
+            congestion_control: CongestionControl::Sparing,
             send_buffer_size: 8 * 1024 * 1024,
             receive_buffer_size: 8 * 1024 * 1024,
         }

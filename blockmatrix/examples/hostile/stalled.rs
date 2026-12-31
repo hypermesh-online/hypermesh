@@ -14,6 +14,7 @@ use tokio::task::JoinSet;
 
 const SHARD_SEND: u8 = 0x01;
 const SHARD_FETCH: u8 = 0x02;
+const PIECE: usize = 16 * 1024;
 /// Questions of each peer that wait at the same time.
 const AT_ONCE: usize = 8;
 
@@ -39,8 +40,10 @@ pub async fn run(peers: Vec<NetworkManager>, shards: &Path, sends: bool) -> Resu
                 let mut stream = connection.open_stream().await?;
                 if sends {
                     stream.write_discriminator(SHARD_SEND).await?;
-                    let begun = vec![0; MAX_PEER_MESSAGE_BYTES - 64];
-                    stream.write_msg(&begun).await?;
+                    // In small pieces: this side is to need little memory for it.
+                    for _ in 0..MAX_PEER_MESSAGE_BYTES / PIECE - 1 {
+                        stream.write_msg(&[0; PIECE - 4]).await?;
+                    }
                 } else {
                     stream.send(&[&[SHARD_FETCH][..], &id].concat()).await?;
                 }

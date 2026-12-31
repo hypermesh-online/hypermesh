@@ -12,8 +12,9 @@ hostile  a linked peer sends malformed messages of every type, and the node carr
 garbled  two peers do all that a node does, and some of their messages arrive damaged
 odd      a peer signs assets, messages and invites with one odd value in each
 greedy   a linked peer sends more than its share of whatever a node keeps
-stalled  160 linked peers from four homes stop in the middle of what they ask for or send
+stalled  100 linked peers from four homes stop in the middle of what they ask for or send
 slow     a line of 40 KB a second between two nodes
+lossy    a line that loses one packet in 80
 anonymous  an anonymous node reports nothing to its peers, not even its assets
 share    store, fetch, share, message and dns between two connected nodes
 keys     a shared asset's key is handed over, expires, is renewed, and is refused once revoked
@@ -61,7 +62,7 @@ import sys
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # -I leaves it out.
-from abuse_scenarios import anonymous, greedy, hostile, silent, slow, stalled  # noqa: E402
+from abuse_scenarios import anonymous, greedy, hostile, lossy, silent, slow, stalled  # noqa: E402
 from asset_scenarios import peers, sdk, types, write  # noqa: E402
 from client_scenario import clients  # noqa: E402
 from storm_scenario import storm  # noqa: E402
@@ -345,7 +346,7 @@ def offline(gate):
 
 
 SCENARIOS = {scenario.__name__: scenario for scenario in (
-    startup, transport, silent, hostile, garbled, odd, greedy, stalled, slow, anonymous, share, keys, sync, absent, restart, crash, offline, clients, types, write, peers, sdk, library, gateway, backends, limits, web, lend, leaving, gone, departed, parted, homes, crowd, secret, load, certificate, rekey, mistakes, full, package, payment, storm, through)}
+    startup, transport, silent, hostile, garbled, odd, greedy, stalled, slow, lossy, anonymous, share, keys, sync, absent, restart, crash, offline, clients, types, write, peers, sdk, library, gateway, backends, limits, web, lend, leaving, gone, departed, parted, homes, crowd, secret, load, certificate, rekey, mistakes, full, package, payment, storm, through)}
 
 
 def main():

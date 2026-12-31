@@ -86,9 +86,9 @@ impl NetworkTier {
 /// Congestion control algorithms
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub enum CongestionControl {
-    /// BBR v2 for maximum throughput (default)
+    /// CUBIC that lets a few losses pass, for lines that lose packets (default)
     #[default]
-    Bbr2,
+    Sparing,
     /// CUBIC
     Cubic,
     /// NewReno

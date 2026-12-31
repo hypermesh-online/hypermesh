@@ -6028,6 +6028,7 @@ dependencies = [
  "proptest",
  "quickcheck",
  "quinn",
+ "quinn-proto",
  "rand 0.8.5",
  "rcgen",
  "ring 0.17.14",

@@ -16,13 +16,13 @@ HyperMesh 0.2.0-beta.1, 31 December 2026. **There is no release yet.** The build
 
 ## Completeness
 
-Eight rules say what HyperMesh is; the [README](../README.md#what-it-is) shows them. A rule holds only if programs that do what a user does show it, on every change. [`tests/e2e/run.sh`](../tests/e2e/run.sh) starts real nodes as separate programs, in 44 scenarios, in a private and in a public network: 1,717 of 1,717 checks. An unoptimised build passes them on two processor cores as well, and on GitHub on every change.
+Eight rules say what HyperMesh is; the [README](../README.md#what-it-is) shows them. A rule holds only if programs that do what a user does show it, on every change. [`tests/e2e/run.sh`](../tests/e2e/run.sh) starts real nodes as separate programs, in 45 scenarios, in a private and in a public network: 1,731 of 1,731 checks. An unoptimised build passes them on two processor cores as well, and on GitHub on every change.
 
 | Checks | About |
 |---|---|
 | 563 | Files, names, types, messages, packages, payments, the SDK, the C library |
 | 354 | Who may read, write and store; a node that changes its key |
-| 286 | Nodes that crash, leave, or come back; a very slow line |
+| 300 | Nodes that crash, leave, or come back; a very slow line, and one that loses packets |
 | 204 | Joining: the gateway, browsers, homes behind a router, crowds, a node linked only to a public one |
 | 238 | Strangers who send nonsense, too much, or nothing, or stop halfway; damaged and odd input, different on every run |
 | 72 | What people get wrong, and a node that has no more room |
@@ -62,6 +62,7 @@ Since 31 December one scenario lets 24 hands at four nodes store, fetch, share, 
 | **60 peers that stopped halfway, in what they asked for or sent, brought a node from 270 to 1,600 MB.** A public node is ended at 1,200 | 40 to 150 MB more. Who does not go on for ten seconds is let go. One home gets a quarter of the room at most, and a node with many links lets each send less ahead. With 950 such peers from ten homes: 640 MB at most |
 | Beside such peers `store` took 45 s, and hardly a piece of the file reached anybody | Not measurable. Who left something unanswered is asked last |
 | On a slow line, or one that loses 5 packets in 100, `store` placed no piece at all with others, though `fetch` worked | It places them all, as fast as the line lets it: 600 KB in 23 s at 40 KB a second |
+| **A line that loses one packet in 100 was used for a tenth of what it carries.** Every loss was taken for a full line, though we had set another method: that setting had never reached the transport | The setting holds, and a few losses are let pass while nothing queues: 10 MB in 3 s, not 27. Beside it on the same line, an old node gets as much as beside another old one |
 | A node whose gateway was gone took 10 s to start | 3 s, if it knows its network |
 | Who was linked only to the public node could not open files whose owner had other peers too: it knew of them, and found too few pieces | The public node passes the pieces on |
 | The first `fetch` of anything waited 0.3 s for nothing | 1 to 3 ms on one machine |
@@ -70,7 +71,7 @@ Since 31 December one scenario lets 24 hands at four nodes store, fetch, share, 
 
 ## Speed
 
-One file of random bytes, public. The two lines with a delay were measured on the build before this one. "Fetch" is a node that had none of it. Seconds, for the whole command.
+One file of random bytes, public. The two lines with a delay lie between virtual machines (31 December). "Fetch" is a node that had none of it. Seconds, for the whole command.
 
 | Line | File | Store | Fetch |
 |---|---|---|---|
@@ -78,14 +79,14 @@ One file of random bytes, public. The two lines with a delay were measured on th
 | | 10 MB | 0.5 | 0.4 |
 | | 100 MB | 1.6 | 0.9 |
 | | 300 MB | 4.0 | 2.2 |
-| Good: 100 Mbit/s, 50 ms there and back | 1 MB | 1.3 | 0.8 |
-| | 10 MB | 2.7 | 1.1 |
-| | 50 MB | 8.7 | 3.4 |
-| Poor: 20 Mbit/s, 100 ms, 1 packet in 100 lost | 1 MB | 2.1 | 1.6 |
-| | 10 MB | 7.6 to 31 | 27 |
+| Good: 100 Mbit/s, 50 ms there and back | 1 MB | 1.0 | 0.4 |
+| | 10 MB | 2.7 | 0.9 |
+| | 50 MB | 8.8 | 3.8 |
+| Poor: 20 Mbit/s, 100 ms, 1 packet in 100 lost | 1 MB | 1.6 | 0.9 |
+| | 10 MB | 8.4 | 3.1 |
 
 - Storing sends about one and a half times the file, because it can lose pieces. Fetching asks all who have some at once.
-- **On a line that loses packets it is slow**, and varies much from one try to the next.
+- **A line may lose up to about two packets in a hundred without getting slow.** Until 31 December one in a hundred was enough: 10 MB took 27 seconds to fetch. With three in a hundred lost, 6 MB took 20 seconds at 8 Mbit/s, with five in a hundred 38. When a line gets longer in the middle, by another route for example, it takes 15 to 30 seconds until this holds again.
 - **It needs about four times the size of the file in memory:** 1.1 to 1.3 GB for 300 MB. A file can be up to about 335 MB.
 - Small files: 5 to 9 a second, stored one after another, depending on what else the machine does.
 - A node at rest takes about 30 MB. One with 120 others linked took 278 MB and no processor time.
