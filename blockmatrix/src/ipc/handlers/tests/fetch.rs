@@ -18,14 +18,14 @@ async fn call(
 }
 
 #[tokio::test]
-async fn an_unknown_asset_or_a_relative_output_is_an_error() {
+async fn an_unknown_asset_and_a_path_are_errors() {
     let state = crate::ipc::handlers::tests::test_state().await;
     let unknown = call(&state, serde_json::json!({ "asset_id": "ab".repeat(32) })).await;
     assert!(unknown
         .expect_err("test: unknown")
         .contains("not known to this node"));
 
-    let relative = serde_json::json!({ "asset_id": "a", "output": "out.bin" });
-    let refused = call(&state, relative).await;
-    assert!(refused.expect_err("test: relative").contains("absolute"));
+    let path = serde_json::json!({ "asset_id": "a", "output": "/etc/passwd" });
+    let refused = call(&state, path).await.expect_err("test: a path");
+    assert!(refused.contains("'output' is not a parameter"), "{refused}");
 }

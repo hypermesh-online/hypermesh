@@ -33,6 +33,9 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 const ASK_AGAIN: Duration = Duration::from_secs(30);
 /// In the node's data folder.
 const FILE: &str = "gateway_entry.json";
+/// Beside it, a copy of the certificate that was given for the gateway. Where the original lies, a
+/// running node may not look.
+const CERTIFICATE: &str = "gateway.pem";
 /// An entry is a few hundred bytes.
 const MAX_ANSWER: usize = 16 * 1024;
 
@@ -141,11 +144,22 @@ impl Way {
             gateway: self.gateway.clone(),
             entry: entry.clone(),
             address: Some(address),
-            certificate: self.certificate.clone(),
+            certificate: self.keep_certificate()?,
             mode: self.mode,
         };
         let json = serde_json::to_vec_pretty(&remembered)?;
         std::fs::write(&self.file, json).with_context(|| format!("write {}", self.file.display()))
+    }
+
+    fn keep_certificate(&self) -> Result<Option<PathBuf>> {
+        let Some(given) = &self.certificate else {
+            return Ok(None);
+        };
+        let kept = self.file.with_file_name(CERTIFICATE);
+        if *given != kept {
+            std::fs::copy(given, &kept).with_context(|| format!("copy {}", given.display()))?;
+        }
+        Ok(Some(kept))
     }
 
     async fn ask_again(&self, network_id: &str, network: &Arc<NetworkManager>) -> Result<()> {

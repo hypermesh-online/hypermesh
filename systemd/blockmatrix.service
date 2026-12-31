@@ -17,9 +17,11 @@ Environment=RUST_LOG=info
 # Settings of this machine that an update leaves alone, such as the gateway to join through:
 # HYPERMESH_GATEWAY=trust.hypermesh.online:8443
 EnvironmentFile=-/etc/hypermesh/node.env
-# Where the gateway asks this node who it is.
 RuntimeDirectory=hypermesh
+# For the commands of root and of the node's own user.
 Environment=HYPERMESH_SOCK=/run/hypermesh/ctl.sock
+# For the gateway, which is another user: what this node tells anybody, and nothing else.
+Environment=HYPERMESH_PUBLIC_SOCK=/run/hypermesh/public.sock
 
 # No kernel capabilities: the packet filter is off unless the node is started with
 # --kernel-filter, which needs CAP_BPF, CAP_PERFMON and CAP_NET_ADMIN.
@@ -45,7 +47,8 @@ LockPersonality=true
 MemoryDenyWriteExecute=true
 RemoveIPC=true
 SystemCallArchitectures=native
-SystemCallFilter=@system-service
+# The node gives up more by itself once it runs, which takes the second group.
+SystemCallFilter=@system-service @sandbox
 UMask=0077
 
 [Install]

@@ -3,12 +3,12 @@
 
 //! Packages: a folder of files that a node publishes under a name, in versions, and others install.
 //!
-//! The files are one public asset, a [`Bundle`](blockmatrix::assets::bundle::Bundle). The name is an
+//! The files are one public asset, a [`Bundle`](hypermesh_lib::bundle::Bundle). The name is an
 //! asset of its own, whose chain has an entry per version that says which asset has the files, what
 //! the package needs, and what it is. The entry is signed by the node that wrote it, so the chain is
 //! the signed package list: there is no other index.
 //!
-//! - [`manifest`]: `package.toml`, and what is in the folder beside it
+//! - [`manifest`]: `package.toml`, and the files beside it
 //! - [`secrets`]: what must not be published by mistake
 //! - [`record`]: versions on the chain, this node's and its peers'
 //! - [`resolve`]: which versions go together
@@ -17,8 +17,6 @@ mod manifest;
 mod record;
 mod resolve;
 mod secrets;
-
-use std::path::Path;
 
 use blockmatrix::catalog::{CatalogPackage, PackageDraft, PackageWish};
 use blockmatrix::StateProof;
@@ -40,16 +38,16 @@ fn refused<T>(why: impl Into<String>) -> Result<T, CatalogError> {
 }
 
 impl CatalogRegistry {
-    /// Read the package in `folder` and see whether `publisher` could publish it now.
+    /// Read the package in `files`, a bundle, and see whether `publisher` could publish it now.
     pub async fn draft_package(
         &self,
-        folder: &Path,
+        files: Vec<u8>,
         publisher: &str,
         allow_secrets: bool,
     ) -> Result<PackageDraft, CatalogError> {
-        let (folder, publisher) = (folder.to_path_buf(), publisher.to_string());
+        let publisher = publisher.to_string();
         let reading =
-            tokio::task::spawn_blocking(move || manifest::read(&folder, &publisher, allow_secrets));
+            tokio::task::spawn_blocking(move || manifest::read(files, &publisher, allow_secrets));
         let draft = reading.await.map_err(anyhow::Error::from)??;
         self.check_new_version(&draft.package).await?;
         Ok(draft)

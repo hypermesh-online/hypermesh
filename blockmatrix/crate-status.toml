@@ -38,7 +38,7 @@ items = [
     "[integrated] TOML config (~/.hypermesh/config.toml) — load, save, partial files; a file with a typing error or a setting that does not exist is refused by name instead of read as defaults (tests/e2e/run.sh startup, 2026-12-27)",
     "[integrated] Malformed messages — a linked peer sends 9,215 of them, 95 for each of 97 message types, and the node reads them all and goes on serving (tests/e2e/run.sh hostile, 2026-12-27); before, one 41-byte shard message ended a release build",
     "[integrated] Anonymous nodes report nothing — neither its load, reflector heartbeats nor asset chains leave an anonymous node (tests/e2e/run.sh anonymous, 2026-12-27); the peers it is linked to do learn its permanent node id in the handshake",
-    "[component] Config show, get and set — the config.show, config.get and config.set IPC handlers and dotpath get and set over the TOML config; the CLI wrapper handle_config and init have no test",
+    "[component] Config show, get and set — the config.show and config.get IPC handlers, and dotpath get and set over the TOML config by the command; the CLI wrapper handle_config and init have no test",
     "[component] DomainRegistration struct with chain-id and network-id derivation, parent chain derivation and JSON persistence",
     "[component] domain.register records the domain as a DNS-category asset on the node chain and persists the registration, domain.list reads registrations from disk",
     "[component] Dashboard manifest (dashboard.toml) with parse and validate, scope-aware access (public and private)",

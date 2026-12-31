@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::assets::bundle::Bundle;
+use hypermesh_lib::bundle::Bundle;
 
 /// All dashboard files from the folders that the manifest names, each under its scope
 /// (`public/index.html`).

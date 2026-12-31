@@ -29,6 +29,10 @@ pub enum SdkError {
     #[error("not the expected JSON: {0}")]
     Serialization(String),
 
+    /// A file on this machine could not be read, or not be put in its place.
+    #[error("{0}")]
+    File(String),
+
     /// The node did not reply in time. It may still do what was asked.
     #[error("no reply after {0:?}")]
     Timeout(Duration),

@@ -1773,6 +1773,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "enumflags2"
+version = "0.7.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1027f7680c853e056ebcec683615fb6fbbc07dbaa13b4d5d9442b146ded4ecef"
+dependencies = [
+ "enumflags2_derive",
+]
+
+[[package]]
+name = "enumflags2_derive"
+version = "0.7.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "67c78a4d8fdf9953a5c9d458f9efe940fd97a0cab0941c075a813ac594733827"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.114",
+]
+
+[[package]]
 name = "env_logger"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3019,6 +3039,7 @@ dependencies = [
  "tempfile",
  "thiserror 1.0.69",
  "uuid 1.19.0",
+ "walkdir",
  "zeroize",
 ]
 
@@ -3032,6 +3053,7 @@ dependencies = [
  "blake3",
  "blockmatrix",
  "bytes",
+ "caesar-sdk",
  "catalog",
  "chrono",
  "clap",
@@ -3042,10 +3064,13 @@ dependencies = [
  "http 1.4.0",
  "hypermesh-ebpf",
  "hypermesh-lib",
+ "hypermesh-sdk",
+ "landlock",
  "libc",
  "ngauge",
  "num_cpus",
  "rustls 0.23.49",
+ "seccompiler",
  "serde",
  "serde_json",
  "stoq",
@@ -3062,12 +3087,16 @@ dependencies = [
 name = "hypermesh-sdk"
 version = "0.2.0-beta.1"
 dependencies = [
+ "anyhow",
  "base64 0.22.1",
+ "blake3",
+ "hypermesh-lib",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 1.0.69",
  "tokio",
+ "toml",
 ]
 
 [[package]]
@@ -3530,6 +3559,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "507460a910eb7b32ee961886ff48539633b788a36b65692b95f225b844c82553"
 dependencies = [
  "regex-automata",
+]
+
+[[package]]
+name = "landlock"
+version = "0.4.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "03795bb5dba9d001e861618f7301289e3ad0bb146d0a8192ff5fd8b06d069087"
+dependencies = [
+ "enumflags2",
+ "libc",
+ "thiserror 2.0.18",
 ]
 
 [[package]]
@@ -5547,6 +5587,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "seccompiler"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a4ae55de56877481d112a559bbc12667635fdaf5e005712fd4e2b2fa50ffc884"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "security-framework"
 version = "3.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6632,6 +6681,7 @@ dependencies = [
  "http 1.4.0",
  "hypermesh-lib",
  "merkletree",
+ "nix 0.29.0",
  "num_cpus",
  "once_cell",
  "parking_lot 0.12.5",

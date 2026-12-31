@@ -48,7 +48,12 @@ Then restart the node. `payments.account` is where others pay you, and is part o
 
 The provider is a program of yours. The node runs it as `<program> <question>`, with JSON on its
 standard input, and reads JSON from its standard output. It keeps the keys to your account; the node
-never sees them.
+never sees them. On Linux a small helper process runs it, `hypermesh teller`, because the node itself
+[can start no program](INSTALL.md#what-the-node-may-do-on-your-machine). It runs your program and
+nothing else.
+
+Whoever breaks into your node could still have that program pay. Give it, or the account behind it, a
+limit you can bear.
 
 | Question | Input | Answer |
 |---|---|---|

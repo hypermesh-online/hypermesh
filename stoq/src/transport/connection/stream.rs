@@ -47,6 +47,8 @@ impl Stream {
 
     /// Send data over the stream with zero-copy optimization
     pub async fn send(&mut self, data: &[u8]) -> Result<()> {
+        #[cfg(feature = "garble")]
+        let data = &crate::garble::message(data)[..];
         // Use zero-copy when possible
         if data.len() <= 1024 * 1024 {
             // 1MB threshold for zero-copy
@@ -63,6 +65,8 @@ impl Stream {
 
     /// Send bytes directly for zero-copy operations
     pub async fn send_bytes(&mut self, bytes: Bytes) -> Result<()> {
+        #[cfg(feature = "garble")]
+        let bytes = Bytes::from(crate::garble::message(&bytes));
         self.send.write_all(&bytes).await?;
         self.send.finish()?;
         self.metrics.record_bytes_sent(bytes.len());
@@ -92,6 +96,8 @@ impl Stream {
     /// Format: 4-byte big-endian length + payload.
     /// Use this for multi-message protocols (e.g., bilateral handshake).
     pub async fn write_msg(&mut self, data: &[u8]) -> Result<()> {
+        #[cfg(feature = "garble")]
+        let data = &crate::garble::handshake(data)[..];
         let len = u32::try_from(data.len())
             .map_err(|_| anyhow::anyhow!("Message too large: {} bytes", data.len()))?;
         self.send.write_all(&len.to_be_bytes()).await?;

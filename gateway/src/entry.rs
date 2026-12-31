@@ -6,7 +6,8 @@
 //! network, and what anybody may know of its certificates, names and load.
 //!
 //! The node is asked each time, so an answer is never about one that is not
-//! there. What is public, it decides itself (`trustchain.public`, `ngauge.public`).
+//! there. What is public, it decides itself (`node.public`, `trustchain.public`,
+//! `ngauge.public`); it needs to answer the gateway nothing else.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -111,8 +112,11 @@ impl NetworkEntry {
     }
 
     async fn node(&self) -> Result<(String, String), SdkError> {
-        let status = self.connect().await?.node().status().await?;
-        Ok((status.network_id, status.node_id))
+        let node = self.connect().await?;
+        let said = node.raw_call("node.public", json!({})).await?;
+        let named = |field: &str| said[field].as_str().map(str::to_string);
+        let named = named("network_id").zip(named("node_id"));
+        named.ok_or_else(|| SdkError::Serialization("it does not say who it is".into()))
     }
 }
 

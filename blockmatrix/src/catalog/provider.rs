@@ -7,8 +7,6 @@
 //! so the daemon holds its registry as `Arc<dyn CatalogProvider>`; the `node`
 //! crate, which depends on both, connects them.
 
-use std::path::Path;
-
 use async_trait::async_trait;
 use hypermesh_lib::ContentHash;
 use serde::{Deserialize, Serialize};
@@ -185,11 +183,11 @@ pub trait CatalogProvider: Send + Sync {
         Err(CatalogProviderError::Refused(READ_ONLY.into()))
     }
 
-    /// Read and check the package in `folder` as `publisher` would publish it now. A file that
-    /// seems to hold a secret is refused, unless `allow_secrets`.
+    /// Read and check the package in `files`, a bundle, as `publisher` would publish it now. A file
+    /// that seems to hold a secret is refused, unless `allow_secrets`.
     async fn draft_package(
         &self,
-        _folder: &Path,
+        _files: Vec<u8>,
         _publisher: &str,
         _allow_secrets: bool,
     ) -> Result<PackageDraft, CatalogProviderError> {

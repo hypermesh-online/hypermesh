@@ -210,10 +210,10 @@ impl Node {
 
     /// Store `content` with these controls. Returns the asset's id.
     async fn stored(&self, content: &str, privacy: &str, scope: &str) -> String {
-        let path = self.dir.path().join("file");
-        std::fs::write(&path, content).expect("test: file");
-        let params = serde_json::json!({ "path": path, "privacy": privacy, "scope": scope });
-        let stored = self.call("store", params).await.expect("test: store");
+        let params = serde_json::json!({ "name": "file", "privacy": privacy, "scope": scope });
+        let request = RpcRequest::new("store", params);
+        let (stored, _) = self.handler.carry(request, content.into()).await;
+        let stored = stored.result.expect("test: store");
         stored["asset_id"].as_str().expect("test: id").to_string()
     }
 

@@ -32,6 +32,10 @@ pub const DEFAULT_NETWORK_ID: &str = "mesh";
 #[clap(about = "A HyperMesh node, and the commands for it")]
 #[clap(version)]
 pub struct Cli {
+    /// Runs the owner's payment program for a confined node: `confine.rs`. Not an option.
+    #[clap(skip)]
+    pub teller: Option<std::sync::Arc<caesar_sdk::program::teller::Teller>>,
+
     /// Enable debug logging
     #[clap(short, long)]
     pub debug: bool,
@@ -74,6 +78,11 @@ pub struct Cli {
     /// of the public certificate authorities
     #[clap(long, value_name = "FILE", requires = "gateway", global = true, help_heading = NODE)]
     pub gateway_cert: Option<std::path::PathBuf>,
+
+    /// Answer at this socket what the node tells anybody, and nothing else: for a
+    /// gateway that runs as another user
+    #[clap(long, value_name = "FILE", env = "HYPERMESH_PUBLIC_SOCK", help_heading = NODE)]
+    pub public_socket: Option<std::path::PathBuf>,
 
     /// The node's port, UDP
     #[clap(short = 's', long, default_value = "9292", global = true, help_heading = NODE)]
@@ -185,6 +194,10 @@ pub enum Commands {
         #[clap(short = 'c', long, default_value = "1")]
         count: u32,
     },
+
+    /// What a confined node begins for itself: runs the owner's payment program for it
+    #[clap(hide = true)]
+    Teller { program: std::path::PathBuf },
 
     /// [DEPRECATED] Use 'connect' instead
     #[clap(hide = true)]

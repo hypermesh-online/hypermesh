@@ -16,7 +16,7 @@ def said_by(node, *command):
 def misspelt(node, note):
     """A name the node does not know could be the one that keeps a file private."""
     height = node.height()
-    for method, params, wrong in (("store", {"path": str(note), "privcy": "private"}, "privcy"),
+    for method, params, wrong in (("store", {"name": note.name, "privcy": "private"}, "privcy"),
                                   ("asset.write", {"type": "cpu", "payload": {}, "Scope": "device"}, "Scope"),
                                   ("status", {"all": True}, "all")):
         error = node.rpc(method, params).get("error") or {}

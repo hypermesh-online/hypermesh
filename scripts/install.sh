@@ -225,19 +225,23 @@ done
 case "$TARGET" in
     *-linux-*)
         if [ "$(id -u)" -eq 0 ]; then
-            echo "Setting up hypermesh user and directories..."
-            id -u hypermesh >/dev/null 2>&1 || \
-                useradd -r -s /usr/sbin/nologin -d /var/lib/hypermesh hypermesh
-            install -d -o hypermesh -g hypermesh /var/lib/hypermesh/{blockmatrix,gateway}
+            echo "Setting up users and directories..."
+            # Two, so that whoever breaks into one does not have the other's keys.
+            for user in hypermesh hypermesh-gateway; do
+                id -u "$user" >/dev/null 2>&1 ||
+                    useradd -r -U -s /usr/sbin/nologin -d /var/lib/hypermesh "$user"
+            done
+            install -d -o hypermesh -g hypermesh /var/lib/hypermesh /var/lib/hypermesh/blockmatrix
+            install -d -o hypermesh-gateway -g hypermesh-gateway /var/lib/hypermesh/gateway
             install -d -o hypermesh -g hypermesh /var/log/hypermesh
             install -d /etc/hypermesh
-            install -d -m 750 -g hypermesh /etc/hypermesh/certs
+            install -d -m 750 -g hypermesh-gateway /etc/hypermesh/certs
             if [ ! -e /etc/hypermesh/gateway.toml ]; then
                 install -m 644 "$STAGE_DIR/gateway.toml" /etc/hypermesh/gateway.toml
             fi
         else
             echo "Not running as root — skipping user/directory creation."
-            echo "  Manually create: hypermesh user, /var/lib/hypermesh, /var/log/hypermesh, /etc/hypermesh"
+            echo "  Manually create: users hypermesh and hypermesh-gateway, /var/lib/hypermesh, /var/log/hypermesh, /etc/hypermesh"
         fi
 
         if $INSTALL_SYSTEMD && [ "$(id -u)" -eq 0 ] && command -v systemctl >/dev/null 2>&1; then

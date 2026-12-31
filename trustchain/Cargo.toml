@@ -80,6 +80,7 @@ once_cell = "1.19"
 
 # Error handling and logging
 anyhow = { workspace = true }
+nix = { version = "0.29", features = ["fs"] } # the size of the disk
 thiserror = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }

@@ -30,7 +30,7 @@ open = "Over IPv6 only: a home without it cannot join."
 [rule.4]
 says = "Content is split and spread over peers, found again, and repaired when one of them is gone."
 state = "holds"
-shown_by = ["share", "lend", "gone", "departed", "parted", "crowd"]
+shown_by = ["share", "lend", "gone", "leaving", "departed", "parted", "crowd"]
 open = "While the owner is away nothing is repaired."
 
 [rule.5]

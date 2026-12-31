@@ -27,7 +27,7 @@ class Gateway:
         self.command = [str(self.host.programs / "gateway")]
         self.env = PASSED_ON | {"HOME": str(node.home), "GATEWAY_LISTEN_ADDR": address(),
                                 "CERT_PATH": str(cert), "KEY_PATH": str(key), "STOQ_LISTEN_ADDR": "none",
-                                "NODE_SOCKET": str(node.home / "ctl.sock"), "STOQ_PUBLIC_ENDPOINT": f"[{ADDR['a']}]:{PORT}"}
+                                "NODE_SOCKET": str(node.home / "public.sock"), "STOQ_PUBLIC_ENDPOINT": f"[{ADDR['a']}]:{PORT}"}
 
     def certificate(self, name):
         cert = self.gate.work / f"{name}.crt"

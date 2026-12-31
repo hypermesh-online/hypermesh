@@ -16,7 +16,9 @@ use std::time::Duration;
 
 use hypermesh_sdk::api::asset::Controls;
 use hypermesh_sdk::api::caesar::Request;
+use hypermesh_sdk::api::package::Wanted;
 use hypermesh_sdk::{ConnectionMode, HyperMeshClient};
+use serde_json::json;
 
 type Result<T, E = Box<dyn std::error::Error>> = std::result::Result<T, E>;
 
@@ -272,9 +274,14 @@ async fn packages(a: &HyperMeshClient, b: &HyperMeshClient, folder: &Path) -> Re
     let all = b.package().list().await?;
     show("and lists it", all == versions)?;
     let into = folder.join("installed");
-    let installed = b.package().install(&name, Some("^1.0"), &into).await?;
+    let wanted = Wanted {
+        package: Some(&name),
+        versions: Some("^1.0"),
+        update: false,
+    };
+    let installed = b.package().install(wanted, &into).await?.packages;
     let there = std::fs::read_to_string(installed[0].folder.join("package.toml"))?;
-    let as_asked = installed[0].wanted.as_deref() == Some("^1.0");
+    let as_asked = installed[0].package.wanted.as_deref() == Some("^1.0");
     show("then it has it", as_asked && there == manifest)
 }
 
@@ -311,12 +318,11 @@ async fn config(a: &HyperMeshClient) -> Result<()> {
         "a value",
         a.config().show().await?["network"]["stoq_port"] == port,
     )?;
-    a.config().set("network.stoq_port", 9393.into()).await?;
-    show(
-        "a changed value",
-        a.config().get("network.stoq_port").await? == 9393,
-    )?;
-    Ok(a.config().set("network.stoq_port", port).await?)
+    let changed = a.raw_call(
+        "config.set",
+        json!({"key": "network.stoq_port", "value": 9393}),
+    );
+    show("and may not change it", changed.await.is_err())
 }
 
 #[tokio::main]

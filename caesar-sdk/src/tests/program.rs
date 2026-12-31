@@ -9,7 +9,7 @@ const MOVED: &str = r#"{"amount":{"value":"901.5","currency":"EUR"},"reference":
 
 /// A script that is still open for writing cannot be started, and a test that starts one at that
 /// moment hands the open file on to its child. So the tests here take turns.
-static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(super) static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// A program that answers as `cases` of a shell's `case` say.
 fn program(folder: &Path, cases: &str) -> PathBuf {

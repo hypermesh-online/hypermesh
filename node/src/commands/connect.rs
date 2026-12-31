@@ -87,7 +87,8 @@ async fn open_payments(
         let config = crate::config::load_config(cli)?.payments;
         let identity = FalconIdentity::load_or_create(&paths::identity_dir(data_dir))?;
         let chain = bootstrap.blockchain().clone();
-        PaymentDesk::open(config, &cli.network_id, chain, Arc::new(identity)).await
+        let desk = PaymentDesk::open(config, &cli.network_id, chain, Arc::new(identity)).await?;
+        anyhow::Ok(desk.through(cli.teller.clone()))
     };
     match open.await {
         Ok(desk) => Some(Arc::new(desk)),
@@ -124,11 +125,12 @@ pub(crate) async fn run_connect(cli: &Cli, node: LocalNode) -> Result<()> {
         }
     }
     // Only now, so that the first command already finds what the node writes about itself.
-    let server = serve_commands(&state)?;
+    let server = serve_commands(cli, &state)?;
+    crate::confine::once_it_listens(cli);
     info!("Node running in {:?} mode", boot.privacy_mode().await);
     tell(&state);
     told_to_stop(asked).await;
-    stop(&node, &state, server).await;
+    stop(&node, &state, &server).await;
     Ok(())
 }
 
@@ -209,13 +211,24 @@ async fn index_receipts(state: &DaemonState) {
 }
 
 /// Answer commands on the node's socket. Without it nobody could ask the node anything, or stop it.
-fn serve_commands(state: &Arc<DaemonState>) -> Result<Arc<IpcServer>> {
-    let mut handler = ipc::RequestHandler::new();
-    ipc::register_all(&mut handler, state.clone());
-    let server = Arc::new(IpcServer::new(Arc::new(handler))?);
-    let (running, listener) = (server.clone(), server.listen()?);
-    tokio::spawn(async move { running.answer(listener).await });
-    Ok(server)
+/// The second one, if it is asked for, is for a gateway.
+fn serve_commands(cli: &Cli, state: &Arc<DaemonState>) -> Result<Vec<Arc<IpcServer>>> {
+    let handler = || {
+        let mut handler = ipc::RequestHandler::new();
+        ipc::register_all(&mut handler, state.clone());
+        handler
+    };
+    let mut servers = vec![IpcServer::new(Arc::new(handler()))?];
+    if let Some(path) = &cli.public_socket {
+        let public = Arc::new(handler().only(&ipc::handlers::PUBLIC));
+        servers.push(IpcServer::open_to_all(public, path.clone())?);
+    }
+    let servers: Vec<_> = servers.into_iter().map(Arc::new).collect();
+    for server in &servers {
+        let (running, listener) = (server.clone(), server.listen()?);
+        tokio::spawn(async move { running.answer(listener).await });
+    }
+    Ok(servers)
 }
 
 /// Returns on Ctrl+C, on SIGTERM, or when a command asks for it.
@@ -251,7 +264,7 @@ async fn terminated() {
     std::future::pending().await
 }
 
-async fn stop(node: &LocalNode, state: &DaemonState, server: Arc<IpcServer>) {
+async fn stop(node: &LocalNode, state: &DaemonState, servers: &[Arc<IpcServer>]) {
     // Close the STOQ transport FIRST so the accept loop + every per-peer
     // message loop unpark from quinn and return, dropping their connections
     // and the driver. Without this, a node with active peers hangs until the
@@ -259,7 +272,7 @@ async fn stop(node: &LocalNode, state: &DaemonState, server: Arc<IpcServer>) {
     if let Some(network) = state.network.as_ref() {
         network.shutdown().await;
     }
-    server.shutdown();
+    servers.iter().for_each(|server| server.shutdown());
     info!("Shutting down -- flushing persistence...");
     if let Err(e) = node.persistence.flush().await {
         warn!("Persistence flush error: {e}");

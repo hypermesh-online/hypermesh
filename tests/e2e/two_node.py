@@ -9,6 +9,8 @@ startup  two nodes list each other as peers and start together (docs/guides/PRIV
 transport  OpenSSL, as an outsider, connects with the hybrid post-quantum key exchange and no other
 silent   callers that never finish what they began do not keep a node from its peers
 hostile  a linked peer sends malformed messages of every type, and the node carries on
+garbled  two peers do all that a node does, and some of their messages arrive damaged
+odd      a peer signs assets, messages and invites with one odd value in each
 greedy   a linked peer sends more than its share of whatever a node keeps
 anonymous  an anonymous node reports nothing to its peers, not even its assets
 share    store, fetch, share, message and dns between two connected nodes
@@ -58,6 +60,7 @@ from asset_scenarios import peers, sdk, types, write  # noqa: E402
 from client_scenario import clients  # noqa: E402
 from gateway_limits import limits  # noqa: E402
 from certificate_scenario import certificate  # noqa: E402
+from garbled_scenario import garbled  # noqa: E402
 from gateway_scenario import backends, gateway  # noqa: E402
 from harness import ADDR, ALPN, PORT, T0, Gate, check, results, sha, wait  # noqa: E402
 from homes_scenario import homes
@@ -66,6 +69,7 @@ from leaving_scenario import leaving  # noqa: E402
 from lend_scenario import gone, lend  # noqa: E402
 from load_scenario import load  # noqa: E402
 from mistakes_scenario import full, mistakes  # noqa: E402
+from odd_scenario import odd  # noqa: E402
 from package_scenario import package  # noqa: E402
 from payment_scenario import payment  # noqa: E402
 from web_scenario import web  # noqa: E402
@@ -79,9 +83,11 @@ def startup(gate):
     up = [n.ready(max(0.5, end - time.time())) for n in (a, b)]
     if check("both nodes answer within 10 s of starting together", all(up), dict(zip("ab", up))):
         check("both nodes see each other", wait(lambda: a.peers() >= 1 and b.peers() >= 1, 8))
-    folders = [str(a.home / folder) for folder in ("data", "data/identity", ".stoq/certs/stoq-node-9292")]
+    folders = [str(a.home / folder) for folder in ("data", "data/identity")]
     modes = a.host.run(["stat", "-c", "%a", *folders], {"PATH": os.environ["PATH"]}, 10).stdout.split()
-    check("no other user can open the folders with a's keys", modes == ["700"] * 3, modes)
+    check("no other user can open the folders with a's keys", modes == ["700"] * 2, modes)
+    elsewhere = sorted(path.name for path in a.home.iterdir())
+    check("a has written nothing outside its own folder", set(elsewhere) <= {"data", "ctl.sock", "public.sock"}, elsewhere)
     faulty = a.home / "faulty.toml"
     faulty.write_text("[network]\nstoq_prot = 9999\n")
     said = a.host.run([a.base[0], "--config", str(faulty), "status"], a.env, 10)
@@ -329,7 +335,7 @@ def offline(gate):
 
 
 SCENARIOS = {scenario.__name__: scenario for scenario in (
-    startup, transport, silent, hostile, greedy, anonymous, share, keys, sync, absent, restart, crash, offline, clients, types, write, peers, sdk, gateway, backends, limits, web, lend, leaving, gone, departed, parted, homes, crowd, secret, load, certificate, mistakes, full, package, payment)}
+    startup, transport, silent, hostile, garbled, odd, greedy, anonymous, share, keys, sync, absent, restart, crash, offline, clients, types, write, peers, sdk, gateway, backends, limits, web, lend, leaving, gone, departed, parted, homes, crowd, secret, load, certificate, mistakes, full, package, payment)}
 
 
 def main():

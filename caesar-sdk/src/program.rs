@@ -20,6 +20,8 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+#[cfg(unix)]
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -29,6 +31,9 @@ use tokio::process::Command;
 use tokio::time::timeout;
 
 use crate::provider::{Movement, Payment, PaymentProvider, ProviderError};
+
+#[cfg(unix)]
+pub mod teller;
 
 /// How long a program may take to answer.
 pub const ANSWER_WITHIN: Duration = Duration::from_secs(60);
@@ -40,6 +45,8 @@ pub struct Program {
     name: String,
     money: bool,
     answer_within: Duration,
+    #[cfg(unix)]
+    teller: Option<Arc<teller::Teller>>,
 }
 
 #[derive(Serialize)]
@@ -66,23 +73,43 @@ enum Answer {
 impl Program {
     /// Ask the program at `path` who it is.
     pub async fn open(path: &Path) -> Result<Self, ProviderError> {
-        Self::open_within(path, ANSWER_WITHIN).await
+        Self::at(path).introduced().await
     }
 
-    async fn open_within(path: &Path, answer_within: Duration) -> Result<Self, ProviderError> {
-        let mut program = Self {
+    /// The same, but this process runs nothing: `teller` does, and `path` is the program it runs.
+    #[cfg(unix)]
+    pub async fn open_through(
+        path: &Path,
+        teller: Arc<teller::Teller>,
+    ) -> Result<Self, ProviderError> {
+        let program = Self {
+            teller: Some(teller),
+            // The teller says so itself when the program takes too long.
+            answer_within: ANSWER_WITHIN + Duration::from_secs(5),
+            ..Self::at(path)
+        };
+        program.introduced().await
+    }
+
+    fn at(path: &Path) -> Self {
+        Self {
             path: path.to_path_buf(),
             name: path.display().to_string(),
             money: true,
-            answer_within,
-        };
-        let described: Description = program.ask("describe", None, None).await?;
+            answer_within: ANSWER_WITHIN,
+            #[cfg(unix)]
+            teller: None,
+        }
+    }
+
+    async fn introduced(mut self) -> Result<Self, ProviderError> {
+        let described: Description = self.ask("describe", None, None).await?;
         let name = described.name.trim();
         if name.is_empty() || name.len() > 64 || name.chars().any(char::is_control) {
-            return Err(program.unclear("its name is not 1 to 64 characters"));
+            return Err(self.unclear("its name is not 1 to 64 characters"));
         }
-        (program.name, program.money) = (name.to_string(), described.money);
-        Ok(program)
+        (self.name, self.money) = (name.to_string(), described.money);
+        Ok(self)
     }
 
     async fn ask<A: for<'a> Deserialize<'a>>(
@@ -100,34 +127,45 @@ impl Program {
     }
 
     async fn run(&self, question: &str, input: &[u8]) -> Result<Vec<u8>, ProviderError> {
-        let mut child = Command::new(&self.path)
-            .arg(question)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|e| self.unclear(e))?;
-        if let Some(mut stdin) = child.stdin.take() {
-            // A program that needs nothing may have closed it, and that is no error.
-            let _ = stdin.write_all(input).await;
+        #[cfg(unix)]
+        if let Some(teller) = &self.teller {
+            let answer = teller.ask(question, input).await;
+            return answer.map_err(|e| self.unclear(e));
         }
-        let mut answer = Vec::new();
-        if let Some(stdout) = child.stdout.take() {
-            let mut stdout = stdout.take(LARGEST_ANSWER);
-            let read = stdout.read_to_end(&mut answer).await;
-            read.map_err(|e| self.unclear(e))?;
-        }
-        let status = child.wait().await.map_err(|e| self.unclear(e))?;
-        if !status.success() {
-            return Err(self.unclear(format!("'{question}' ended with {status}")));
-        }
-        Ok(answer)
+        let answer = start(&self.path, question, input).await;
+        answer.map_err(|e| self.unclear(e))
     }
 
     fn unclear(&self, why: impl std::fmt::Display) -> ProviderError {
         ProviderError::Unclear(format!("{}: {why}", self.path.display()))
     }
+}
+
+/// Run the program at `path` once, and return what it says.
+async fn start(path: &Path, question: &str, input: &[u8]) -> Result<Vec<u8>, String> {
+    let mut child = Command::new(path)
+        .arg(question)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    if let Some(mut stdin) = child.stdin.take() {
+        // A program that needs nothing may have closed it, and that is no error.
+        let _ = stdin.write_all(input).await;
+    }
+    let mut answer = Vec::new();
+    if let Some(stdout) = child.stdout.take() {
+        let mut stdout = stdout.take(LARGEST_ANSWER);
+        let read = stdout.read_to_end(&mut answer).await;
+        read.map_err(|e| e.to_string())?;
+    }
+    let status = child.wait().await.map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err(format!("'{question}' ended with {status}"));
+    }
+    Ok(answer)
 }
 
 #[async_trait]

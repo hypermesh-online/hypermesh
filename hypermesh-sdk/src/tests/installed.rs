@@ -1,10 +1,10 @@
 use super::*;
-use crate::assets::bundle::BundledFile;
+use hypermesh_lib::bundle::BundledFile;
 
 const PUBLISHER: &str = "abababababababababababababababababababababababababababababababab";
 
 /// A version of a package and its files.
-fn package(name: &str, version: &str) -> (CatalogPackage, Vec<u8>) {
+fn package(name: &str, version: &str) -> (Package, Vec<u8>) {
     let mut files = Bundle::default();
     let file = BundledFile {
         content: format!("{name} {version}").into_bytes(),
@@ -12,7 +12,7 @@ fn package(name: &str, version: &str) -> (CatalogPackage, Vec<u8>) {
     };
     files.add("bin/run".into(), file).expect("test: a file");
     let files = files.to_bytes();
-    let package = CatalogPackage {
+    let package = Package {
         name: name.into(),
         publisher: PUBLISHER.into(),
         version: version.into(),
@@ -78,6 +78,7 @@ fn versions_come_go_and_stay() {
     );
     assert_eq!(now.contents().len(), 2);
     assert_eq!(now.wishes(Some(&wish("app", "2"))), [wish("app", "2")]);
+    drop(now); // Only one at a time.
 
     let later = [("app", "1.1.0"), ("lib", "1.0.0")];
     let done = install(&folder, &later, &app).expect("test: update");
@@ -159,4 +160,14 @@ fn a_lock_file_does_not_name_other_folders() {
             "{name} {publisher}"
         );
     }
+}
+
+#[test]
+fn one_installation_at_a_time() {
+    let work = tempfile::tempdir().expect("test: folder");
+    let first = Installation::open(work.path()).expect("test: open");
+    let second = Installation::open(work.path()).expect_err("test: a second one");
+    assert!(second.to_string().contains("somebody else"), "{second}");
+    drop(first);
+    assert!(Installation::open(work.path()).is_ok());
 }

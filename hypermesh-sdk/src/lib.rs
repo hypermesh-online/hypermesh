@@ -29,6 +29,7 @@
 pub mod api;
 pub mod client;
 pub mod error;
+mod installed;
 
 pub use client::{ConnectionMode, HyperMeshClient};
 pub use error::SdkError;

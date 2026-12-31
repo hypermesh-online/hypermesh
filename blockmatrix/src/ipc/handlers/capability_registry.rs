@@ -59,6 +59,7 @@ pub fn required_capability(method: &str) -> Capability {
         | "ngauge.capacity"
         | "ngauge.traffic"
         | "ngauge.public"
+        | "node.public"
         // TrustChain reads
         | "trustchain.identity"
         | "trustchain.status"
@@ -115,7 +116,7 @@ pub fn required_capability(method: &str) -> Capability {
         | "store"
         | "fetch"
         | "package.publish"
-        | "package.install"
+        | "package.resolve"
         | "share.send"
         | "share.revoke"
         | "share.accept"
@@ -134,7 +135,6 @@ pub fn required_capability(method: &str) -> Capability {
 
         // ---- Admin-only operations ------------------------------------
         "shutdown"
-        | "config.set"
         | "dns.foundation_grant"
         | "auth.create_session"
         | "auth.revoke_session"
@@ -217,7 +217,7 @@ mod tests {
             "store",
             "fetch",
             "package.publish",
-            "package.install",
+            "package.resolve",
             "share.send",
             "share.revoke",
             "share.accept",
@@ -240,7 +240,6 @@ mod tests {
     fn admin_methods_map_to_admin() {
         for m in &[
             "shutdown",
-            "config.set",
             "dns.foundation_grant",
             "auth.create_session",
             "auth.revoke_session",

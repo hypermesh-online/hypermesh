@@ -72,7 +72,7 @@ first=$(node_id)
 
 certificate /etc/hypermesh/certs/server "DNS:localhost"
 mv /etc/hypermesh/certs/server.pem /etc/hypermesh/certs/server.crt
-chown root:hypermesh /etc/hypermesh/certs/* && chmod 640 /etc/hypermesh/certs/*
+chown root:hypermesh-gateway /etc/hypermesh/certs/* && chmod 640 /etc/hypermesh/certs/*
 sed -i 's|^stoq_public_endpoint = .*|stoq_public_endpoint = "[::1]:9292"|' /etc/hypermesh/gateway.toml
 # 443 is taken by what stands in for GitHub; 444 needs the same permission.
 sed -i 's|^# web_addr = .*|web_addr = "[::]:444"|' /etc/hypermesh/gateway.toml

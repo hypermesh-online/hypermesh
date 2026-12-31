@@ -17,12 +17,18 @@ workspace = true
 name = "hypermesh"
 path = "src/main.rs"
 
+[features]
+# A node whose messages arrive damaged, for the gate's scenario `garbled`: tests/e2e/build.sh.
+garble = ["blockmatrix/garble"]
+
 [dependencies]
 base = { path = "../base" }
 blockmatrix = { path = "../blockmatrix" }
+caesar-sdk = { path = "../caesar-sdk" }
 catalog = { path = "../catalog" }
 hypermesh-ebpf = { path = "../hypermesh-ebpf" }
 hypermesh-lib = { workspace = true }
+hypermesh-sdk = { path = "../hypermesh-sdk" }
 ngauge = { path = "../ngauge" }
 stoq = { path = "../stoq" }
 trustchain = { path = "../trustchain", default-features = false }
@@ -47,6 +53,11 @@ toml = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 webpki-roots = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = "0.4.8"
+libc = "0.2"
+seccompiler = "0.5"
 
 [dev-dependencies]
 libc = "0.2"

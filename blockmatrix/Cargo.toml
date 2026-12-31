@@ -160,7 +160,7 @@ dirs = "5.0"  # User directories
 base64 = "0.22"  # Base64 encoding for IPC file transfer
 
 [target.'cfg(target_os = "linux")'.dependencies]
-nix = { version = "0.29", features = ["fs"] }  # statvfs for storage detection
+nix = { version = "0.29", features = ["feature", "fs", "hostname"] }  # the disk, the system, its name
 aya = { version = "0.12", features = ["async_tokio"] }  # Pure Rust eBPF library
 libc = "0.2"  # For kernel version checks
 
@@ -202,6 +202,13 @@ future-tests = []
 # ngauge is always linked (sharding authority); this feature now only gates
 # the routing/swarm ANALYTICS surface that consumes ngauge's intelligence APIs.
 intelligence = []
+
+# For the gate only (tests/e2e/build.sh): makes odd things to send, stoq/src/garble.rs.
+garble = ["stoq/garble"]
+
+[[example]]
+name = "hostile_peer"
+required-features = ["garble"]
 
 # Explicit example entries for gated examples (require future-tests feature)
 [[example]]

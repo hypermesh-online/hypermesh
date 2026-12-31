@@ -9,7 +9,6 @@
 
 pub mod adapters;
 pub mod asset_record;
-pub mod bundle;
 pub mod core;
 pub mod cross_chain;
 pub mod matrix_blockchain;

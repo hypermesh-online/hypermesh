@@ -46,32 +46,14 @@ async fn perform_ntp_sync() -> Result<Duration> {
     Ok(offset.min(Duration::from_secs(1)))
 }
 
-/// Query real system storage capacity via `df`.
-async fn query_system_storage() -> Result<(u64, u64)> {
-    match std::process::Command::new("df")
-        .args(["--block-size=1", "--output=size,avail", "/"])
-        .output()
-    {
-        Ok(output) if output.status.success() => {
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            if let Some(line) = stdout.lines().nth(1) {
-                let parts: Vec<&str> = line.split_whitespace().collect();
-                if parts.len() >= 2 {
-                    let total: u64 = parts[0].parse().unwrap_or(0);
-                    let avail: u64 = parts[1].parse().unwrap_or(0);
-                    if total > 0 {
-                        return Ok((total, avail));
-                    }
-                }
-            }
-            Err(anyhow!("Failed to parse df output"))
-        }
-        Ok(output) => Err(anyhow!(
-            "df command failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        )),
-        Err(e) => Err(anyhow!("Failed to run df: {e}")),
-    }
+/// The size of the disk that the system is on, as the system says it.
+fn query_system_storage() -> Result<u64> {
+    let disk = nix::sys::statvfs::statvfs("/").map_err(|e| anyhow!("no size of the disk: {e}"))?;
+    // Their types differ from one system to another.
+    #[allow(clippy::unnecessary_cast)]
+    let total = disk.blocks() as u64 * disk.fragment_size() as u64;
+    anyhow::ensure!(total > 0, "the disk has no size");
+    Ok(total)
 }
 
 /// Generate storage commitment hash (BLAKE3).
@@ -198,8 +180,7 @@ pub async fn generate_time_with_ntp_sync() -> Result<TimeProof> {
 /// Whoever dials this node is shown the proof before saying who they are, so it tells only
 /// roughly how large the disk is: to the byte, it would tell one machine from all others.
 pub async fn generate_space_from_system(node_id: &str) -> Result<SpaceProof> {
-    let (total_storage, _) = query_system_storage().await?;
-    let total_storage = 1 << total_storage.max(1).ilog2();
+    let total_storage = 1 << query_system_storage()?.ilog2();
     let storage_path = format!("/hypermesh/storage/{node_id}");
     let file_hash = generate_storage_commitment(&storage_path).await?;
     let mut proof = SpaceProof::new(node_id.to_string(), storage_path, total_storage);

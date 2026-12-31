@@ -7,7 +7,6 @@
 //! The catalog provides asset package management for HyperMesh,
 //! handling package definitions, versioning, and distribution.
 
-pub mod installed;
 pub mod integration;
 pub mod package;
 pub mod peer_client;

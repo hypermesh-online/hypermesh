@@ -8,7 +8,7 @@
 use std::path::Path;
 use std::sync::LazyLock;
 
-use blockmatrix::assets::bundle::Bundle;
+use hypermesh_lib::bundle::Bundle;
 use regex::bytes::Regex;
 
 /// What it is called, and what it looks like.

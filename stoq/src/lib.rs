@@ -17,6 +17,8 @@ pub mod api;
 pub mod config;
 pub mod errors;
 pub mod extensions;
+#[cfg(feature = "garble")]
+pub mod garble;
 pub mod protocol;
 pub mod transport;
 

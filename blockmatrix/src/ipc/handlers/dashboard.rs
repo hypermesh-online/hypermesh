@@ -10,7 +10,6 @@
 
 use std::sync::Arc;
 
-use crate::assets::bundle::{Bundle, BundledFile};
 use crate::assets::core::{
     AssetCategory, AssetData, AssetRegistration, BaseSystemType, NetworkScope,
 };
@@ -19,6 +18,7 @@ use crate::ipc::handler::RequestHandler;
 use crate::ipc::protocol::{RpcError, INTERNAL_ERROR, INVALID_PARAMS};
 use crate::ipc::state::DaemonState;
 use crate::StateProof;
+use hypermesh_lib::bundle::{Bundle, BundledFile};
 use trustchain::proof_of_state::StateProofOps;
 
 /// Register dashboard-related IPC methods.

@@ -717,9 +717,9 @@ char *hypermesh_trustchain_dns_zones(hypermesh_client_t *client);
 
 // Connect to a running HyperMesh daemon.
 //
-// `socket_path` may be `NULL` to use the default 3-tier fallback
-// (`$HYPERMESH_SOCK` / `$XDG_RUNTIME_DIR/hypermesh/ctl.sock` /
-// `~/.hypermesh/ctl.sock`).
+// `socket_path` may be `NULL` to look where the `hypermesh` command does
+// (`$HYPERMESH_SOCK`, `$XDG_RUNTIME_DIR/hypermesh/ctl.sock`,
+// `~/.hypermesh/ctl.sock`, or else the service's `/run/hypermesh/ctl.sock`).
 //
 // Returns an opaque pointer the caller must eventually pass to
 // `hypermesh_disconnect`, or `NULL` on error.

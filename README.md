@@ -85,8 +85,7 @@ What protects what:
 Rust (stable), clang, lld and pkg-config. [CONTRIBUTING.md](CONTRIBUTING.md) has the rules.
 
 ```bash
-cargo build -p hypermesh-node -p gateway -p trustchain -p hypermesh-sdk --bins --examples
-cargo build -p blockmatrix --example hostile_peer
+tests/e2e/build.sh
 tests/e2e/run.sh target/debug/hypermesh     # real nodes, about a minute, no root needed
 ```
 

@@ -321,4 +321,5 @@ inherits = "release"
 debug = true
 
 [workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage)"] }
 missing_docs = "allow"

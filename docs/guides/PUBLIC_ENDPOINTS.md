@@ -30,12 +30,14 @@ It needs a name, a certificate for that name, and these ports:
 In `/etc/hypermesh/gateway.toml`:
 
 ```toml
-node_socket = "/run/hypermesh/ctl.sock"              # the node beside it
+node_socket = "/run/hypermesh/public.sock"           # the node beside it
 stoq_public_endpoint = "mesh.example.org:9292"       # where others reach that node
 web_addr = "[::]:443"                                # leave it out for no browsers
 cert_path = "/etc/hypermesh/certs/server.crt"
 key_path = "/etc/hypermesh/certs/server.key"
 ```
+
+The gateway runs as the user `hypermesh-gateway`, who has to be able to read the certificate and its key. The node tells it only what it tells anybody: started by hand, it does that with `--public-socket <file>`.
 
 Without `stoq_public_endpoint` it lets nobody in. A setting it does not know stops it from starting. It reads the certificate once, so restart it after a renewal.
 
@@ -67,7 +69,7 @@ The node asks `GET /api/v1/bootstrap`:
   ```
 - The node links only to the node that was named. If another one answers there, it refuses.
 - With `--network-id`, it refuses a gateway of another network.
-- It remembers the answer, and starts again when the gateway is away.
+- It remembers the answer and the certificate you named, and starts again when the gateway is away.
 
 A node can do without a gateway: `hypermesh --bootstrap '[<address>]:9292' connect public`, or `'<node id>@[<address>]:9292'` to accept only that one.
 

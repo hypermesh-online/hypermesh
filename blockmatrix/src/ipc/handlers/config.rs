@@ -1,7 +1,8 @@
 // Copyright 2026 Hypermesh Foundation. All rights reserved.
 // Licensed under the Business Source License 1.1.
 
-//! IPC handlers for configuration management: show, get, set.
+//! IPC handlers that show the configuration. Only its owner changes it, with `hypermesh config set`:
+//! it says which program pays, and a node that somebody broke into must not choose that.
 
 use std::sync::Arc;
 
@@ -68,40 +69,6 @@ pub fn register(handler: &mut RequestHandler) {
                         data: None,
                     }),
                 }
-            })
-        }),
-    );
-
-    // config.set — set a single dotpath key and save to disk
-    handler.register(
-        "config.set",
-        Arc::new(|params| {
-            Box::pin(async move {
-                let key = params
-                    .get("key")
-                    .and_then(|v| v.as_str())
-                    .ok_or_else(|| crate::ipc::protocol::RpcError {
-                        code: INVALID_PARAMS,
-                        message: "missing 'key' parameter".into(),
-                        data: None,
-                    })?
-                    .to_string();
-
-                let new_value =
-                    params
-                        .get("value")
-                        .ok_or_else(|| crate::ipc::protocol::RpcError {
-                            code: INVALID_PARAMS,
-                            message: "missing 'value' parameter".into(),
-                            data: None,
-                        })?;
-
-                let updated = load()?
-                    .with(&key, new_value.clone())
-                    .map_err(|e| failed(INVALID_PARAMS, e))?;
-                updated.save().map_err(|e| failed(INTERNAL_ERROR, e))?;
-
-                Ok(serde_json::json!({"key": key, "value": new_value, "saved": true}))
             })
         }),
     );

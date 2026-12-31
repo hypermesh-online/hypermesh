@@ -5,22 +5,33 @@
 //! Asking the node: the daemon if one runs, or else the node in its folder.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::Result;
 use serde_json::Value;
 
 use blockmatrix::ipc::{self, IpcClient, RequestHandler, RpcRequest};
+use hypermesh_sdk::{ConnectionMode, HyperMeshClient};
 
 use super::print_json;
 use crate::cli::Cli;
 use crate::local_node::{nobody_answers, LocalNode};
 
+/// How long a file may take to get into the node or out of it: as long as the network needs.
+const TRANSFER: Duration = Duration::from_secs(60 * 60);
+
+/// The running node, for a command that brings it a file or takes one from it: the node opens none
+/// of its user's files itself.
+pub(crate) async fn running_node() -> Result<HyperMeshClient> {
+    let socket_path = Some(IpcClient::new().socket_path().to_path_buf());
+    let node = HyperMeshClient::connect(ConnectionMode::Local { socket_path }).await?;
+    Ok(node.with_timeout(TRANSFER))
+}
+
 /// Ask the daemon, and print what it answers.
 pub(crate) async fn service_ipc_call(method: &str, params: Value, json: bool) -> Result<()> {
+    need_daemon(method, json).await;
     let client = IpcClient::new();
-    if !client.is_daemon_running().await {
-        no_daemon(method, json).await;
-    }
     answer(method, client.call_ok(method, params).await, json)
 }
 
@@ -39,7 +50,7 @@ pub(crate) async fn ask_node(method: &str, params: Value, cli: &Cli) -> Result<(
     answer(method, answered, cli.json)
 }
 
-fn answer(method: &str, answered: Result<Value>, json: bool) -> Result<()> {
+pub(crate) fn answer(method: &str, answered: Result<Value>, json: bool) -> Result<()> {
     let e = match answered {
         Ok(answer) => return print_json(&answer),
         Err(e) => e,
@@ -56,7 +67,11 @@ fn answer(method: &str, answered: Result<Value>, json: bool) -> Result<()> {
     std::process::exit(1);
 }
 
-async fn no_daemon(method: &str, json: bool) -> ! {
+/// End the program if no daemon answers.
+pub(crate) async fn need_daemon(method: &str, json: bool) {
+    if IpcClient::new().is_daemon_running().await {
+        return;
+    }
     let said = format!(
         "'{method}' needs a running node, and {}",
         nobody_answers().await

@@ -1,7 +1,7 @@
 // Copyright 2026 Hypermesh Foundation. All rights reserved.
 // Licensed under the Business Source License 1.1.
 
-//! The user's configuration file (`~/.hypermesh/config.toml`).
+//! The user's configuration file (`~/.hypermesh/config.toml`). `hypermesh config set` changes it.
 
 use serde_json::{json, Value};
 
@@ -24,11 +24,5 @@ impl ConfigApi<'_> {
         self.client
             .raw_call("config.get", json!({ "key": key }))
             .await
-    }
-
-    /// Change a value in the file. A running node reads most of it at start.
-    pub async fn set(self, key: &str, value: Value) -> Result<(), SdkError> {
-        let params = json!({ "key": key, "value": value });
-        self.client.raw_call("config.set", params).await.map(drop)
     }
 }

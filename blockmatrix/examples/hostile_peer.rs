@@ -2,13 +2,14 @@
 // Licensed under the Business Source License 1.1.
 
 //! A peer that proves who it is and then sends nonsense, for the gate's scenario `hostile`, or lies,
-//! for `load`, or sends more than its share, for `greedy`.
+//! for `load`, or sends more than its share, for `greedy`, or signs odd things, for `odd`.
 //!
-//! usage: hostile_peer <[ipv6]:port of a node> <network id> <private|public> [node id | greedy]
+//! usage: hostile_peer <[ipv6]:port of a node> <network id> <private|public>
+//!        [node id | greedy | odd <folder of received chains> <number>]
 //!
 //! With a node id it says how busy that node is, then that it is busier than possible itself, prints
 //! its own node id, and stays until its input ends. With `greedy` it sends whatever a node keeps
-//! ([`greedy`]). Without either, for every message type, known or not: lengths that are too large,
+//! ([`greedy`]), and with `odd` what follows from the number ([`odd`]). Without any of them, for every message type, known or not: lengths that are too large,
 //! cut-off messages, and text whose characters lie across the places where a node might cut it.
 
 use std::sync::Arc;
@@ -27,6 +28,8 @@ use tokio::io::AsyncReadExt;
 
 #[path = "hostile/greedy.rs"]
 mod greedy;
+#[path = "hostile/odd.rs"]
+mod odd;
 
 /// `é` takes two bytes: here bytes 7-8 and 15-16.
 const TEXT: &str = "0123456é89abcdéfghij0123456é";
@@ -125,6 +128,7 @@ async fn main() -> Result<()> {
         PrivacyMode::PRIVATE
     };
     let about = args.next();
+    let (seen, seed) = (args.next(), args.next());
     let identity = Arc::new(FalconIdentity::generate());
     let own_id = identity.node_id().to_string();
     let manager = connect(&node, &network, mode, identity.clone()).await?;
@@ -132,6 +136,10 @@ async fn main() -> Result<()> {
     let target = peers.first().context("not linked")?;
     if about.as_deref() == Some("greedy") {
         return greedy::run(target, &identity).await;
+    }
+    if about.as_deref() == Some("odd") {
+        let (seen, seed) = seen.zip(seed).context("usage: … odd <folder> <number>")?;
+        return odd::run(target, &identity, seen.as_ref(), seed.parse()?).await;
     }
     if let Some(other) = about {
         report(target, &other, 0.999).await?;

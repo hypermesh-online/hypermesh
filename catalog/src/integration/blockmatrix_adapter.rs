@@ -9,7 +9,6 @@
 //! The node's chain grows while the daemon runs (its own types, and those its
 //! peers present), so every call first reads what is new.
 
-use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -170,12 +169,12 @@ impl CatalogProvider for CatalogRegistryAdapter {
 
     async fn draft_package(
         &self,
-        folder: &Path,
+        files: Vec<u8>,
         publisher: &str,
         allow_secrets: bool,
     ) -> Result<PackageDraft, CatalogProviderError> {
         let registry = self.up_to_date().await?;
-        let draft = registry.draft_package(folder, publisher, allow_secrets);
+        let draft = registry.draft_package(files, publisher, allow_secrets);
         draft.await.map_err(provider_error)
     }
 

@@ -91,6 +91,13 @@ pub struct Wish {
 }
 
 impl PaymentDesk {
+    /// Have `teller` run the provider's program, for a node that can start none itself.
+    #[cfg(unix)]
+    pub fn through(mut self, teller: Option<Arc<caesar_sdk::program::teller::Teller>>) -> Self {
+        self.till.teller = teller;
+        self
+    }
+
     /// Open the desk with the exchanges on this node's chain.
     pub async fn open(
         config: PaymentConfig,

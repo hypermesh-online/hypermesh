@@ -57,7 +57,7 @@ pub async fn run(target: &NetworkNode, identity: &FalconIdentity) -> Result<()> 
 }
 
 /// Send `payload` and return what the node says to it.
-async fn ask(target: &NetworkNode, payload: &[u8]) -> Result<String> {
+pub async fn ask(target: &NetworkNode, payload: &[u8]) -> Result<String> {
     let connection = target.connection.as_ref().context("not linked")?;
     let mut stream = connection.open_stream().await?;
     stream.send(payload).await?;

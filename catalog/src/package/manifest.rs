@@ -17,10 +17,9 @@
 //! ```
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
-use blockmatrix::assets::bundle::Bundle;
 use blockmatrix::catalog::package::{is_package_name, CatalogPackage, PackageDraft};
+use hypermesh_lib::bundle::Bundle;
 use hypermesh_lib::ids::is_hash;
 use semver::{Version, VersionReq};
 use serde::Deserialize;
@@ -54,27 +53,26 @@ fn refused(why: impl Into<String>) -> CatalogError {
     CatalogError::Refused(why.into())
 }
 
-/// Read the package in `folder` as `publisher` would publish it. Hidden files stay out, and a file
-/// with something secret in it is refused unless the caller has looked and says so.
+/// Read the package in `bundle` as `publisher` would publish it. Hidden files do not belong in one,
+/// and a file with something secret in it is refused unless the caller has looked and says so.
 pub(super) fn read(
-    folder: &Path,
+    bundle: Vec<u8>,
     publisher: &str,
     allow_secrets: bool,
 ) -> Result<PackageDraft, CatalogError> {
-    let file = folder.join(MANIFEST);
-    let text = std::fs::read_to_string(&file).map_err(|e| {
-        refused(format!(
-            "no package in {}: {MANIFEST}: {e}",
-            folder.display()
-        ))
-    })?;
+    let files = Bundle::from_bytes(&bundle).map_err(|e| refused(format!("{e:#}")))?;
+    let manifest = files.files().get(MANIFEST);
+    let manifest = manifest.ok_or_else(|| refused(format!("no package: it has no {MANIFEST}")))?;
+    let text = std::str::from_utf8(&manifest.content);
+    let text = text.map_err(|e| refused(format!("{MANIFEST}: {e}")))?;
     let manifest: Manifest =
-        toml::from_str(&text).map_err(|e| refused(format!("{}: {e}", file.display())))?;
+        toml::from_str(text).map_err(|e| refused(format!("{MANIFEST}: {e}")))?;
     let mut package = check(manifest, publisher)?;
 
-    let hidden = |name: &str| name.starts_with('.');
-    let (files, left_out) =
-        Bundle::read_folder(folder, hidden).map_err(|e| refused(format!("{e:#}")))?;
+    let is_hidden = |path: &&String| path.split('/').any(|part| part.starts_with('.'));
+    if let Some(hidden) = files.files().keys().find(is_hidden) {
+        return Err(refused(format!("{hidden} is hidden: leave it out")));
+    }
     let found = secrets::find(&files);
     if !allow_secrets && !found.is_empty() {
         return Err(refused(format!(
@@ -82,14 +80,9 @@ pub(super) fn read(
             found.join("; ")
         )));
     }
-    let bundle = files.to_bytes();
     package.size = bundle.len() as u64;
     package.content_id = blake3::hash(&bundle).to_hex().to_string();
-    Ok(PackageDraft {
-        package,
-        bundle,
-        left_out,
-    })
+    Ok(PackageDraft { package, bundle })
 }
 
 fn check(manifest: Manifest, publisher: &str) -> Result<CatalogPackage, CatalogError> {

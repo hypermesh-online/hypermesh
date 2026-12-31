@@ -49,7 +49,7 @@ def join(gate, public, count):
 def store(node):
     path = node.home / "mine.bin"
     path.write_bytes(os.urandom(36_000))
-    reply = node.rpc("store", {"path": str(path)})
+    reply = node.put(path)
     return reply.get("result", {}).get("asset_id"), sha(path), reply.get("error")
 
 

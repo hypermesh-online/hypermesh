@@ -26,7 +26,7 @@ def beside(node):
     for number in range(WRITES):
         path = node.home / f"asset-{number}"
         path.write_text(f"asset {number}")
-        reply = node.rpc("store", {"path": str(path)})
+        reply = node.put(path)
         if "result" in reply:
             stored[reply["result"]["asset_id"]] = sha(path)
         else:

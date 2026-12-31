@@ -13,6 +13,15 @@ here records a change, not a verified capability: what holds is in the README's 
 
 ### Added
 
+- A running node gives up what it does not need before it talks to anybody: files outside its own
+  folder, other programs, TCP, other programs' sockets (Landlock and seccomp, on Linux). It says at
+  its start if the system cannot hold it to that. With `--kernel-filter` it keeps its rights
+  (2026-12-30)
+- `--public-socket`: a second socket for the gateway, which tells only what a node tells anybody. The
+  installed gateway runs as a user of its own, and neither it nor the node can read the other's keys
+  (2026-12-30)
+- Scenarios `garbled` and `odd`: peers whose messages arrive damaged, or are signed with one odd value
+  in each, at random and different on every run (2026-12-30)
 - `store` answers once the linked peers have heard of the asset. `known_by` says how many know it,
   and a warning that none does. A node that comes back is asked for what its peers lack, not to show
   everything again; scenario `leaving` (2026-12-30)
@@ -153,6 +162,13 @@ here records a change, not a verified capability: what holds is in the README's 
 
 ### Changed
 
+- A node opens no file that somebody names. The command, or the program that uses the SDK, reads and
+  writes it, and the bytes go over the node's socket after the request (`"bytes"`). So `sudo hypermesh
+  store /home/…` now works with the installed service. `store` takes `name` and the bytes, `fetch`
+  gives them back, `package.publish` takes a bundle, and `package.resolve` replaces `package.install`
+  (2026-12-30)
+- A node starts no program: it asked `df` for the size of the disk with every proof. The owner's
+  payment program is run by a helper process that can run nothing else (2026-12-30)
 - The public network is called `mesh`; it was `trustnet-test` (2026-12-28)
 - The units run the node and the gateway with no rights they do not need (2026-12-28)
 - No peer is given more shards of an asset than the asset can lose, if there are peers enough. Before,

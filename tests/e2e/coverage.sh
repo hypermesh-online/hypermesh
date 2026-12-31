@@ -12,13 +12,13 @@ cd "$(dirname "$0")/../.."
 work=$(realpath -m "${COVERAGE_WORK:-target/gate-coverage}")
 logs=$(realpath -m "${2:-$work/logs}")
 programs=$work/debug
-examples=(crowd hostile_peer tour vehicle)
+examples=(crowd garbled_node hostile_peer tour vehicle)
 rm -rf "$work/counts"
 mkdir -p "$work/counts"
 
 # Build scripts and macros are instrumented too and would leave their counts in the source folders.
-LLVM_PROFILE_FILE=$work/counts/building/%m.profraw RUSTFLAGS="-C instrument-coverage" CARGO_TARGET_DIR=$work CARGO_BUILD_BUILD_DIR=$work \
-  cargo build --locked -p hypermesh-node -p gateway -p trustchain -p hypermesh-sdk -p blockmatrix --bins "${examples[@]/#/--example=}"
+LLVM_PROFILE_FILE=$work/counts/building/%m.profraw RUSTFLAGS="-C instrument-coverage --cfg coverage" CARGO_TARGET_DIR=$work CARGO_BUILD_BUILD_DIR=$work \
+  tests/e2e/build.sh
 
 # Processes of one program add to the same eight files.
 LLVM_PROFILE_FILE=$work/counts/%8m.profraw tests/e2e/run.sh "$programs/hypermesh" "$logs"

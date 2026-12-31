@@ -45,8 +45,8 @@ mkdir -p "$(dirname "$hook")"
 cat > "$hook" <<'HOOK'
 #!/bin/sh
 set -e
-install -m 640 -g hypermesh "$RENEWED_LINEAGE/fullchain.pem" /etc/hypermesh/certs/server.crt
-install -m 640 -g hypermesh "$RENEWED_LINEAGE/privkey.pem" /etc/hypermesh/certs/server.key
+install -m 640 -g hypermesh-gateway "$RENEWED_LINEAGE/fullchain.pem" /etc/hypermesh/certs/server.crt
+install -m 640 -g hypermesh-gateway "$RENEWED_LINEAGE/privkey.pem" /etc/hypermesh/certs/server.key
 systemctl restart gateway
 HOOK
 chmod 755 "$hook"

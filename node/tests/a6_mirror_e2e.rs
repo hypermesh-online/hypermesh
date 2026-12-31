@@ -57,6 +57,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use hypermesh_sdk::{ConnectionMode, HyperMeshClient};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -282,6 +283,18 @@ async fn ipc_ok(sock: &Path, method: &str, params: Value) -> Result<Value, Strin
         .ok_or_else(|| format!("{method}: response missing result: {resp}"))
 }
 
+/// Store `file` as the command does.
+async fn store(sock: &Path, file: &[u8]) -> Result<Value, String> {
+    let at = ConnectionMode::Local {
+        socket_path: Some(sock.to_path_buf()),
+    };
+    let node = HyperMeshClient::connect(at).await;
+    let node = node.map_err(|e| e.to_string())?;
+    let (name, size) = (serde_json::json!({ "name": "payload.bin" }), file.len());
+    let stored = node.raw_send("store", name, file, size as u64).await;
+    stored.map_err(|e| e.to_string())
+}
+
 // ─── Polling ───────────────────────────────────────────────────────────────
 
 /// Poll an async predicate until it returns `Ok(Some(T))`, bounded by
@@ -431,18 +444,10 @@ async fn a6_mirror_torrent_flow_three_nodes() {
     eprintln!("mesh formed: A↔B↔C");
 
     // ── 3. A publishes → shards registered on-chain, block pushed to the mesh. ──
-    let payload_path = wd.join("payload.bin");
     // Enough bytes to drive real Reed-Solomon sharding, with a marker.
     let payload = b"HYPERMESH-A6.4-MIRROR-E2E-".repeat(4096);
-    std::fs::write(&payload_path, &payload).expect("test: write payload");
 
-    let store_res = ipc_ok(
-        &node_a.sock,
-        "store",
-        serde_json::json!({ "path": payload_path.to_string_lossy() }),
-    )
-    .await
-    .unwrap_or_else(|e| {
+    let store_res = store(&node_a.sock, &payload).await.unwrap_or_else(|e| {
         node_a.dump_logs();
         panic!("test: A store failed: {e}");
     });

@@ -10,21 +10,20 @@ from harness import ADDR, PORT, check, sha, wait
 from lend_scenario import store
 
 EARLIER = 60
-ONE_WAY = 0.1
 
 
 class FarAway(threading.Thread):
-    """Makes the node at `there` as far away as another continent: every packet takes ONE_WAY seconds."""
+    """Makes the node at `there` as far away as another continent: every packet takes `one_way` seconds."""
 
     def __init__(self, there, port):
         super().__init__(daemon=True)
-        self.there, self.ways = (there, PORT), {}
+        self.there, self.ways, self.one_way = (there, PORT), {}, 0.1
         self.here = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
         self.here.bind(("::1", port))
         self.start()
 
     def later(self, sock, packet, to):
-        threading.Timer(ONE_WAY, sock.sendto, (packet, to)).start()
+        threading.Timer(self.one_way, sock.sendto, (packet, to)).start()
 
     def back(self, sock, caller):
         while True:
@@ -61,7 +60,7 @@ def leaving(gate):
     check("and shows it none of them again", shown_since(a, before) == 0, shown_since(a, before))
     check("a leaves", a.stop())
 
-    FarAway(ADDR["c"], 9400)
+    way = FarAway(ADDR["c"], 9400)
     near, far = f"[{ADDR['c']}]:{PORT}", "[::1]:9400"
     a.base[a.base.index(near)] = far
     check("a comes back, now from far away", a.start() and wait(lambda: a.peers() == 1, 15, 0.05))
@@ -69,11 +68,15 @@ def leaving(gate):
     check("it stores one more, which is known there when `store` returns", last.get("known_by") == 1, last)
     check("and leaves at once", a.stop())
 
+    # Far enough for a round trip for each to take longer than everything else on a busy machine.
+    way.one_way = 0.3
     b = gate.node("b", [far])
-    check("b, who was never there, comes from far away too", b.start() and wait(lambda: b.peers() == 1, 15, 0.05))
+    check("b, who was never there, comes from further away", b.start() and wait(lambda: b.peers() == 1, 15, 0.05))
     linked = time.time()
     every = {it["asset_id"] for it in [*earlier, last]}
-    check("b knows of all files in much less than a round trip for each", wait(lambda: every <= b.received(), 8),
+    each = len(every) * 2 * way.one_way
+    check("b knows of all files in much less than a round trip for each",
+          wait(lambda: every <= b.received(), 0.6 * each),
           f"{len(every & b.received())} of {len(every)} in {time.time() - linked:.1f} s")
     check("and has the one that was stored last", *b.fetches(last["asset_id"], sha(a.home / "file-20000.bin"), "last"))
 

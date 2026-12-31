@@ -5,15 +5,13 @@
 //! `store`, `fetch` and `asset`: assets through the running daemon, or on its
 //! files when none runs.
 
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context, Result};
-use base64::Engine;
+use hypermesh_sdk::api::asset::{Controls, Privacy, Scope};
 
-use blockmatrix::ipc::IpcClient;
-
-use super::ask::service_ipc_call;
+use super::ask::{running_node, service_ipc_call};
 use super::print_json;
 use super::store::{run_fetch, run_store};
 use crate::cli::{AssetAction, AssetControls, AssetPrivacy, AssetScope, Cli};
@@ -67,12 +65,20 @@ pub(crate) async fn store(path: PathBuf, controls: &AssetControls, cli: &Cli) ->
         };
         return run_store(path, &node.data_dir, &node.id, privacy).await;
     }
-    let mut params = serde_json::to_value(controls)?;
-    // The daemon has its own working directory.
-    params["path"] = serde_json::to_value(std::path::absolute(path)?)?;
+    let controls = Controls {
+        privacy: controls.privacy.map(|privacy| match privacy {
+            AssetPrivacy::Private => Privacy::Private,
+            AssetPrivacy::Public => Privacy::Public,
+        }),
+        scope: controls.scope.map(|scope| match scope {
+            AssetScope::Network => Scope::Network,
+            AssetScope::Device => Scope::Device,
+        }),
+    };
     // An error is final: storing here instead would leave an asset that the
     // running node does not know about.
-    print_json(&IpcClient::new().call_ok("store", params).await?)
+    let stored = running_node().await?.asset().store(&path, controls).await?;
+    print_json(&serde_json::to_value(stored)?)
 }
 
 /// Write the asset to `output`, or its bytes to standard output.
@@ -80,12 +86,17 @@ pub(crate) async fn fetch(asset_id: String, output: Option<PathBuf>, cli: &Cli) 
     if let Some(node) = LocalNode::for_command(cli).await? {
         return run_fetch(&asset_id, output.as_deref(), &node.data_dir, &node.id).await;
     }
-    let output = output.map(std::path::absolute).transpose()?;
-    let request = serde_json::json!({ "asset_id": asset_id, "output": output });
-    let fetched = IpcClient::new().call_ok("fetch", request).await?;
-    let Some(data) = fetched["data"].as_str() else {
-        return print_json(&fetched);
+    let node = running_node().await?;
+    let Some(output) = output else {
+        node.asset()
+            .fetch_into(&asset_id, || Ok(tokio::io::stdout()))
+            .await?;
+        return Ok(());
     };
-    let bytes = base64::engine::general_purpose::STANDARD.decode(data)?;
-    Ok(std::io::stdout().write_all(&bytes)?)
+    let create = || std::fs::File::create(&output).map(tokio::fs::File::from_std);
+    let fetched = node.asset().fetch_into(&asset_id, create).await;
+    let fetched = fetched.with_context(|| format!("fetch into {}", output.display()))?;
+    let mut said = serde_json::to_value(fetched)?;
+    said["output"] = serde_json::to_value(std::path::absolute(&output)?)?;
+    print_json(&said)
 }

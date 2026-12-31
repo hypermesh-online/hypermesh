@@ -8,6 +8,8 @@ use std::sync::Arc;
 
 use anyhow::{ensure, Result};
 use caesar::exchange::Provider;
+#[cfg(unix)]
+use caesar_sdk::program::teller::Teller;
 use caesar_sdk::{PaymentProvider, Program, Sandbox};
 use serde::{Deserialize, Serialize};
 use tokio::sync::OnceCell;
@@ -20,6 +22,13 @@ pub struct PaymentConfig {
     pub provider: String,
     /// Where others pay this node's owner, as the provider calls it.
     pub account: String,
+}
+
+impl PaymentConfig {
+    /// The program that moves the owner's money, if there is one.
+    pub fn program(&self) -> Option<PathBuf> {
+        (self.provider != Sandbox::NAME).then(|| PathBuf::from(&self.provider))
+    }
 }
 
 impl Default for PaymentConfig {
@@ -35,6 +44,9 @@ pub(super) struct Till {
     config: PaymentConfig,
     /// Opened when it is first needed, so that a node starts without it.
     provider: OnceCell<Arc<dyn PaymentProvider>>,
+    /// Runs the program, if this node may not.
+    #[cfg(unix)]
+    pub(super) teller: Option<Arc<Teller>>,
 }
 
 impl Till {
@@ -42,20 +54,26 @@ impl Till {
         Self {
             config,
             provider: OnceCell::new(),
+            #[cfg(unix)]
+            teller: None,
         }
     }
 
     pub(super) async fn provider(&self) -> Result<Arc<dyn PaymentProvider>> {
         let open = || async {
-            let provider: Arc<dyn PaymentProvider> = match self.config.provider.as_str() {
-                Sandbox::NAME => Arc::new(Sandbox),
-                program => {
-                    let program = PathBuf::from(program);
+            let provider: Arc<dyn PaymentProvider> = match self.config.program() {
+                None => Arc::new(Sandbox),
+                Some(program) => {
                     ensure!(
                         program.is_absolute(),
                         "'payments.provider' is '{}': it takes 'sandbox' or the whole path of a program",
                         program.display()
                     );
+                    #[cfg(unix)]
+                    if let Some(teller) = self.teller.clone() {
+                        let program = Program::open_through(&program, teller).await?;
+                        return Ok(Arc::new(program) as Arc<dyn PaymentProvider>);
+                    }
                     Arc::new(Program::open(&program).await?)
                 }
             };

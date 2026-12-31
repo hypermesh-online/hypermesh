@@ -50,7 +50,7 @@ def certificate(gate):
     ident_a, ident_b = a.ok("status")["node_id"], b.ok("status")["node_id"]
     path = a.home / "shop.bin"
     path.write_bytes(b"the shop" * 4000)
-    asset = a.ok("store", {"path": str(path), "privacy": "private"})["asset_id"]
+    asset = a.put(path, privacy="private")["result"]["asset_id"]
     named = a.ask("dns", "register", NAME, "--addr", ADDR["b"], "--asset", asset)
     check("a registers a name for its asset", a.ok("dns.resolve", {"name": NAME}).get("asset") == asset, named)
     check("but not one of the foundation's", *failed(a, "is reserved", "register", "nike", "--asset", asset, of="dns"))
@@ -91,13 +91,13 @@ def stands(gate, a, b, c, ident_a, held):
           [list(entry) for entry in log.get("entries", [])] == [["hidden"]], log)
     path = a.home / "leaflet.bin"
     path.write_bytes(b"for everybody" * 900)
-    asset = a.ok("store", {"path": str(path), "privacy": "public"})["asset_id"]
+    asset = a.put(path, privacy="public")["result"]["asset_id"]
     a.ask("dns", "register", "leaflet", "--addr", ADDR["a"], "--asset", asset)
     a.ask("dns", "register", "printer", "--addr", ADDR["a"])
     found = {name: c.ok("dns.resolve", {"name": name}).get("address") for name in ("leaflet", "printer", NAME, "nobody")}
     check("c finds the name of a public asset and no other",
           found == {"leaflet": ADDR["a"], "printer": None, NAME: None, "nobody": None}, found)
-    again = c.ok("store", {"path": str(path), "privacy": "public"})["asset_id"]
+    again = c.put(path, privacy="public")["result"]["asset_id"]
     c.ask("dns", "register", "leaflet", "--addr", ADDR["c"], "--asset", again)
     check("two nodes with one name: b is asked which", *failed(b, "say which of", "resolve", "leaflet", of="dns"))
     found = b.ask("dns", "resolve", "leaflet", "--owner", ident_a)

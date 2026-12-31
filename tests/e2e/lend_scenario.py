@@ -31,7 +31,7 @@ def store(node, size, name="file"):
     """A public asset of random bytes, and what became of its shards."""
     path = node.home / f"{name}-{size}.bin"
     path.write_bytes(os.urandom(size))
-    return node.ok("store", {"path": str(path), "privacy": "public"})
+    return node.put(path, privacy="public").get("result", {})
 
 
 def spread(stored):

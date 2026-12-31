@@ -125,34 +125,16 @@ fn detect_os_version() -> String {
         }
     }
 
-    // Use uname on Unix-like systems (macOS, BSD, Linux fallback)
-    #[cfg(unix)]
-    {
-        if let Ok(output) = std::process::Command::new("uname").arg("-r").output() {
-            if output.status.success() {
-                let ver = String::from_utf8_lossy(&output.stdout).trim().to_string();
-                if !ver.is_empty() {
-                    return ver;
-                }
-            }
-        }
-    }
-
-    "unknown".to_string()
+    nix::sys::utsname::uname()
+        .map(|system| system.release().to_string_lossy().into_owned())
+        .unwrap_or_else(|_| "unknown".to_string())
 }
 
 /// Detect machine hostname.
 fn detect_hostname() -> String {
-    if let Ok(output) = std::process::Command::new("hostname").output() {
-        if output.status.success() {
-            let name = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            if !name.is_empty() {
-                return name;
-            }
-        }
-    }
-
-    "unknown".to_string()
+    nix::unistd::gethostname()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| "unknown".to_string())
 }
 
 /// Format a byte count as a human-readable string.

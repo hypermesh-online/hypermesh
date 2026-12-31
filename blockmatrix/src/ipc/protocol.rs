@@ -3,7 +3,9 @@
 
 //! JSON-RPC 2.0 protocol types and wire format for HyperMesh IPC.
 //!
-//! Wire protocol: newline-delimited JSON (`<json>\n`) over Unix domain sockets.
+//! Wire protocol: newline-delimited JSON (`<json>\n`) over Unix domain sockets. A request that
+//! brings a file and an answer that has one say so in `bytes`; that many follow the line as they
+//! are. The node opens no file that somebody names: whoever asks has opened it.
 
 use serde::{Deserialize, Serialize};
 use std::os::unix::net::UnixStream;
@@ -77,6 +79,9 @@ pub struct RpcRequest {
     /// (alpha-default inert behavior).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capability_token: Option<String>,
+    /// How many bytes of a file follow this line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<u64>,
 }
 
 impl RpcRequest {
@@ -91,6 +96,7 @@ impl RpcRequest {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             protocol_version: Some(IPC_PROTOCOL_VERSION.to_string()),
             capability_token: None,
+            bytes: None,
         }
     }
 
@@ -109,6 +115,7 @@ impl RpcRequest {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             protocol_version: Some(IPC_PROTOCOL_VERSION.to_string()),
             capability_token: Some(capability_token),
+            bytes: None,
         }
     }
 
@@ -124,6 +131,7 @@ impl RpcRequest {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             protocol_version: None,
             capability_token: None,
+            bytes: None,
         }
     }
 }
@@ -145,6 +153,9 @@ pub struct RpcResponse {
     /// the daemon; old daemons that don't set it appear as `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protocol_version: Option<String>,
+    /// How many bytes of a file follow this line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<u64>,
 }
 
 impl RpcResponse {
@@ -156,21 +167,29 @@ impl RpcResponse {
             error: None,
             id,
             protocol_version: Some(IPC_PROTOCOL_VERSION.to_string()),
+            bytes: None,
         }
     }
 
     /// Construct an error response.
     pub fn error(id: u64, code: i64, message: impl Into<String>) -> Self {
+        let error = RpcError {
+            code,
+            message: message.into(),
+            data: None,
+        };
+        Self::refusal(id, error)
+    }
+
+    /// The same for an error that a handler returned.
+    pub fn refusal(id: u64, error: RpcError) -> Self {
         Self {
             jsonrpc: JSONRPC_VERSION.to_string(),
             result: None,
-            error: Some(RpcError {
-                code,
-                message: message.into(),
-                data: None,
-            }),
+            error: Some(error),
             id,
             protocol_version: Some(IPC_PROTOCOL_VERSION.to_string()),
+            bytes: None,
         }
     }
 }

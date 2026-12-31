@@ -9,7 +9,8 @@ use std::time::Duration;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::net::unix::OwnedReadHalf;
 use tokio::net::UnixStream;
 
 use crate::api;
@@ -47,6 +48,9 @@ struct RpcRequest<'a> {
     id: u64,
     method: &'a str,
     params: &'a Value,
+    /// How many bytes of a file follow.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bytes: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -54,6 +58,8 @@ struct RpcResponse {
     #[serde(default)]
     result: Value,
     error: Option<RpcErrorObj>,
+    #[serde(default)]
+    bytes: u64,
 }
 
 #[derive(Deserialize)]
@@ -88,12 +94,53 @@ impl HyperMeshClient {
 
     /// Call any method of the node by name.
     pub async fn raw_call(&self, method: &str, params: Value) -> Result<Value, SdkError> {
-        let reply = tokio::time::timeout(self.timeout, self.exchange(method, &params));
-        let reply = reply.await.map_err(|_| SdkError::Timeout(self.timeout))??;
-        match reply.error {
-            Some(RpcErrorObj { code, message }) => Err(SdkError::Rpc { code, message }),
-            None => Ok(reply.result),
-        }
+        self.in_time(async {
+            let nothing = tokio::io::empty();
+            Ok(self.exchange(method, &params, nothing, None).await?.0)
+        })
+        .await
+    }
+
+    /// Call a method that takes a file: `size` bytes of `file`.
+    pub async fn raw_send(
+        &self,
+        method: &str,
+        params: Value,
+        file: impl AsyncRead + Unpin,
+        size: u64,
+    ) -> Result<Value, SdkError> {
+        self.in_time(async { Ok(self.exchange(method, &params, file, Some(size)).await?.0) })
+            .await
+    }
+
+    /// Call a method that gives a file. Once the node has it, `open` says where it goes.
+    pub async fn raw_receive<W: AsyncWrite + Unpin>(
+        &self,
+        method: &str,
+        params: Value,
+        open: impl FnOnce() -> std::io::Result<W>,
+    ) -> Result<Value, SdkError> {
+        self.in_time(async {
+            let nothing = tokio::io::empty();
+            let (reply, size, rest) = self.exchange(method, &params, nothing, None).await?;
+            let failed = |e: std::io::Error| SdkError::File(e.to_string());
+            let mut to = open().map_err(failed)?;
+            let copied = tokio::io::copy(&mut rest.take(size), &mut to).await;
+            if copied.map_err(failed)? != size {
+                return Err(SdkError::Ipc("the file ended too soon".into()));
+            }
+            to.flush().await.map_err(failed)?;
+            Ok(reply)
+        })
+        .await
+    }
+
+    async fn in_time<T>(
+        &self,
+        call: impl std::future::Future<Output = Result<T, SdkError>>,
+    ) -> Result<T, SdkError> {
+        let done = tokio::time::timeout(self.timeout, call).await;
+        done.map_err(|_| SdkError::Timeout(self.timeout))?
     }
 
     pub(crate) async fn call<T: DeserializeOwned>(
@@ -119,12 +166,20 @@ impl HyperMeshClient {
         stream.map_err(|e| SdkError::Connection(format!("{}: {e}", self.socket.display())))
     }
 
-    async fn exchange(&self, method: &str, params: &Value) -> Result<RpcResponse, SdkError> {
+    /// The answer, how many bytes of a file follow it, and where they come from.
+    async fn exchange(
+        &self,
+        method: &str,
+        params: &Value,
+        file: impl AsyncRead + Unpin,
+        size: Option<u64>,
+    ) -> Result<(Value, u64, BufReader<OwnedReadHalf>), SdkError> {
         let request = RpcRequest {
             jsonrpc: "2.0",
             id: 1,
             method,
             params,
+            bytes: size,
         };
         let mut line = to_json(&request)?.to_string();
         line.push('\n');
@@ -132,12 +187,24 @@ impl HyperMeshClient {
         let (reader, mut writer) = self.open().await?.into_split();
         let lost = |e: std::io::Error| SdkError::Ipc(e.to_string());
         writer.write_all(line.as_bytes()).await.map_err(lost)?;
+        let size = size.unwrap_or(0);
+        // The node may refuse before it has read all of it, and its answer says why.
+        if let Ok(sent) = tokio::io::copy(&mut file.take(size), &mut writer).await {
+            if sent != size {
+                return Err(SdkError::File("the file changed while it was read".into()));
+            }
+        }
         let mut reply = String::new();
         let mut reader = BufReader::new(reader);
         if reader.read_line(&mut reply).await.map_err(lost)? == 0 {
             return Err(SdkError::Ipc("closed without a reply".into()));
         }
-        serde_json::from_str(&reply).map_err(|e| SdkError::Serialization(e.to_string()))
+        let reply = serde_json::from_str(&reply);
+        let reply: RpcResponse = reply.map_err(|e| SdkError::Serialization(e.to_string()))?;
+        match reply.error {
+            Some(RpcErrorObj { code, message }) => Err(SdkError::Rpc { code, message }),
+            None => Ok((reply.result, reply.bytes, reader)),
+        }
     }
 
     /// The node itself.

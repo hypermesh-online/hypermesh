@@ -34,18 +34,12 @@ async fn daemon_observer_mirrors_a_hosted_version_from_chain() {
     let state = crate::ipc::handlers::tests::test_state_in(data_dir).await;
 
     // (1) Host a version through the node store/host path (IPC `store`).
-    let file_path = tmp.path().join("version.bin");
     let data = b"HYPERMESH-DMS-PHASE4-HANDOFF-".repeat(500);
-    std::fs::write(&file_path, &data).expect("test: write payload");
 
     let mut handler = RequestHandler::new();
     crate::ipc::handlers::store::register(&mut handler, &state);
-    let resp = handler
-        .dispatch(RpcRequest::new(
-            "store",
-            serde_json::json!({ "path": file_path.to_string_lossy() }),
-        ))
-        .await;
+    let request = RpcRequest::new("store", serde_json::json!({ "name": "version.bin" }));
+    let (resp, _) = handler.carry(request, data.clone()).await;
     assert!(resp.error.is_none(), "store must succeed: {:?}", resp.error);
     let result = resp.result.expect("test: store result present");
     let shard_hashes: Vec<[u8; 32]> = result["shard_hashes"]

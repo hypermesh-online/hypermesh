@@ -19,7 +19,7 @@ LOOKUP = "/api/v1/trustchain/dns/resolve"
 
 def shipped_settings(way_in, node, **limits):
     """The gateway runs on the file that is installed with it, with this test's places in it."""
-    ours = {"listen_addr": address(), "node_socket": str(node.home / "ctl.sock"), "cert_path": way_in.env["CERT_PATH"],
+    ours = {"listen_addr": address(), "node_socket": str(node.home / "public.sock"), "cert_path": way_in.env["CERT_PATH"],
             "key_path": way_in.env["KEY_PATH"], "stoq_public_endpoint": way_in.env["STOQ_PUBLIC_ENDPOINT"], **limits}
     text = SHIPPED.read_text()
     for key, value in ours.items():

@@ -43,6 +43,9 @@ use crate::ipc::handler::RequestHandler;
 use crate::ipc::protocol::{RpcError, INVALID_PARAMS};
 use crate::ipc::state::DaemonState;
 
+/// What this node tells anybody. A gateway asks these, and passes the answers to the whole world.
+pub const PUBLIC: [&str; 3] = ["node.public", "ngauge.public", "trustchain.public"];
+
 /// Register all built-in IPC handlers (ping, shutdown, status, and domain
 /// modules) against the provided [`RequestHandler`].
 pub fn register_all(handler: &mut RequestHandler, state: Arc<DaemonState>) {
@@ -97,6 +100,20 @@ pub fn register_all(handler: &mut RequestHandler, state: Arc<DaemonState>) {
                         "uptime_secs": uptime,
                     }))
                 })
+            }),
+        );
+    }
+
+    {
+        let network = serde_json::json!({
+            "node_id": state.node_id,
+            "network_id": state.network_id,
+        });
+        handler.register(
+            "node.public",
+            Arc::new(move |_params| {
+                let network = network.clone();
+                Box::pin(async move { Ok(network) })
             }),
         );
     }
@@ -341,7 +358,6 @@ pub(crate) mod tests {
             "stoq.connections",
             "config.show",
             "config.get",
-            "config.set",
             "auth.create_session",
             "auth.list_sessions",
             "auth.revoke_session",
@@ -350,7 +366,7 @@ pub(crate) mod tests {
             "catalog.publish",
             "catalog.get",
             "package.publish",
-            "package.install",
+            "package.resolve",
             "package.list",
             "package.info",
         ] {

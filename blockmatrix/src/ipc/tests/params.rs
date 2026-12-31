@@ -20,13 +20,13 @@ async fn a_misspelt_name_is_refused_and_nothing_is_stored() {
     let mut handler = RequestHandler::new();
     register_all(&mut handler, test_state().await);
     for wrong in ["privcy", "Privacy", "Scope"] {
-        let given = json!({"path": "/etc/hostname", wrong: "private"});
+        let given = json!({"name": "hostname", wrong: "private"});
         let answer = handler.dispatch(RpcRequest::new("store", given)).await;
         let error = answer.error.expect("test: refused");
         assert_eq!(error.code, INVALID_PARAMS);
         assert_eq!(
             error.message,
-            format!("'{wrong}' is not a parameter of store: it takes path, privacy, scope")
+            format!("'{wrong}' is not a parameter of store: it takes name, privacy, scope")
         );
     }
 }
@@ -34,7 +34,7 @@ async fn a_misspelt_name_is_refused_and_nothing_is_stored() {
 #[test]
 fn what_is_right_or_not_ours_passes() {
     for (method, given) in [
-        ("store", json!({"path": "x", "privacy": "private"})),
+        ("store", json!({"name": "x", "privacy": "private"})),
         ("status", json!(null)),
         ("status", json!({})),
         ("status", json!([])),

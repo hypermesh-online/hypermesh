@@ -10,6 +10,7 @@
 pub mod asset;
 pub mod attestation;
 pub mod authz;
+pub mod bundle;
 pub mod contextual_state;
 pub mod economic;
 pub mod encoding;
@@ -17,6 +18,7 @@ pub mod error;
 pub mod gateway_entry;
 pub mod http;
 pub mod ids;
+pub mod package;
 pub mod period;
 pub mod private_dir;
 pub mod proof;

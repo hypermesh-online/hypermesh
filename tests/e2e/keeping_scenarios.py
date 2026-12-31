@@ -133,13 +133,13 @@ def secret(gate):
     for node, privacy in [(a, "private"), (b, "public")]:
         path = node.home / "guessed.txt"
         path.write_bytes(guess)
-        stored[node] = node.ok("store", {"path": str(path), "privacy": privacy})
+        stored[node] = node.put(path, privacy=privacy).get("result", {})
     ours, theirs = stored[a]["asset_id"], stored[b]["asset_id"]
     check("b learns of a's private asset", wait(lambda: b.knows(ours), 10))
     check("its id is not what the same content has as a public asset", ours != theirs, (ours, theirs))
-    again = a.ok("store", {"path": str(a.home / "guessed.txt"), "privacy": "private"})
+    again = a.put(a.home / "guessed.txt", privacy="private").get("result", {})
     check("a finds it again when it stores the same", again.get("already_stored") and again["asset_id"] == ours, again)
-    public = a.rpc("store", {"path": str(a.home / "guessed.txt"), "privacy": "public"})
+    public = a.put(a.home / "guessed.txt", privacy="public")
     check("a does not make it public by mistake", "already stored as private" in str(public.get("error")), public)
     said = a.cli("share", "send", ours, "--with", b.ok("status")["node_id"])
     invites = wait(lambda: b.ok("share.inbox")["invites"], 5)

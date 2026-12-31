@@ -12,15 +12,15 @@
 //! everything needed is here.
 
 use std::collections::BTreeSet;
+use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, ensure, Context, Result};
+use hypermesh_lib::bundle::{Bundle, LARGEST_BUNDLE};
 use hypermesh_lib::ids::is_hash;
+use hypermesh_lib::package::{is_package_name, Package, PackageWish};
 use serde::{Deserialize, Serialize};
 use tempfile::TempDir;
-
-use super::package::{is_package_name, CatalogPackage, PackageWish};
-use crate::assets::bundle::{Bundle, LARGEST_BUNDLE};
 
 const LOCK_FILE: &str = "package.lock";
 const LOCK_HEAD: &str =
@@ -66,7 +66,7 @@ impl Locked {
     }
 }
 
-/// What happens to one package.
+/// What an installation did about one package.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Action {
@@ -79,11 +79,27 @@ pub enum Action {
 pub struct Installation {
     folder: PathBuf,
     packages: Vec<Locked>,
+    hold: Option<File>,
+}
+
+/// Two installations in one folder would undo each other. `None` if there is no folder yet.
+fn hold(folder: &Path) -> Result<Option<File>> {
+    let Ok(file) = File::open(folder) else {
+        return Ok(None);
+    };
+    match file.try_lock() {
+        Err(TryLockError::WouldBlock) => {
+            bail!("somebody else is installing into {}", folder.display())
+        }
+        // Not every file system can do this.
+        _ => Ok(Some(file)),
+    }
 }
 
 impl Installation {
     /// The installation in `folder`, which may not exist yet.
     pub fn open(folder: &Path) -> Result<Self> {
+        let hold = hold(folder)?;
         let file = folder.join(LOCK_FILE);
         let lock: Lock = match std::fs::read_to_string(&file) {
             Ok(text) => {
@@ -96,6 +112,7 @@ impl Installation {
         Ok(Self {
             folder: folder.to_path_buf(),
             packages: lock.packages,
+            hold,
         })
     }
 
@@ -129,7 +146,7 @@ impl Installation {
 
     /// See what has to be done for `chosen` to be here and nothing else. `wishes` are those they
     /// were chosen for.
-    pub fn plan(self, chosen: &[CatalogPackage], wishes: &[PackageWish]) -> Result<Plan> {
+    pub fn plan(self, chosen: &[Package], wishes: &[PackageWish]) -> Result<Plan> {
         let mut steps = Vec::new();
         let mut places = BTreeSet::new();
         for package in chosen {
@@ -172,6 +189,10 @@ impl Installation {
         }
         std::fs::create_dir_all(&self.folder)
             .with_context(|| format!("create {}", self.folder.display()))?;
+        let hold = match self.hold {
+            Some(hold) => Some(hold),
+            None => hold(&self.folder)?,
+        };
         let beside = tempfile::Builder::new()
             .prefix(".installing-")
             .tempdir_in(&self.folder);
@@ -180,6 +201,7 @@ impl Installation {
             folder: self.folder,
             steps,
             removed,
+            _hold: hold,
         })
     }
 
@@ -217,6 +239,7 @@ pub struct Plan {
     beside: TempDir,
     steps: Vec<(Locked, Action)>,
     removed: Vec<Locked>,
+    _hold: Option<File>,
 }
 
 impl Plan {
@@ -297,7 +320,7 @@ impl Plan {
 }
 
 /// A package in its place.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Installed {
     #[serde(flatten)]
     pub package: Locked,

@@ -3,13 +3,16 @@
 
 //! `package`: folders of files that nodes publish and install from each other.
 
-use std::path::{absolute, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::Subcommand;
+use hypermesh_sdk::api::package::Wanted;
+use hypermesh_sdk::SdkError;
+use serde::Serialize;
 use serde_json::json;
 
-use super::ask::service_ipc_call;
+use super::ask::{answer, need_daemon, running_node, service_ipc_call};
 
 #[derive(Subcommand, Debug)]
 pub enum PackageAction {
@@ -44,15 +47,18 @@ pub enum PackageAction {
 }
 
 pub(crate) async fn dispatch(action: PackageAction, json: bool) -> Result<()> {
-    // The daemon has its own working directory.
-    let (method, params) = match action {
+    match action {
         PackageAction::Publish {
             folder,
             allow_secrets,
         } => {
-            let folder = absolute(folder)?;
-            let params = json!({ "folder": folder, "allow_secrets": allow_secrets });
-            ("package.publish", params)
+            need_daemon("package.publish", json).await;
+            let node = running_node().await?;
+            let published = match allow_secrets {
+                true => node.package().publish_with_secrets(&folder).await,
+                false => node.package().publish(&folder).await,
+            };
+            say("package.publish", published, json)
         }
         PackageAction::Install {
             package,
@@ -60,13 +66,27 @@ pub(crate) async fn dispatch(action: PackageAction, json: bool) -> Result<()> {
             into,
             update,
         } => {
-            let into = absolute(into)?;
-            let params =
-                json!({ "package": package, "version": version, "into": into, "update": update });
-            ("package.install", params)
+            need_daemon("package.install", json).await;
+            let wanted = Wanted {
+                package: package.as_deref(),
+                versions: version.as_deref(),
+                update,
+            };
+            let node = running_node().await?;
+            let installed = node.package().install(wanted, &into).await;
+            say("package.install", installed, json)
         }
-        PackageAction::Info { package } => ("package.info", json!({ "package": package })),
-        PackageAction::List => ("package.list", json!({})),
+        PackageAction::Info { package } => {
+            service_ipc_call("package.info", json!({ "package": package }), json).await
+        }
+        PackageAction::List => service_ipc_call("package.list", json!({}), json).await,
+    }
+}
+
+fn say(method: &str, done: Result<impl Serialize, SdkError>, json: bool) -> Result<()> {
+    let done = match done {
+        Ok(done) => Ok(serde_json::to_value(done)?),
+        Err(e) => Err(e.into()),
     };
-    service_ipc_call(method, params, json).await
+    answer(method, done, json)
 }

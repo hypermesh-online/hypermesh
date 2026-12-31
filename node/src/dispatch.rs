@@ -32,6 +32,7 @@ pub(crate) async fn dispatch_command(mut cli: Cli) -> Result<()> {
         return status(&cli).await;
     };
     match command {
+        Commands::Teller { program } => crate::confine::be_teller(program).await,
         Commands::Start => {
             eprintln!("'start' is deprecated. Running as 'connect public --foreground'...");
             run_node(cli).await

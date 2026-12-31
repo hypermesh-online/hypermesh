@@ -16,7 +16,8 @@ pub fn private_dir(dir: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+        // By the open folder, not by its name: a running node gives up the other way.
+        std::fs::File::open(dir)?.set_permissions(std::fs::Permissions::from_mode(0o700))?;
     }
     Ok(())
 }

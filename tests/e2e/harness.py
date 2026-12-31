@@ -52,6 +52,7 @@ class Node:
         self.home.mkdir(parents=True)
         self.sock = self.host.socket(self.home / "ctl.sock")
         self.env = PASSED_ON | {"HOME": str(self.home), "HYPERMESH_SOCK": str(self.home / "ctl.sock"),
+                                "HYPERMESH_PUBLIC_SOCK": str(self.home / "public.sock"),
                                 "TMPDIR": str(self.host.work)}
         self.base = [str(self.host.programs / gate.program), "--data-dir", str(self.home / "data"), "-s", str(PORT),
                      "--network-id", "beta-gate", "--stoq-bind-address", ADDR[name]]
@@ -76,6 +77,12 @@ class Node:
         self.launch()
         return self.ready(secs)
 
+    def is_confined(self):
+        """Whether each of its threads has given up what it does not need (node/src/confine.rs)."""
+        threads = [task.read_text() for task in pathlib.Path(f"/proc/{self.proc.pid}/task").glob("*/status")]
+        return threads and all("NoNewPrivs:\t1" in t and "Seccomp:\t2" in t for t in threads) \
+            and "This node is confined to" in self.log.read_text(errors="replace")
+
     def stop(self):
         if not self.proc or self.proc.poll() is not None:
             return True
@@ -92,13 +99,20 @@ class Node:
         self.proc.kill()
         self.proc.wait()
 
-    def rpc(self, method, params=None):
+    def rpc(self, method, params=None, file=None):
+        """What the node answers. The bytes of `file` go after the request."""
         request = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
+        if file is not None:
+            request["bytes"] = len(file)
         with socket.socket(socket.AF_UNIX) as s:
             s.settimeout(35)
             s.connect(str(self.sock))
-            s.sendall(json.dumps(request).encode() + b"\n")
+            s.sendall(json.dumps(request).encode() + b"\n" + (file or b""))
             return json.loads(s.makefile("rb").readline())
+
+    def put(self, path, **controls):
+        """Store a file as the command does, and return the node's whole answer."""
+        return self.rpc("store", {"name": path.name} | controls, path.read_bytes())
 
     def ok(self, method, params=None):
         return self.rpc(method, params).get("result", {})
@@ -170,7 +184,7 @@ class Gate:
     def store(self, node, size, alone=False):
         path = node.home / f"{size}.bin"
         path.write_bytes(os.urandom(size))
-        reply = node.rpc("store", {"path": str(path)})
+        reply = node.put(path)
         asset = reply.get("result", {}).get("asset_id", "")
         spread = reply.get("result", {}).get("distributed") or {}
         check(f"store {size} bytes on {node.name}", asset, reply.get("error") or "")
@@ -179,6 +193,9 @@ class Gate:
         return asset, sha(path)
 
     def finish(self):
+        confined = {n.name: n.is_confined() for n in self.nodes if isinstance(n.host, Here) and n.proc and n.proc.poll() is None}
+        if confined:
+            check("every node has given up its other rights on its machine", all(confined.values()), confined)
         for n in self.nodes:
             if n.proc and n.proc.poll() is None:
                 n.proc.send_signal(signal.SIGTERM)

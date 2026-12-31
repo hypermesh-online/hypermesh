@@ -18,8 +18,8 @@ mod tests;
 fn names(method: &str) -> Option<&'static [&'static str]> {
     Some(match method {
         "ping" | "shutdown" | "status" => &[],
-        "store" => &["path", "privacy", "scope"],
-        "fetch" => &["asset_id", "output"],
+        "store" => &["name", "privacy", "scope"],
+        "fetch" => &["asset_id", "raw"],
 
         "asset.info" | "asset.read" => &["asset_id"],
         "asset.register" => &["category", "content", "metadata", "type_name"],
@@ -67,8 +67,8 @@ fn names(method: &str) -> Option<&'static [&'static str]> {
         "catalog.get" => &["type"],
         "catalog.search" => &["query", "limit", "recursive", "max_neighbors"],
         "catalog.dependencies" => &["type_hash", "type_name"],
-        "package.publish" => &["folder", "allow_secrets"],
-        "package.install" => &["into", "package", "version", "update"],
+        "package.publish" => &["allow_secrets"],
+        "package.resolve" => &["wishes", "kept"],
         "package.info" => &["package"],
 
         "caesar.request" => &[
@@ -84,7 +84,6 @@ fn names(method: &str) -> Option<&'static [&'static str]> {
         "caesar.prices" => &["asset", "limit"],
 
         "config.get" => &["key"],
-        "config.set" => &["key", "value"],
         "dashboard.deploy" => &["name", "manifest_toml", "files"],
         "dashboard.info" => &["name"],
         "system.check_update" => &["channel"],
@@ -122,6 +121,7 @@ fn names(method: &str) -> Option<&'static [&'static str]> {
         | "identity.pubkey"
         | "intelligence.stats"
         | "network.peers"
+        | "node.public"
         | "ngauge.capacity"
         | "ngauge.public"
         | "ngauge.traffic"

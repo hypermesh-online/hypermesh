@@ -134,7 +134,6 @@ fn test_method_to_capability_registry() {
         ("dns.register", Capability::AssetWrite),
         ("domain.register", Capability::AssetWrite),
         ("shutdown", Capability::Admin),
-        ("config.set", Capability::Admin),
         ("dns.foundation_grant", Capability::Admin),
         ("auth.create_session", Capability::Admin),
         ("auth.revoke_session", Capability::Admin),

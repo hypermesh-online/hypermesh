@@ -1,4 +1,4 @@
-use blockmatrix::assets::bundle::BundledFile;
+use hypermesh_lib::bundle::BundledFile;
 
 use super::*;
 

@@ -105,6 +105,7 @@ benchmark = []
 ebpf = ["hypermesh-ebpf/kernel-attach"] # Enable eBPF kernel-attach, integration tests, and examples
 wasm = ["dep:wasm-bindgen", "dep:js-sys", "dep:web-sys"]
 ngauge = ["dep:ngauge"] # Enable STOQ METRICS frame type for NGauge streaming
+garble = [] # For the gate only: damages what is sent, src/garble.rs
 
 [[bench]]
 name = "throughput"

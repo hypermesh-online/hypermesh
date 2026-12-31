@@ -126,7 +126,9 @@ Sharing is `node.share()`: `send`, `inbox`, `accept`, `reject`, `revoke`. How th
 
 A node that an asset is shared with can get a TLS certificate for it from the owner: `node.certificate()` has `issue`, `validate`, `revoke` and `held`. Names for assets are `node.dns().register_for(asset, name, address)`; `find(name, owner)` asks the connected nodes too.
 
-Folders of files are published and installed with `node.package()`: `publish(folder)`, `install(name, versions, into)`, `versions(name)` and `list()`. What a package is: [Types and Packages in Your Network](PRIVATE_CATALOG.md).
+Files go in and out with `node.asset()`: `store(path, controls)`, `fetch(id)` and `fetch_to(id, path)`. Your program reads and writes them. The node is sent their bytes and opens no file that somebody names.
+
+Folders of files are published and installed with `node.package()`: `publish(folder)`, `install(wanted, into)`, `versions(name)` and `list()`. What a package is: [Types and Packages in Your Network](PRIVATE_CATALOG.md).
 
 With `node.caesar()` a node asks another for money (`request`), pays (`pay`), and says what something goes for (`prices`); also `cancel`, `show` and `list`. How payments work, and what a price proves: [Payments and prices](PAYMENTS.md).
 

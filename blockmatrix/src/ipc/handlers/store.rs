@@ -1,7 +1,7 @@
 // Copyright 2026 Hypermesh Foundation. All rights reserved.
 // Licensed under the Business Source License 1.1.
 
-//! `store`: put a file into the node.
+//! `store`: put a file into the node. The caller reads it, the node gets its bytes.
 
 use std::sync::Arc;
 
@@ -14,35 +14,32 @@ use crate::ipc::state::DaemonState;
 /// Register the `store` IPC method.
 pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
     let s = state.clone();
-    handler.register(
+    handler.register_carrier(
         "store",
-        Arc::new(move |params| {
+        Arc::new(move |params, file| {
             let s = s.clone();
-            Box::pin(async move { handle_store(params, &s).await })
+            Box::pin(async move { Ok((handle_store(params, file, &s).await?, Vec::new())) })
         }),
     );
 }
 
-/// Params:
-///   - `path` (string, required): the file
+/// The file's bytes come after the request. Params:
+///   - `name` (string, required): what the file is called
 ///   - `privacy` (string, optional): `private` or `public`; default: the node's
 ///   - `scope` (string, optional): `network` (default) or `device`
 async fn handle_store(
     params: serde_json::Value,
+    file: Vec<u8>,
     state: &DaemonState,
 ) -> Result<serde_json::Value, RpcError> {
-    let path = params["path"].as_str();
-    let path = std::path::Path::new(path.ok_or_else(|| invalid("missing 'path' parameter"))?);
-    let controls = Controls::from_params(&params, state)?;
-    let data = std::fs::read(path)
-        .map_err(|e| invalid(format!("failed to read {}: {e}", path.display())))?;
-    let name = path.file_name().unwrap_or_default();
+    let name = params["name"].as_str();
+    let name = name.ok_or_else(|| invalid("missing 'name' parameter: what the file is called"))?;
     let asset = NewAsset {
-        name: name.to_string_lossy().into_owned(),
+        name: name.to_string(),
         content_type: "application/octet-stream",
-        data,
+        data: file,
         category: AssetCategory::BaseSystem(BaseSystemType::Storage),
-        controls,
+        controls: Controls::from_params(&params, state)?,
     };
     serde_json::to_value(put(state, asset).await?).map_err(internal)
 }

@@ -5,13 +5,13 @@
 
 use std::path::Path;
 
-use base64::Engine;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use tokio::io::AsyncWrite;
 
 use super::topology::Coordinate;
-use crate::client::{to_json, HyperMeshClient};
+use crate::client::{parse, to_json, HyperMeshClient};
 use crate::error::SdkError;
 
 /// Who can read an asset.
@@ -95,8 +95,18 @@ pub struct Stored {
     pub known_by: usize,
     /// That others may not find it, although it was stored: no other node knows of it yet, or
     /// their nodes no longer list all of yours.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
+}
+
+/// An asset that was put together again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fetched {
+    pub asset_id: String,
+    pub size: u64,
+    /// Shards that this node had, and those that peers gave it.
+    pub local_shards: usize,
+    pub fetched_shards: usize,
 }
 
 /// How many shards the peers they were for keep now.
@@ -186,35 +196,46 @@ impl AssetApi<'_> {
         self.client.call("asset.read", params).await
     }
 
-    /// Store a file.
+    /// Store a file. The node sees its bytes and its name, not where it is.
     pub async fn store(self, path: &Path, controls: Controls) -> Result<Stored, SdkError> {
+        let failed = |e: std::io::Error| SdkError::File(format!("read {}: {e}", path.display()));
         let mut params = to_json(&controls)?;
-        params["path"] = to_json(&absolute(path)?)?;
-        self.client.call("store", params).await
+        let name = path.file_name().unwrap_or_default();
+        params["name"] = name.to_string_lossy().into();
+        let file = tokio::fs::File::open(path).await.map_err(failed)?;
+        let about = file.metadata().await.map_err(failed)?;
+        if !about.is_file() {
+            return Err(SdkError::File(format!("{} is no file", path.display())));
+        }
+        parse(
+            self.client
+                .raw_send("store", params, file, about.len())
+                .await?,
+        )
     }
 
-    /// The bytes of an asset, up to 1 MiB. Larger ones need [`Self::fetch_to`].
+    /// The bytes of an asset.
     pub async fn fetch(self, asset_id: &str) -> Result<Vec<u8>, SdkError> {
-        #[derive(Deserialize)]
-        struct Fetched {
-            data: String,
-        }
-        let params = json!({ "asset_id": asset_id });
-        let fetched: Fetched = self.client.call("fetch", params).await?;
-        let base64 = base64::engine::general_purpose::STANDARD;
-        let bytes = base64.decode(fetched.data);
-        bytes.map_err(|e| SdkError::Serialization(e.to_string()))
+        let mut bytes = Vec::new();
+        self.fetch_into(asset_id, || Ok(&mut bytes)).await?;
+        Ok(bytes)
     }
 
     /// Write an asset to a file. Returns its size.
     pub async fn fetch_to(self, asset_id: &str, output: &Path) -> Result<u64, SdkError> {
-        #[derive(Deserialize)]
-        struct Fetched {
-            size: u64,
-        }
-        let params = json!({ "asset_id": asset_id, "output": absolute(output)? });
-        let fetched: Fetched = self.client.call("fetch", params).await?;
+        let create = || std::fs::File::create(output).map(tokio::fs::File::from_std);
+        let fetched = self.fetch_into(asset_id, create).await?;
         Ok(fetched.size)
+    }
+
+    /// Fetch an asset. Once the node has it, `open` says where its bytes go.
+    pub async fn fetch_into<W: AsyncWrite + Unpin>(
+        self,
+        asset_id: &str,
+        open: impl FnOnce() -> std::io::Result<W>,
+    ) -> Result<Fetched, SdkError> {
+        let params = json!({ "asset_id": asset_id, "raw": true });
+        parse(self.client.raw_receive("fetch", params, open).await?)
     }
 
     /// Every asset this node wrote or learned of.
@@ -235,9 +256,4 @@ impl AssetApi<'_> {
         let found: Found = self.client.call("asset.info", params).await?;
         Ok(found.entries)
     }
-}
-
-/// The node has its own working directory.
-fn absolute(path: &Path) -> Result<std::path::PathBuf, SdkError> {
-    std::path::absolute(path).map_err(|e| SdkError::Serialization(e.to_string()))
 }

@@ -4,7 +4,6 @@
 //! Fetch IPC handler: rebuild an asset this node stored, was given, or learned
 //! of from a peer.
 
-use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::{anyhow, Context};
@@ -23,9 +22,9 @@ const MAX_INLINE: usize = 1024 * 1024;
 /// Register the `fetch` IPC method.
 pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
     let s = state.clone();
-    handler.register(
+    handler.register_carrier(
         "fetch",
-        Arc::new(move |params| {
+        Arc::new(move |params, _| {
             let s = s.clone();
             Box::pin(async move { handle_fetch(params, &s).await })
         }),
@@ -34,46 +33,35 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
 
 /// Params:
 ///   - `asset_id` (string, required)
-///   - `output` (string, optional): absolute path to write the asset to.
-///     Without it the reply carries the asset as `data` (base64), up to 1 MiB.
+///   - `raw` (bool, optional): send the asset's bytes after the reply. Without
+///     it the reply itself has them as `data` (base64), up to 1 MiB.
 async fn handle_fetch(
     params: serde_json::Value,
     state: &DaemonState,
-) -> Result<serde_json::Value, RpcError> {
+) -> Result<(serde_json::Value, Vec<u8>), RpcError> {
     let invalid = |message: &str| rpc_err(INVALID_PARAMS, message.to_string());
     let asset_id = params["asset_id"]
         .as_str()
         .ok_or_else(|| invalid("missing 'asset_id' parameter"))?;
-    let output = params["output"].as_str().map(Path::new);
-    // The daemon's working directory is not the caller's.
-    if output.is_some_and(|path| !path.is_absolute()) {
-        return Err(invalid("'output' must be an absolute path"));
-    }
+    let raw = params["raw"].as_bool().unwrap_or_default();
 
     let asset = fetch_asset(state, asset_id)
         .await
         .map_err(|e| rpc_err(INTERNAL_ERROR, format!("{e:#}")))?;
     let size = asset.data.len();
-    let data = match output {
-        Some(path) => {
-            std::fs::write(path, &asset.data)
-                .map_err(|e| rpc_err(INTERNAL_ERROR, format!("write {}: {e}", path.display())))?;
-            None
-        }
-        None if size > MAX_INLINE => {
-            let message = format!("the asset has {size} bytes: name an 'output' file for it");
-            return Err(invalid(&message));
-        }
-        None => Some(base64::engine::general_purpose::STANDARD.encode(&asset.data)),
-    };
-    Ok(serde_json::json!({
+    if !raw && size > MAX_INLINE {
+        let message = format!("the asset has {size} bytes: ask for them with 'raw'");
+        return Err(invalid(&message));
+    }
+    let data = (!raw).then(|| base64::engine::general_purpose::STANDARD.encode(&asset.data));
+    let reply = serde_json::json!({
         "asset_id": asset_id,
         "size": size,
-        "output": params["output"],
         "data": data,
         "local_shards": asset.local_shards,
         "fetched_shards": asset.fetched_shards,
-    }))
+    });
+    Ok((reply, if raw { asset.data } else { Vec::new() }))
 }
 
 pub(super) async fn fetch_asset(state: &DaemonState, asset_id: &str) -> anyhow::Result<Retrieved> {

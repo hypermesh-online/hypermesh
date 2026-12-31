@@ -18,6 +18,7 @@ mod bootstrap;
 mod cli;
 mod commands;
 mod config;
+mod confine;
 mod destroy;
 mod dispatch;
 mod dispatch_dashboard;
@@ -31,18 +32,22 @@ use anyhow::Result;
 use clap::Parser;
 use tracing::Level;
 
+use caesar_sdk::program::teller::Teller;
 use cli::{Cli, Commands};
 
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
     let mut cli = Cli::parse();
 
     // The daemon keeps a log. A command says what it was asked, and what went wrong.
     // Somebody at a terminal is told in plain words what matters (`commands/tell.rs`).
     let kept = !std::io::IsTerminal::is_terminal(&std::io::stderr());
-    let level = match cli.command {
+    let is_daemon = matches!(
+        cli.command,
+        Some(Commands::Connect { .. } | Commands::Start)
+    );
+    let level = match () {
         _ if cli.debug => Level::DEBUG,
-        Some(Commands::Connect { .. } | Commands::Start) if kept => Level::INFO,
+        _ if is_daemon && kept => Level::INFO,
         _ => Level::WARN,
     };
     tracing_subscriber::fmt()
@@ -57,5 +62,15 @@ async fn main() -> Result<()> {
         return config::handle_config(action, &cli);
     }
     config::merge_config_into_cli(&mut cli)?;
-    dispatch::dispatch_command(cli).await
+    let teller = match is_daemon {
+        true => confine::before_the_network(&cli)?,
+        false => None,
+    };
+    let runtime = tokio::runtime::Runtime::new()?;
+    runtime.block_on(async {
+        if let Some(line) = teller {
+            cli.teller = Some(Teller::at(line)?.into());
+        }
+        dispatch::dispatch_command(cli).await
+    })
 }

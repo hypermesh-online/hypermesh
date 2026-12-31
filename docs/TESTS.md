@@ -118,8 +118,7 @@ Another agent, in the part of a developer from outside, got the documents and th
 ## Do it yourself
 
 ```bash
-cargo build -p hypermesh-node -p gateway -p trustchain -p hypermesh-sdk --bins --examples
-cargo build -p blockmatrix --example hostile_peer
+tests/e2e/build.sh
 tests/e2e/run.sh target/debug/hypermesh
 ```
 

@@ -6,12 +6,12 @@
 
 use tracing::{info, warn};
 
-use blockmatrix::assets::bundle::{Bundle, BundledFile};
 use blockmatrix::assets::core::{
     AssetCategory, AssetData, AssetRegistration, BaseSystemType, NetworkScope,
 };
 use blockmatrix::bootstrap::NodeBootstrap;
 use blockmatrix::matrix::coordinate::MatrixCoordinate;
+use hypermesh_lib::bundle::{Bundle, BundledFile};
 
 use crate::hardware::build_hardware_state_proof;
 
