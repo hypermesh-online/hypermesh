@@ -15,8 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
-use pqcrypto_falcon::falcon1024;
-use pqcrypto_traits::sign::{DetachedSignature, PublicKey};
+use hypermesh_lib::sign::SigningKey;
 use sha2::{Digest, Sha256};
 
 use trustchain::ca::certificate_store::CertificateStore;
@@ -209,12 +208,11 @@ async fn add_trusted_peer(
 
 /// Build a FALCON-signed cert blob in the wire format expected by
 /// `verify_falcon_signature`: `[4B sig_len LE][signature][cert_body]`.
-fn build_signed_cert_blob(body: &[u8], sk: &falcon1024::SecretKey) -> Vec<u8> {
+fn build_signed_cert_blob(body: &[u8], key: &SigningKey) -> Vec<u8> {
     let hash: [u8; 32] = Sha256::digest(body).into();
-    let sig = falcon1024::detached_sign(&hash, sk);
-    let sig_bytes = sig.as_bytes();
+    let sig_bytes = key.sign(&hash).expect("test: sign");
     let mut blob = (sig_bytes.len() as u32).to_le_bytes().to_vec();
-    blob.extend_from_slice(sig_bytes);
+    blob.extend_from_slice(&sig_bytes);
     blob.extend_from_slice(body);
     blob
 }
@@ -375,16 +373,16 @@ async fn test_cross_ca_validation_accepts_federated() {
     let fm = FederationManager::new("local-ca".into(), FederationPolicy::default());
 
     // Generate a real FALCON keypair and admit it as a Full peer.
-    let (pk, sk) = falcon1024::keypair();
+    let key = SigningKey::generate();
     add_trusted_peer(
         &fm,
         "peer-signer",
-        pk.as_bytes().to_vec(),
+        key.public_key().to_vec(),
         FederationTrustLevel::Full,
     )
     .await;
 
-    let blob = build_signed_cert_blob(b"federation-issued-cert-body", &sk);
+    let blob = build_signed_cert_blob(b"federation-issued-cert-body", &key);
     assert!(
         fm.is_federation_signed(&blob).await,
         "Full-trust peer's signature should be accepted"
@@ -400,18 +398,18 @@ async fn test_cross_ca_validation_rejects_unknown_signer() {
     let fm = FederationManager::new("local-ca".into(), FederationPolicy::default());
 
     // Federation has one trusted peer.
-    let (pk_known, _sk_known) = falcon1024::keypair();
+    let known = SigningKey::generate();
     add_trusted_peer(
         &fm,
         "peer-known",
-        pk_known.as_bytes().to_vec(),
+        known.public_key().to_vec(),
         FederationTrustLevel::Full,
     )
     .await;
 
     // But the cert is signed by a *different* random keypair.
-    let (_pk_evil, sk_evil) = falcon1024::keypair();
-    let blob = build_signed_cert_blob(b"unauthorized-cert", &sk_evil);
+    let evil = SigningKey::generate();
+    let blob = build_signed_cert_blob(b"unauthorized-cert", &evil);
 
     assert!(
         !fm.is_federation_signed(&blob).await,

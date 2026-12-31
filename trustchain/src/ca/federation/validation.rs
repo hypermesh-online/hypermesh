@@ -1,7 +1,6 @@
 //! Whether a certificate comes from a member of the federation.
 
-use pqcrypto_falcon::falcon1024;
-use pqcrypto_traits::sign::{DetachedSignature, PublicKey};
+use hypermesh_lib::sign;
 use serde::{Deserialize, Serialize};
 use sha2::Digest;
 use sha2::Sha256;
@@ -166,21 +165,10 @@ impl FederationManager {
         }
         let (sig_bytes, cert_body) = (&signed_blob[4..header_end], &signed_blob[header_end..]);
 
-        let public_key = match falcon1024::PublicKey::from_bytes(pub_key_bytes) {
-            Ok(pk) => pk,
-            Err(e) => {
-                warn!("Failed to reconstruct FALCON-1024 public key: {}", e);
-                return false;
-            }
-        };
-        let signature = match falcon1024::DetachedSignature::from_bytes(sig_bytes) {
-            Ok(sig) => sig,
-            Err(e) => {
-                debug!("Failed to reconstruct FALCON-1024 signature: {}", e);
-                return false;
-            }
-        };
         let hash: [u8; 32] = Sha256::digest(cert_body).into();
-        falcon1024::verify_detached_signature(&signature, &hash, &public_key).is_ok()
+        let checked = sign::check(pub_key_bytes, &hash, sig_bytes);
+        checked
+            .inspect_err(|e| debug!("Federated certificate: {e}"))
+            .is_ok()
     }
 }

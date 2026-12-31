@@ -12,13 +12,14 @@ use anyhow::{ensure, Context, Result};
 use blockmatrix::bootstrap::identity_dir;
 use blockmatrix::identity::FalconIdentity;
 use clap::Subcommand;
+use hypermesh_lib::sign::{changes, Algorithm};
 use serde_json::json;
 use trustchain::ca::asset::{check_file, sign_file};
 
 use super::ask::service_ipc_call;
 use super::print_json;
 use crate::cli::Cli;
-use crate::local_node::data_dir;
+use crate::local_node::{daemon_answers, data_dir, in_use, FolderLock};
 
 #[derive(Subcommand, Debug)]
 pub enum TrustchainAction {
@@ -69,6 +70,22 @@ pub enum TrustchainAction {
         #[clap(long)]
         by: String,
     },
+    /// Replace the key that the node in the data folder signs with. The node must not run
+    ///
+    /// It stays the same node: the old key names the new one. Peers that have met it with the new
+    /// key refuse the old one.
+    NewKey {
+        #[clap(long, default_value = "falcon-1024", value_parser = algorithm)]
+        algorithm: Algorithm,
+    },
+}
+
+fn algorithm(name: &str) -> Result<Algorithm, String> {
+    let names = || Algorithm::ALL.iter().map(|it| it.name());
+    let known = Algorithm::ALL.iter().find(|it| it.name() == name);
+    known
+        .copied()
+        .ok_or_else(|| format!("known are: {}", names().collect::<Vec<_>>().join(", ")))
 }
 
 pub(crate) async fn dispatch(action: TrustchainAction, cli: &Cli) -> Result<()> {
@@ -100,20 +117,48 @@ pub(crate) async fn dispatch(action: TrustchainAction, cli: &Cli) -> Result<()> 
         TrustchainAction::Log { node } => ("trustchain.log", json!({"owner": node})),
         TrustchainAction::Sign { file } => return sign(&file, cli).await,
         TrustchainAction::Verify { file, by } => return verify(&file, &by),
+        TrustchainAction::NewKey { algorithm } => return new_key(algorithm, cli).await,
         TrustchainAction::Zones => ("dns.list", json!({})),
     };
     service_ipc_call(method, params, cli.json).await
 }
 
-/// With the data folder's node, whether it runs or not.
-async fn sign(file: &Path, cli: &Cli) -> Result<()> {
-    let data_dir = data_dir(cli)?;
-    let identity = identity_dir(&data_dir);
+/// Where the keys of the data folder's node are.
+fn its_identity(data_dir: &Path) -> Result<PathBuf> {
+    let identity = identity_dir(data_dir);
     ensure!(
         identity.exists(),
         "there is no node in {}; its first start makes one",
         data_dir.display()
     );
+    Ok(identity)
+}
+
+async fn new_key(algorithm: Algorithm, cli: &Cli) -> Result<()> {
+    let data_dir = data_dir(cli)?;
+    let identity = its_identity(&data_dir)?;
+    ensure!(
+        !daemon_answers(cli).await?,
+        "the node is running. Stop it first, with `hypermesh disconnect`"
+    );
+    let _lock = FolderLock::take(&data_dir)?.ok_or_else(|| in_use(&data_dir))?;
+    let us = FalconIdentity::change_key(&identity, algorithm)?;
+    eprintln!(
+        "The node has a new key and stays the same node. Peers refuse the old key once they have \
+         met the new one, so replace the copies you have of {}.",
+        identity.display()
+    );
+    print_json(&json!({
+        "node_id": us.node_id,
+        "algorithm": algorithm.name(),
+        "changes": changes(&us.public_key).len(),
+    }))
+}
+
+/// With the data folder's node, whether it runs or not.
+async fn sign(file: &Path, cli: &Cli) -> Result<()> {
+    let data_dir = data_dir(cli)?;
+    let identity = its_identity(&data_dir)?;
     let us = FalconIdentity::load_or_create(&identity)?;
     let signed = sign_file(&data_dir.join("trustchain"), &us, &read(file)?).await?;
     let (signature, proof) = (beside(file, "sig"), beside(file, "proof"));

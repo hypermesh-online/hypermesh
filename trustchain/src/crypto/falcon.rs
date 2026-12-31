@@ -12,8 +12,7 @@ use sha2::{Digest, Sha256};
 use std::time::SystemTime;
 use tracing::{debug, error, info, warn};
 
-use pqcrypto_falcon::falcon1024;
-use pqcrypto_traits::sign::{DetachedSignature, PublicKey, SecretKey};
+use hypermesh_lib::sign::{self, SigningKey};
 
 use super::{
     FalconKeyPair, FalconPrivateKey, FalconPublicKey, FalconSignature, KeyUsage, PQCError,
@@ -39,29 +38,9 @@ impl FalconCrypto {
     pub async fn generate_keypair(&self, usage: KeyUsage) -> Result<FalconKeyPair> {
         info!("🔑 Generating FALCON-1024 key pair for usage: {:?}", usage);
 
-        // Generate FALCON-1024 key pair
-        let (public_key_native, secret_key_native) = falcon1024::keypair();
-
-        // Extract raw bytes
-        let public_key_bytes = public_key_native.as_bytes().to_vec();
-        let secret_key_bytes = secret_key_native.as_bytes().to_vec();
-
-        // Validate key sizes
-        if public_key_bytes.len() != falcon1024::public_key_bytes() {
-            return Err(anyhow!(
-                "FALCON-1024 public key size mismatch: expected {}, got {}",
-                falcon1024::public_key_bytes(),
-                public_key_bytes.len()
-            ));
-        }
-
-        if secret_key_bytes.len() != falcon1024::secret_key_bytes() {
-            return Err(anyhow!(
-                "FALCON-1024 secret key size mismatch: expected {}, got {}",
-                falcon1024::secret_key_bytes(),
-                secret_key_bytes.len()
-            ));
-        }
+        let key = SigningKey::generate();
+        let public_key_bytes = key.public_key().to_vec();
+        let secret_key_bytes = key.secret_bytes().to_vec();
 
         // Generate key fingerprint
         let fingerprint = self.calculate_key_fingerprint(&public_key_bytes);
@@ -112,32 +91,13 @@ impl FalconCrypto {
     ) -> Result<FalconSignature> {
         debug!("🔏 Signing {} bytes with FALCON-1024", data.len());
 
-        // Validate private key size
-        if private_key.key_bytes.len() != falcon1024::secret_key_bytes() {
-            return Err(PQCError::InvalidKeyFormat {
-                message: format!(
-                    "Invalid FALCON-1024 private key size: expected {}, got {}",
-                    falcon1024::secret_key_bytes(),
-                    private_key.key_bytes.len()
-                ),
-            }
-            .into());
-        }
-
-        // Reconstruct secret key from bytes
-        let secret_key_native =
-            falcon1024::SecretKey::from_bytes(&private_key.key_bytes).map_err(|e| {
-                PQCError::FalconSigningError {
-                    message: format!("Failed to reconstruct FALCON-1024 secret key: {e}"),
-                }
-            })?;
-
-        // Hash the data before signing (FALCON-1024 requirement)
+        // Hash the data before signing
         let message_hash = self.hash_message(data);
-
-        // Create FALCON-1024 signature
-        let signature_native = falcon1024::detached_sign(&message_hash, &secret_key_native);
-        let signature_bytes = signature_native.as_bytes().to_vec();
+        let signature_bytes = sign::sign(&private_key.key_bytes, &message_hash).map_err(|e| {
+            PQCError::FalconSigningError {
+                message: e.to_string(),
+            }
+        })?;
 
         let signature = FalconSignature {
             signature_bytes,
@@ -174,26 +134,6 @@ impl FalconCrypto {
             return Ok(false);
         }
 
-        // Validate public key size
-        if public_key.key_bytes.len() != falcon1024::public_key_bytes() {
-            return Err(PQCError::InvalidKeyFormat {
-                message: format!(
-                    "Invalid FALCON-1024 public key size: expected {}, got {}",
-                    falcon1024::public_key_bytes(),
-                    public_key.key_bytes.len()
-                ),
-            }
-            .into());
-        }
-
-        // Reconstruct public key from bytes
-        let public_key_native =
-            falcon1024::PublicKey::from_bytes(&public_key.key_bytes).map_err(|e| {
-                PQCError::FalconVerificationError {
-                    message: format!("Failed to reconstruct FALCON-1024 public key: {e}"),
-                }
-            })?;
-
         // Hash the data (same as during signing)
         let message_hash = self.hash_message(data);
 
@@ -203,53 +143,23 @@ impl FalconCrypto {
             return Ok(false);
         }
 
-        // Reconstruct signature from bytes
-        let signature_native =
-            falcon1024::DetachedSignature::from_bytes(&signature.signature_bytes).map_err(|e| {
-                PQCError::FalconVerificationError {
-                    message: format!("Failed to reconstruct FALCON-1024 signature: {e}"),
-                }
-            })?;
-
-        // Verify FALCON-1024 signature
-        let verification_result = falcon1024::verify_detached_signature(
-            &signature_native,
+        match sign::check(
+            &public_key.key_bytes,
             &message_hash,
-            &public_key_native,
-        );
-
-        match verification_result {
-            Ok(_) => {
-                debug!("✅ FALCON-1024 signature verification successful");
-                Ok(true)
+            &signature.signature_bytes,
+        ) {
+            Ok(()) => Ok(true),
+            Err(sign::SignatureError::Wrong) => Ok(false),
+            Err(e) => Err(PQCError::FalconVerificationError {
+                message: e.to_string(),
             }
-            Err(e) => {
-                debug!("❌ FALCON-1024 signature verification failed: {}", e);
-                Ok(false)
-            }
+            .into()),
         }
     }
 
     /// Validate FALCON-1024 key pair consistency
     pub fn validate_keypair(&self, keypair: &FalconKeyPair) -> Result<bool> {
         debug!("🔍 Validating FALCON-1024 key pair consistency");
-
-        // Check key sizes
-        if keypair.public_key.key_bytes.len() != falcon1024::public_key_bytes() {
-            warn!(
-                "❌ Invalid FALCON-1024 public key size: {}",
-                keypair.public_key.key_bytes.len()
-            );
-            return Ok(false);
-        }
-
-        if keypair.private_key.key_bytes.len() != falcon1024::secret_key_bytes() {
-            warn!(
-                "❌ Invalid FALCON-1024 private key size: {}",
-                keypair.private_key.key_bytes.len()
-            );
-            return Ok(false);
-        }
 
         // Verify fingerprint
         let calculated_fingerprint = self.calculate_key_fingerprint(&keypair.public_key.key_bytes);
@@ -258,37 +168,11 @@ impl FalconCrypto {
             return Ok(false);
         }
 
-        // Test signature round-trip
-        let test_data = b"FALCON-1024 key pair validation test";
-        let test_signature = falcon1024::detached_sign(
-            test_data,
-            &falcon1024::SecretKey::from_bytes(&keypair.private_key.key_bytes).map_err(|e| {
-                PQCError::InvalidKeyFormat {
-                    message: format!("Invalid secret key: {e}"),
-                }
-            })?,
-        );
-
-        let verification_result = falcon1024::verify_detached_signature(
-            &test_signature,
-            test_data,
-            &falcon1024::PublicKey::from_bytes(&keypair.public_key.key_bytes).map_err(|e| {
-                PQCError::InvalidKeyFormat {
-                    message: format!("Invalid public key: {e}"),
-                }
-            })?,
-        );
-
-        match verification_result {
-            Ok(_) => {
-                debug!("✅ FALCON-1024 key pair validation successful");
-                Ok(true)
-            }
-            Err(e) => {
-                warn!("❌ FALCON-1024 key pair validation failed: {}", e);
-                Ok(false)
-            }
-        }
+        let public = keypair.public_key.key_bytes.clone();
+        let belong = SigningKey::from_parts(public, keypair.private_key.key_bytes.clone());
+        Ok(belong
+            .inspect_err(|e| warn!("❌ FALCON-1024 key pair: {e}"))
+            .is_ok())
     }
 
     /// Extract public key from certificate request or existing certificate
@@ -332,12 +216,12 @@ impl FalconCrypto {
         FalconParameters {
             name: "FALCON-1024".to_string(),
             security_level: 128, // 128-bit quantum security
-            public_key_size: falcon1024::public_key_bytes(),
-            secret_key_size: falcon1024::secret_key_bytes(),
-            signature_size_average: 700, // Variable, ~700 bytes average
-            signature_size_max: falcon1024::signature_bytes(),
+            public_key_size: sign::PUBLIC,
+            secret_key_size: sign::SECRET,
+            signature_size_average: 1271,
+            signature_size_max: sign::SIGNATURE,
             nist_pqc_round: 3,
-            standardized: false, // FALCON did not win NIST PQC, but is still secure
+            standardized: false, // Chosen by NIST; FIPS 206 is not published yet
             lattice_based: true,
             performance_tier: "Fast".to_string(),
         }
@@ -418,14 +302,8 @@ mod tests {
             .expect("test: expected success");
 
         assert_eq!(keypair.key_usage, KeyUsage::CertificateAuthority);
-        assert_eq!(
-            keypair.public_key.key_bytes.len(),
-            falcon1024::public_key_bytes()
-        );
-        assert_eq!(
-            keypair.private_key.key_bytes.len(),
-            falcon1024::secret_key_bytes()
-        );
+        assert_eq!(keypair.public_key.key_bytes.len(), sign::PUBLIC);
+        assert_eq!(keypair.private_key.key_bytes.len(), sign::SECRET);
         assert_ne!(keypair.public_key.fingerprint, [0u8; 32]);
     }
 
@@ -493,8 +371,8 @@ mod tests {
 
         assert_eq!(params.name, "FALCON-1024");
         assert_eq!(params.security_level, 128);
-        assert_eq!(params.public_key_size, falcon1024::public_key_bytes());
-        assert_eq!(params.secret_key_size, falcon1024::secret_key_bytes());
+        assert_eq!(params.public_key_size, sign::PUBLIC);
+        assert_eq!(params.secret_key_size, sign::SECRET);
         assert!(params.lattice_based);
         assert_eq!(params.nist_pqc_round, 3);
     }
@@ -515,7 +393,7 @@ mod tests {
 
         // FALCON-1024 signatures are variable length but should be reasonable
         assert!(signature.signature_bytes.len() > 400); // Minimum reasonable size
-        assert!(signature.signature_bytes.len() <= falcon1024::signature_bytes()); // Maximum size
+        assert!(signature.signature_bytes.len() <= sign::SIGNATURE); // Maximum size
 
         println!(
             "FALCON-1024 signature size: {} bytes",

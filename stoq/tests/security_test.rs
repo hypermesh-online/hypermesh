@@ -143,34 +143,32 @@ async fn test_falcon_transport_security() -> Result<()> {
 async fn test_quantum_resistance_properties() -> Result<()> {
     println!("Testing quantum-resistance properties...");
 
-    // Test both FALCON variants
-    for variant in [FalconVariant::Falcon512, FalconVariant::Falcon1024] {
-        println!("\nTesting {variant:?}:");
-        println!("  - Security level: {} bits", variant.security_level());
-        println!("  - Public key size: {} bytes", variant.public_key_size());
-        println!("  - Private key size: {} bytes", variant.private_key_size());
-        println!("  - Signature size: {} bytes", variant.signature_size());
+    let variant = FalconVariant::Falcon1024;
+    println!("\nTesting {variant:?}:");
+    println!("  - Security level: {} bits", variant.security_level());
+    println!("  - Public key size: {} bytes", variant.public_key_size());
+    println!("  - Private key size: {} bytes", variant.private_key_size());
+    println!("  - Signature size: {} bytes", variant.signature_size());
 
-        let engine = FalconEngine::new(variant);
-        let (private_key, public_key) = engine.generate_keypair()?;
+    let engine = FalconEngine::new(variant);
+    let (private_key, public_key) = engine.generate_keypair()?;
 
-        // Verify key sizes match expected
-        assert_eq!(public_key.key_data.len(), variant.public_key_size());
-        assert_eq!(
-            private_key.variant.private_key_size(),
-            variant.private_key_size()
-        );
+    // Verify key sizes match expected
+    assert_eq!(public_key.key_data.len(), variant.public_key_size());
+    assert_eq!(
+        private_key.variant.private_key_size(),
+        variant.private_key_size()
+    );
 
-        // Generate and verify signature
-        let message = b"Quantum-resistant message";
-        let signature = engine.sign(&private_key, message)?;
-        assert!(signature.signature_data.len() <= variant.signature_size());
+    // Generate and verify signature
+    let message = b"Quantum-resistant message";
+    let signature = engine.sign(&private_key, message)?;
+    assert!(signature.signature_data.len() <= variant.signature_size());
 
-        let verified = engine.verify(&public_key, &signature, message)?;
-        assert!(verified);
+    let verified = engine.verify(&public_key, &signature, message)?;
+    assert!(verified);
 
-        println!("  ✅ All properties verified");
-    }
+    println!("  ✅ All properties verified");
 
     println!("\n🔐 QUANTUM RESISTANCE PROPERTIES CONFIRMED");
     Ok(())

@@ -137,7 +137,6 @@ fn test_method_to_capability_registry() {
         ("dns.foundation_grant", Capability::Admin),
         ("auth.create_session", Capability::Admin),
         ("auth.revoke_session", Capability::Admin),
-        ("system.apply_update", Capability::Admin),
         ("trustchain.issue", Capability::AssetWrite),
         ("trustchain.revoke", Capability::AssetWrite),
         ("gateway.initiate_transfer", Capability::Admin),

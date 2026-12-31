@@ -1,4 +1,5 @@
 use super::*;
+use crate::identity::FalconIdentity;
 use rcgen::{CertificateParams, DnType, KeyPair, SanType, SerialNumber};
 
 /// A certificate with this number, for a public asset unless the number is odd.

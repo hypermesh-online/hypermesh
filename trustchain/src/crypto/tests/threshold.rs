@@ -170,17 +170,14 @@ fn test_large_secret() {
 
 #[tokio::test]
 async fn test_threshold_signer_split_and_sign() {
-    use pqcrypto_traits::sign::PublicKey as PkTrait;
-
     // Generate a real FALCON-1024 keypair.
-    let (pk_native, sk_native) = falcon1024::keypair();
-    let pk_bytes = PkTrait::as_bytes(&pk_native).to_vec();
-    let sk_bytes = SecretKey::as_bytes(&sk_native).to_vec();
+    let key = hypermesh_lib::sign::SigningKey::generate();
+    let (pk_bytes, sk_bytes) = (key.public_key(), key.secret_bytes());
 
     let fingerprint: [u8; 32] = {
         let mut h = Sha256::new();
         h.update(b"FALCON-1024-KEY:");
-        h.update(&pk_bytes);
+        h.update(pk_bytes);
         h.finalize().into()
     };
 
@@ -192,7 +189,7 @@ async fn test_threshold_signer_split_and_sign() {
 
     // Split.
     let key_shares = signer
-        .split_signing_key(&sk_bytes, fingerprint)
+        .split_signing_key(sk_bytes, fingerprint)
         .expect("test: split key");
     assert_eq!(key_shares.len(), 5);
     for ks in &key_shares {
@@ -205,11 +202,8 @@ async fn test_threshold_signer_split_and_sign() {
         .reconstruct_and_sign(&key_shares[0..3], message)
         .expect("test: threshold sign");
 
-    // Verify with the original public key using pqcrypto directly.
-    let message_hash = sha256_hash(message);
-    let sig =
-        falcon1024::DetachedSignature::from_bytes(&signature_bytes).expect("test: parse signature");
-    let verify_result = falcon1024::verify_detached_signature(&sig, &message_hash, &pk_native);
+    let verify_result =
+        hypermesh_lib::sign::check(pk_bytes, &sha256_hash(message), &signature_bytes);
     assert!(verify_result.is_ok(), "threshold signature should verify");
 }
 

@@ -41,8 +41,6 @@ sha2 = { workspace = true }
 ring = { workspace = true }
 ed25519-dalek = { workspace = true }
 # Post-quantum cryptography for FALCON signatures
-pqcrypto-falcon = { workspace = true }
-pqcrypto-traits = { workspace = true }
 
 # X.509 certificate parsing
 x509-parser = { workspace = true }

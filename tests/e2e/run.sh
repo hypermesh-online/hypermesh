@@ -11,7 +11,7 @@ bin=$(readlink -f "${1:?usage: run.sh <hypermesh-binary> [log-dir]}")
 work=${GATE_WORK:-/usr/lib/persist/hypermesh/tmp/gate}
 logs=${2:-$work/logs}
 mkdir -p "$logs"
-scenarios=(startup transport silent hostile garbled odd greedy anonymous share keys sync absent restart crash offline clients types write peers sdk gateway backends limits web lend gone leaving departed parted homes crowd secret load certificate mistakes full package payment)
+scenarios=(startup transport silent hostile garbled odd greedy anonymous share keys sync absent restart crash offline clients types write peers sdk gateway backends limits web lend gone leaving departed parted homes crowd secret load certificate rekey mistakes full package payment)
 for mode in private public; do
   for scenario in "${scenarios[@]}"; do
     timeout -k 10 150 unshare -Urn --kill-child sh -c 'ip link set lo up && exec python3 -I "$@"' sh \

@@ -13,6 +13,10 @@ here records a change, not a verified capability: what holds is in the README's 
 
 ### Added
 
+- `hypermesh trustchain new-key`: a node changes the key it signs with and stays the same node, with
+  its assets, shares, certificates and names. Peers that met it with the new key refuse the old one.
+  Every key and signature names its algorithm, so that FIPS 206 can come as a second one; scenario
+  `rekey` (2026-12-30)
 - A running node gives up what it does not need before it talks to anybody: files outside its own
   folder, other programs, TCP, other programs' sockets (Landlock and seccomp, on Linux). It says at
   its start if the system cannot hold it to that. With `--kernel-filter` it keeps its rights

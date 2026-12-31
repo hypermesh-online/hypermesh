@@ -71,10 +71,13 @@ pub enum GrantScope {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GrantSig {
     /// Canonical serialized grant bytes that were signed.
+    #[serde(with = "crate::bytes_in_text")]
     pub proof_bytes: Vec<u8>,
     /// FALCON-1024 detached signature over `BLAKE3(proof_bytes || nonce)`.
+    #[serde(with = "crate::bytes_in_text")]
     pub signature: Vec<u8>,
     /// Signer's full FALCON-1024 public key.
+    #[serde(with = "crate::bytes_in_text")]
     pub signer_pubkey: Vec<u8>,
     /// Random nonce to prevent replay.
     pub nonce: [u8; 32],

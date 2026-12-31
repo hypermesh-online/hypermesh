@@ -39,7 +39,7 @@ def garbled(gate):
     random.seed(seed)
     a, b, c, d = gate.node("a", ["b"]), gate.node("b", ["a"]), gate.node("c", ["a"]), gate.node("d", ["a", "b"])
     for number, node in enumerate((b, d)):
-        node.base[0] = str(gate.binary.parent / "examples" / "garbled_node")
+        node.base[0] = str(gate.binary.parent / "examples" / "gate_node")
         node.env["HYPERMESH_GARBLE"] = str(seed + number)
     if not check("the nodes start", all([n.start(30) for n in (a, b, c, d)]), f"GARBLE_SEED={seed}"):
         return

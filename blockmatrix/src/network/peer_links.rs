@@ -180,6 +180,7 @@ impl NetworkManager {
 async fn keep_link(network: Arc<NetworkManager>, addr: SocketAddr, expected: Option<String>) {
     let mut peer_id = expected.clone();
     let mut retry = FIRST_RETRY;
+    let mut told = String::new();
     loop {
         if network.gives_up(addr, expected.as_deref(), peer_id.as_deref()) {
             return;
@@ -187,6 +188,7 @@ async fn keep_link(network: Arc<NetworkManager>, addr: SocketAddr, expected: Opt
         if let Some(id) = network.linked_peer(addr, peer_id.as_deref()).await {
             peer_id = Some(id);
             retry = FIRST_RETRY;
+            told.clear();
             sleep(CHECK_INTERVAL).await;
             continue;
         }
@@ -210,10 +212,12 @@ async fn keep_link(network: Arc<NetworkManager>, addr: SocketAddr, expected: Opt
             },
             Err(_) => no_answer(),
         };
-        if retry == FIRST_RETRY {
-            warn!("Peer {addr} is not reachable, will keep trying: {failure}");
+        let why = failure.to_string();
+        if why == told {
+            debug!("Peer {addr} is still not reachable: {why}");
         } else {
-            debug!("Peer {addr} is still not reachable: {failure}");
+            warn!("Peer {addr} is not reachable, will keep trying: {why}");
+            told = why;
         }
         sleep(retry).await;
         retry = (retry * 2).min(MAX_RETRY);

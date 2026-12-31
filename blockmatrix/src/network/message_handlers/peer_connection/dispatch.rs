@@ -171,10 +171,6 @@ async fn dispatch_control(
             handle_crl_response(data, peer_node_id, ctx).await,
             "Failed to handle CRL response: ",
         ),
-        Handler::KeyRotation => log_control_result(
-            handle_key_rotation(data, peer_node_id, ctx).await,
-            "Failed to handle key rotation: ",
-        ),
         other => dispatch_auxiliary(other, data, stream, peer_node_id, ctx).await,
     }
 }

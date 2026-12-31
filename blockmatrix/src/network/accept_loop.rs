@@ -50,6 +50,7 @@ impl NetworkManager {
             routes: self.connected_routes.clone(),
             authenticated: self.authenticated_peers.clone(),
             dropped: self.dropped.clone(),
+            known_keys: self.known_keys.clone(),
             coordinate: self.local_coordinate,
             signer: self.signer.clone(),
             proof_provider: self.proof_provider.clone(),

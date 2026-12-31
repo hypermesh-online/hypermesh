@@ -21,7 +21,9 @@ items = [
     "[component] ErasureCodingParams with adaptive shard sizing (R14) — for_asset_size scales RS parameters with asset size and the daemon store path asks it through ngauge's ShardingConfig::adaptive_for_size",
     "[component] Shard, ShardMetadata, ShardingStats, ShardingError types (A1 — moved here from blockmatrix with the sharding to NGauge move so consumers avoid an ngauge dependency cycle; Shard::calculate_hash and verify are BLAKE3 integrity helpers)",
     "[component] BLAKE3 validation helpers (validate_blake3_hash, compute_blake3_hash) — consumed by the hypermesh-ffi C ABI only",
-    "[component] NodeId (BLAKE3 of the FALCON-1024 public key, [u8;32]) — the node binary derives its fingerprint with it",
+    "[component] NodeId (BLAKE3 of the node's first FALCON-1024 public key, [u8;32]) — the node binary derives its fingerprint with it",
+    # Added 2026-12-30: beta gate tests/e2e/run.sh, scenario rekey
+    "[integrated] One place for signatures (sign) — every key and signature names its algorithm and one that is not known is refused by name; a key can be followed by up to eight others, each signed by the one before, and the node id stays (rekey)",
     # Moved here 2026-12-17: reconciled against branch code at 15f1dabc
     "[component] W1-4 canonical bincode proof_hash — the block-entry proof_hash and its FALCON envelope are computed over StateProof::to_bytes() (lib/src/proof.rs) in blockmatrix block.rs; the wire-proof digest is still JSON (TrustChainProofProvider in trustchain proof_of_state/mod.rs, build_wire_signed_proof in hypermesh-ffi api/crypto.rs)",
 ]

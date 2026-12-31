@@ -23,7 +23,6 @@ use serde::{Deserialize, Serialize};
 
 use super::tree::{self, Hash};
 use crate::ca::asset::CertificateFacts;
-use crate::identity::FalconIdentity;
 
 /// Entries in one page: each has up to some 2 KB.
 pub const PAGE: usize = 256;
@@ -126,10 +125,10 @@ impl SignedHead {
         *hasher.update(root).finalize().as_bytes()
     }
 
-    /// Whether the node with this public key signed it.
+    /// Whether the node with this public key signed it, with this key or one it had before.
     pub fn is_signed_by(&self, public_key: &[u8]) -> bool {
         let digest = Self::digest(self.size, self.at, &self.root);
-        FalconIdentity::verify_signature(public_key, &digest, &self.signature).unwrap_or(false)
+        hypermesh_lib::sign::was_signed(public_key, &digest, &self.signature)
     }
 }
 

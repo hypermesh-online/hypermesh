@@ -4,54 +4,6 @@ use crate::network::peer_auth::AuthenticatedPeers;
 use crate::network::receipt::Receipt;
 use crate::sharing::inbox::InboxStore;
 
-/// What one peer may leave in memory here.
-const MAX_ROTATION_BYTES: usize = 16 * 1024;
-const MAX_ROTATIONS: usize = 64;
-
-pub(in crate::network::message_handlers) async fn handle_key_rotation(
-    data: &[u8],
-    peer_node_id: &str,
-    ctx: &PeerContext,
-) -> Result<()> {
-    if !(2..=MAX_ROTATION_BYTES).contains(&data.len()) {
-        return Err(anyhow!("a key rotation of {} bytes", data.len()));
-    }
-    let msg_data = &data[1..];
-    let rotation: serde_json::Value =
-        serde_json::from_slice(msg_data).map_err(|e| anyhow!("Invalid key rotation JSON: {e}"))?;
-
-    let old_fp = rotation
-        .get("old_key_fingerprint")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-    let new_fp = rotation
-        .get("new_key_fingerprint")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-    let reason = rotation
-        .get("reason")
-        .and_then(|v| v.as_str())
-        .unwrap_or("unknown");
-
-    log_key_rotation(peer_node_id, old_fp, new_fp, reason);
-
-    // Store in peer's rotation chain
-    if let Some(ref chains) = ctx.rotation_chains {
-        let mut chains = chains.write().await;
-        let chain = chains
-            .entry(peer_node_id.to_string())
-            .or_insert_with(Vec::new);
-        if chain.len() >= MAX_ROTATIONS {
-            return Err(anyhow!(
-                "a peer's {MAX_ROTATIONS} key rotations are all that is kept"
-            ));
-        }
-        append_rotation(chain, &rotation, peer_node_id, old_fp);
-    }
-
-    Ok(())
-}
-
 pub(in crate::network::message_handlers) async fn handle_share_invite(
     data: &[u8],
     stream: &mut stoq::Stream,
@@ -216,46 +168,6 @@ async fn accept_direct_message(
     }
     info!("Received message {} from {peer_node_id}", msg.message_id);
     store.receive(msg).await
-}
-
-fn log_key_rotation(peer_node_id: &str, old_fp: &str, new_fp: &str, reason: &str) {
-    let short_peer = hypermesh_lib::shorten(peer_node_id, 8);
-    let short_old = hypermesh_lib::shorten(old_fp, 8);
-    let short_new = hypermesh_lib::shorten(new_fp, 8);
-    info!(
-        peer = %short_peer,
-        reason = reason,
-        "Received key rotation: {} -> {}",
-        short_old,
-        short_new,
-    );
-}
-
-fn append_rotation(
-    chain: &mut Vec<serde_json::Value>,
-    rotation: &serde_json::Value,
-    peer_node_id: &str,
-    old_fp: &str,
-) {
-    chain.push(rotation.clone());
-
-    // Split-brain detection: previous rotation's new_key should match
-    // this rotation's old_key.
-    if chain.len() > 1 {
-        let prev = &chain[chain.len() - 2];
-        let prev_new = prev
-            .get("new_key_fingerprint")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        if prev_new != old_fp && !prev_new.is_empty() {
-            warn!(
-                peer = peer_node_id,
-                "SPLIT-BRAIN DETECTED: rotation chain discontinuity. Expected old_fp={}, got {}",
-                prev_new,
-                old_fp,
-            );
-        }
-    }
 }
 
 async fn respond_to_transfer(transfer_id: String, stream: &mut stoq::Stream, short_id: &str) {

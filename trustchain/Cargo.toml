@@ -36,7 +36,6 @@ rustls = { workspace = true }
 rcgen = { workspace = true }
 
 # Post-quantum cryptography
-pqcrypto-falcon = { workspace = true }
 pqcrypto-kyber = { workspace = true }
 pqcrypto-traits = { workspace = true }
 aes-gcm = { workspace = true }
@@ -105,6 +104,7 @@ http = "1.1"
 
 # Additional
 hex = { workspace = true }
+zeroize = "1.8"
 base64 = { workspace = true }
 rand = { workspace = true }
 regex = { workspace = true }

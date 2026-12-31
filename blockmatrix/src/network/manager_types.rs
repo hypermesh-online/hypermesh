@@ -107,9 +107,6 @@ pub struct PeerContext {
     pub payments: Option<Arc<crate::payments::PaymentDesk>>,
     /// Store for received direct messages (P2P encrypted messaging).
     pub message_store: Option<Arc<crate::messaging::store::MessageStore>>,
-    /// Key rotation chains per node (node_id -> list of rotation entries).
-    /// Used for key continuity verification and split-brain detection.
-    pub rotation_chains: Option<Arc<RwLock<HashMap<String, Vec<serde_json::Value>>>>>,
     /// Phase G.2 — cross-network transfer coordinator.
     ///
     /// When `Some`, incoming `TAG_TRANSFER_REGISTER_REQ` messages are
@@ -161,6 +158,7 @@ pub struct NetworkManager {
     pub(crate) encryption_key: Option<super::SignedEncryptionKey>,
     /// Peers the user disconnected from.
     pub(crate) dropped: super::DroppedPeers,
+    pub(crate) known_keys: super::KnownKeys,
     /// The addresses that are kept linked, one task each, and the node expected there.
     pub(super) kept_links: std::sync::Mutex<HashMap<SocketAddr, Option<String>>>,
     /// What this node measured of itself last.

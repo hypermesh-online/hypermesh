@@ -70,10 +70,9 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
 /// CA status: bootstrap phase, cert type, key algorithm info.
 fn handle_status(state: &DaemonState) -> Result<serde_json::Value, RpcError> {
     let identity_dir = crate::bootstrap::identity_dir(&state.data_dir);
-    let has_falcon = identity_dir.join("falcon_pubkey.der").exists();
-    let has_kyber = identity_dir.join("kyber_pubkey.der").exists();
+    let has_keys = trustchain::identity::public_keys(&identity_dir).is_ok();
 
-    let phase = if has_falcon && has_kyber {
+    let phase = if has_keys {
         "bootstrap_with_keys"
     } else {
         "bootstrap_self_signed"
@@ -86,8 +85,8 @@ fn handle_status(state: &DaemonState) -> Result<serde_json::Value, RpcError> {
         "signing_algorithm": "FALCON-1024",
         "encryption_algorithm": "Kyber-1024",
         "key_exchange": "X25519MLKEM768",
-        "has_falcon_key": has_falcon,
-        "has_kyber_key": has_kyber,
+        "has_falcon_key": has_keys,
+        "has_kyber_key": has_keys,
         "distributed_ca": false,
         "status": "beta",
     }))
@@ -152,39 +151,18 @@ fn handle_certs(state: &DaemonState) -> Result<serde_json::Value, RpcError> {
 /// available.
 fn handle_identity(state: &DaemonState) -> Result<serde_json::Value, RpcError> {
     let identity_dir = crate::bootstrap::identity_dir(&state.data_dir);
-    let falcon_pk_path = identity_dir.join("falcon_pubkey.der");
-    let kyber_pk_path = identity_dir.join("kyber_pubkey.der");
     let cert_path = identity_dir.join("node_cert.der");
-
-    let falcon_info = match std::fs::read(&falcon_pk_path) {
-        Ok(pk) => serde_json::json!({
-            "present": true,
-            "bytes": pk.len(),
-            "fingerprint": blake3::hash(&pk).to_hex().to_string(),
-            "key_algorithm": "FALCON-1024",
-        }),
-        Err(_) => serde_json::json!({
-            "present": false,
-            "bytes": 0,
-            "fingerprint": null,
-            "key_algorithm": "FALCON-1024",
-        }),
+    let keys = trustchain::identity::public_keys(&identity_dir).ok();
+    let describe = |key: Option<&Vec<u8>>, algorithm: &str| {
+        serde_json::json!({
+            "present": key.is_some(),
+            "bytes": key.map_or(0, Vec::len),
+            "fingerprint": key.map(|key| blake3::hash(key).to_hex().to_string()),
+            "key_algorithm": algorithm,
+        })
     };
-
-    let kyber_info = match std::fs::read(&kyber_pk_path) {
-        Ok(pk) => serde_json::json!({
-            "present": true,
-            "bytes": pk.len(),
-            "fingerprint": blake3::hash(&pk).to_hex().to_string(),
-            "key_algorithm": "Kyber-1024",
-        }),
-        Err(_) => serde_json::json!({
-            "present": false,
-            "bytes": 0,
-            "fingerprint": null,
-            "key_algorithm": "Kyber-1024",
-        }),
-    };
+    let falcon_info = describe(keys.as_ref().map(|keys| &keys.0), "FALCON-1024");
+    let kyber_info = describe(keys.as_ref().map(|keys| &keys.1), "Kyber-1024");
 
     // created_at: pull from cert not_before when the cert exists and parses.
     let created_at = std::fs::read(&cert_path).ok().and_then(|der| {

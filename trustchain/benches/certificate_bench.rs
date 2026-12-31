@@ -10,7 +10,7 @@
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
 use std::time::Duration;
 
-use pqcrypto_falcon::falcon1024;
+use hypermesh_lib::sign::{self, SigningKey};
 
 use trustchain::proof_of_state::{StateProof, StateRequirements};
 
@@ -18,37 +18,35 @@ use trustchain::proof_of_state::{StateProof, StateRequirements};
 fn bench_falcon_keygen(c: &mut Criterion) {
     c.bench_function("falcon1024_keygen", |b| {
         b.iter(|| {
-            let (pk, sk) = falcon1024::keypair();
-            black_box((&pk, &sk));
+            black_box(SigningKey::generate());
         });
     });
 }
 
 /// Benchmark FALCON-1024 detached signing on a 256-byte message.
 fn bench_falcon_sign(c: &mut Criterion) {
-    let (_pk, sk) = falcon1024::keypair();
+    let key = SigningKey::generate();
     let message: Vec<u8> = (0..256).map(|i| i as u8).collect();
 
     c.bench_function("falcon1024_sign_256B", |b| {
         b.iter(|| {
-            let sig = falcon1024::detached_sign(black_box(&message), &sk);
-            black_box(sig);
+            let _ = black_box(key.sign(black_box(&message)));
         });
     });
 }
 
 /// Benchmark FALCON-1024 detached signature verification.
 fn bench_falcon_verify(c: &mut Criterion) {
-    let (pk, sk) = falcon1024::keypair();
+    let key = SigningKey::generate();
     let message: Vec<u8> = (0..256).map(|i| i as u8).collect();
-    let sig = falcon1024::detached_sign(&message, &sk);
+    let sig = key.sign(&message).expect("bench: sign");
 
     c.bench_function("falcon1024_verify_256B", |b| {
         b.iter(|| {
-            let result = falcon1024::verify_detached_signature(
-                black_box(&sig),
+            let result = sign::check(
+                black_box(key.public_key()),
                 black_box(&message),
-                black_box(&pk),
+                black_box(&sig),
             );
             let _ = black_box(result);
         });

@@ -13,8 +13,8 @@ fn test_falcon_keypair_generation() {
     let (private_key, public_key) = result.expect("test: expected result");
     assert_eq!(private_key.variant, FalconVariant::Falcon1024);
     assert_eq!(public_key.variant, FalconVariant::Falcon1024);
-    assert_eq!(public_key.key_data.len(), falcon1024::public_key_bytes());
-    assert_eq!(private_key.key_data().len(), falcon1024::secret_key_bytes());
+    assert_eq!(public_key.key_data.len(), sign::PUBLIC);
+    assert_eq!(private_key.key_data().len(), sign::SECRET);
 }
 
 #[test]
@@ -26,7 +26,7 @@ fn test_falcon_sign_verify() -> Result<(), Box<dyn std::error::Error>> {
     let signature = engine.sign(&private_key, message)?;
 
     assert_eq!(signature.variant, FalconVariant::Falcon1024);
-    assert!(signature.signature_data.len() <= falcon1024::signature_bytes());
+    assert!(signature.signature_data.len() <= sign::SIGNATURE);
 
     let verification = engine.verify(&public_key, &signature, message)?;
     assert!(verification, "Signature verification should succeed");
@@ -67,13 +67,13 @@ fn test_falcon_transport_handshake() -> Result<(), Box<dyn std::error::Error>> {
 
 #[test]
 fn test_signature_wire_format() -> Result<(), Box<dyn std::error::Error>> {
-    let engine = FalconEngine::new(FalconVariant::Falcon512);
+    let engine = FalconEngine::new(FalconVariant::Falcon1024);
     let (private_key, _) = engine.generate_keypair()?;
 
     let message = b"Wire format test";
     let signature = engine.sign(&private_key, message)?;
 
-    let transport = FalconTransport::new(FalconVariant::Falcon512);
+    let transport = FalconTransport::new(FalconVariant::Falcon1024);
     let exported = transport.export_signature(&signature);
     let imported = transport.import_signature(&exported)?;
 
@@ -81,6 +81,9 @@ fn test_signature_wire_format() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(signature.signature_data, imported.signature_data);
     assert_eq!(signature.message_hash, imported.message_hash);
     assert_eq!(signature.signed_at, imported.signed_at);
+
+    let falcon_512 = [&[0], &exported[1..]].concat();
+    assert!(transport.import_signature(&falcon_512).is_err());
     Ok(())
 }
 

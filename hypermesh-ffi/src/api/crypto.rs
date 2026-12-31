@@ -52,8 +52,7 @@
 use crate::api::identity::{HmIdentity, HM_ERR_INTERNAL, HM_ERR_NULL};
 use crate::error_state;
 use crate::ffi_util::{catch_ffi, copy_into_out};
-use hypermesh_lib::{compute_blake3_hash, NodeSigner};
-use pqcrypto_falcon::falcon1024;
+use hypermesh_lib::{compute_blake3_hash, sign, NodeSigner};
 use std::os::raw::c_int;
 use trustchain::proof_of_state::StateProofOps;
 use trustchain::proof_of_state::{StateProof, WireSignedProof};
@@ -175,18 +174,13 @@ pub unsafe extern "C" fn hypermesh_verify_proof(wire_proof: *const u8, wire_len:
     crate::api::identity::hypermesh_signed_proof_verify(wire_proof, wire_len)
 }
 
-/// Return the FALCON-1024 detached signature length in bytes (PQClean: 1280).
-///
-/// PQClean is authoritative for the concrete sizes:
-/// - signature: 1280 bytes (this function)
-/// - public key: 1793 bytes
-/// - secret key: 2305 bytes
+/// Return the largest length of a FALCON-1024 signature in bytes: 1280.
 ///
 /// A consumer sizing a buffer for the FALCON signature inside a
 /// [`WireSignedProof`] should use this rather than a hardcoded constant.
 #[no_mangle]
 pub extern "C" fn hypermesh_falcon_signature_max_len() -> usize {
-    falcon1024::signature_bytes()
+    sign::SIGNATURE
 }
 
 // ---------------------------------------------------------------------------
@@ -278,14 +272,14 @@ mod tests {
     };
 
     #[test]
-    fn falcon_sizes_are_pqclean_canonical() {
+    fn falcon_sizes_are_what_callers_were_told() {
         assert_eq!(
             hypermesh_falcon_signature_max_len(),
             1280,
             "FALCON-1024 sig"
         );
-        assert_eq!(falcon1024::public_key_bytes(), 1793, "FALCON-1024 pubkey");
-        assert_eq!(falcon1024::secret_key_bytes(), 2305, "FALCON-1024 sk");
+        assert_eq!(sign::PUBLIC, 1793, "FALCON-1024 pubkey");
+        assert_eq!(sign::SECRET, 2305, "FALCON-1024 sk");
     }
 
     #[test]
@@ -396,7 +390,7 @@ mod tests {
 
         // Tamper the serialized proof → verify_proof rejects.
         let mut tampered = wire.clone();
-        if let Some(b) = tampered.signature.get_mut(0) {
+        if let Some(b) = tampered.signature.get_mut(600) {
             *b ^= 0xFF;
         }
         let tampered_json = serde_json::to_vec(&tampered).expect("test: serialize");

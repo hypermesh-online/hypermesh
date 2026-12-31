@@ -180,43 +180,6 @@ async fn authorize_session(
     !require_proof || !peer.proof_bytes.is_empty()
 }
 
-/// Validate that a peer's claimed public key is consistent with their
-/// known rotation chain. Returns `true` if the key is either:
-/// 1. The original key (no rotations recorded), or
-/// 2. The latest `new_key_fingerprint` in the rotation chain.
-pub async fn validate_key_continuity(
-    rotation_chains: &tokio::sync::RwLock<HashMap<String, Vec<serde_json::Value>>>,
-    node_id: &str,
-    claimed_key_fingerprint: &str,
-) -> bool {
-    let chains = rotation_chains.read().await;
-    match chains.get(node_id) {
-        None => true, // No rotation history = first contact, accept any key
-        Some(chain) if chain.is_empty() => true,
-        Some(chain) => {
-            // Latest rotation's new_key should match claimed key
-            if let Some(latest) = chain.last() {
-                let latest_new = latest
-                    .get("new_key_fingerprint")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
-                if latest_new == claimed_key_fingerprint {
-                    return true;
-                }
-                warn!(
-                    node = node_id,
-                    expected = latest_new,
-                    claimed = claimed_key_fingerprint,
-                    "Key continuity check FAILED — claimed key doesn't match rotation chain",
-                );
-                false
-            } else {
-                true
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests;
 

@@ -41,20 +41,18 @@ fn test_postake_is_authorization_not_amount() {
 #[test]
 fn test_zero_capacity_token_is_admitted() {
     // Capacity is a descriptive attribute, never an admission gate.
-    use pqcrypto_falcon::falcon1024;
-    use pqcrypto_traits::sign::{DetachedSignature, PublicKey, SecretKey};
     use sha2::{Digest, Sha256};
 
     let validator = PosTokenValidator::new(Duration::from_secs(300));
 
-    let (pk, sk) = falcon1024::keypair();
+    let key = hypermesh_lib::sign::SigningKey::generate();
     let mut proof = canonical_test_proof();
     proof.space_proof.total_storage = 0;
     proof.space_proof.total_size = 0;
 
     let mut token = PosToken::for_identity(
         vec![9, 9, 9, 9],
-        pk.as_bytes().to_vec(),
+        key.public_key().to_vec(),
         proof,
         (1, 2, 3),
         1,
@@ -63,9 +61,7 @@ fn test_zero_capacity_token_is_admitted() {
     );
     let data = validator.serialize_token_for_signing(&token);
     let digest: [u8; 32] = Sha256::digest(&data).into();
-    let sk =
-        falcon1024::SecretKey::from_bytes(sk.as_bytes()).expect("test: reconstruct secret key");
-    token.signature = falcon1024::detached_sign(&digest, &sk).as_bytes().to_vec();
+    token.signature = key.sign(&digest).expect("test: sign");
 
     let result = validator.validate_token(&token).expect("test: validation");
     assert!(
@@ -165,7 +161,5 @@ fn test_tampered_token_rejected() {
 
 #[test]
 fn test_verify_falcon_signature_wrong_key_size() {
-    // Wrong key size returns Ok(false), not an error
-    let result = verify_falcon_signature(&[1, 2, 3], b"data", &[4, 5, 6]).expect("test: verify");
-    assert!(!result);
+    assert!(!verify_falcon_signature(&[1, 2, 3], b"data", &[4, 5, 6]));
 }

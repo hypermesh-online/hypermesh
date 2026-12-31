@@ -23,7 +23,6 @@ serde_json = { workspace = true }
 blake3 = { workspace = true }
 anyhow = { workspace = true }
 # PoS-proof publish seam: FALCON-1024 size constants + wire-proof nonce.
-pqcrypto-falcon = { workspace = true }
 rand = { workspace = true }
 libc = "0.2"
 

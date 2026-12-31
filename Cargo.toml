@@ -81,8 +81,6 @@ ed25519-dalek = "2.0"
 aes-gcm = "0.10"
 
 # Post-quantum cryptography
-pqcrypto = "0.17"
-pqcrypto-falcon = "0.3"
 pqcrypto-kyber = "0.8"
 pqcrypto-traits = "0.3"
 # ML-KEM-1024 for one-time key exchanges; rustls already builds it for TLS.
@@ -203,7 +201,6 @@ crossbeam = { workspace = true }
 parking_lot = { workspace = true }
 
 # Post-quantum cryptography (FALCON-1024 + Kyber)
-pqcrypto-falcon = { workspace = true }
 pqcrypto-kyber = { workspace = true }
 pqcrypto-traits = { workspace = true }
 aes-gcm = { workspace = true }

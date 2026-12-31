@@ -105,34 +105,25 @@ impl fmt::Display for ScopedIdentity {
 // Identity and Proof Traits (API boundaries between crates)
 // ===========================================================================
 
-/// Trait for signing data with a node's FALCON-1024 identity key.
+/// Trait for signing data with a node's key (see [`crate::sign`]).
 ///
 /// Implemented by TrustChain's FalconIdentity, consumed by STOQ's bilateral
 /// handshake protocol. This trait lives in lib so STOQ can accept any signer
 /// without depending on TrustChain (which would create a circular dependency).
 pub trait NodeSigner: Send + Sync {
-    /// The node's unique identifier (BLAKE3 hex of FALCON-1024 public key).
+    /// The node's unique identifier: the hash of its first public key, in hex.
     fn node_id(&self) -> &str;
 
-    /// Raw FALCON-1024 public key bytes for identity verification.
+    /// The node's public key.
     fn public_key_bytes(&self) -> &[u8];
 
-    /// Sign arbitrary data with the node's FALCON-1024 secret key.
+    /// Sign arbitrary data with the node's secret key.
     fn sign(&self, data: &[u8]) -> anyhow::Result<Vec<u8>>;
 
-    /// Verify a FALCON-1024 signature against a public key.
+    /// Whether a signature is one of `data` by a public key. An error if either is unreadable.
     fn verify_signature(pubkey: &[u8], data: &[u8], signature: &[u8]) -> anyhow::Result<bool>
     where
         Self: Sized;
-
-    /// Return serialized key rotation entries, empty if no rotations.
-    ///
-    /// Nodes that have rotated keys include their rotation chain so peers
-    /// can verify identity continuity from genesis pubkey to current pubkey.
-    /// Default returns empty -- nodes that haven't rotated don't send anything.
-    fn rotation_chain(&self) -> Vec<String> {
-        Vec::new()
-    }
 }
 
 /// Trait for Kyber-1024 KEM encryption operations on a node's identity.

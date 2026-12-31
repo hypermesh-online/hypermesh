@@ -306,10 +306,7 @@ impl MirrorAttestation {
     /// named third party — that is exactly the check `verify_grant` performs
     /// against `Grant.grantor`.
     pub fn binds_to_signer(&self) -> bool {
-        let derived = blake3::hash(&self.signature.signer_pubkey)
-            .to_hex()
-            .to_string();
-        self.mirror == derived
+        self.mirror == crate::NodeId::from_public_key(&self.signature.signer_pubkey).to_hex()
     }
 
     /// Structural validity: non-empty identities, a `spine_point` within

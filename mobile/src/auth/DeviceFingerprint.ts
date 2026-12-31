@@ -10,7 +10,7 @@
 // challenges with FALCON, the gateway verifies, and a capability token
 // is issued bound to the device pubkey.
 //
-// FALCON-1024 keygen requires the `pqcrypto-falcon` crate, which has
+// FALCON-1024 keygen is in `hypermesh-lib` (`sign`), which has
 // no React-Native-compatible WASM/JS shim today. Wrapping it via
 // UniFFI (`hypermesh-ffi` crate → C → Swift/Kotlin bridge) is the
 // C.4.5 sprint.

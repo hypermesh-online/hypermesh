@@ -1,7 +1,5 @@
 use super::*;
-use pqcrypto_falcon::falcon1024;
-use pqcrypto_traits::sign::DetachedSignature;
-use pqcrypto_traits::sign::PublicKey;
+use hypermesh_lib::sign::SigningKey;
 
 fn test_policy() -> FederationPolicy {
     FederationPolicy {
@@ -113,19 +111,18 @@ async fn test_update_trust_level() {
 
 #[tokio::test]
 async fn test_validate_trusted_cert() {
-    let (pk, sk) = falcon1024::keypair();
+    let key = SigningKey::generate();
     let cert_body = b"test-certificate-body";
     let hash: [u8; 32] = Sha256::digest(cert_body).into();
-    let sig = falcon1024::detached_sign(&hash, &sk);
-    let sig_bytes = sig.as_bytes();
+    let sig_bytes = key.sign(&hash).expect("test: sign");
     // Wire format: [4-byte sig_len LE][signature][cert_body]
     let mut blob = (sig_bytes.len() as u32).to_le_bytes().to_vec();
-    blob.extend_from_slice(sig_bytes);
+    blob.extend_from_slice(&sig_bytes);
     blob.extend_from_slice(cert_body);
 
     let mgr = FederationManager::new("local-ca".into(), test_policy());
     let mut peer = make_peer("signer-ca", FederationTrustLevel::Full);
-    peer.public_key = pk.as_bytes().to_vec();
+    peer.public_key = key.public_key().to_vec();
     // Use add_peer_with_proof to preserve Full trust level
     let proof = test_state_proof();
     mgr.add_peer_with_proof(peer, Some(&proof))

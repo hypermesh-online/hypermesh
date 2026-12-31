@@ -18,6 +18,7 @@ allow = [
     "OpenSSL",
     "CC0-1.0",
     "MPL-2.0",
+    "Unlicense", # fn-dsa: public domain
     "CDLA-Permissive-2.0", # webpki-roots: Mozilla's list of authorities
 ]
 

@@ -38,6 +38,7 @@ crowd    an asset is found with the one of many peers that has it
 secret   the id of a private asset does not tell what it is
 load     nodes tell their peers how busy they are; a full one is not asked to keep more; a gateway shows it
 certificate  a node gets, checks and loses a certificate for another's asset; the log, the names
+rekey    a node changes its key, also to another algorithm, and stays itself; a copy with the old key is refused
 mistakes what people get wrong in their first hour gives nothing away and loses nothing
 full     a node without room for more of somebody's assets says so to them
 package  folders of files published by one node and installed by another, with what they need
@@ -72,6 +73,7 @@ from mistakes_scenario import full, mistakes  # noqa: E402
 from odd_scenario import odd  # noqa: E402
 from package_scenario import package  # noqa: E402
 from payment_scenario import payment  # noqa: E402
+from rekey_scenario import rekey  # noqa: E402
 from web_scenario import web  # noqa: E402
 
 
@@ -335,7 +337,7 @@ def offline(gate):
 
 
 SCENARIOS = {scenario.__name__: scenario for scenario in (
-    startup, transport, silent, hostile, garbled, odd, greedy, anonymous, share, keys, sync, absent, restart, crash, offline, clients, types, write, peers, sdk, gateway, backends, limits, web, lend, leaving, gone, departed, parted, homes, crowd, secret, load, certificate, mistakes, full, package, payment)}
+    startup, transport, silent, hostile, garbled, odd, greedy, anonymous, share, keys, sync, absent, restart, crash, offline, clients, types, write, peers, sdk, gateway, backends, limits, web, lend, leaving, gone, departed, parted, homes, crowd, secret, load, certificate, rekey, mistakes, full, package, payment)}
 
 
 def main():

@@ -9,8 +9,6 @@
 //! Each proof is binary pass/fail. No voting, quorum, or leader election.
 
 use anyhow::{anyhow, Result};
-use pqcrypto_falcon::falcon1024;
-use pqcrypto_traits::sign::{DetachedSignature, PublicKey, SecretKey};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -244,8 +242,8 @@ impl hypermesh_lib::StateProofProvider for TrustChainProofProvider {
         // Try to deserialize as WireSignedProof (new signed format)
         match serde_json::from_slice::<WireSignedProof>(incoming) {
             Ok(wire) => {
-                if !wire::is_sealed(&wire)? {
-                    tracing::warn!("FALCON signature verification failed on WireSignedProof");
+                if let Err(e) = wire::check_seal(&wire) {
+                    tracing::warn!("{e}");
                     return Ok(false);
                 }
 
@@ -298,13 +296,9 @@ impl SignedStateProof {
         message_input.extend_from_slice(&nonce);
         let message_hash = blake3::hash(&message_input);
 
-        let sk = falcon1024::SecretKey::from_bytes(secret_key)
-            .map_err(|e| anyhow!("Invalid FALCON-1024 secret key: {e}"))?;
-        let sig = falcon1024::detached_sign(message_hash.as_bytes(), &sk);
-
         Ok(Self {
             proof,
-            signature: sig.as_bytes().to_vec(),
+            signature: hypermesh_lib::sign::sign(secret_key, message_hash.as_bytes())?,
             signer_pubkey: public_key.to_vec(),
             nonce,
         })
@@ -318,17 +312,16 @@ impl SignedStateProof {
         message_input.extend_from_slice(&self.nonce);
         let message_hash = blake3::hash(&message_input);
 
-        let pk = falcon1024::PublicKey::from_bytes(&self.signer_pubkey)
-            .map_err(|e| anyhow!("Invalid FALCON-1024 public key: {e}"))?;
-        let sig = falcon1024::DetachedSignature::from_bytes(&self.signature)
-            .map_err(|e| anyhow!("Invalid FALCON-1024 signature: {e}"))?;
-
-        Ok(falcon1024::verify_detached_signature(&sig, message_hash.as_bytes(), &pk).is_ok())
+        Ok(hypermesh_lib::sign::is_signed(
+            &self.signer_pubkey,
+            message_hash.as_bytes(),
+            &self.signature,
+        ))
     }
 
-    /// Derive the signer's node ID (BLAKE3 hex of public key).
+    /// The signer's node id.
     pub fn signer_node_id(&self) -> String {
-        blake3::hash(&self.signer_pubkey).to_hex().to_string()
+        hypermesh_lib::NodeId::from_public_key(&self.signer_pubkey).to_hex()
     }
 
     /// Serialize for network transmission (JSON).

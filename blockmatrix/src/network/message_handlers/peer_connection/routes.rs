@@ -102,8 +102,6 @@ pub(crate) enum Handler {
     CrlRequest,
     /// CRL fetch response. `TAG_CRL_RESPONSE`.
     CrlResponse,
-    /// Key rotation announcement. `TAG_KEY_ROTATION`.
-    KeyRotation,
     /// Cross-network transfer lock. `TAG_TRANSFER_LOCK`.
     TransferLock,
     /// Cross-network transfer register request. `TAG_TRANSFER_REGISTER_REQ`.
@@ -178,7 +176,6 @@ pub(crate) fn route_message(tag: u8, is_authenticated: bool) -> Route {
         TAG_CA_SIGN_RESPONSE => Route::Handler(Handler::CaSignResponse),
         TAG_CRL_REQUEST => Route::Handler(Handler::CrlRequest),
         TAG_CRL_RESPONSE => Route::Handler(Handler::CrlResponse),
-        TAG_KEY_ROTATION => Route::Handler(Handler::KeyRotation),
         TAG_TRANSFER_LOCK => Route::Handler(Handler::TransferLock),
         TAG_TRANSFER_REGISTER_REQ => Route::Handler(Handler::TransferRegisterReq),
         TAG_TRANSFER_REGISTER_ACK => Route::Handler(Handler::TransferRegisterAck),

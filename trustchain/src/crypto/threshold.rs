@@ -16,9 +16,6 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tracing::debug;
 
-use pqcrypto_falcon::falcon1024;
-use pqcrypto_traits::sign::{DetachedSignature, SecretKey};
-
 // ---------------------------------------------------------------------------
 // GF(256) arithmetic (internal)
 // ---------------------------------------------------------------------------
@@ -366,16 +363,12 @@ impl ThresholdSigner {
         let inner_shares: Vec<SecretShare> = shares.iter().map(|ks| ks.share.clone()).collect();
         let reconstructed_key_bytes = self.scheme.reconstruct_secret(&inner_shares)?;
 
-        // Re-hydrate the FALCON-1024 secret key.
-        let secret_key = falcon1024::SecretKey::from_bytes(&reconstructed_key_bytes)
-            .map_err(|e| anyhow!("failed to reconstruct FALCON-1024 secret key: {e}"))?;
-
         // Hash the message (matching FalconCrypto::sign convention).
         let message_hash = sha256_hash(message);
 
         // Sign.
-        let signature = falcon1024::detached_sign(&message_hash, &secret_key);
-        let sig_bytes = signature.as_bytes().to_vec();
+        let sig_bytes = hypermesh_lib::sign::sign(&reconstructed_key_bytes, &message_hash)
+            .map_err(|e| anyhow!("the key that the shares give: {e}"))?;
 
         debug!(
             "threshold-signed message ({} bytes) producing {} byte signature",

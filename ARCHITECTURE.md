@@ -78,7 +78,7 @@ STOQ is the OS-level transport protocol. It runs QUIC over IPv6, with optional e
 - The bilateral Proof of State handshake with FALCON-1024 identity binding, over TLS 1.3 keyed by X25519MLKEM768 only; the signatures cover the TLS session ([docs/PQKD.md](docs/PQKD.md))
 - Certificates by privacy mode: Anonymous uses ephemeral self-signed certificates, Authenticated requests them from TrustChain; client TLS accepts any certificate except under the Public strategy
 - Built but not on a shipped path: protocol-level PoS tokens and BLAKE3 hash checks, adaptive congestion control (EWMA bandwidth, MTU discovery, loss-based CC), multi-path scheduling, the reflector pool
-- Stream `receive` and `read_msg` cap a message at 64 KB; BlockMatrix peer messages use `receive_limited` with a 16 MiB cap
+- Stream `receive` caps a message at 64 KB and `read_msg`, for the handshake, at 160 KB, which a key with all the changes it may have needs; BlockMatrix peer messages use `receive_limited` with a 16 MiB cap
 
 **Does NOT do**: Chunking, sharding, compression, deduplication, identity management, certificate issuance.
 
@@ -253,7 +253,7 @@ React 19 dashboard for node management, asset browsing, and network visualizatio
 
 | Purpose | Algorithm |
 |---------|-----------|
-| Identity, STOQ handshake and Proof of State signing | FALCON-1024 |
+| Identity, STOQ handshake and Proof of State signing | FALCON-1024 as submitted to NIST; each key and signature names its algorithm, and a node can change its key ([docs/PQKD.md](docs/PQKD.md#the-key-a-node-signs-with)) |
 | X.509 certificate signatures (TrustChain CA) | ECDSA P-256 through rcgen (not post-quantum) |
 | Asset encryption (Private assets, whole blob before sharding) | Kyber-1024 (KEM then AES-256-GCM) |
 | QUIC key exchange | X25519MLKEM768 (hybrid) only on STOQ; preferred, with classical groups accepted, on the HTTP/3 servers |

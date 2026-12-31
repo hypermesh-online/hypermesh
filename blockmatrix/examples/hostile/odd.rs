@@ -89,14 +89,15 @@ fn odd(
     random: &mut StdRng,
 ) -> Result<Option<(String, PresentedAssetChain)>> {
     let signed = real.entries.first().and_then(|e| e.signed_proof.as_ref());
-    let signer = blake3::hash(&signed.context("a chain without signature")?.signer_pubkey);
+    let signer = &signed.context("a chain without signature")?.signer_pubkey;
+    let signer = hypermesh_lib::NodeId::from_public_key(signer).to_hex();
     let mut asset = real.asset_hash;
     if let Some(salt) = salt {
         asset = *blake3::hash(&[&asset[..], &salt.to_le_bytes()].concat()).as_bytes();
     }
     let owned = |value: Value| -> Result<Value> {
         let text = value.to_string();
-        let text = text.replace(signer.to_hex().as_str(), &identity.node_id.to_string());
+        let text = text.replace(signer.as_str(), &identity.node_id.to_string());
         Ok(serde_json::from_str(&text)?)
     };
     let at = random.gen_range(0..real.entries.len());

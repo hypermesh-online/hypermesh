@@ -87,7 +87,6 @@ fn names(method: &str) -> Option<&'static [&'static str]> {
         "dashboard.deploy" => &["name", "manifest_toml", "files"],
         "dashboard.info" => &["name"],
         "system.check_update" => &["channel"],
-        "system.apply_update" => &["version", "target", "install_path", "binary", "channel"],
         "auth.create_session" => &["device_pubkey", "requested_capabilities", "ttl_secs"],
         "auth.revoke_session" => &["session_id"],
 

@@ -29,7 +29,9 @@ pub mod connected_peer_routes;
 pub mod consumer_provider;
 pub mod discovery;
 mod dropped_peers;
+mod known_keys;
 pub use dropped_peers::DroppedPeers;
+pub use known_keys::KnownKeys;
 pub mod gossip;
 pub mod hash_bucket;
 pub mod keeping;
@@ -151,6 +153,7 @@ impl NetworkManager {
             network_id,
             encryption_key: None,
             dropped: DroppedPeers::default(),
+            known_keys: KnownKeys::default(),
             kept_links: std::sync::Mutex::default(),
             measured: std::sync::Mutex::default(),
             told: told::Told::default(),
@@ -170,12 +173,19 @@ impl NetworkManager {
         self
     }
 
+    /// Refuse keys that their node has replaced since.
+    pub fn with_known_keys(mut self, known_keys: KnownKeys) -> Self {
+        self.known_keys = known_keys;
+        self
+    }
+
     fn registry(&self) -> PeerRegistry<'_> {
         PeerRegistry {
             nodes: &self.nodes,
             routes: &self.connected_routes,
             authenticated: &self.authenticated_peers,
             dropped: &self.dropped,
+            known_keys: &self.known_keys,
         }
     }
 

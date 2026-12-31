@@ -232,21 +232,4 @@ pub enum MatrixMessage {
         /// Whether the peer accepts the request.
         accepted: bool,
     },
-
-    /// Key rotation announcement (§6.2.2 identity distribution).
-    KeyRotation {
-        /// Hex fingerprint (BLAKE3 hash) of the outgoing FALCON public key.
-        old_key_fingerprint: String,
-        /// Hex fingerprint (BLAKE3 hash) of the incoming FALCON public key.
-        new_key_fingerprint: String,
-        /// Reason for the rotation (Scheduled, Compromise, Upgrade, Recovery).
-        reason: String,
-        /// FALCON-1024 signature proving old key authorized the transition.
-        #[serde(with = "serde_bytes")]
-        rotation_proof: Vec<u8>,
-        /// Block index at which this rotation was recorded.
-        block_index: u64,
-        /// Unix timestamp (seconds) of the rotation event.
-        timestamp: i64,
-    },
 }

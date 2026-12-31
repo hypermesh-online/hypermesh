@@ -3,24 +3,22 @@
 // See the LICENSE file in the repository root for full license text.
 
 use super::*;
-use pqcrypto_falcon::falcon1024;
-use pqcrypto_traits::sign::{DetachedSignature, PublicKey};
+use crate::sign::{is_signed, SigningKey};
 
-/// Sign a grant's canonical bytes with a FALCON-1024 secret key, producing
+/// Sign a grant's canonical bytes with a node's key, producing
 /// a well-formed `GrantSig`. Mirrors the `WireSignedProof` recipe.
 fn sign_grant(
     grantor: &str,
     grantee: &str,
     scope: GrantScope,
     not_after: Option<SystemTime>,
-    pk: &falcon1024::PublicKey,
-    sk: &falcon1024::SecretKey,
+    public: &SigningKey,
+    key: &SigningKey,
 ) -> Grant {
     let proof_bytes = Grant::canonical_bytes(grantor, grantee, scope, not_after);
     let mut nonce = [0u8; 32];
     nonce[0] = 7;
     let digest = Grant::signing_digest(&proof_bytes, &nonce);
-    let sig = falcon1024::detached_sign(&digest, sk);
     Grant {
         grantor: grantor.to_string(),
         grantee: grantee.to_string(),
@@ -28,8 +26,8 @@ fn sign_grant(
         not_after,
         signature: GrantSig {
             proof_bytes,
-            signature: sig.as_bytes().to_vec(),
-            signer_pubkey: pk.as_bytes().to_vec(),
+            signature: key.sign(&digest).expect("test: sign"),
+            signer_pubkey: public.public_key().to_vec(),
             nonce,
         },
     }
@@ -41,22 +39,14 @@ fn verify_grant(grant: &Grant) -> bool {
     if !grant.proof_bytes_match() {
         return false;
     }
-    let pk = match falcon1024::PublicKey::from_bytes(&grant.signature.signer_pubkey) {
-        Ok(pk) => pk,
-        Err(_) => return false,
-    };
-    let sig = match falcon1024::DetachedSignature::from_bytes(&grant.signature.signature) {
-        Ok(s) => s,
-        Err(_) => return false,
-    };
-    let digest = grant.signing_digest_bytes();
-    falcon1024::verify_detached_signature(&sig, &digest, &pk).is_ok()
+    let (signed, digest) = (&grant.signature, grant.signing_digest_bytes());
+    is_signed(&signed.signer_pubkey, &digest, &signed.signature)
 }
 
 #[test]
 fn grant_sign_verify_roundtrip() {
-    let (pk, sk) = falcon1024::keypair();
-    let grant = sign_grant("owner-1", "grantee-1", GrantScope::Read, None, &pk, &sk);
+    let key = SigningKey::generate();
+    let grant = sign_grant("owner-1", "grantee-1", GrantScope::Read, None, &key, &key);
     assert!(verify_grant(&grant), "well-formed grant must verify");
     assert!(
         grant.proof_bytes_match(),
@@ -66,10 +56,9 @@ fn grant_sign_verify_roundtrip() {
 
 #[test]
 fn grant_wrong_key_rejected() {
-    // Signer key != grantor's claimed key: sign with sk1 but present pk2.
-    let (_pk1, sk1) = falcon1024::keypair();
-    let (pk2, _sk2) = falcon1024::keypair();
-    let grant = sign_grant("owner-1", "grantee-1", GrantScope::Use, None, &pk2, &sk1);
+    // Signer key != grantor's claimed key: sign with key1 but present key2.
+    let (key1, key2) = (SigningKey::generate(), SigningKey::generate());
+    let grant = sign_grant("owner-1", "grantee-1", GrantScope::Use, None, &key2, &key1);
     assert!(
         !verify_grant(&grant),
         "grant signed by a different key than it presents must be rejected"
@@ -78,8 +67,8 @@ fn grant_wrong_key_rejected() {
 
 #[test]
 fn grant_tampered_scope_rejected() {
-    let (pk, sk) = falcon1024::keypair();
-    let mut grant = sign_grant("owner-1", "grantee-1", GrantScope::Read, None, &pk, &sk);
+    let key = SigningKey::generate();
+    let mut grant = sign_grant("owner-1", "grantee-1", GrantScope::Read, None, &key, &key);
     // Escalate the scope after signing — proof_bytes no longer match.
     grant.scope = GrantScope::Transfer;
     assert!(!grant.proof_bytes_match(), "tampered scope breaks binding");
@@ -105,8 +94,8 @@ fn owner_allowed_non_grantee_denied() {
 #[test]
 fn grantee_allowed_within_scope() {
     let now = SystemTime::now();
-    let (pk, sk) = falcon1024::keypair();
-    let grant = sign_grant("owner-1", "reader-1", GrantScope::Use, None, &pk, &sk);
+    let key = SigningKey::generate();
+    let grant = sign_grant("owner-1", "reader-1", GrantScope::Use, None, &key, &key);
     let set = AuthorizationSet {
         owners: vec![Owner::new("owner-1")],
         grants: vec![grant],
@@ -123,14 +112,14 @@ fn grantee_allowed_within_scope() {
 fn expired_grant_denied() {
     let past = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000);
     let now = SystemTime::now();
-    let (pk, sk) = falcon1024::keypair();
+    let key = SigningKey::generate();
     let grant = sign_grant(
         "owner-1",
         "reader-1",
         GrantScope::Read,
         Some(past),
-        &pk,
-        &sk,
+        &key,
+        &key,
     );
     let set = AuthorizationSet {
         owners: vec![Owner::new("owner-1")],

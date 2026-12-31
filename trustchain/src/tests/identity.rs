@@ -7,7 +7,7 @@ use super::*;
 #[test]
 fn test_generate_identity() {
     let id = FalconIdentity::generate();
-    assert_eq!(id.public_key.len(), falcon1024::public_key_bytes());
+    assert_eq!(id.public_key.len(), sign::PUBLIC);
     assert_eq!(id.kyber_public_key.len(), kyber1024::public_key_bytes());
     assert!(!id.node_id.is_empty());
     assert_eq!(id.node_id.len(), 64); // BLAKE3 hex = 64 chars
@@ -91,94 +91,54 @@ fn test_node_encryptor_trait() {
 }
 
 #[test]
-fn test_key_rotation_creates_valid_entry() {
-    let id = FalconIdentity::generate();
-    let (entry, new_id) = id
-        .rotate_keys(42, KeyRotationReason::Scheduled)
-        .expect("test: rotate_keys");
+fn a_changed_key_is_kept_and_the_old_one_is_gone() {
+    let dir = tempfile::tempdir().expect("test: tempdir");
+    let folder = dir.path();
+    assert!(FalconIdentity::change_key(folder, Algorithm::Falcon1024).is_err());
+    let old = FalconIdentity::load_or_create(folder).expect("test: create");
+    let old_secret = std::fs::read(folder.join(FIRST_SECRET)).expect("test: old secret");
 
+    let new = FalconIdentity::change_key(folder, Algorithm::Falcon1024).expect("test: change");
+    assert_eq!(new.node_id, old.node_id);
+    assert_eq!(new.kyber_public_key, old.kyber_public_key);
+    assert!(sign::follows(&new.public_key, &old.public_key));
+    assert_ne!(new.secret_key_bytes(), old.secret_key_bytes());
+    assert!(!folder.join(FIRST_SECRET).exists());
+    let signature = NodeSigner::sign(&new, b"now").expect("test: sign");
+    assert!(sign::is_signed(&new.public_key, b"now", &signature));
+    let public = public_keys(folder).expect("test: public keys");
+    assert_eq!(
+        public,
+        (new.public_key.clone(), new.kyber_public_key.clone())
+    );
+
+    // Stopped between the new key and the end of the old one.
+    std::fs::write(folder.join(FIRST_SECRET), old_secret).expect("test: write");
+    let again = FalconIdentity::load_or_create(folder).expect("test: load");
+    assert_eq!(again.public_key, new.public_key);
+    assert!(!folder.join(FIRST_SECRET).exists());
+
+    let third = FalconIdentity::change_key(folder, Algorithm::Falcon1024).expect("test: change");
+    let steps = sign::changes(&third.public_key);
+    let entry = KeyRotationEntry::of(&steps[1], &third.kyber_public_key, 7);
     assert_eq!(
         entry.old_pubkey_hash,
-        *blake3::hash(&id.public_key).as_bytes()
+        *blake3::hash(&new.public_key).as_bytes()
     );
-    assert_eq!(entry.new_pubkey, new_id.public_key);
-    assert_eq!(entry.new_kyber_pubkey, new_id.kyber_public_key);
-    assert_eq!(entry.block_index, 42);
+    assert_eq!(entry.new_pubkey, third.public_key);
     assert_eq!(entry.reason, KeyRotationReason::Scheduled);
-    assert!(!entry.rotation_signature.is_empty());
-    // New identity has different keys
-    assert_ne!(id.public_key, new_id.public_key);
-    assert_ne!(id.kyber_public_key, new_id.kyber_public_key);
 }
 
 #[test]
-fn test_rotation_signature_verification() {
-    let id = FalconIdentity::generate();
-    let (entry, _new_id) = id
-        .rotate_keys(100, KeyRotationReason::Upgrade)
-        .expect("test: rotate_keys");
-
-    // Manually verify the signature using the old pubkey
-    let mut message = Vec::new();
-    message.extend_from_slice(&entry.old_pubkey_hash);
-    message.extend_from_slice(&entry.new_pubkey);
-    message.extend_from_slice(&entry.new_kyber_pubkey);
-    message.extend_from_slice(&100u64.to_le_bytes());
-
-    let valid =
-        FalconIdentity::verify_signature(&id.public_key, &message, &entry.rotation_signature)
-            .expect("test: verify_signature");
-    assert!(valid, "Rotation signature should verify with old pubkey");
-}
-
-#[test]
-fn test_verify_rotation_chain_single() {
-    let id = FalconIdentity::generate();
-    let (entry, _new_id) = id
-        .rotate_keys(1, KeyRotationReason::Scheduled)
-        .expect("test: rotate_keys");
-
-    let valid = FalconIdentity::verify_rotation_chain(&id.public_key, &[entry])
-        .expect("test: verify_rotation_chain");
-    assert!(valid, "Single-rotation chain should verify");
-}
-
-#[test]
-fn test_verify_rotation_chain_multiple() {
-    let id0 = FalconIdentity::generate();
-    let (entry1, id1) = id0
-        .rotate_keys(1, KeyRotationReason::Scheduled)
-        .expect("test: rotate 1");
-    let (entry2, id2) = id1
-        .rotate_keys(5, KeyRotationReason::Upgrade)
-        .expect("test: rotate 2");
-    let (entry3, _id3) = id2
-        .rotate_keys(10, KeyRotationReason::Scheduled)
-        .expect("test: rotate 3");
-
-    let valid = FalconIdentity::verify_rotation_chain(&id0.public_key, &[entry1, entry2, entry3])
-        .expect("test: verify_rotation_chain");
-    assert!(valid, "Three-rotation chain should verify");
-}
-
-#[test]
-fn test_verify_rotation_chain_tampered() {
-    let id0 = FalconIdentity::generate();
-    let (entry1, id1) = id0
-        .rotate_keys(1, KeyRotationReason::Scheduled)
-        .expect("test: rotate 1");
-    let (mut entry2, _id2) = id1
-        .rotate_keys(5, KeyRotationReason::Upgrade)
-        .expect("test: rotate 2");
-
-    // Tamper with the second entry's new pubkey
-    if let Some(byte) = entry2.new_pubkey.get_mut(0) {
-        *byte ^= 0xFF;
-    }
-
-    let valid = FalconIdentity::verify_rotation_chain(&id0.public_key, &[entry1, entry2])
-        .expect("test: verify_rotation_chain");
-    assert!(!valid, "Tampered chain should fail verification");
+fn a_damaged_key_is_an_error_and_not_a_new_node() {
+    let dir = tempfile::tempdir().expect("test: tempdir");
+    let folder = dir.path();
+    FalconIdentity::load_or_create(folder).expect("test: create");
+    let other = FalconIdentity::generate();
+    std::fs::write(folder.join(FIRST_PUBLIC), &other.public_key).expect("test: write");
+    assert!(FalconIdentity::load_or_create(folder).is_err());
+    std::fs::write(folder.join(CHANGED), b"no key").expect("test: write");
+    assert!(FalconIdentity::load_or_create(folder).is_err());
 }
 
 #[test]
@@ -191,7 +151,8 @@ fn test_load_or_create_upgrades_falcon_only() {
     let id1 = FalconIdentity::generate();
     std::fs::create_dir_all(&path).expect("test: mkdir");
     std::fs::write(path.join("falcon_pubkey.der"), &id1.public_key).expect("test: write pk");
-    std::fs::write(path.join("falcon_secretkey.der"), &id1.secret_key).expect("test: write sk");
+    std::fs::write(path.join("falcon_secretkey.der"), id1.secret_key_bytes())
+        .expect("test: write sk");
     // Deliberately NOT writing kyber keys
 
     // load_or_create should generate Kyber keys on upgrade

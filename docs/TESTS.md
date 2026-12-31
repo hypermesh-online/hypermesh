@@ -33,7 +33,7 @@ Rules 7 and 8 do not hold: a network has no first block that a joining node adop
 
 - **Strangers and hostile peers.** A peer that proves who it is and then sends nonsense, one that sends more than its share, callers that never finish, old encryption, too many requests: the node goes on serving the others.
 - **The public node, from outside.** Of all TCP ports, SSH (keys only) and HTTPS answer. HTTPS takes TLS 1.2 and 1.3 with modern ciphers only, and prefers a post-quantum key exchange.
-- **Dependencies.** No known hole that the shipped programs reach. We pass over 20 advisories, each with its reason in [`.cargo/audit.toml`](../.cargo/audit.toml). The library for FALCON-1024 signatures is no longer maintained and has to be replaced.
+- **Dependencies.** No known hole that the shipped programs reach. We pass over 19 advisories, each with its reason in [`.cargo/audit.toml`](../.cargo/audit.toml).
 - **Known weakness.** One node id cannot fill more than an eighth of what a node keeps for others, about 1,200 files, but somebody with eight identities still can fill all of it.
 
 Please [break it](guides/BREAK_IT.md).
@@ -111,7 +111,7 @@ Another agent, in the part of a developer from outside, got the documents and th
 ## Compliance
 
 - **Licences.** Every dependency has a licence from a short list ([`deny.toml`](../deny.toml)). HyperMesh itself is under the Business Source License 1.1, which is not an open-source licence.
-- **Cryptography.** Key exchange by ML-KEM (FIPS 203) on the line and for sharing. Assets at rest still use Kyber-1024, the version before the standard, and signatures use FALCON-1024, whose standard is not final. No module is certified.
+- **Cryptography.** Key exchange by ML-KEM (FIPS 203) on the line and for sharing. Assets at rest still use Kyber-1024, the version before the standard, and signatures use FALCON-1024, whose standard (FIPS 206) is not final; nodes can change over to it ([how](PQKD.md#the-key-a-node-signs-with)). No module is certified.
 - **Personal data.** The website has no counter of visitors. Its status page loads figures from GitHub, which then sees the visitor's address. The public node's log holds addresses of callers and is overwritten when it reaches 500 MB.
 - **Missing:** a privacy statement, a way to have one's data removed from the public node, a list of parts (SBOM) with each release, `security.txt`. We claim no certification.
 

@@ -3,8 +3,7 @@
 // See the LICENSE file in the repository root for full license text.
 
 use super::*;
-use pqcrypto_falcon::falcon1024;
-use pqcrypto_traits::sign::{DetachedSignature, PublicKey};
+use crate::sign::{is_signed, SigningKey};
 
 /// Mint a real FALCON-signed attestation whose mirror identity binds to the
 /// signing key — the way an actual mirror would produce one.
@@ -15,8 +14,8 @@ fn attest(
     spine_seq: u64,
     nonce_seed: u8,
 ) -> MirrorAttestation {
-    let (pk, sk) = falcon1024::keypair();
-    let mirror = blake3::hash(pk.as_bytes()).to_hex().to_string();
+    let key = SigningKey::generate();
+    let mirror = crate::NodeId::from_public_key(key.public_key()).to_hex();
     let proof_bytes = MirrorAttestation::canonical_bytes(
         &asset_hash,
         matrix_index,
@@ -27,7 +26,6 @@ fn attest(
     let mut nonce = [0u8; 32];
     nonce[0] = nonce_seed;
     let digest = MirrorAttestation::signing_digest(&proof_bytes, &nonce);
-    let sig = falcon1024::detached_sign(&digest, &sk);
     MirrorAttestation {
         asset_hash,
         matrix_index,
@@ -36,8 +34,8 @@ fn attest(
         spine_seq,
         signature: WireSignedProof {
             proof_bytes,
-            signature: sig.as_bytes().to_vec(),
-            signer_pubkey: pk.as_bytes().to_vec(),
+            signature: key.sign(&digest).expect("test: sign"),
+            signer_pubkey: key.public_key().to_vec(),
             nonce,
         },
     }
@@ -46,15 +44,8 @@ fn attest(
 /// The FALCON half — lives in BlockMatrix in production; exercised here so
 /// the recipe is proven to round-trip at the type's own layer.
 fn falcon_ok(attestation: &MirrorAttestation) -> bool {
-    let Ok(pk) = falcon1024::PublicKey::from_bytes(&attestation.signature.signer_pubkey) else {
-        return false;
-    };
-    let Ok(sig) = falcon1024::DetachedSignature::from_bytes(&attestation.signature.signature)
-    else {
-        return false;
-    };
-    let digest = attestation.signing_digest_bytes();
-    falcon1024::verify_detached_signature(&sig, &digest, &pk).is_ok()
+    let (signed, digest) = (&attestation.signature, attestation.signing_digest_bytes());
+    is_signed(&signed.signer_pubkey, &digest, &signed.signature)
 }
 
 fn set_of(n: u8, asset: [u8; 32]) -> Vec<MirrorAttestation> {
@@ -103,12 +94,12 @@ fn identity_binding_mismatch_rejected() {
     let mut a = attest([9u8; 32], MatrixIndex::new(1, 2, 3), "head-id", 4, 1);
     // Re-sign under a stranger's identity string: canonical bytes are
     // consistent, but the signer no longer derives the claimed mirror.
-    let (pk, sk) = falcon1024::keypair();
+    let key = SigningKey::generate();
     a.mirror = "0".repeat(64);
     a.signature.proof_bytes = a.my_canonical_bytes();
     let digest = MirrorAttestation::signing_digest(&a.signature.proof_bytes, &a.signature.nonce);
-    a.signature.signature = falcon1024::detached_sign(&digest, &sk).as_bytes().to_vec();
-    a.signature.signer_pubkey = pk.as_bytes().to_vec();
+    a.signature.signature = key.sign(&digest).expect("test: sign");
+    a.signature.signer_pubkey = key.public_key().to_vec();
     assert!(a.proof_bytes_match(), "structural bind still holds");
     assert!(falcon_ok(&a), "FALCON still verifies");
     assert!(!a.binds_to_signer(), "identity binding must fail");

@@ -24,7 +24,7 @@ open = "That a forged history is refused is tested between two connections in on
 [rule.3]
 says = "Nodes meet over one encrypted transport, and each proves who it is."
 state = "holds"
-shown_by = ["startup", "transport", "silent", "peers", "homes", "anonymous", "gateway"]
+shown_by = ["startup", "transport", "silent", "peers", "homes", "anonymous", "gateway", "rekey"]
 open = "Over IPv6 only: a home without it cannot join."
 
 [rule.4]

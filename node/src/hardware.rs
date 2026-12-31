@@ -254,13 +254,13 @@ pub fn build_identity_asset_registration(
 ) -> AssetRegistration {
     let asset_data = AssetData {
         config: recovery_commitment.to_vec(),
-        definition: identity.public_key.clone(),
+        // The first, which stays when the key is changed: the asset is addressed by all of this.
+        definition: hypermesh_lib::sign::first_key(&identity.public_key).to_vec(),
         metadata: identity.kyber_public_key.clone(),
     };
     // D5 Part 2: the node's identity is a first-class asset chain scoped to the
     // node itself (`Private(NodeFingerprint)`) — key rotations extend THIS
-    // lineage. The fingerprint is `BLAKE3(falcon_pubkey)`, the same value as
-    // `identity.node_id`.
+    // lineage. The fingerprint is the same value as `identity.node_id`.
     let fingerprint =
         NodeFingerprint::from(hypermesh_lib::NodeId::from_public_key(&identity.public_key));
     AssetRegistration::from_asset_data(

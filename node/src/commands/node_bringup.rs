@@ -270,9 +270,6 @@ impl PeerContextBuild<'_> {
             message_store: Some(self.messages),
             certificates: self.certificates,
             payments: self.payments,
-            rotation_chains: Some(std::sync::Arc::new(tokio::sync::RwLock::new(
-                std::collections::HashMap::new(),
-            ))),
             transfer_coordinator: None,
             ebpf: self.acceleration.ebpf.clone(),
         })

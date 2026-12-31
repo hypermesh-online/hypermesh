@@ -42,7 +42,7 @@ impl Statement {
 
     /// The node that says it. Whether it did is for [`Self::read`] to find out.
     pub fn author(&self) -> String {
-        blake3::hash(&self.key).to_hex().to_string()
+        hypermesh_lib::NodeId::from_public_key(&self.key).to_hex()
     }
 
     /// What it says, if `author` signed it.

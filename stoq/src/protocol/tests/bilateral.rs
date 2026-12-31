@@ -1,24 +1,23 @@
 use super::*;
+use hypermesh_lib::sign::{Algorithm, SigningKey};
+
 use crate::transport::{Connection, Endpoint, NetworkType, StoqTransport, TransportConfig};
 
-/// Minimal NodeSigner for testing (uses FALCON-1024).
+/// A node that has nothing but its key.
 struct TestSigner {
     node_id: String,
-    pubkey: Vec<u8>,
-    secret_key: Vec<u8>,
+    key: SigningKey,
 }
 
 impl TestSigner {
     fn generate() -> Self {
-        use pqcrypto_falcon::falcon1024;
-        use pqcrypto_traits::sign::{PublicKey, SecretKey};
-        let (pk, sk) = falcon1024::keypair();
-        let pk_bytes = pk.as_bytes().to_vec();
-        let node_id = blake3::hash(&pk_bytes).to_hex().to_string();
+        Self::with(SigningKey::generate())
+    }
+
+    fn with(key: SigningKey) -> Self {
         Self {
-            node_id,
-            pubkey: pk_bytes,
-            secret_key: sk.as_bytes().to_vec(),
+            node_id: NodeId::from_public_key(key.public_key()).to_hex(),
+            key,
         }
     }
 }
@@ -28,23 +27,13 @@ impl NodeSigner for TestSigner {
         &self.node_id
     }
     fn public_key_bytes(&self) -> &[u8] {
-        &self.pubkey
+        self.key.public_key()
     }
     fn sign(&self, data: &[u8]) -> Result<Vec<u8>> {
-        use pqcrypto_falcon::falcon1024;
-        use pqcrypto_traits::sign::{DetachedSignature, SecretKey};
-        let sk = falcon1024::SecretKey::from_bytes(&self.secret_key)
-            .map_err(|e| anyhow!("test: {e}"))?;
-        let sig = falcon1024::detached_sign(data, &sk);
-        Ok(sig.as_bytes().to_vec())
+        Ok(self.key.sign(data)?)
     }
     fn verify_signature(pubkey: &[u8], data: &[u8], signature: &[u8]) -> Result<bool> {
-        use pqcrypto_falcon::falcon1024;
-        use pqcrypto_traits::sign::{DetachedSignature, PublicKey};
-        let pk = falcon1024::PublicKey::from_bytes(pubkey).map_err(|e| anyhow!("test: {e}"))?;
-        let sig = falcon1024::DetachedSignature::from_bytes(signature)
-            .map_err(|e| anyhow!("test: {e}"))?;
-        Ok(falcon1024::verify_detached_signature(&sig, data, &pk).is_ok())
+        Ok(hypermesh_lib::sign::is_signed(pubkey, data, signature))
     }
 }
 
@@ -54,9 +43,12 @@ struct TestProofProvider(Vec<u8>);
 #[async_trait::async_trait]
 impl StateProofProvider for TestProofProvider {
     async fn generate_proof(&self) -> Result<Vec<u8>> {
-        Ok(serde_json::to_vec(
-            &serde_json::json!({ "signer_pubkey": self.0 }),
-        )?)
+        Ok(serde_json::to_vec(&hypermesh_lib::WireSignedProof {
+            proof_bytes: vec![b' '; 2_000],
+            signature: vec![0; hypermesh_lib::sign::SIGNATURE],
+            signer_pubkey: self.0.clone(),
+            nonce: [0; 32],
+        })?)
     }
     async fn validate_proof(&self, proof_bytes: &[u8]) -> Result<bool> {
         Ok(!proof_bytes.is_empty())
@@ -66,7 +58,7 @@ impl StateProofProvider for TestProofProvider {
 #[test]
 fn test_identity_binding_valid() {
     let signer = TestSigner::generate();
-    let result = verify_identity_binding(&signer.node_id, &hex::encode(&signer.pubkey));
+    let result = verify_identity_binding(&signer.node_id, &hex::encode(signer.public_key_bytes()));
     assert!(result.is_ok());
 }
 
@@ -75,7 +67,7 @@ fn test_identity_binding_invalid() {
     let signer = TestSigner::generate();
     let result = verify_identity_binding(
         "0000000000000000000000000000000000000000000000000000000000000000",
-        &hex::encode(&signer.pubkey),
+        &hex::encode(signer.public_key_bytes()),
     );
     assert!(result.is_err());
 }
@@ -85,7 +77,8 @@ fn an_answer_holds_for_one_session_role_nonce_and_proof_only() {
     let signer = TestSigner::generate();
     let digest = challenge_digest(&[1; 32], Role::Initiator, &[2; 32], b"proof");
     let answer = signer.sign(&digest).expect("test: sign");
-    let holds = |digest| verify_challenge_response(&signer.pubkey, &digest, &answer).is_ok();
+    let holds =
+        |digest| verify_challenge_response(signer.public_key_bytes(), &digest, &answer).is_ok();
     assert!(holds(digest));
     for other in [
         challenge_digest(&[9; 32], Role::Initiator, &[2; 32], b"proof"),
@@ -120,14 +113,17 @@ async fn link(from: &StoqTransport, to: &StoqTransport) -> (Arc<Connection>, Arc
 }
 
 async fn initiate(connection: Arc<Connection>) -> Result<HandshakeResult> {
-    let signer = TestSigner::generate();
-    let proofs = TestProofProvider(signer.pubkey.clone());
+    initiate_as(TestSigner::generate(), connection).await
+}
+
+async fn initiate_as(signer: TestSigner, connection: Arc<Connection>) -> Result<HandshakeResult> {
+    let proofs = TestProofProvider(signer.public_key_bytes().to_vec());
     initiate_handshake(&connection, &signer, &proofs, (1, 2, 3)).await
 }
 
 async fn respond(connection: Arc<Connection>) -> Result<HandshakeResult> {
     let signer = TestSigner::generate();
-    let proofs = TestProofProvider(signer.pubkey.clone());
+    let proofs = TestProofProvider(signer.public_key_bytes().to_vec());
     let mut stream = connection.accept_stream().await?;
     accept_handshake(&mut stream, &signer, &proofs, (4, 5, 6)).await
 }
@@ -139,6 +135,22 @@ async fn two_nodes_authenticate_each_other() {
     let (a, b) = tokio::join!(initiate(ours), respond(theirs));
     assert_eq!(a.expect("test: a").peer_coordinate, (4, 5, 6));
     assert_eq!(b.expect("test: b").peer_coordinate, (1, 2, 3));
+}
+
+#[tokio::test]
+async fn a_node_that_changed_its_key_as_often_as_it_may_is_let_in() {
+    let mut key = SigningKey::generate();
+    let node_id = NodeId::from_public_key(key.public_key()).to_hex();
+    while let Ok(next) = key.successor(Algorithm::Falcon1024) {
+        key = next;
+    }
+    assert!(key.public_key().len() > 20_000);
+    let (a, b) = (node().await, node().await);
+    let (ours, theirs) = link(&a, &b).await;
+    let signer = TestSigner::with(key);
+    let (a, b) = tokio::join!(initiate_as(signer, ours), respond(theirs));
+    a.expect("test: a");
+    assert_eq!(b.expect("test: b").peer_node_id, node_id);
 }
 
 /// Someone who terminates TLS on both sides passes every message on unchanged.
@@ -156,69 +168,10 @@ async fn a_relayed_handshake_is_refused() {
     });
     let responding = tokio::spawn(respond(to_b));
     let refused = initiate(from_a.clone()).await.expect_err("test: relayed");
-    assert!(refused.to_string().contains("challenge-response"));
+    assert!(refused.to_string().contains("answer to our challenge"));
     from_a.close();
     assert!(relaying.await.expect("test: relay").is_err());
     responding.abort();
-}
-
-#[test]
-fn test_handshake_result_has_empty_rotation_chain() {
-    // Default TestSigner uses the default rotation_chain() which returns empty
-    let signer = TestSigner::generate();
-    let chain = signer.rotation_chain();
-    assert!(chain.is_empty(), "Default rotation chain should be empty");
-}
-
-#[test]
-fn test_msg1_serializes_without_rotation_chain() {
-    let msg = Msg1 {
-        node_id: "abc".to_string(),
-        falcon_pubkey: "def".to_string(),
-        nonce: "012".to_string(),
-        coordinate: (1, 2, 3),
-        protocol_version: STOQ_PROTOCOL_VERSION.to_string(),
-        rotation_chain: Vec::new(),
-    };
-    let json = serde_json::to_string(&msg).expect("test: serialize Msg1");
-    // skip_serializing_if = "Vec::is_empty" should omit the field
-    assert!(
-        !json.contains("rotation_chain"),
-        "Empty rotation_chain should be omitted from JSON"
-    );
-}
-
-#[test]
-fn test_msg1_deserializes_without_rotation_chain() {
-    // Simulate a message from an older node that doesn't include rotation_chain
-    let json = r#"{"node_id":"abc","falcon_pubkey":"def","nonce":"012","coordinate":[1,2,3]}"#;
-    let msg: Msg1 = serde_json::from_str(json).expect("test: deserialize Msg1");
-    assert!(
-        msg.rotation_chain.is_empty(),
-        "Missing field should default to empty"
-    );
-}
-
-#[test]
-fn test_msg2_roundtrips_with_rotation_chain() {
-    let chain = vec!["entry1".to_string(), "entry2".to_string()];
-    let msg = Msg2 {
-        node_id: "n".to_string(),
-        falcon_pubkey: "fp".to_string(),
-        nonce: "nn".to_string(),
-        coordinate: (0, 0, 0),
-        proof_bytes: "pb".to_string(),
-        signature: "sig".to_string(),
-        protocol_version: STOQ_PROTOCOL_VERSION.to_string(),
-        rotation_chain: chain.clone(),
-    };
-    let json = serde_json::to_string(&msg).expect("test: serialize Msg2");
-    assert!(
-        json.contains("rotation_chain"),
-        "Non-empty chain should be serialized"
-    );
-    let back: Msg2 = serde_json::from_str(&json).expect("test: deserialize Msg2");
-    assert_eq!(back.rotation_chain, chain);
 }
 
 // -- P6 protocol-version negotiation tests -----------------------------
@@ -247,12 +200,14 @@ fn a_peer_that_states_no_version_is_told_about_the_version() {
 
 #[test]
 fn test_identity_binding_unicode_split_at_byte_16() {
-    let error = verify_identity_binding("123456789012345é", "00").unwrap_err();
-    let expected_hash = blake3::hash(&[0]).to_hex().to_string();
+    let key = SigningKey::generate();
+    let public = hex::encode(key.public_key());
+    let error = verify_identity_binding("123456789012345é", &public).unwrap_err();
+    let expected_hash = blake3::hash(key.public_key()).to_hex().to_string();
     assert_eq!(
         error.to_string(),
         format!(
-            "Identity binding failed: BLAKE3(pubkey)={} != declared node_id=123456789012345",
+            "Identity binding failed: the key is of node {}, not of 123456789012345",
             &expected_hash[..16]
         )
     );
@@ -260,20 +215,22 @@ fn test_identity_binding_unicode_split_at_byte_16() {
 
 #[test]
 fn test_identity_binding_ascii_and_boundary_diagnostics() {
-    let key = [0];
-    let id = blake3::hash(&key).to_hex().to_string();
-    assert_eq!(verify_identity_binding(&id, "00").unwrap(), key);
+    let key = SigningKey::generate();
+    let public = hex::encode(key.public_key());
+    let id = blake3::hash(key.public_key()).to_hex().to_string();
+    let bound = verify_identity_binding(&id, &public).unwrap();
+    assert_eq!(bound, key.public_key());
     for (declared, prefix) in [
         ("12345678901234567890", "1234567890123456"),
         ("12345678901234éz", "12345678901234é"),
         ("", ""),
         ("short", "short"),
     ] {
-        let error = verify_identity_binding(declared, "00").unwrap_err();
+        let error = verify_identity_binding(declared, &public).unwrap_err();
         assert_eq!(
             error.to_string(),
             format!(
-                "Identity binding failed: BLAKE3(pubkey)={} != declared node_id={}",
+                "Identity binding failed: the key is of node {}, not of {}",
                 &id[..16],
                 prefix
             )

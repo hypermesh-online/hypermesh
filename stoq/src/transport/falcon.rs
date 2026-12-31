@@ -4,11 +4,8 @@
 
 //! FALCON Quantum-Resistant Cryptography for STOQ Transport
 //!
-//! This module provides FALCON-1024 digital signatures for quantum-resistant security
-//! at the QUIC transport layer. FALCON (Fast-Fourier Lattice-based Compact Signatures)
-//! provides post-quantum security for STOQ transport protocols.
-//!
-//! Implementation based on NIST PQC FALCON specification.
+//! FALCON-1024 signatures at the QUIC transport layer. The signing itself is
+//! [`hypermesh_lib::sign`]'s.
 
 use anyhow::{anyhow, Result};
 use bytes::{BufMut, BytesMut};
@@ -16,49 +13,45 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
-// Real FALCON cryptography imports
-use pqcrypto_falcon::{falcon1024, falcon512};
-use pqcrypto_traits::sign::{DetachedSignature as _, PublicKey as _, SecretKey as _};
+use hypermesh_lib::sign::{self, SigningKey};
 
 /// FALCON signature algorithm parameters for STOQ transport
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FalconVariant {
-    /// FALCON-512 (NIST security level I)
-    Falcon512,
-    /// FALCON-1024 (NIST security level V) - Recommended for STOQ
+    /// FALCON-1024 (NIST security level V)
     Falcon1024,
 }
 
 impl FalconVariant {
     /// Get the public key size in bytes
     pub fn public_key_size(&self) -> usize {
-        match self {
-            FalconVariant::Falcon512 => falcon512::public_key_bytes(),
-            FalconVariant::Falcon1024 => falcon1024::public_key_bytes(),
-        }
+        sign::PUBLIC
     }
 
     /// Get the private key size in bytes
     pub fn private_key_size(&self) -> usize {
-        match self {
-            FalconVariant::Falcon512 => falcon512::secret_key_bytes(),
-            FalconVariant::Falcon1024 => falcon1024::secret_key_bytes(),
-        }
+        sign::SECRET
     }
 
-    /// Get the signature size in bytes
+    /// Get the largest size of a signature in bytes
     pub fn signature_size(&self) -> usize {
-        match self {
-            FalconVariant::Falcon512 => falcon512::signature_bytes(),
-            FalconVariant::Falcon1024 => falcon1024::signature_bytes(),
-        }
+        sign::SIGNATURE
     }
 
     /// Get the security level in bits
     pub fn security_level(&self) -> u32 {
-        match self {
-            FalconVariant::Falcon512 => 128,
-            FalconVariant::Falcon1024 => 256,
+        256
+    }
+
+    /// What stands for it on the wire. 0 was FALCON-512, which is no longer taken.
+    pub(crate) fn wire(&self) -> u8 {
+        1
+    }
+
+    pub(crate) fn from_wire(byte: u8) -> Result<Self> {
+        match byte {
+            1 => Ok(Self::Falcon1024),
+            v => Err(anyhow!("Unknown FALCON variant: {v}")),
         }
     }
 }
@@ -210,17 +203,9 @@ impl FalconEngine {
 
     /// Generate a new FALCON key pair
     pub fn generate_keypair(&self) -> Result<(FalconPrivateKey, FalconPublicKey)> {
-        // Generate real FALCON keypair using pqcrypto library
-        let (public_key_data, private_key_data) = match self.variant {
-            FalconVariant::Falcon512 => {
-                let (pk, sk) = falcon512::keypair();
-                (pk.as_bytes().to_vec(), sk.as_bytes().to_vec())
-            }
-            FalconVariant::Falcon1024 => {
-                let (pk, sk) = falcon1024::keypair();
-                (pk.as_bytes().to_vec(), sk.as_bytes().to_vec())
-            }
-        };
+        let key = SigningKey::generate();
+        let public_key_data = key.public_key().to_vec();
+        let private_key_data = key.secret_bytes().to_vec();
 
         let public_key = FalconPublicKey::new(self.variant, public_key_data)?;
         let private_key =
@@ -236,22 +221,7 @@ impl FalconEngine {
         hasher.update(data);
         let message_hash: [u8; 32] = hasher.finalize().into();
 
-        // Sign with real FALCON algorithm
-        let signature_data = match private_key.variant {
-            FalconVariant::Falcon512 => {
-                let sk = falcon512::SecretKey::from_bytes(private_key.key_data())
-                    .map_err(|e| anyhow!("Failed to reconstruct Falcon512 secret key: {e}"))?;
-                let sig = falcon512::detached_sign(&message_hash, &sk);
-                sig.as_bytes().to_vec()
-            }
-            FalconVariant::Falcon1024 => {
-                let sk = falcon1024::SecretKey::from_bytes(private_key.key_data())
-                    .map_err(|e| anyhow!("Failed to reconstruct Falcon1024 secret key: {e}"))?;
-                let sig = falcon1024::detached_sign(&message_hash, &sk);
-                sig.as_bytes().to_vec()
-            }
-        };
-
+        let signature_data = sign::sign(private_key.key_data(), &message_hash)?;
         FalconSignature::new(private_key.variant, signature_data, message_hash)
     }
 
@@ -276,25 +246,12 @@ impl FalconEngine {
             return Ok(false);
         }
 
-        // Verify with real FALCON algorithm
-        let result = match signature.variant {
-            FalconVariant::Falcon512 => {
-                let pk = falcon512::PublicKey::from_bytes(&public_key.key_data)
-                    .map_err(|e| anyhow!("Failed to reconstruct Falcon512 public key: {e}"))?;
-                let sig = falcon512::DetachedSignature::from_bytes(&signature.signature_data)
-                    .map_err(|e| anyhow!("Failed to reconstruct Falcon512 signature: {e}"))?;
-                falcon512::verify_detached_signature(&sig, &computed_hash, &pk).is_ok()
-            }
-            FalconVariant::Falcon1024 => {
-                let pk = falcon1024::PublicKey::from_bytes(&public_key.key_data)
-                    .map_err(|e| anyhow!("Failed to reconstruct Falcon1024 public key: {e}"))?;
-                let sig = falcon1024::DetachedSignature::from_bytes(&signature.signature_data)
-                    .map_err(|e| anyhow!("Failed to reconstruct Falcon1024 signature: {e}"))?;
-                falcon1024::verify_detached_signature(&sig, &computed_hash, &pk).is_ok()
-            }
-        };
-
-        Ok(result)
+        let (key, signed) = (&public_key.key_data, &signature.signature_data);
+        match sign::check(key, &computed_hash, signed) {
+            Ok(()) => Ok(true),
+            Err(sign::SignatureError::Wrong) => Ok(false),
+            Err(e) => Err(e.into()),
+        }
     }
 
     /// Cache a public key for performance
@@ -424,10 +381,7 @@ impl FalconTransport {
         let mut buffer = BytesMut::new();
 
         // Write variant (1 byte)
-        buffer.put_u8(match signature.variant {
-            FalconVariant::Falcon512 => 0,
-            FalconVariant::Falcon1024 => 1,
-        });
+        buffer.put_u8(signature.variant.wire());
 
         // Write signature length (2 bytes)
         buffer.put_u16(signature.signature_data.len() as u16);
@@ -451,11 +405,7 @@ impl FalconTransport {
             return Err(anyhow!("Signature data too short: {} bytes", data.len()));
         }
 
-        let variant = match data[0] {
-            0 => FalconVariant::Falcon512,
-            1 => FalconVariant::Falcon1024,
-            v => return Err(anyhow!("Unknown FALCON variant: {v}")),
-        };
+        let variant = FalconVariant::from_wire(data[0])?;
 
         let sig_len = u16::from_be_bytes([data[1], data[2]]) as usize;
 

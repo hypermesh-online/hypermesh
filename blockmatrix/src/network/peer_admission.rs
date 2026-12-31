@@ -17,6 +17,7 @@ use tracing::{debug, info};
 
 use super::connected_peer_routes::{ConnectedPeerRoutes, ConnectedRoute, NetworkNodes};
 use super::dropped_peers::DroppedPeers;
+use super::known_keys::KnownKeys;
 use super::peer_auth::{register_authenticated_peer, AuthenticatedPeer, AuthenticatedPeers};
 use super::NetworkNode;
 
@@ -56,6 +57,7 @@ pub(crate) struct PeerRegistry<'a> {
     pub routes: &'a ConnectedPeerRoutes,
     pub authenticated: &'a AuthenticatedPeers,
     pub dropped: &'a DroppedPeers,
+    pub known_keys: &'a KnownKeys,
 }
 
 impl PeerRegistry<'_> {
@@ -83,6 +85,10 @@ impl PeerRegistry<'_> {
         } else if self.dropped.contains(&peer_id) {
             connection.close();
             return Err(Dropped(peer_id).into());
+        }
+        if let Err(older) = self.known_keys.take(&peer_id, &session.pubkey) {
+            connection.close();
+            return Err(older);
         }
         let current = nodes
             .get(&peer_id)

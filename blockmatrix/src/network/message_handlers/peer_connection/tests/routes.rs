@@ -26,7 +26,6 @@ const ROUTES: &[(u8, Handler, bool)] = &[
     (TAG_CA_SIGN_RESPONSE, Handler::CaSignResponse, true),
     (TAG_CRL_REQUEST, Handler::CrlRequest, true),
     (TAG_CRL_RESPONSE, Handler::CrlResponse, true),
-    (TAG_KEY_ROTATION, Handler::KeyRotation, false),
     (TAG_TRANSFER_LOCK, Handler::TransferLock, true),
     (
         TAG_TRANSFER_REGISTER_REQ,

@@ -54,7 +54,7 @@ impl PosToken {
     /// BLAKE3 hex of the issuer public key — the identity that
     /// `proof.stake_proof.stake_holder_id` must be bound to.
     pub fn issuer_identity(&self) -> String {
-        blake3::hash(&self.issuer_pubkey).to_hex().to_string()
+        hypermesh_lib::NodeId::from_public_key(&self.issuer_pubkey).to_hex()
     }
 
     /// True iff the authorization identity (WHO) is bound to the issuer key.
@@ -77,7 +77,8 @@ impl PosToken {
         prev_hash: Vec<u8>,
         valid_for: Duration,
     ) -> Self {
-        proof.stake_proof.stake_holder_id = blake3::hash(&issuer_pubkey).to_hex().to_string();
+        proof.stake_proof.stake_holder_id =
+            hypermesh_lib::NodeId::from_public_key(&issuer_pubkey).to_hex();
 
         Self {
             id,

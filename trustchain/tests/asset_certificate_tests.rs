@@ -208,7 +208,10 @@ async fn an_unsigned_or_changed_order_is_refused() -> Result<()> {
         wire.signature.clear();
         Ok(())
     })?;
-    assert!(owner.refusal(&unsigned).await.contains("signature"));
+    assert!(owner
+        .refusal(&unsigned)
+        .await
+        .contains("malformed signature"));
 
     let pending = owner.order(ASSET, None).await?;
     let changed = edit(pending.order(), |wire| {

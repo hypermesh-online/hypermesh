@@ -8,9 +8,7 @@
 //! privacy tier enforcement, and shard addressing.
 
 use anyhow::Result;
-use hypermesh_lib::PrivacyMode;
-use pqcrypto_falcon::falcon1024;
-use pqcrypto_traits::sign::{DetachedSignature, PublicKey};
+use hypermesh_lib::{sign::SigningKey, PrivacyMode};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 use stoq::protocol::{
@@ -21,10 +19,10 @@ use stoq::transport::certificate_strategy::NetworkType;
 
 /// A token signed by the key it names.
 fn create_test_pos_token() -> PosToken {
-    let (public, secret) = falcon1024::keypair();
+    let key = SigningKey::generate();
     let mut token = PosToken::for_identity(
-        blake3::hash(public.as_bytes()).as_bytes().to_vec(),
-        public.as_bytes().to_vec(),
+        blake3::hash(key.public_key()).as_bytes().to_vec(),
+        key.public_key().to_vec(),
         canonical_test_proof(),
         (10, 20, 30),
         1,
@@ -33,8 +31,7 @@ fn create_test_pos_token() -> PosToken {
     );
     let signed = PosTokenValidator::new(Duration::ZERO).serialize_token_for_signing(&token);
     let digest: [u8; 32] = Sha256::digest(&signed).into();
-    let signature = falcon1024::detached_sign(&digest, &secret);
-    token.signature = signature.as_bytes().to_vec();
+    token.signature = key.sign(&digest).expect("test: sign");
     token
 }
 

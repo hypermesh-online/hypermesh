@@ -67,44 +67,19 @@ async fn make_state(subscriber: Option<Arc<ReleaseFeedSubscriber>>) -> Arc<Daemo
     })
 }
 
-/// SHA-256 hex of the canonical test binary blob, so `binary_hashes` matches
-/// what `stage_and_swap` computes over the same bytes.
-fn test_binary_bytes() -> Vec<u8> {
-    b"#!/bin/sh\n# hypermesh test binary\nexit 0\n".to_vec()
-}
-
-fn test_binary_sha256() -> String {
-    super::sha256_hex(&test_binary_bytes())
-}
-
 fn signed_entry(
     signer: &FalconIdentity,
     version: &str,
     channel: ReleaseChannel,
 ) -> ReleaseFeedEntry {
-    signed_entry_with(signer, version, channel, &test_binary_sha256(), None)
-}
-
-fn signed_entry_with(
-    signer: &FalconIdentity,
-    version: &str,
-    channel: ReleaseChannel,
-    binary_hash: &str,
-    requires_min_version: Option<&str>,
-) -> ReleaseFeedEntry {
-    let mut hashes = HashMap::new();
-    hashes.insert(
-        "x86_64-unknown-linux-musl".to_string(),
-        binary_hash.to_string(),
-    );
     let mut entry = ReleaseFeedEntry {
         version: version.to_string(),
         channel,
-        binary_hashes: hashes,
-        release_notes_url: format!("https://release.hypermesh.online/{}", version),
+        binary_hashes: HashMap::from([("x86_64-unknown-linux-musl".into(), "00".repeat(32))]),
+        release_notes_url: format!("https://release.hypermesh.online/{version}"),
         signed_by: signer.public_key.clone(),
         signature: Vec::new(),
-        requires_min_version: requires_min_version.map(|s| s.to_string()),
+        requires_min_version: None,
         breaking_changes: false,
         issued_at: SystemTime::now(),
     };
@@ -150,201 +125,4 @@ async fn check_update_returns_available_when_newer_entry() {
     let result = resp.result.expect("test: result");
     assert_eq!(result["up_to_date"], false);
     assert_eq!(result["available_version"], newer);
-}
-
-#[tokio::test]
-async fn apply_update_rejects_when_not_configured() {
-    let state = make_state(None).await;
-    let mut h = RequestHandler::new();
-    register(&mut h, &state);
-    let req = RpcRequest::new(
-        "system.apply_update",
-        serde_json::json!({"version": compat_version()}),
-    );
-    let resp = h.dispatch(req).await;
-    let err = resp.error.expect("test: error");
-    assert!(
-        err.message.contains("not configured"),
-        "expected 'not configured', got: {}",
-        err.message
-    );
-}
-
-#[tokio::test]
-async fn apply_update_authorizes_when_entry_present_without_binary() {
-    let foundation = FalconIdentity::generate();
-    let sub = Arc::new(ReleaseFeedSubscriber::with_foundation_pubkey(
-        foundation.public_key.clone(),
-    ));
-    let version = compat_version();
-    let entry = signed_entry(&foundation, &version, ReleaseChannel::Stable);
-    sub.ingest(entry).await.expect("test: ingest");
-    let state = make_state(Some(sub)).await;
-    let mut h = RequestHandler::new();
-    register(&mut h, &state);
-    let req = RpcRequest::new(
-        "system.apply_update",
-        serde_json::json!({"version": version}),
-    );
-    let resp = h.dispatch(req).await;
-    assert!(resp.error.is_none());
-    let result = resp.result.expect("test: result");
-    // No binary supplied: verified + authorized but not yet applied.
-    assert_eq!(result["status"], "authorized");
-    assert_eq!(result["applied"], false);
-    assert_eq!(result["version"], version);
-}
-
-#[tokio::test]
-async fn apply_update_stages_and_applies_with_valid_binary() {
-    let foundation = FalconIdentity::generate();
-    let sub = Arc::new(ReleaseFeedSubscriber::with_foundation_pubkey(
-        foundation.public_key.clone(),
-    ));
-    let version = compat_version();
-    let entry = signed_entry(&foundation, &version, ReleaseChannel::Stable);
-    sub.ingest(entry).await.expect("test: ingest");
-    let state = make_state(Some(sub)).await;
-    let mut h = RequestHandler::new();
-    register(&mut h, &state);
-
-    // Stage into a temp dir so the atomic rename has a real target.
-    let dir = tempfile::tempdir().expect("test: tempdir");
-    let target = dir.path().join("hypermesh");
-    use base64::Engine;
-    let b64 = base64::engine::general_purpose::STANDARD.encode(test_binary_bytes());
-
-    let req = RpcRequest::new(
-        "system.apply_update",
-        serde_json::json!({
-            "version": version,
-            "binary": b64,
-            "install_path": target.display().to_string(),
-        }),
-    );
-    let resp = h.dispatch(req).await;
-    assert!(resp.error.is_none(), "unexpected error: {:?}", resp.error);
-    let result = resp.result.expect("test: result");
-    assert_eq!(result["status"], "applied");
-    assert_eq!(result["applied"], true);
-    assert_eq!(result["restart_scheduled"], true);
-    // The swap actually placed the binary at the target path.
-    assert!(target.exists(), "swapped binary should exist at target");
-}
-
-#[tokio::test]
-async fn apply_update_rejects_binary_with_wrong_hash() {
-    let foundation = FalconIdentity::generate();
-    let sub = Arc::new(ReleaseFeedSubscriber::with_foundation_pubkey(
-        foundation.public_key.clone(),
-    ));
-    let version = compat_version();
-    let entry = signed_entry(&foundation, &version, ReleaseChannel::Stable);
-    sub.ingest(entry).await.expect("test: ingest");
-    let state = make_state(Some(sub)).await;
-    let mut h = RequestHandler::new();
-    register(&mut h, &state);
-
-    let dir = tempfile::tempdir().expect("test: tempdir");
-    let target = dir.path().join("hypermesh");
-    use base64::Engine;
-    // Wrong bytes → hash mismatch against the signed hash.
-    let b64 = base64::engine::general_purpose::STANDARD.encode(b"tampered binary");
-    let req = RpcRequest::new(
-        "system.apply_update",
-        serde_json::json!({
-            "version": version,
-            "binary": b64,
-            "install_path": target.display().to_string(),
-        }),
-    );
-    let resp = h.dispatch(req).await;
-    let err = resp.error.expect("test: expected hash-mismatch error");
-    assert!(
-        err.message.contains("does not match"),
-        "got: {}",
-        err.message
-    );
-    assert!(
-        !target.exists(),
-        "target must not be swapped on hash mismatch"
-    );
-}
-
-#[tokio::test]
-async fn apply_update_rejects_version_incompatible_release() {
-    let foundation = FalconIdentity::generate();
-    let sub = Arc::new(ReleaseFeedSubscriber::with_foundation_pubkey(
-        foundation.public_key.clone(),
-    ));
-    // Bump the major so it is protocol-incompatible with the daemon.
-    let daemon_major: u64 = IPC_PROTOCOL_VERSION
-        .split('.')
-        .next()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(1);
-    let incompatible = format!("{}.0.0", daemon_major + 1);
-    let entry = signed_entry(&foundation, &incompatible, ReleaseChannel::Stable);
-    sub.ingest(entry).await.expect("test: ingest");
-    let state = make_state(Some(sub)).await;
-    let mut h = RequestHandler::new();
-    register(&mut h, &state);
-    let req = RpcRequest::new(
-        "system.apply_update",
-        serde_json::json!({"version": incompatible}),
-    );
-    let resp = h.dispatch(req).await;
-    let err = resp.error.expect("test: expected version-mismatch error");
-    assert_eq!(err.code, PROTOCOL_VERSION_MISMATCH);
-}
-
-#[test]
-fn verify_and_gate_rejects_bad_signature() {
-    let foundation = FalconIdentity::generate();
-    let attacker = FalconIdentity::generate();
-    let version = compat_version();
-    let entry = signed_entry(&foundation, &version, ReleaseChannel::Stable);
-    // Verified against the WRONG key → signature invalid.
-    let r = verify_and_gate(&entry, Some(&attacker.public_key), &version);
-    assert!(matches!(r, Err(ApplyUpdateError::SignatureInvalid)));
-}
-
-#[test]
-fn verify_and_gate_rejects_unmet_min_version() {
-    let foundation = FalconIdentity::generate();
-    let daemon_major: u64 = IPC_PROTOCOL_VERSION
-        .split('.')
-        .next()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(1);
-    let running = format!("{daemon_major}.1.0");
-    let release = format!("{daemon_major}.9.0");
-    // requires_min_version newer than running → refused.
-    let min_required = format!("{daemon_major}.5.0");
-    let entry = signed_entry_with(
-        &foundation,
-        &release,
-        ReleaseChannel::Stable,
-        &test_binary_sha256(),
-        Some(&min_required),
-    );
-    let r = verify_and_gate(&entry, Some(&foundation.public_key), &running);
-    assert!(matches!(r, Err(ApplyUpdateError::MinVersionUnmet { .. })));
-}
-
-#[test]
-fn stage_and_swap_places_binary_and_schedules_restart() {
-    let dir = tempfile::tempdir().expect("test: tempdir");
-    let target = dir.path().join("hypermesh");
-    let bytes = test_binary_bytes();
-    let mut restarted = false;
-    let outcome = stage_and_swap(&bytes, &test_binary_sha256(), &target, || {
-        restarted = true;
-    })
-    .expect("test: swap succeeds");
-    assert!(outcome.restart_scheduled);
-    assert!(restarted);
-    assert!(target.exists());
-    let installed = std::fs::read(&target).expect("test: read installed");
-    assert_eq!(installed, bytes);
 }

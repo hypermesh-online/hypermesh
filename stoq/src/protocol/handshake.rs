@@ -118,10 +118,7 @@ impl StoqHandshakeExtension {
                 let mut buf = BytesMut::new();
 
                 // Export key format
-                buf.put_u8(match public_key.variant {
-                    crate::transport::falcon::FalconVariant::Falcon512 => 0,
-                    crate::transport::falcon::FalconVariant::Falcon1024 => 1,
-                });
+                buf.put_u8(public_key.variant.wire());
                 buf.put_u32(public_key.key_data.len() as u32);
                 buf.put_slice(&public_key.key_data);
                 buf.put_u64(public_key.created_at);
@@ -153,11 +150,7 @@ impl StoqHandshakeExtension {
 
         let mut buf = Bytes::copy_from_slice(key_data);
 
-        let variant = match buf.get_u8() {
-            0 => crate::transport::falcon::FalconVariant::Falcon512,
-            1 => crate::transport::falcon::FalconVariant::Falcon1024,
-            v => return Err(anyhow!("Unknown FALCON variant: {v}")),
-        };
+        let variant = crate::transport::falcon::FalconVariant::from_wire(buf.get_u8())?;
 
         let key_len = buf.get_u32() as usize;
         if buf.len() < key_len + 9 {

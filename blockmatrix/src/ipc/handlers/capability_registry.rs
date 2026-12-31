@@ -138,7 +138,6 @@ pub fn required_capability(method: &str) -> Capability {
         | "dns.foundation_grant"
         | "auth.create_session"
         | "auth.revoke_session"
-        | "system.apply_update"
         | "gateway.initiate_transfer"
         | "identity.rotate"
             => Capability::Admin,
@@ -243,7 +242,6 @@ mod tests {
             "dns.foundation_grant",
             "auth.create_session",
             "auth.revoke_session",
-            "system.apply_update",
             "trustchain.request_cert",
             "gateway.initiate_transfer",
         ] {

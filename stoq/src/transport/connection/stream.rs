@@ -10,6 +10,10 @@ use std::sync::Arc;
 
 use crate::transport::metrics::TransportMetrics;
 
+/// Of one framed message. A handshake carries the sender's key and a proof that names it, and a key
+/// that was changed as often as it may be takes 26 KB (`hypermesh_lib::sign`): 135 KB of text.
+const LONGEST_MSG: usize = 160 * 1024;
+
 /// Bidirectional stream over a connection
 pub struct Stream {
     connection: quinn::Connection,
@@ -109,13 +113,15 @@ impl Stream {
     /// Read a length-prefixed message from the stream.
     ///
     /// Expects 4-byte big-endian length header followed by payload.
-    /// Max message size is 64KB.
+    /// At most [`LONGEST_MSG`] bytes.
     pub async fn read_msg(&mut self) -> Result<Vec<u8>> {
         let mut len_buf = [0u8; 4];
         self.recv.read_exact(&mut len_buf).await?;
         let len = u32::from_be_bytes(len_buf) as usize;
-        if len > 64 * 1024 {
-            return Err(anyhow::anyhow!("Message too large: {len} bytes (max 64KB)"));
+        if len > LONGEST_MSG {
+            return Err(anyhow::anyhow!(
+                "Message too large: {len} bytes (max {LONGEST_MSG})"
+            ));
         }
         let mut buf = vec![0u8; len];
         self.recv.read_exact(&mut buf).await?;

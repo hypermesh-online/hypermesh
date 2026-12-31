@@ -19,7 +19,7 @@
 //! nodes, relay these messages and be taken for each of them by the other.
 //!
 //! Both sides verify:
-//!   1. BLAKE3(falcon_pubkey) == declared node_id (identity binding)
+//!   1. The declared node_id is the one of falcon_pubkey (identity binding)
 //!   2. FALCON signature covers OUR nonce (prevents replay)
 //!   3. FALCON signature covers OUR TLS session (prevents relaying)
 //!   4. StateProof validates (PoS thresholds)
@@ -27,7 +27,7 @@
 //! STOQ depends only on lib traits — NOT on trustchain or blockmatrix.
 
 use anyhow::{anyhow, Result};
-use hypermesh_lib::{NodeSigner, StateProofProvider};
+use hypermesh_lib::{NodeId, NodeSigner, StateProofProvider};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tracing::{debug, info};
@@ -74,12 +74,6 @@ pub struct HandshakeResult {
     pub peer_coordinate: (i64, i64, i64),
     /// Peer's state proof bytes (opaque to STOQ)
     pub peer_proof: Vec<u8>,
-    /// Key rotation chain from peer (empty if no rotations).
-    ///
-    /// Each entry is a JSON-serialized `KeyRotationEntry` from trustchain.
-    /// Consumers (e.g. blockmatrix) can deserialize and verify the chain
-    /// to confirm identity continuity after key rotation.
-    pub peer_rotation_chain: Vec<String>,
 }
 
 /// Handshake message 1: initiator introduces itself with challenge nonce.
@@ -93,11 +87,6 @@ struct Msg1 {
     /// a peer that omits it is told about the version and not about the JSON.
     #[serde(default)]
     protocol_version: String,
-    /// Optional key rotation chain: JSON-serialized KeyRotationEntry items.
-    /// Present when the node has rotated keys since genesis.
-    /// The peer verifies this chain to confirm identity continuity.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    rotation_chain: Vec<String>,
 }
 
 /// Handshake message 2: responder introduces itself, answers challenge,
@@ -113,9 +102,6 @@ struct Msg2 {
     /// P6: STOQ bilateral-protocol version (semver). See [`Msg1`].
     #[serde(default)]
     protocol_version: String,
-    /// Optional key rotation chain: JSON-serialized KeyRotationEntry items.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    rotation_chain: Vec<String>,
 }
 
 /// Handshake message 3: initiator answers responder's challenge.
@@ -203,7 +189,6 @@ async fn do_initiate(
         peer_pubkey,
         peer_coordinate: msg2.coordinate,
         peer_proof: peer_proof_bytes,
-        peer_rotation_chain: msg2.rotation_chain,
     })
 }
 
@@ -260,7 +245,6 @@ pub async fn accept_handshake(
         peer_pubkey,
         peer_coordinate: msg1.coordinate,
         peer_proof: peer_proof_bytes,
-        peer_rotation_chain: msg1.rotation_chain,
     })
 }
 
@@ -298,7 +282,6 @@ fn make_msg1(signer: &dyn NodeSigner, nonce: &[u8], coordinate: (i64, i64, i64))
         nonce: hex::encode(nonce),
         coordinate,
         protocol_version: STOQ_PROTOCOL_VERSION.to_string(),
-        rotation_chain: signer.rotation_chain(),
     }
 }
 
@@ -317,7 +300,6 @@ fn make_msg2(
         proof_bytes: hex::encode(proof),
         signature: hex::encode(signature),
         protocol_version: STOQ_PROTOCOL_VERSION.to_string(),
-        rotation_chain: signer.rotation_chain(),
     }
 }
 
@@ -341,6 +323,7 @@ fn generate_nonce() -> [u8; 32] {
 fn extract_signer_pubkey(proof_bytes: &[u8]) -> Result<Vec<u8>> {
     #[derive(Deserialize)]
     struct WireSignerView {
+        #[serde(with = "hypermesh_lib::bytes_in_text")]
         signer_pubkey: Vec<u8>,
     }
     let view: WireSignerView = serde_json::from_slice(proof_bytes).map_err(|e| {
@@ -349,18 +332,19 @@ fn extract_signer_pubkey(proof_bytes: &[u8]) -> Result<Vec<u8>> {
     Ok(view.signer_pubkey)
 }
 
-/// Verify BLAKE3(falcon_pubkey) == declared node_id.
+/// Whether the key is of the node that the peer says it is.
 fn verify_identity_binding(declared_id: &str, pubkey_hex: &str) -> Result<Vec<u8>> {
     let pubkey =
         hex::decode(pubkey_hex).map_err(|e| anyhow!("Invalid hex in falcon_pubkey: {e}"))?;
-    let computed_id = blake3::hash(&pubkey).to_hex().to_string();
+    hypermesh_lib::sign::check_key(&pubkey).map_err(|e| anyhow!("the peer's key: {e}"))?;
+    let computed_id = NodeId::from_public_key(&pubkey).to_hex();
     if computed_id != declared_id {
         let mut end = 16.min(declared_id.len());
         while !declared_id.is_char_boundary(end) {
             end -= 1;
         }
         return Err(anyhow!(
-            "Identity binding failed: BLAKE3(pubkey)={} != declared node_id={}",
+            "Identity binding failed: the key is of node {}, not of {}",
             &computed_id[..16],
             &declared_id[..end],
         ));
@@ -389,24 +373,10 @@ fn challenge_digest(channel: &[u8; 32], role: Role, nonce: &[u8], proof: &[u8]) 
     *hasher.finalize().as_bytes()
 }
 
-/// Verify the FALCON-1024 signature that answers a challenge.
-///
-/// Uses pqcrypto_falcon directly — STOQ already depends on it.
+/// Whether the peer answered the challenge with the key it says is its own.
 fn verify_challenge_response(pubkey: &[u8], digest: &[u8; 32], signature: &[u8]) -> Result<()> {
-    use pqcrypto_falcon::falcon1024;
-    use pqcrypto_traits::sign::{DetachedSignature, PublicKey};
-
-    let pk = falcon1024::PublicKey::from_bytes(pubkey)
-        .map_err(|e| anyhow!("Invalid FALCON public key: {e}"))?;
-    let sig = falcon1024::DetachedSignature::from_bytes(signature)
-        .map_err(|e| anyhow!("Invalid FALCON signature: {e}"))?;
-    let valid = falcon1024::verify_detached_signature(&sig, digest, &pk).is_ok();
-
-    if !valid {
-        return Err(anyhow!("FALCON challenge-response verification failed"));
-    }
-    debug!("FALCON challenge-response verified successfully");
-    Ok(())
+    hypermesh_lib::sign::check(pubkey, digest, signature)
+        .map_err(|e| anyhow!("the peer's answer to our challenge: {e}"))
 }
 
 #[cfg(test)]

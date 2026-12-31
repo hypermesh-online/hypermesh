@@ -13,7 +13,7 @@ async fn test_identity_pubkey_no_keys() {
     assert!(resp.error.is_some());
     let err = resp.error.expect("test: error");
     assert_eq!(err.code, INTERNAL_ERROR);
-    assert!(err.message.contains("FALCON public key"));
+    assert!(err.message.contains("this node's public keys"));
 }
 
 #[tokio::test]

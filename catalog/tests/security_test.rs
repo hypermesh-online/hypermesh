@@ -223,37 +223,6 @@ async fn test_vulnerability_detection() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
-async fn test_signature_algorithms() -> Result<()> {
-    use catalog::security::signing::SignatureAlgorithm;
-
-    // Test that all signature algorithms are defined
-    let algorithms = vec![
-        SignatureAlgorithm::Falcon1024,
-        SignatureAlgorithm::Ed25519,
-        SignatureAlgorithm::HybridFalconEd25519,
-    ];
-
-    for algo in algorithms {
-        match algo {
-            SignatureAlgorithm::Falcon1024 => {
-                // FALCON-1024 post-quantum signature
-                assert_eq!(format!("{algo:?}"), "Falcon1024");
-            }
-            SignatureAlgorithm::Ed25519 => {
-                // ED25519 elliptic curve signature
-                assert_eq!(format!("{algo:?}"), "Ed25519");
-            }
-            SignatureAlgorithm::HybridFalconEd25519 => {
-                // Hybrid signature for maximum security
-                assert_eq!(format!("{algo:?}"), "HybridFalconEd25519");
-            }
-        }
-    }
-
-    Ok(())
-}
-
 #[test]
 fn test_trust_levels() {
     use catalog::security::TrustLevel;

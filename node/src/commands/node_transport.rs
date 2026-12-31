@@ -122,9 +122,11 @@ pub(super) async fn create_network(
     )
     .await?;
     let dropped = blockmatrix::network::DroppedPeers::in_data_dir(data_dir)?;
+    let known_keys = blockmatrix::network::KnownKeys::in_data_dir(data_dir)?;
     Ok(manager
         .with_encryption_key(encryption_key)
-        .with_dropped_peers(dropped))
+        .with_dropped_peers(dropped)
+        .with_known_keys(known_keys))
 }
 
 type Propagator = Arc<tokio::sync::Mutex<blockmatrix::blockchain::propagation::BlockPropagator>>;

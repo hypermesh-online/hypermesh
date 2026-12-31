@@ -195,7 +195,6 @@ items = [
     "Intelligence feature — the cargo feature is in the default set and the daemon builds an NGaugeBridge and runs the 10s demand feed, and each request is counted once; what the bridge reports is read by no command",
     "Built-in type definitions — CatalogRegistry::with_builtin_types() defines Message, Invitation and Document JSON schemas, but only a unit test calls it, so no shipped registry is built with it",
     "Message CLI — hypermesh message send/inbox/history/read dispatch to message.* IPC handlers that are stubs: send returns created without encrypting, storing or sending; inbox and history return empty",
-    "Identity distribution — add_key_rotation_block, the TAG_KEY_ROTATION (0x08) receive handler with split-brain warning and validate_key_continuity() exist, but nothing rotates a key and no code sends TAG_KEY_ROTATION; identity.rotate, which only claimed to, is removed",
     "DaemonState federation_manager and threshold_coordinator fields — always None in the shipped daemon; nothing reads the coordinator since trustchain.request_cert, which signed any bytes with the node's key, was removed",
     "Cross-network transfer wire protocol — TAG_TRANSFER_LOCK/REGISTER_REQ/REGISTER_ACK/RELEASE/ROLLBACK (0x40-0x44) are routed and auth-gated, but the shipped daemon never constructs a TransferCoordinator, so every receive handler logs and drops and nothing sends these tags",
     "TransferCoordinator orchestrator — Initiated→Locked→ShardsHandedOff→Registered→Released path with TargetRejected / RegisterTimeout rollback and FederationGate short-circuit is built and unit-tested, but TransferCoordinator::new has no caller outside tests",
@@ -245,7 +244,7 @@ items = [
 items = [
     "MFA identity Tier 3 — recovery execution (passphrase-based key recovery, threshold peer attestation k-of-n, Shamir key backup distribution) (§6.2.3)",
     "Placement PoS-eligibility gate (W2-39/W2-51) — the live store/placement path is a hardcoded allow-all stub (DefaultStateAuthenticator 'Testing mode allows all'); WHO/authorization is unenforced, no on-chain AuthorizationSet consulted",
-    "Auth-gate ungated wire tags (W2-11/W1-30) — TAG_TRANSFER and TAG_KEY_ROTATION are still taken from callers without a handshake; TAG_SHARD_ANNOUNCE and TAG_SHARD_LOCATE no longer are",
+    "Auth-gate ungated wire tags (W2-11/W1-30) — TAG_TRANSFER is still taken from callers without a handshake; TAG_SHARD_ANNOUNCE and TAG_SHARD_LOCATE no longer are",
     "Bounded network-fed maps (W1-6/W1-31/W1-36) — BlockPropagator.seen_blocks, SwarmDemandTracker demand map, and swarm_analytics consumer_positions grow without bound (substrate-memory rule: evict, never grow)",
     "R4 Anonymous HashOnly dedup selection (W1-40) — built + tested but never selected live; an Anonymous node still announces provider/location, defeating the privacy scope",
     "Received-block structural size rule + ChainValidator on the received path (W1-3) — received blocks bypass ChainValidator and max_block_size is decorative (Block::size() is a fixed-formula estimate)",

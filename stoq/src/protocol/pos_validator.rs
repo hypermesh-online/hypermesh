@@ -166,14 +166,18 @@ impl PosTokenValidator {
 
         // 5. Verify FALCON-1024 signature
         // Use TrustChain client if available, otherwise verify directly with
-        // pqcrypto_falcon using the public key embedded in the token.
+        // hypermesh_lib::sign, using the public key in the token.
         let token_data = self.serialize_token_for_signing(token);
         let signer_pubkey = token.issuer_pubkey.as_slice();
 
         let sig_result = if let Some(ref client) = self.trustchain_client {
             client.verify_signature(signer_pubkey, &token_data, &token.signature)
         } else {
-            verify_falcon_signature(signer_pubkey, &token_data, &token.signature)
+            Ok(verify_falcon_signature(
+                signer_pubkey,
+                &token_data,
+                &token.signature,
+            ))
         };
 
         match sig_result {
@@ -301,40 +305,11 @@ impl PosTokenValidator {
     }
 }
 
-/// Verify a FALCON-1024 signature directly using pqcrypto_falcon.
-///
-/// This performs local verification without requiring a TrustChain client connection.
-/// Uses the same SHA-256 message hashing convention as `FalconTrustChainClient`.
-fn verify_falcon_signature(pubkey: &[u8], data: &[u8], signature: &[u8]) -> Result<bool> {
-    use pqcrypto_falcon::falcon1024;
-    use pqcrypto_traits::sign::{DetachedSignature, PublicKey};
+/// Whether the signature is one of the SHA-256 of `data`, as `FalconTrustChainClient` has it.
+fn verify_falcon_signature(pubkey: &[u8], data: &[u8], signature: &[u8]) -> bool {
     use sha2::{Digest, Sha256};
-
-    // Validate public key size (must be exactly FALCON-1024)
-    if pubkey.len() != falcon1024::public_key_bytes() {
-        return Ok(false);
-    }
-
-    // Reconstruct public key
-    let public_key = falcon1024::PublicKey::from_bytes(pubkey)
-        .map_err(|e| anyhow::anyhow!("Invalid FALCON-1024 public key: {e}"))?;
-
-    // Reconstruct detached signature
-    let detached_sig = match falcon1024::DetachedSignature::from_bytes(signature) {
-        Ok(sig) => sig,
-        Err(_) => return Ok(false),
-    };
-
-    // Hash the data (same convention as FalconTrustChainClient and FalconEngine)
-    let mut hasher = Sha256::new();
-    hasher.update(data);
-    let message_hash: [u8; 32] = hasher.finalize().into();
-
-    // Verify FALCON-1024 signature against message hash
-    match falcon1024::verify_detached_signature(&detached_sig, &message_hash, &public_key) {
-        Ok(()) => Ok(true),
-        Err(_) => Ok(false),
-    }
+    let hash: [u8; 32] = Sha256::digest(data).into();
+    hypermesh_lib::sign::is_signed(pubkey, &hash, signature)
 }
 
 /// Validation statistics
@@ -389,14 +364,12 @@ pub(crate) mod test_support {
         sequence: u64,
         prev_hash: Vec<u8>,
     ) -> PosToken {
-        use pqcrypto_falcon::falcon1024;
-        use pqcrypto_traits::sign::{DetachedSignature, PublicKey, SecretKey};
         use sha2::{Digest, Sha256};
 
-        let (pk, sk) = falcon1024::keypair();
+        let key = hypermesh_lib::sign::SigningKey::generate();
         let mut token = PosToken::for_identity(
             id,
-            pk.as_bytes().to_vec(),
+            key.public_key().to_vec(),
             canonical_test_proof(),
             matrix_position,
             sequence,
@@ -408,9 +381,7 @@ pub(crate) mod test_support {
         let data = validator.serialize_token_for_signing(&token);
         // The verifier signs over SHA-256(data) — match that convention.
         let digest: [u8; 32] = Sha256::digest(&data).into();
-        let sk =
-            falcon1024::SecretKey::from_bytes(sk.as_bytes()).expect("test: reconstruct secret key");
-        token.signature = falcon1024::detached_sign(&digest, &sk).as_bytes().to_vec();
+        token.signature = key.sign(&digest).expect("test: sign");
         token
     }
 }

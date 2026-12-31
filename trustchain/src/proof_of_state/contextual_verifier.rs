@@ -147,10 +147,7 @@ fn opened(wire: &WireSignedProof, public_key: &[u8]) -> Result<StateProof> {
         wire.signer_matches(public_key),
         "the proof is signed by another node"
     );
-    ensure!(
-        wire::is_sealed(wire)?,
-        "the signature does not fit the proof"
-    );
+    wire::check_seal(wire)?;
     serde_json::from_slice(&wire.proof_bytes).context("the proof is unreadable")
 }
 

@@ -45,10 +45,8 @@ pub(crate) const TAG_CA_SIGN_RESPONSE: u8 = 0x32;
 pub(crate) const TAG_CRL_REQUEST: u8 = 0x33;
 /// CRL fetch response (federated revocation lookup, Phase F.2).
 pub(crate) const TAG_CRL_RESPONSE: u8 = 0x34;
-/// Key rotation announcement (informational, not auth-gated).
-pub(crate) const TAG_KEY_ROTATION: u8 = 0x08;
 
-// 0x09, 0x0A, 0x50 and 0x51 asked for names; `TAG_CERTIFICATE` does that now.
+// 0x08 announced a change of a node's key; the public key itself shows it now. 0x09, 0x0A, 0x50 and 0x51 asked for names; `TAG_CERTIFICATE` does that now.
 
 // ── Phase G.1: cross-network transfer choreography ───────────────────
 //

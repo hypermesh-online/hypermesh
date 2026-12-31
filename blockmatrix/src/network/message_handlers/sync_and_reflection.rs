@@ -21,6 +21,4 @@ pub(super) use shard::{handle_shard_announce, handle_shard_dispatch, handle_shar
 mod sync;
 pub(super) use sync::{handle_sync_message, register_peer_as_reflector};
 mod messaging;
-pub(super) use messaging::{
-    handle_direct_message, handle_key_rotation, handle_share_invite, handle_transfer_message,
-};
+pub(super) use messaging::{handle_direct_message, handle_share_invite, handle_transfer_message};

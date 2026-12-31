@@ -54,9 +54,6 @@ webpki-roots = { workspace = true }
 rand = { workspace = true }
 
 # Post-quantum cryptography
-# Only need FALCON, not the full pqcrypto suite (avoids unmaintained dilithium/kyber warnings)
-pqcrypto-falcon = { workspace = true }
-pqcrypto-traits = { workspace = true }
 
 # Metrics and logging
 tracing = { workspace = true }

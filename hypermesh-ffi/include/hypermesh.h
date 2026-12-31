@@ -436,12 +436,7 @@ int hypermesh_publish(const hypermesh_identity_t *identity,
 // `wire_proof` must point to `wire_len` readable bytes.
 int hypermesh_verify_proof(const uint8_t *wire_proof, uintptr_t wire_len);
 
-// Return the FALCON-1024 detached signature length in bytes (PQClean: 1280).
-//
-// PQClean is authoritative for the concrete sizes:
-// - signature: 1280 bytes (this function)
-// - public key: 1793 bytes
-// - secret key: 2305 bytes
+// Return the largest length of a FALCON-1024 signature in bytes: 1280.
 //
 // A consumer sizing a buffer for the FALCON signature inside a
 // [`WireSignedProof`] should use this rather than a hardcoded constant.

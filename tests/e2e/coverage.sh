@@ -12,7 +12,7 @@ cd "$(dirname "$0")/../.."
 work=$(realpath -m "${COVERAGE_WORK:-target/gate-coverage}")
 logs=$(realpath -m "${2:-$work/logs}")
 programs=$work/debug
-examples=(crowd garbled_node hostile_peer tour vehicle)
+examples=(crowd gate_node hostile_peer tour vehicle)
 rm -rf "$work/counts"
 mkdir -p "$work/counts"
 

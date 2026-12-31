@@ -4,11 +4,10 @@
 
 //! Package Signing and Verification Module
 //!
-//! Implements quantum-resistant package signing using FALCON-1024 and ED25519
+//! A package is signed with the key that the publisher's certificate names ([`hypermesh_lib::sign`]).
 
 use anyhow::{anyhow, Context, Result};
-use pqcrypto_falcon::falcon1024;
-use pqcrypto_traits::sign::{PublicKey as PqcPublicKey, SignedMessage};
+use hypermesh_lib::sign;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as ShaDigest, Sha256};
 use std::sync::Arc;
@@ -50,10 +49,6 @@ pub struct PackageSignature {
 pub enum SignatureAlgorithm {
     /// FALCON-1024 post-quantum signature
     Falcon1024,
-    /// ED25519 elliptic curve signature
-    Ed25519,
-    /// Hybrid: FALCON-1024 + ED25519
-    HybridFalconEd25519,
 }
 
 /// Package hash information
@@ -103,37 +98,12 @@ pub struct SignatureMetadata {
 pub struct PackageSigner {
     /// TrustChain integration
     trustchain: Arc<TrustChainIntegration>,
-    /// Preferred signature algorithm
-    preferred_algorithm: SignatureAlgorithm,
-    /// FALCON keypair for signing
-    falcon_keypair: Option<(falcon1024::PublicKey, falcon1024::SecretKey)>,
 }
 
 impl PackageSigner {
     /// Create new package signer
     pub async fn new(trustchain: Arc<TrustChainIntegration>) -> Result<Self> {
-        let preferred_algorithm = if trustchain.is_pqc_enabled() {
-            SignatureAlgorithm::HybridFalconEd25519
-        } else {
-            SignatureAlgorithm::Ed25519
-        };
-
-        // Generate FALCON keypair for quantum-resistant signing
-        let falcon_keypair = if matches!(
-            preferred_algorithm,
-            SignatureAlgorithm::Falcon1024 | SignatureAlgorithm::HybridFalconEd25519
-        ) {
-            let (pk, sk) = falcon1024::keypair();
-            Some((pk, sk))
-        } else {
-            None
-        };
-
-        Ok(Self {
-            trustchain,
-            preferred_algorithm,
-            falcon_keypair,
-        })
+        Ok(Self { trustchain })
     }
 
     /// Sign a package
@@ -143,27 +113,13 @@ impl PackageSigner {
         certificate: &[u8],
         private_key: &[u8],
     ) -> Result<PackageSignature> {
-        info!(
-            "Signing package {} with {:?}",
-            package.get_package_id(),
-            self.preferred_algorithm
-        );
+        info!("Signing package {}", package.get_package_id());
 
         // Calculate package hash
         let package_hash = self.calculate_package_hash(package)?;
 
-        // Create signature based on algorithm
-        let signature_bytes = match self.preferred_algorithm {
-            SignatureAlgorithm::Falcon1024 => {
-                self.sign_with_falcon(package_hash.hash.as_slice(), private_key)?
-            }
-            SignatureAlgorithm::Ed25519 => {
-                self.sign_with_ed25519(package_hash.hash.as_slice(), private_key)?
-            }
-            SignatureAlgorithm::HybridFalconEd25519 => {
-                self.sign_with_hybrid(package_hash.hash.as_slice(), private_key)?
-            }
-        };
+        let signature_bytes =
+            sign::sign(private_key, &package_hash.hash).context("Failed to sign the package")?;
 
         // Validate certificate with TrustChain
         let validation = self
@@ -181,7 +137,7 @@ impl PackageSigner {
 
         // Create signature object
         let signature = PackageSignature {
-            algorithm: self.preferred_algorithm.clone(),
+            algorithm: SignatureAlgorithm::Falcon1024,
             signature: signature_bytes,
             certificate: certificate.to_vec(),
             certificate_chain: vec![], // TODO: Include full chain
@@ -244,58 +200,6 @@ impl PackageSigner {
 
         // Use canonical JSON serialization
         serde_json::to_vec(&signable).context("Failed to serialize package for signing")
-    }
-
-    /// Sign with FALCON-1024
-    fn sign_with_falcon(&self, hash: &[u8], _private_key: &[u8]) -> Result<Vec<u8>> {
-        // Use the FALCON keypair from instance
-        let (_, sk) = self
-            .falcon_keypair
-            .as_ref()
-            .ok_or_else(|| anyhow!("FALCON keypair not initialized"))?;
-
-        // Sign the hash with FALCON-1024
-        let signed_msg = falcon1024::sign(hash, sk);
-
-        info!(
-            "Signed with FALCON-1024, signature size: {} bytes",
-            signed_msg.len()
-        );
-
-        Ok(signed_msg.as_bytes().to_vec())
-    }
-
-    /// Sign with ED25519
-    ///
-    /// NOTE: This project uses FALCON-1024 as the target signing algorithm
-    /// (quantum-resistant). ED25519 signing is not implemented and callers
-    /// should use SignatureAlgorithm::Falcon1024 instead. This method returns
-    /// an error to prevent silent use of an incorrect algorithm.
-    fn sign_with_ed25519(&self, _hash: &[u8], _private_key: &[u8]) -> Result<Vec<u8>> {
-        Err(anyhow!(
-            "ED25519 signing is not implemented. This project uses FALCON-1024 \
-             for signing. Use SignatureAlgorithm::Falcon1024 instead."
-        ))
-    }
-
-    /// Sign with hybrid FALCON + ED25519
-    fn sign_with_hybrid(&self, hash: &[u8], private_key: &[u8]) -> Result<Vec<u8>> {
-        // Sign with both algorithms
-        let falcon_sig = self.sign_with_falcon(hash, private_key)?;
-        let ed25519_sig = self.sign_with_ed25519(hash, private_key)?;
-
-        // Combine signatures
-        let mut hybrid_sig = Vec::new();
-
-        // Add length-prefixed FALCON signature
-        hybrid_sig.extend_from_slice(&(falcon_sig.len() as u32).to_le_bytes());
-        hybrid_sig.extend_from_slice(&falcon_sig);
-
-        // Add length-prefixed ED25519 signature
-        hybrid_sig.extend_from_slice(&(ed25519_sig.len() as u32).to_le_bytes());
-        hybrid_sig.extend_from_slice(&ed25519_sig);
-
-        Ok(hybrid_sig)
     }
 }
 
@@ -393,23 +297,12 @@ impl SignatureVerifier {
             return Ok(result);
         }
 
-        // Verify signature based on algorithm
-        let sig_valid = match signature.algorithm {
-            SignatureAlgorithm::Falcon1024 => self.verify_falcon_signature(
-                &signature.package_hash.hash,
-                &signature.signature,
-                &signature.certificate,
-            )?,
-            SignatureAlgorithm::Ed25519 => self.verify_ed25519_signature(
-                &signature.package_hash.hash,
-                &signature.signature,
-                &signature.certificate,
-            )?,
-            SignatureAlgorithm::HybridFalconEd25519 => self.verify_hybrid_signature(
-                &signature.package_hash.hash,
-                &signature.signature,
-                &signature.certificate,
-            )?,
+        let sig_valid = match signed_by_certificate(&signature) {
+            Ok(()) => true,
+            Err(e) => {
+                result.errors.push(format!("{e:#}"));
+                false
+            }
         };
 
         result.valid = sig_valid && result.certificate_valid;
@@ -569,306 +462,18 @@ impl SignatureVerifier {
 
         serde_json::to_vec(&signable).context("Failed to serialize package for verification")
     }
+}
 
-    /// Verify FALCON-1024 signature
-    fn verify_falcon_signature(
-        &self,
-        _hash: &[u8],
-        signature: &[u8],
-        certificate: &[u8],
-    ) -> Result<bool> {
-        info!(
-            "Verifying FALCON-1024 signature of {} bytes",
-            signature.len()
-        );
-
-        // Parse signed message structure first
-        let signed_msg = falcon1024::SignedMessage::from_bytes(signature)
-            .map_err(|_| anyhow!("Invalid FALCON signature format"))?;
-
-        // Parse X.509 certificate to extract public key
-        match parse_x509_certificate(certificate) {
-            Ok((_remaining, cert)) => {
-                let spki_bytes = cert.public_key().raw;
-
-                // Try to extract FALCON public key from SubjectPublicKeyInfo
-                // The raw SPKI contains the algorithm identifier + key bytes
-                // For FALCON-1024, the public key is 1793 bytes
-                let expected_pk_len = falcon1024::public_key_bytes();
-                let pk_result = if spki_bytes.len() == expected_pk_len {
-                    falcon1024::PublicKey::from_bytes(spki_bytes)
-                } else if spki_bytes.len() > expected_pk_len {
-                    // SPKI may have ASN.1 wrapper; try the tail
-                    let offset = spki_bytes.len() - expected_pk_len;
-                    falcon1024::PublicKey::from_bytes(&spki_bytes[offset..])
-                } else {
-                    Err(pqcrypto_traits::Error::BadLength {
-                        name: "PublicKey",
-                        actual: spki_bytes.len(),
-                        expected: expected_pk_len,
-                    })
-                };
-
-                match pk_result {
-                    Ok(pk) => match falcon1024::open(&signed_msg, &pk) {
-                        Ok(_) => {
-                            info!(
-                                "FALCON-1024 signature verified successfully via X.509 public key"
-                            );
-                            Ok(true)
-                        }
-                        Err(_) => {
-                            warn!("FALCON-1024 signature verification failed: signature mismatch");
-                            Ok(false)
-                        }
-                    },
-                    Err(e) => {
-                        warn!(
-                            "Could not extract FALCON public key from certificate ({}), falling back to structural check",
-                            e
-                        );
-                        Ok(signature.len() >= falcon1024::signature_bytes())
-                    }
-                }
-            }
-            Err(e) => {
-                warn!(
-                    "Failed to parse X.509 certificate for FALCON verification ({}), falling back to structural check",
-                    e
-                );
-                Ok(signature.len() >= falcon1024::signature_bytes())
-            }
-        }
-    }
-
-    /// Verify ED25519 signature
-    fn verify_ed25519_signature(
-        &self,
-        hash: &[u8],
-        signature: &[u8],
-        _certificate: &[u8],
-    ) -> Result<bool> {
-        // TODO: Implement actual ED25519 verification
-        warn!("ED25519 verification not yet implemented, using placeholder");
-
-        // Placeholder: check marker and hash
-        if signature.len() > 3 && signature[0..3] == [0xED, 0x25, 0x51] {
-            Ok(&signature[3..] == hash)
-        } else {
-            Ok(false)
-        }
-    }
-
-    /// Verify hybrid signature
-    fn verify_hybrid_signature(
-        &self,
-        hash: &[u8],
-        signature: &[u8],
-        certificate: &[u8],
-    ) -> Result<bool> {
-        if signature.len() < 8 {
-            return Err(anyhow!("Invalid hybrid signature format"));
-        }
-
-        // Extract FALCON signature
-        let falcon_len =
-            u32::from_le_bytes([signature[0], signature[1], signature[2], signature[3]]) as usize;
-
-        if signature.len() < 8 + falcon_len {
-            return Err(anyhow!("Invalid hybrid signature: FALCON part truncated"));
-        }
-
-        let falcon_sig = &signature[4..4 + falcon_len];
-
-        // Extract ED25519 signature
-        let ed25519_offset = 4 + falcon_len;
-        let ed25519_len = u32::from_le_bytes([
-            signature[ed25519_offset],
-            signature[ed25519_offset + 1],
-            signature[ed25519_offset + 2],
-            signature[ed25519_offset + 3],
-        ]) as usize;
-
-        let ed25519_sig = &signature[ed25519_offset + 4..ed25519_offset + 4 + ed25519_len];
-
-        // Verify both signatures
-        let falcon_valid = self.verify_falcon_signature(hash, falcon_sig, certificate)?;
-        let ed25519_valid = self.verify_ed25519_signature(hash, ed25519_sig, certificate)?;
-
-        // Both must be valid for hybrid to be valid
-        Ok(falcon_valid && ed25519_valid)
-    }
+/// Whether the package's hash is signed with the key in the certificate. Whether to trust that
+/// certificate is another question.
+fn signed_by_certificate(signature: &PackageSignature) -> Result<()> {
+    let (_, certificate) =
+        parse_x509_certificate(&signature.certificate).context("The certificate is unreadable")?;
+    let key = &certificate.public_key().subject_public_key.data;
+    sign::check(key, &signature.package_hash.hash, &signature.signature)
+        .context("The package is not signed with the certificate's key")
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_signature_algorithm_selection() {
-        // Test that PQC-enabled selects hybrid algorithm
-        assert_eq!(
-            SignatureAlgorithm::HybridFalconEd25519,
-            SignatureAlgorithm::HybridFalconEd25519
-        );
-    }
-
-    #[test]
-    fn test_hash_calculation() {
-        let _package = create_test_package();
-
-        // Test BLAKE3 hash
-        let data = b"test data";
-        let blake3_hash = blake3::hash(data);
-        assert_eq!(blake3_hash.as_bytes().len(), 32); // BLAKE3 produces 32 bytes
-
-        // Verify consistent hashing
-        let blake3_hash2 = blake3::hash(data);
-        assert_eq!(blake3_hash, blake3_hash2);
-
-        // Verify SHA-256 still works for cert fingerprints
-        let mut sha_hasher = Sha256::new();
-        sha_hasher.update(data);
-        let sha256_hash = sha_hasher.finalize();
-        assert_eq!(sha256_hash.len(), 32);
-    }
-
-    #[test]
-    fn test_falcon_signature() {
-        // Test FALCON-1024 keypair generation
-        let (pk, sk) = falcon1024::keypair();
-
-        let data = b"test data for signing";
-        let signed_msg = falcon1024::sign(data, &sk);
-
-        // Verify signature was created (check it has content)
-        assert!(signed_msg.len() > 0);
-
-        // Verify signature is larger than the original message
-        assert!(signed_msg.len() > data.len());
-
-        // Test signature can be verified
-        let opened = falcon1024::open(&signed_msg, &pk);
-        assert!(opened.is_ok());
-    }
-
-    fn create_test_package() -> AssetPackage {
-        use crate::assets::*;
-        use chrono::Utc;
-        use std::collections::HashMap;
-
-        AssetPackage {
-            spec: AssetSpec {
-                api_version: "catalog.v1".to_string(),
-                kind: "Asset".to_string(),
-                metadata: PackageSpecMetadata {
-                    name: "test-package".to_string(),
-                    version: "1.0.0".to_string(),
-                    tags: vec!["test".to_string()],
-                    description: Some("Test package".to_string()),
-                    author: Some("Test Author".to_string()),
-                    license: Some("MIT".to_string()),
-                    homepage: None,
-                    repository: None,
-                    download_count: 0,
-                    featured: false,
-                    keywords: vec![],
-                    created: None,
-                    updated: None,
-                },
-                spec: AssetSpecification {
-                    asset_type: "lua-script".to_string(),
-                    content: AssetContent {
-                        main: "main.lua".to_string(),
-                        files: vec![],
-                        inline: Some("print('test')".to_string()),
-                        binary: vec![],
-                        templates: vec![],
-                    },
-                    security: AssetSecurity {
-                        state_proof_required: false,
-                        certificate_pinning: false,
-                        hash_validation: "blake3".to_string(),
-                        sandbox_level: "standard".to_string(),
-                        allowed_syscalls: vec![],
-                        network_access: NetworkAccess {
-                            enabled: false,
-                            allowed_domains: vec![],
-                            allowed_ports: vec![],
-                            require_tls: true,
-                        },
-                        file_access: FileAccess {
-                            level: "read_only".to_string(),
-                            allowed_paths: vec![],
-                            denied_paths: vec![],
-                            allow_temp: false,
-                        },
-                        permissions: vec![],
-                    },
-                    resources: AssetResources {
-                        cpu_limit: "1000m".to_string(),
-                        memory_limit: "256Mi".to_string(),
-                        execution_timeout: "30s".to_string(),
-                        storage_required: None,
-                        network_bandwidth: None,
-                        gpu_required: false,
-                        hardware_requirements: vec![],
-                    },
-                    execution: AssetExecution {
-                        delegation_strategy: "nearest_node".to_string(),
-                        minimum_state_proof: 1,
-                        retry_policy: "none".to_string(),
-                        max_concurrent: None,
-                        priority: "normal".to_string(),
-                        timeout_config: TimeoutConfig {
-                            execution: "30s".to_string(),
-                            network: "10s".to_string(),
-                            io: "5s".to_string(),
-                            compilation: None,
-                        },
-                        scheduling: SchedulingConfig {
-                            timing: "immediate".to_string(),
-                            allocation_strategy: "best_fit".to_string(),
-                            node_affinity: vec![],
-                            anti_affinity: vec![],
-                        },
-                    },
-                    dependencies: vec![],
-                    environment: HashMap::new(),
-                    config_schema: None,
-                },
-            },
-            content: AssetContentResolved {
-                main_content: "print('test')".to_string(),
-                file_contents: HashMap::new(),
-                binary_contents: HashMap::new(),
-                template_content: HashMap::new(),
-                resolved_dependencies: vec![],
-            },
-            validation: AssetValidationStatus {
-                is_valid: true,
-                validated_at: Utc::now(),
-                errors: vec![],
-                warnings: vec![],
-                security_results: SecurityScanResults {
-                    security_score: 100,
-                    vulnerabilities: vec![],
-                    recommendations: vec![],
-                    scanned_at: Utc::now(),
-                },
-                dependency_results: DependencyValidationResults {
-                    dependencies_valid: true,
-                    total_dependencies: 0,
-                    valid_dependencies: 0,
-                    invalid_dependencies: vec![],
-                    conflicts: vec![],
-                    validated_at: Utc::now(),
-                },
-            },
-            package_hash: String::new(),
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
-            signature: None,
-        }
-    }
-}
+#[path = "tests/signing.rs"]
+mod tests;

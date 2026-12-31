@@ -68,6 +68,7 @@ pub(super) async fn handle_handshake_connection(
         routes: &local.routes,
         authenticated: &local.authenticated,
         dropped: &local.dropped,
+        known_keys: &local.known_keys,
     };
     let admission = registry.admit(local.signer.node_id(), &connection, session);
     if admission.await? == Admission::AlreadyLinked {

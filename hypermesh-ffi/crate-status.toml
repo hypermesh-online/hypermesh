@@ -12,7 +12,7 @@ items = [
     "[component] Direct content-hash mirror invariant (hypermesh_compute_content_hash/hypermesh_verify_content_hash — BLAKE3, R4; altered bytes fail verification) — also called from a C program linked against the built library (tests/smoke.c)",
     "[component] hypermesh_publish (identity, bytes, len) — emits the BLAKE3[32] content address and a serialized WireSignedProof whose FALCON-1024 signature is over BLAKE3(proof_bytes||nonce), not over the raw asset bytes; the wire shape follows TrustChainProofProvider::generate_proof — also called from a C program linked against the built library (tests/smoke.c)",
     "[component] hypermesh_verify_proof (wire_proof, len) — verify-only, delegates to hypermesh_signed_proof_verify (the validate_proof check); holds no key; a genuine proof verifies and a tampered one is rejected — also called from a C program linked against the built library (tests/smoke.c)",
-    "[component] hypermesh_falcon_signature_max_len() = 1280 (PQClean FALCON-1024 signature length) for caller buffer sizing — also called from a C program linked against the built library (tests/smoke.c)",
+    "[component] hypermesh_falcon_signature_max_len() = 1280 (the longest FALCON-1024 signature) for caller buffer sizing — also called from a C program linked against the built library (tests/smoke.c)",
 ]
 
 [features.in_development]

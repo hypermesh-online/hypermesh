@@ -49,8 +49,7 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
-      # zig brings the C compiler and the musl library of each target. The compiler `cross` has for
-      # ARM is too old for the FALCON-1024 code.
+      # zig brings the C compiler and the musl library of each target.
       - name: Install zig and cargo-zigbuild
         run: |
           python3 -m venv "$RUNNER_TEMP/zig"

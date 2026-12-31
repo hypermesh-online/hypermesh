@@ -20,6 +20,8 @@ path = "src/main.rs"
 [features]
 # A node whose messages arrive damaged, for the gate's scenario `garbled`: tests/e2e/build.sh.
 garble = ["blockmatrix/garble"]
+# A node that has a second signature algorithm to change over to, for the scenario `rekey`.
+trial-algorithm = ["hypermesh-lib/trial-algorithm"]
 
 [dependencies]
 base = { path = "../base" }

@@ -12,7 +12,6 @@ use stoq::transport::{Endpoint, StoqTransport, TransportConfig};
 use tokio::time::{timeout, Duration};
 
 // Import FALCON crypto traits if needed for signing
-// pqcrypto_falcon is used when the quantum-resistant feature is enabled
 
 mod quantum_crypto_tests {
     use super::*;

@@ -14,18 +14,15 @@ pub use address::{AddressError, AssetAddress, HYPERMESH_PREFIX};
 pub use identity::{IdentityScope, NodeEncryptor, NodeSigner, ScopedIdentity, StateProofProvider};
 pub use privacy::{AccessScope, BlockchainScope, PrivacyMode};
 
-/// Cryptographic node identity -- BLAKE3 hash of FALCON-1024 public key.
-///
-/// Derivation: hardware assessment -> BLAKE3(capabilities) -> FALCON-1024 keypair
-/// -> BLAKE3(pubkey) -> NodeId
+/// Cryptographic node identity: the BLAKE3 hash of the node's first public key, which stays when the
+/// node changes its key ([`crate::sign`]).
 #[derive(Debug, Clone, Copy, Hash, Eq, PartialEq, Serialize, Deserialize)]
 pub struct NodeId(pub [u8; 32]);
 
 impl NodeId {
-    /// Derive a NodeId from a FALCON-1024 public key by BLAKE3-hashing it.
+    /// The node that a public key belongs to.
     pub fn from_public_key(pubkey_bytes: &[u8]) -> Self {
-        let hash = blake3::hash(pubkey_bytes);
-        NodeId(*hash.as_bytes())
+        NodeId(crate::sign::node_id(pubkey_bytes))
     }
 
     /// Create from raw 32-byte identity.

@@ -171,38 +171,6 @@ fn test_threshold_sign_response_serialization() {
 }
 
 #[test]
-fn test_key_rotation_message_serialization() {
-    let msg = MatrixMessage::KeyRotation {
-        old_key_fingerprint: "abcd1234".to_string(),
-        new_key_fingerprint: "efgh5678".to_string(),
-        reason: "Scheduled".to_string(),
-        rotation_proof: vec![1, 2, 3, 4, 5],
-        block_index: 42,
-        timestamp: 1700000000,
-    };
-    let bytes = serde_json::to_vec(&msg).expect("test: serialize");
-    let decoded: MatrixMessage = serde_json::from_slice(&bytes).expect("test: deserialize");
-    match decoded {
-        MatrixMessage::KeyRotation {
-            old_key_fingerprint,
-            new_key_fingerprint,
-            reason,
-            rotation_proof,
-            block_index,
-            timestamp,
-        } => {
-            assert_eq!(old_key_fingerprint, "abcd1234");
-            assert_eq!(new_key_fingerprint, "efgh5678");
-            assert_eq!(reason, "Scheduled");
-            assert_eq!(rotation_proof, vec![1, 2, 3, 4, 5]);
-            assert_eq!(block_index, 42);
-            assert_eq!(timestamp, 1700000000);
-        }
-        _ => unreachable!("Expected KeyRotation variant"),
-    }
-}
-
-#[test]
 fn test_threshold_sign_response_rejected() {
     let msg = MatrixMessage::ThresholdSignResponse {
         request_id: "req-002".to_string(),

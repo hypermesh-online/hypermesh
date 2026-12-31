@@ -11,6 +11,7 @@ use blockmatrix::blockchain::block::{Block, BlockAssetEntry, StoragePointer};
 use blockmatrix::blockchain::node_chain::NodeBlockchain;
 use blockmatrix::bootstrap::{LocalhostCertificate, NodeBootstrap};
 use blockmatrix::create_os_abstraction;
+use blockmatrix::identity::FalconIdentity;
 use blockmatrix::matrix::coordinate::MatrixCoordinate;
 use blockmatrix::persistence::{BlockQuery, PersistenceConfig, PersistenceManager};
 use blockmatrix::proof_of_state::genesis_proof::{
@@ -18,6 +19,7 @@ use blockmatrix::proof_of_state::genesis_proof::{
 };
 use blockmatrix::{AssetRegistration, StateProof};
 use catalog::CatalogRegistry;
+use trustchain::identity::KeyRotationEntry;
 
 use crate::hardware::{
     assess_hardware_assets, build_hardware_state_proof, build_identity_asset_registration,
@@ -189,11 +191,10 @@ pub(crate) async fn resume_node(
     // locally-produced blocks' proof envelopes (single local-write chokepoint).
     // D5: identity lives at the coordinate-independent `identity_dir`, not under
     // the data-dir key.
-    let falcon_identity: std::sync::Arc<dyn hypermesh_lib::NodeSigner + Send + Sync> =
-        std::sync::Arc::new(
-            blockmatrix::identity::FalconIdentity::load_or_create(identity_dir)
-                .context("failed to load FALCON identity for block signing")?,
-        );
+    let identity = std::sync::Arc::new(
+        FalconIdentity::load_or_create(identity_dir)
+            .context("failed to load FALCON identity for block signing")?,
+    );
 
     // H3: attach the signer so `add_block` FALCON-signs produced proofs.
     // Block-accept validation uses `default()` StateRequirements — PoStake is
@@ -208,9 +209,10 @@ pub(crate) async fn resume_node(
     let blockchain = std::sync::Arc::new(
         NodeBlockchain::from_blocks(coord, blocks)
             .map_err(|e| anyhow::anyhow!("failed to reconstruct blockchain: {}", e))?
-            .with_signer(falcon_identity)
+            .with_signer(identity.clone())
             .with_persistence(persistence.clone()),
     );
+    record_key_changes(&blockchain, &identity, identity_dir, coord).await?;
 
     let cert_path = data_dir.join(nid).join("certificate.json");
     let localhost_cert = if cert_path.exists() {
@@ -249,9 +251,8 @@ pub(crate) async fn fresh_boot(
     // hardware-asset registration re-loads it (idempotent `load_or_create`
     // reads the same persisted keys). D5: identity lives at the
     // coordinate-independent `identity_dir`, not under the data-dir key.
-    let signer: std::sync::Arc<dyn hypermesh_lib::NodeSigner + Send + Sync> = std::sync::Arc::new(
-        blockmatrix::identity::FalconIdentity::load_or_create(identity_dir)?,
-    );
+    let signer: std::sync::Arc<dyn hypermesh_lib::NodeSigner + Send + Sync> =
+        std::sync::Arc::new(FalconIdentity::load_or_create(identity_dir)?);
 
     // S3.0/B1: the persistence manager is created BEFORE the chain so it can be
     // attached as the chain's durable block sink. Every runtime block then
@@ -309,7 +310,7 @@ pub(crate) async fn fresh_boot(
 
     // === R1/R10: Load identity and assess hardware for genesis asset registration ===
     // D5: identity lives at the coordinate-independent `identity_dir`.
-    let falcon_identity = blockmatrix::identity::FalconIdentity::load_or_create(identity_dir)?;
+    let falcon_identity = FalconIdentity::load_or_create(identity_dir)?;
     info!(
         "Genesis identity: {}... (FALCON-1024 + Kyber-1024)",
         &falcon_identity.node_id[..16]
@@ -331,6 +332,35 @@ pub(crate) async fn fresh_boot(
     .await?;
 
     Ok((bootstrap, persistence))
+}
+
+/// Add the changes of the node's key that its chain does not have yet to the history of its identity.
+async fn record_key_changes(
+    chain: &NodeBlockchain,
+    identity: &FalconIdentity,
+    identity_dir: &std::path::Path,
+    coord: MatrixCoordinate,
+) -> Result<()> {
+    let changes = hypermesh_lib::sign::changes(&identity.public_key);
+    if changes.is_empty() {
+        return Ok(());
+    }
+    let recovery = recovery_commitment(identity_dir, &identity.node_id)?;
+    let asset = build_identity_asset_registration(identity, recovery);
+    let history = chain.asset_lineage(&asset.content_hash).await;
+    let recorded = history.len().saturating_sub(1);
+    for change in changes.iter().skip(recorded) {
+        let block = chain.get_height().await + 1;
+        let entry = KeyRotationEntry::of(change, &identity.kyber_public_key, block);
+        let proof = build_hardware_state_proof(&identity.node_id, coord);
+        let scope = asset.network_scope.clone();
+        chain
+            .add_key_rotation_block(&entry, &proof, asset.content_hash, scope)
+            .await
+            .map_err(|e| anyhow::anyhow!("record the change of the node's key: {e}"))?;
+        info!("The change of this node's key is block {block} of its chain");
+    }
+    Ok(())
 }
 
 /// The commitment to this node's own recovery secret, which is made here on the first start.

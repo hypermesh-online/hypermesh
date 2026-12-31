@@ -28,7 +28,7 @@ mod records;
 /// presented history. Sharing the function — rather than restating the rule —
 /// is what keeps "who may author an entry" a single definition in this crate.
 pub(crate) fn signer_binds_to_author(signer_pubkey: &[u8], entry: &BlockAssetEntry) -> bool {
-    let derived = blake3::hash(signer_pubkey).to_hex().to_string();
+    let derived = hypermesh_lib::NodeId::from_public_key(signer_pubkey).to_hex();
     entry.state_proof.stake_proof.stake_holder_id == derived
 }
 

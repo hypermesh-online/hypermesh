@@ -162,10 +162,17 @@ fn signed_proof_verify_authentic_and_tampered() {
 
     // Tamper the signature — must fail (PoS gate).
     let mut tampered = wire.clone();
-    if let Some(b) = tampered.signature.get_mut(0) {
+    if let Some(b) = tampered.signature.get_mut(600) {
         *b ^= 0xFF;
     }
     let tampered_json = serde_json::to_vec(&tampered).expect("test: serialize");
     let rc = unsafe { hypermesh_signed_proof_verify(tampered_json.as_ptr(), tampered_json.len()) };
     assert_eq!(rc, HM_VERIFY_FAIL, "tampered proof must NOT verify");
+
+    // The first byte names the algorithm. One that is not known is an error of its own.
+    let mut unknown = wire;
+    unknown.signature[0] ^= 0xFF;
+    let unknown = serde_json::to_vec(&unknown).expect("test: serialize");
+    let rc = unsafe { hypermesh_signed_proof_verify(unknown.as_ptr(), unknown.len()) };
+    assert_eq!(rc, HM_ERR_INVALID, "an unknown algorithm must NOT verify");
 }

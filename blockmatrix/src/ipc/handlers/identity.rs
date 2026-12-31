@@ -36,26 +36,12 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
 /// directory does not contain key files, returns an error.
 fn handle_identity_pubkey(state: &DaemonState) -> Result<serde_json::Value, RpcError> {
     let identity_dir = crate::bootstrap::identity_dir(&state.data_dir);
-    let falcon_pk_path = identity_dir.join("falcon_pubkey.der");
-    let kyber_pk_path = identity_dir.join("kyber_pubkey.der");
-
-    let falcon_pk = std::fs::read(&falcon_pk_path).map_err(|e| RpcError {
-        code: INTERNAL_ERROR,
-        message: format!(
-            "failed to read FALCON public key from {}: {e}",
-            falcon_pk_path.display()
-        ),
-        data: None,
-    })?;
-
-    let kyber_pk = std::fs::read(&kyber_pk_path).map_err(|e| RpcError {
-        code: INTERNAL_ERROR,
-        message: format!(
-            "failed to read Kyber public key from {}: {e}",
-            kyber_pk_path.display()
-        ),
-        data: None,
-    })?;
+    let (falcon_pk, kyber_pk) =
+        trustchain::identity::public_keys(&identity_dir).map_err(|e| RpcError {
+            code: INTERNAL_ERROR,
+            message: format!("failed to read this node's public keys: {e:#}"),
+            data: None,
+        })?;
 
     Ok(serde_json::json!({
         "node_id": state.node_id,

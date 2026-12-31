@@ -18,9 +18,7 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use pqcrypto_falcon::falcon1024;
-use pqcrypto_traits::sign::PublicKey as PkTrait;
-use pqcrypto_traits::sign::{DetachedSignature, SecretKey as SkTrait};
+use hypermesh_lib::sign::{self, SigningKey};
 use sha2::{Digest, Sha256};
 
 use trustchain::ca::federation::{
@@ -61,10 +59,9 @@ fn fed_with_policy() -> Arc<FederationManager> {
 #[tokio::test]
 async fn test_three_node_threshold_signing() {
     // Generate a real FALCON-1024 key, split it into 3-of-3 shares.
-    let (pk, sk) = falcon1024::keypair();
-    let pk_bytes = PkTrait::as_bytes(&pk).to_vec();
-    let sk_bytes = SkTrait::as_bytes(&sk).to_vec();
-    let ca_fp = fingerprint_for(&pk_bytes);
+    let key = SigningKey::generate();
+    let (pk_bytes, sk_bytes) = (key.public_key(), key.secret_bytes());
+    let ca_fp = fingerprint_for(pk_bytes);
 
     let signer = ThresholdSigner::new(ThresholdConfig {
         threshold: 3,
@@ -72,7 +69,7 @@ async fn test_three_node_threshold_signing() {
     })
     .expect("test: signer config");
     let key_shares = signer
-        .split_signing_key(&sk_bytes, ca_fp)
+        .split_signing_key(sk_bytes, ca_fp)
         .expect("test: split");
     assert_eq!(key_shares.len(), 3);
 
@@ -117,8 +114,7 @@ async fn test_three_node_threshold_signing() {
     let mut hasher = Sha256::new();
     hasher.update(message);
     let digest: [u8; 32] = hasher.finalize().into();
-    let sig = falcon1024::DetachedSignature::from_bytes(&signature).expect("test: parse sig");
-    let verify = falcon1024::verify_detached_signature(&sig, &digest, &pk);
+    let verify = sign::check(pk_bytes, &digest, &signature);
     assert!(
         verify.is_ok(),
         "threshold-reconstructed signature should verify against the original public key"
@@ -140,10 +136,9 @@ async fn test_threshold_timeout() {
     // 2-of-3 scheme.  Local holds 1 share; one of two remote peers is
     // silenced.  The other one would supply the second share, but we
     // only need 2 — so to actually trigger a timeout we silence both.
-    let (pk, sk) = falcon1024::keypair();
-    let pk_bytes = PkTrait::as_bytes(&pk).to_vec();
-    let sk_bytes = SkTrait::as_bytes(&sk).to_vec();
-    let ca_fp = fingerprint_for(&pk_bytes);
+    let key = SigningKey::generate();
+    let (pk_bytes, sk_bytes) = (key.public_key(), key.secret_bytes());
+    let ca_fp = fingerprint_for(pk_bytes);
 
     let signer = ThresholdSigner::new(ThresholdConfig {
         threshold: 2,
@@ -151,7 +146,7 @@ async fn test_threshold_timeout() {
     })
     .expect("test: config");
     let shares = signer
-        .split_signing_key(&sk_bytes, ca_fp)
+        .split_signing_key(sk_bytes, ca_fp)
         .expect("test: split");
 
     let fed = fed_with_policy();
@@ -211,8 +206,7 @@ async fn test_byzantine_peer_excluded_from_quorum() {
     // directly into Untrusted (the byzantine override path inside
     // `add_peer` would do the same), then verifies the coordinator
     // doesn't address it.
-    let (_pk, sk) = falcon1024::keypair();
-    let sk_bytes = SkTrait::as_bytes(&sk).to_vec();
+    let key = SigningKey::generate();
     let ca_fp = [0xCC; 32];
 
     let signer = ThresholdSigner::new(ThresholdConfig {
@@ -221,7 +215,7 @@ async fn test_byzantine_peer_excluded_from_quorum() {
     })
     .expect("test: config");
     let shares = signer
-        .split_signing_key(&sk_bytes, ca_fp)
+        .split_signing_key(key.secret_bytes(), ca_fp)
         .expect("test: split");
 
     let fed = fed_with_policy();

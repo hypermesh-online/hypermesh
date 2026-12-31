@@ -5,10 +5,9 @@
 //! Scoped Proof-of-State authorization authority with owner-signed grant provenance.
 use anyhow::{anyhow, ensure, Result};
 use hypermesh_lib::{
-    AssetId, GrantScope, NetworkId, NodeId, OperationScope, ProofVerifyContext, ScopedGrant,
+    sign::is_signed, AssetId, GrantScope, NetworkId, NodeId, OperationScope, ProofVerifyContext,
+    ScopedGrant,
 };
-use pqcrypto_falcon::falcon1024::{self, DetachedSignature as FalconSig, PublicKey as FalconPk};
-use pqcrypto_traits::sign::{DetachedSignature, PublicKey};
 use std::collections::{HashMap, HashSet};
 
 /// Explicit owners (distribution right) and scoped grants for a `(NetworkId, AssetId)`.
@@ -94,11 +93,10 @@ impl TrustedStaticAuthority {
             && scope_covers(g.scope, *req)
             && g.proof_bytes_match()
             && NodeId::from_public_key(&g.signature.signer_pubkey).to_hex() == g.grantor;
-        ok && FalconPk::from_bytes(&g.signature.signer_pubkey).is_ok_and(|pk| {
-            let scope_digest = ScopedGrant::scope_digest(ctx.network_id, asset, g);
-            verify_falcon(&pk, &g.signing_digest_bytes(), &g.signature.signature)
-                && verify_falcon(&pk, &scope_digest, &sg.provenance_sig)
-        })
+        let key = &g.signature.signer_pubkey;
+        let scope_digest = ScopedGrant::scope_digest(ctx.network_id, asset, g);
+        ok && is_signed(key, &g.signing_digest_bytes(), &g.signature.signature)
+            && is_signed(key, &scope_digest, &sg.provenance_sig)
     }
 }
 impl ScopedAuthority for TrustedStaticAuthority {
@@ -143,32 +141,29 @@ fn scope_covers(held: GrantScope, req: GrantScope) -> bool {
         (Transfer, _) | (Use, Read | Use) | (Read, Read)
     )
 }
-fn verify_falcon(pk: &FalconPk, msg: &[u8], sig: &[u8]) -> bool {
-    let ok = |s| falcon1024::verify_detached_signature(&s, msg, pk).is_ok();
-    FalconSig::from_bytes(sig).is_ok_and(ok)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hypermesh_lib::sign::SigningKey;
     use hypermesh_lib::{Grant, GrantSig, StateRequirements};
     use std::time::{Duration, SystemTime};
     use GrantScope::{Read, Transfer, Use};
     use OperationScope::{Asset, Channel};
     const N1: NetworkId = NetworkId([1; 16]);
     const N2: NetworkId = NetworkId([2; 16]);
-    struct Id(FalconPk, falcon1024::SecretKey, String);
+    struct Id(SigningKey, String);
     impl Id {
         fn new() -> Self {
-            let (pk, sk) = falcon1024::keypair();
-            Self(pk, sk, NodeId::from_public_key(pk.as_bytes()).to_hex())
+            let key = SigningKey::generate();
+            let id = NodeId::from_public_key(key.public_key()).to_hex();
+            Self(key, id)
         }
         fn ctx(&self, net: NetworkId, scope: OperationScope, secs: u64) -> ProofVerifyContext {
             ProofVerifyContext {
                 session_id: [1; 32],
                 challenge: [2; 32],
                 epoch: 1,
-                peer_pubkey: self.0.as_bytes().to_vec(),
+                peer_pubkey: self.0.public_key().to_vec(),
                 network_id: net,
                 legacy_scope: None,
                 scope,
@@ -180,25 +175,25 @@ mod tests {
             }
         }
         fn ok(&self, a: &TrustedStaticAuthority, n: NetworkId, s: OperationScope, t: u64) -> bool {
-            a.authorize(&self.ctx(n, s, t), &self.2).is_ok()
+            a.authorize(&self.ctx(n, s, t), &self.1).is_ok()
         }
         fn grant(&self, to: &str, prov: &Id, not_after: Option<SystemTime>) -> ScopedGrant {
             let mut grant = Grant {
-                grantor: self.2.clone(),
+                grantor: self.1.clone(),
                 grantee: to.into(),
                 scope: Use,
                 not_after,
                 signature: GrantSig {
-                    proof_bytes: Grant::canonical_bytes(&self.2, to, Use, not_after),
+                    proof_bytes: Grant::canonical_bytes(&self.1, to, Use, not_after),
                     signature: Vec::new(),
-                    signer_pubkey: self.0.as_bytes().to_vec(),
+                    signer_pubkey: self.0.public_key().to_vec(),
                     nonce: [7; 32],
                 },
             };
-            let s = |m: &[u8], k| falcon1024::detached_sign(m, k).as_bytes().to_vec();
-            grant.signature.signature = s(&grant.signing_digest_bytes(), &self.1);
+            let s = |m: &[u8], k: &SigningKey| k.sign(m).expect("test: sign");
+            grant.signature.signature = s(&grant.signing_digest_bytes(), &self.0);
             let asset_id = AssetId::from("a1");
-            let provenance_sig = s(&ScopedGrant::scope_digest(N1, &asset_id, &grant), &prov.1);
+            let provenance_sig = s(&ScopedGrant::scope_digest(N1, &asset_id, &grant), &prov.0);
             ScopedGrant {
                 grant,
                 network_id: N1,
@@ -210,8 +205,8 @@ mod tests {
     fn pair() -> (AssetId, Id, Id, TrustedStaticAuthority) {
         let (a1, o, g) = (AssetId::from("a1"), Id::new(), Id::new());
         let mut a = TrustedStaticAuthority::new();
-        a.add_member(N1, &o.2).add_member(N1, &g.2);
-        a.register_asset_owner(N1, a1.clone(), &o.2);
+        a.add_member(N1, &o.1).add_member(N1, &g.1);
+        a.register_asset_owner(N1, a1.clone(), &o.1);
         (a1, o, g, a)
     }
     #[test]
@@ -219,39 +214,39 @@ mod tests {
         let (a1, o, m1, mut a) = pair();
         let (l1, l2, lb, m2, u) = ([10; 32], [20; 32], [99; 32], Id::new(), Id::new());
         a.add_legacy_mapping(l1, N1).add_legacy_mapping(l2, N2);
-        a.add_member(N2, &m2.2);
+        a.add_member(N2, &m2.1);
         let leg = |s| ProofVerifyContext {
             legacy_scope: Some(s),
             ..m1.ctx(N1, Channel, 100)
         };
         let mut empty = m1.ctx(N1, Channel, 100);
         empty.peer_pubkey.clear();
-        let err = |c| a.authorize(&c, &m1.2).is_err();
+        let err = |c| a.authorize(&c, &m1.1).is_err();
         assert!(a.resolve_legacy_scope(&l1) == Some(N1) && a.resolve_legacy_scope(&lb).is_none());
-        assert!(m1.ok(&a, N1, Channel, 100) && a.authorize(&leg(l1), &m1.2).is_ok());
+        assert!(m1.ok(&a, N1, Channel, 100) && a.authorize(&leg(l1), &m1.1).is_ok());
         assert!(err(empty) && err(m2.ctx(N1, Channel, 100)) && err(leg(lb)) && err(leg(l2)));
         assert!(!u.ok(&a, N1, Channel, 100) && !u.ok(&a, N1, Asset(a1.clone(), Read), 100));
         assert!(!m2.ok(&a, N1, Channel, 100) && !m2.ok(&a, N1, Asset(a1.clone(), Read), 100));
-        a.revoke(&m1.2).revoke(&o.2);
-        assert!(a.is_revoked(&m1.2) && !m1.ok(&a, N1, Channel, 100));
+        a.revoke(&m1.1).revoke(&o.1);
+        assert!(a.is_revoked(&m1.1) && !m1.ok(&a, N1, Channel, 100));
         assert!(!o.ok(&a, N1, Asset(a1, Read), 100));
     }
     #[test]
     fn scoped_grant_negative_provenance_tamper_and_cross_scope() {
         let (a1, o, g, mut auth) = pair();
         let (a2, out, no, other) = (AssetId::from("a2"), Id::new(), Id::new(), Id::new());
-        auth.add_member(N1, &no.2).add_member(N2, &o.2);
-        auth.add_member(N2, &g.2);
-        auth.register_asset_owner(N1, a2.clone(), &o.2);
-        auth.register_asset_owner(N2, a1.clone(), &o.2);
+        auth.add_member(N1, &no.1).add_member(N2, &o.1);
+        auth.add_member(N2, &g.1);
+        auth.register_asset_owner(N1, a2.clone(), &o.1);
+        auth.register_asset_owner(N2, a1.clone(), &o.1);
         assert!(!o.ok(&auth, N1, Asset(AssetId::from("none"), Read), 100));
         let e = Some(SystemTime::UNIX_EPOCH + Duration::from_secs(110));
-        let valid = o.grant(&g.2, &o, e);
+        let valid = o.grant(&g.1, &o, e);
         let (mut bare, mut esc, mut bsig) = (valid.clone(), valid.clone(), valid.clone());
         (bare.provenance_sig, esc.grant.scope) = (Vec::new(), Transfer);
         bsig.grant.signature.signature[0] ^= 1;
-        let mut bads = vec![bare, esc, bsig, o.grant(&g.2, &other, e)];
-        bads.extend([no.grant(&g.2, &no, e), o.grant(&out.2, &o, e)]);
+        let mut bads = vec![bare, esc, bsig, o.grant(&g.1, &other, e)];
+        bads.extend([no.grant(&g.1, &no, e), o.grant(&out.1, &o, e)]);
         let r1 = Asset(a1.clone(), Read);
         for bad in bads {
             let (mut a, r) = (auth.clone(), r1.clone());
@@ -271,10 +266,10 @@ mod tests {
         let s = |act| Asset(a1.clone(), act);
         assert!(o.ok(&auth, N1, s(Transfer), 100));
         let e = Some(SystemTime::UNIX_EPOCH + Duration::from_secs(110));
-        auth.add_scoped_grant(o.grant(&g.2, &o, e));
+        auth.add_scoped_grant(o.grant(&g.1, &o, e));
         assert!(g.ok(&auth, N1, s(Read), 100) && g.ok(&auth, N1, s(Use), 110));
         assert!(!g.ok(&auth, N1, s(Transfer), 100) && !g.ok(&auth, N1, s(Read), 111));
-        assert!(!g.ok(auth.revoke(&o.2), N1, s(Read), 100));
+        assert!(!g.ok(auth.revoke(&o.1), N1, s(Read), 100));
     }
     #[test]
     fn scoped_grant_expiry_integrity() {
@@ -285,9 +280,9 @@ mod tests {
             let mut c = g.ctx(N1, Asset(a1.clone(), Read), 0);
             c.now = now;
             let mut a = base.clone();
-            a.add_scoped_grant(sg.clone()).authorize(&c, &g.2).is_ok()
+            a.add_scoped_grant(sg.clone()).authorize(&c, &g.1).is_ok()
         };
-        let sg = o.grant(&g.2, &o, Some(ep));
+        let sg = o.grant(&g.1, &o, Some(ep));
         assert!(ok(&sg, ep) && !ok(&sg, ep + ns(1)));
         for na in [None, Some(ep + ms(500))] {
             let mut t = sg.clone();
@@ -295,7 +290,7 @@ mod tests {
             assert!(t.grant.proof_bytes_match() && !ok(&t, ep) && !ok(&t, ep + ms(250)));
         }
         let sub = ep + ms(100_500);
-        let sg2 = o.grant(&g.2, &o, Some(sub));
+        let sg2 = o.grant(&g.1, &o, Some(sub));
         assert!(ok(&sg2, sub) && !ok(&sg2, sub + ns(1)));
     }
 }

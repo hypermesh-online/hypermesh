@@ -11,6 +11,7 @@ pub mod asset;
 pub mod attestation;
 pub mod authz;
 pub mod bundle;
+pub mod bytes_in_text;
 pub mod contextual_state;
 pub mod economic;
 pub mod encoding;
@@ -27,6 +28,7 @@ mod replace_file;
 pub mod runtime;
 pub mod sharding_types;
 pub mod shorten;
+pub mod sign;
 pub mod types;
 pub mod validation;
 

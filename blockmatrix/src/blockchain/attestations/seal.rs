@@ -181,7 +181,7 @@ impl NodeBlockchain {
         // Seal as yourself: our H3 envelope signs the checkpoint entry, and a
         // peer binds hex(BLAKE3(signer_pubkey)) to the entry's claimed author.
         if let Some(signer) = self.signer.as_ref() {
-            let ours = blake3::hash(signer.public_key_bytes()).to_hex().to_string();
+            let ours = signer.node_id().to_string();
             if ours != sealed_by {
                 return Err(format!(
                     "cannot seal mirror attestations as {sealed_by}: this node signs as {ours} \

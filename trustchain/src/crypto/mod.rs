@@ -37,7 +37,7 @@ pub use threshold_coordinator::{
 pub struct FalconKeyPair {
     /// FALCON-1024 public key (897 bytes)
     pub public_key: FalconPublicKey,
-    /// FALCON-1024 private key (1281 bytes)
+    /// FALCON-1024 private key
     pub private_key: FalconPrivateKey,
     /// Key generation timestamp
     pub created_at: std::time::SystemTime,
@@ -50,7 +50,7 @@ pub struct FalconKeyPair {
 /// FALCON-1024 public key wrapper
 #[derive(Clone, Serialize, Deserialize)]
 pub struct FalconPublicKey {
-    /// Raw FALCON-1024 public key bytes (897 bytes)
+    /// As `hypermesh_lib::sign` writes it
     pub key_bytes: Vec<u8>,
     /// Key fingerprint (SHA-256 of key_bytes)
     pub fingerprint: [u8; 32],
@@ -59,7 +59,7 @@ pub struct FalconPublicKey {
 /// FALCON-1024 private key wrapper
 #[derive(Clone, Serialize, Deserialize)]
 pub struct FalconPrivateKey {
-    /// Raw FALCON-1024 private key bytes (1281 bytes)
+    /// As `hypermesh_lib::sign` writes it
     pub key_bytes: Vec<u8>,
     /// Key derivation salt (for key strengthening)
     pub salt: [u8; 32],
@@ -68,7 +68,7 @@ pub struct FalconPrivateKey {
 /// Post-quantum signature created with FALCON-1024
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct FalconSignature {
-    /// FALCON-1024 signature bytes (variable length, ~700 bytes average)
+    /// As `hypermesh_lib::sign` writes it
     pub signature_bytes: Vec<u8>,
     /// Signature algorithm identifier
     pub algorithm: String,

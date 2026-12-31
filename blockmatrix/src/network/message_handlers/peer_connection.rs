@@ -25,15 +25,14 @@ use super::message_utils::ingest_gossip;
 use super::protocol::{
     largest_message, TAG_ASSET_CHAIN, TAG_CA_KEY_SHARE, TAG_CA_SIGN_REQUEST, TAG_CA_SIGN_RESPONSE,
     TAG_CERTIFICATE, TAG_CHAIN_QUESTION, TAG_CRL_REQUEST, TAG_CRL_RESPONSE, TAG_DIRECT_MESSAGE,
-    TAG_GOSSIP, TAG_KEY_REQUEST, TAG_KEY_ROTATION, TAG_METRICS, TAG_MIRROR_ATTEST, TAG_PAYMENT,
-    TAG_SHARD_ANNOUNCE, TAG_SHARD_FETCH, TAG_SHARD_LOCATE, TAG_SHARD_QUESTION, TAG_SHARD_SEND,
-    TAG_SHARE_INVITE, TAG_SYNC_MESSAGE, TAG_TRANSFER, TAG_TRANSFER_LOCK, TAG_TRANSFER_REGISTER_ACK,
+    TAG_GOSSIP, TAG_KEY_REQUEST, TAG_METRICS, TAG_MIRROR_ATTEST, TAG_PAYMENT, TAG_SHARD_ANNOUNCE,
+    TAG_SHARD_FETCH, TAG_SHARD_LOCATE, TAG_SHARD_QUESTION, TAG_SHARD_SEND, TAG_SHARE_INVITE,
+    TAG_SYNC_MESSAGE, TAG_TRANSFER, TAG_TRANSFER_LOCK, TAG_TRANSFER_REGISTER_ACK,
     TAG_TRANSFER_REGISTER_REQ, TAG_TRANSFER_RELEASE, TAG_TRANSFER_ROLLBACK,
 };
 use super::sync_and_reflection::{
-    handle_direct_message, handle_key_rotation, handle_shard_announce, handle_shard_dispatch,
-    handle_shard_locate, handle_share_invite, handle_sync_message, handle_transfer_message,
-    register_peer_as_reflector,
+    handle_direct_message, handle_shard_announce, handle_shard_dispatch, handle_shard_locate,
+    handle_share_invite, handle_sync_message, handle_transfer_message, register_peer_as_reflector,
 };
 use super::transfer_handlers::{
     handle_transfer_lock, handle_transfer_register_ack, handle_transfer_register_req,
@@ -143,6 +142,7 @@ pub(crate) struct LocalNode {
     pub routes: crate::network::connected_peer_routes::ConnectedPeerRoutes,
     pub authenticated: AuthenticatedPeers,
     pub dropped: crate::network::DroppedPeers,
+    pub known_keys: crate::network::KnownKeys,
     pub coordinate: MatrixCoordinate,
     pub signer: Arc<dyn hypermesh_lib::NodeSigner>,
     pub proof_provider: Arc<dyn hypermesh_lib::StateProofProvider>,
