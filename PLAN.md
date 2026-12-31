@@ -471,6 +471,23 @@ remember the address, and go on dialling. A repair now would change the program 
 This closes the way "Step 05" below could break a deployed node. STOQ still sends no binding claim,
 so the filter protects nothing yet.
 
+**Security pass before anybody is invited to break in (owner, 2026-12-30; the release waits for it).** Done on the
+branch: one place for signatures, each names its algorithm, and a node can change its key and stays the same node
+(FIPS 206 is still a draft); a node gives up its other rights at start; node and gateway have users of their own;
+damaged and odd input on every change; `hypermesh update`, with the old version back if the new one does not run; a
+public node that makes itself, with nobody logging in (`scripts/deploy/deploy-to-gcp.sh new`); no public file names a
+person's computer, project or login. The two faults of `candidate7` and `candidate8` in the entries above are repaired:
+a node goes by the last address when a name is not found, and asks its gateway again while it is linked to nobody.
+
+**`candidate10` (2026-12-31, commit `84642856`) is meant for the release.** Checking `candidate9` had shown that the
+programs built on GitHub sat at the same address on every start; `scripts/release/package.sh` refuses that now. A
+machine squeezed onto two processors showed that a gateway's early answer was taken for a refusal; repaired in node and
+gateway. Gate 1,607 of 1,607 with its programs, installer 28 and public node 17 of 17 on GitHub. Its 24-hour run began
+on 2026-12-30 at 23:32. The first gate on those programs had 1,605: on a fast machine the scenario `garbled` stored so
+much that a node, rightly, kept no more for one author. The scenario is bounded now; the programs are unchanged.
+
+**Open, and the owner's to decide:** replacing the public node's machine, its firewall, the settings of the repository.
+
 Claude Opus 5.6 - f3a1ec55
 
 ## Branch `pdl/stoq-first-contact` — Steps 01–04 recorded (2026-12-17, `15f1dabc`)

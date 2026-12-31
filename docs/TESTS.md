@@ -1,13 +1,13 @@
 # What we test, and what came out
 
-HyperMesh 0.2.0-beta.1, 29 December 2026. All of this ran against programs that GitHub built from the release branch (trial run 52622468363, commit `d9c9e4dc`), unless a line says otherwise. We ran these tests ourselves: **nobody outside the project has audited it.**
+HyperMesh 0.2.0-beta.1, 31 December 2026. All of this ran against programs that GitHub built from the release branch (trial run 52903750294, commit `84642856`), unless a line says otherwise. We ran these tests ourselves: **nobody outside the project has audited it.**
 
 | Area | The question | Result | Not tested yet |
 |---|---|---|---|
 | [Completeness](#completeness) | Does it do what we say it is? | 6 of 8 rules hold | The two that do not hold |
-| [Security](#security) | What can a stranger do to a node? | 146 of 146 checks | An attack by somebody independent |
-| [Access](#access) | Does only the right person get in? | 268 of 268 checks | Several users on one node |
-| [Reliability](#reliability) | Is anything lost when machines fail, or with time? | 198 of 198 checks; 24-hour run on this build until 30 December | Weeks, and hundreds of real people |
+| [Security](#security) | What can a stranger do to a node? | 206 of 206 checks | An attack by somebody independent |
+| [Access](#access) | Does only the right person get in? | 354 of 354 checks | Several users on one node |
+| [Reliability](#reliability) | Is anything lost when machines fail, or with time? | 244 of 244 checks; 24-hour run on this build until 1 January | Weeks, and hundreds of real people |
 | [Speed](#speed) | How fast is it, and what does it need? | Measured below | ARM hardware; many files at once |
 | [Accessibility](#accessibility) | Can everybody read the website? | No fault left that a program can find | A screen reader, used by a person |
 | [Ease of use](#ease-of-use) | Does a stranger get through the guide? | Yes, but 4 things would have stopped or misled one. Repaired | People. The tester was a program |
@@ -16,22 +16,23 @@ HyperMesh 0.2.0-beta.1, 29 December 2026. All of this ran against programs that 
 
 ## Completeness
 
-Eight rules say what HyperMesh is; the [README](../README.md#what-it-is) shows them. A rule holds only if programs that do what a user does show it, on every change. [`tests/e2e/run.sh`](../tests/e2e/run.sh) starts real nodes as separate programs, in 35 scenarios, in a private and in a public network: 1,303 of 1,303 checks. An unoptimised build passes them on two processor cores as well.
+Eight rules say what HyperMesh is; the [README](../README.md#what-it-is) shows them. A rule holds only if programs that do what a user does show it, on every change. [`tests/e2e/run.sh`](../tests/e2e/run.sh) starts real nodes as separate programs, in 40 scenarios, in a private and in a public network: 1,607 of 1,607 checks. An unoptimised build passes them on two processor cores as well, and on GitHub on every change.
 
 | Checks | About |
 |---|---|
-| 455 | Files, names, types, messages, packages, payments, the SDK |
-| 268 | Who may read, write and store |
-| 198 | Nodes that crash, leave, or come back |
-| 168 | Joining: the gateway, browsers, homes behind a router, crowds |
-| 146 | Strangers who send nonsense, too much, or nothing |
-| 68 | What people get wrong, and a node that has no more room |
+| 555 | Files, names, types, messages, packages, payments, the SDK, the C library |
+| 354 | Who may read, write and store; a node that changes its key |
+| 244 | Nodes that crash, leave, or come back |
+| 176 | Joining: the gateway, browsers, homes behind a router, crowds |
+| 206 | Strangers who send nonsense, too much, or nothing; damaged and odd input, different on every run |
+| 72 | What people get wrong, and a node that has no more room |
 
 Rules 7 and 8 do not hold: a network has no first block that a joining node adopts, and the kernel does not check traffic.
 
 ## Security
 
 - **Strangers and hostile peers.** A peer that proves who it is and then sends nonsense, one that sends more than its share, callers that never finish, old encryption, too many requests: the node goes on serving the others.
+- **What a break-in would reach.** On Linux with kernel 6.2 or later a node gives up what it does not need when it starts: it reads none of your files, writes only in its own folder, and starts no program but the one you name for payments ([more](guides/INSTALL.md#what-the-node-may-do-on-your-machine)). Each scenario checks that it did. Installed as services, node and gateway run as different users. Nobody outside the project has tried to break out of it.
 - **Installing and updating.** On a machine of its own, the installer refuses what nobody or somebody else signed, an archive that was changed, and an older release. If a new release does not run, the old one is put back: 28 checks. A bare Debian machine makes itself a public node with nobody logging in: 17 checks.
 - **The public node, from outside.** Of all TCP ports, SSH (keys only) and HTTPS answer. HTTPS takes TLS 1.2 and 1.3 with modern ciphers only, and prefers a post-quantum key exchange.
 - **Dependencies.** No known hole that the shipped programs reach. We pass over 19 advisories, each with its reason in [`.cargo/audit.toml`](../.cargo/audit.toml).
@@ -49,7 +50,7 @@ What cannot be taken back: a copy somebody made while they were allowed to read.
 
 Nodes are stopped, killed in the middle of writing, cut off, and taken away for good. In these tests no stored file was lost, and missing pieces were made again while the owner was there. 120 newcomers joined one node at once; each found the files of all.
 
-The long run: three nodes in three virtual machines store, share and fetch for 24.5 hours, and one of two is stopped or killed every hour. Two earlier builds had run 9 and 5 hours without a failed check when this was written.
+The long run: three nodes in three virtual machines store, share and fetch for 24.5 hours, and one of two is stopped or killed every hour. Two earlier builds ran it to the end, with all 1,542 checks passed.
 
 ## Speed
 
@@ -75,7 +76,7 @@ One file of random bytes, public. The two lines with a delay were measured on th
 
 ## Accessibility
 
-Every page of the website, light and dark, on a desktop and on a phone, against WCAG 2.2 level AA with axe-core. The first pass found over 2,000 places with too little contrast, eight pages wider than a phone, and a closed menu that the keyboard still reached. All are repaired, on the page of the public node too. The repaired website goes live with the release.
+Every page of the website, light and dark, on a desktop and on a phone, against WCAG 2.2 level AA with axe-core. The first pass found over 2,000 places with too little contrast, eight pages wider than a phone, and a closed menu that the keyboard still reached. All are repaired, on the page of the public node too. The repaired website is live.
 
 A program finds perhaps half of what is wrong. The rest takes people.
 
