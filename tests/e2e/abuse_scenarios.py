@@ -170,11 +170,11 @@ def stalled(gate):
     large.write_bytes(os.urandom(60_000_000))
     check("a stores 60 MB, in pieces of 6", "result" in a.put(large, privacy="public"))
     shards = next((a.home / "data").glob("*/shards"))
-    for way, most in (("asks", 480), ("sends", 150)):
+    for way, most in (("asks", 550), ("sends", 250)):
         before, top = resident(a), 0
-        program = [str(gate.binary.parent / "examples" / "hostile_peer"), f"[{ADDR['a']}]:{PORT}", "beta-gate", gate.mode, way, str(shards), "100", *HOMES]
+        program = [str(gate.binary.parent / "examples" / "hostile_peer"), f"[{ADDR['a']}]:{PORT}", "beta-gate", gate.mode, way, str(shards), "160", *HOMES]
         with subprocess.Popen(program, env={**a.env, "HOME": str(gate.work)}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as peers:
-            check(f"100 peers from four homes link to a, and each {way} eight times", "100 peers wait" in peers.stdout.readline() and a.peers() > 100, a.peers())
+            check(f"160 peers from four homes link to a, and each {way} eight times", "160 peers wait" in peers.stdout.readline() and a.peers() > 160, a.peers())
             until = time.time() + 15  # By now a has shown them what it stores, and got no answer.
             while time.time() < until:
                 top = max(top, resident(a))
@@ -189,7 +189,7 @@ def stalled(gate):
             check("a stores a file meanwhile, and b keeps its pieces", stored.get("distributed", {}).get("sent") == 6 and took < 5, (round(took, 1), stored.get("distributed")))
             check("and b opens it", *b.fetches(stored.get("asset_id"), sha(small), way))
             if way == "sends":
-                check("a lets go of those that do not go on, one after the other", wait(lambda: a.peers() <= 80, 40), a.peers())
+                check("a lets go of those that do not go on, one after the other", wait(lambda: a.peers() <= 140, 40), a.peers())
             peers.stdin.close()
         wait(lambda: a.peers() == 1, 40)
 
