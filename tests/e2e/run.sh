@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The beta gate. Runs every scenario in both privacy modes at once, each in its own unprivileged
-# user+network namespace: no host interface, port, live data dir or root access is touched.
+# The beta gate. Runs every scenario in both privacy modes, each in its own unprivileged user+network
+# namespace: no host interface, port, live data dir or root access is touched. As many run at once as
+# the processors can take, for a node that waits for its turn looks like one that does not answer.
 #
 # usage: tests/e2e/run.sh <hypermesh-binary> [log-dir]
 # The other programs are taken from beside the binary, where build.sh puts them.
@@ -11,9 +12,11 @@ bin=$(readlink -f "${1:?usage: run.sh <hypermesh-binary> [log-dir]}")
 work=${GATE_WORK:-${TMPDIR:-/var/tmp}/hypermesh-gate}
 logs=${2:-$work/logs}
 mkdir -p "$logs"
+at_once=$((5 * $(nproc)))
 scenarios=(startup transport silent hostile garbled odd greedy anonymous share keys sync absent restart crash offline clients types write peers sdk library gateway backends limits web lend gone leaving departed parted homes crowd secret load certificate rekey mistakes full package payment)
 for mode in private public; do
   for scenario in "${scenarios[@]}"; do
+    while [ "$(jobs -rp | wc -l)" -ge "$at_once" ]; do wait -n; done
     timeout -k 10 150 unshare -Urn --kill-child sh -c 'ip link set lo up && exec python3 -I "$@"' sh \
       "$here/two_node.py" "$bin" "$work/$mode-$scenario" "$mode" "$scenario" >"$logs/$mode-$scenario.log" 2>&1 &
   done
