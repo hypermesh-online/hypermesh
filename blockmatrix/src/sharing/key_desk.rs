@@ -16,6 +16,7 @@ use super::lent_keys::LentKeys;
 use super::shard_files::ShardFiles;
 use super::shard_map::ShardMap;
 use crate::assets::pipeline::DecryptionKey;
+use crate::network::receipt::for_others;
 
 /// How often expired keys are looked for.
 const EXPIRY_INTERVAL: Duration = Duration::from_secs(5);
@@ -65,7 +66,7 @@ impl KeyDesk {
                     "Refused {peer} the key to asset {}: {e:#}",
                     request.asset_id
                 );
-                KeyReply::Refused(e.to_string())
+                KeyReply::Refused(for_others(&e, e.to_string()))
             }
         }
     }

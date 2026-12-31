@@ -20,7 +20,8 @@ absent   an asset outlives its owner's presence: a peer serves it, even after it
 restart  a node keeps its chain, assets, messages, invites and names across a restart and is reconnected to
 crash    killed nodes lose nothing they had accepted, and their peers notice and find them again
 offline  store and fetch without a daemon, on the files the daemon uses
-clients  many commands beside a node that writes; none opens a folder that a node has open
+clients  many commands beside a node that writes; none opens a folder that a node has open; many that store at once
+storm    everybody does everything while nodes are killed, frozen and cut off, packets get lost and a disk is full
 types    a node starts with the system types, holds its hardware to them, and publishes types to peers
 write    typed assets, private or public, for the network or this device; b reads what it may
 peers    a peer is dropped, stays out across a restart, and is connected to again
@@ -60,6 +61,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # -I leaves it
 from abuse_scenarios import anonymous, greedy, hostile, silent  # noqa: E402
 from asset_scenarios import peers, sdk, types, write  # noqa: E402
 from client_scenario import clients  # noqa: E402
+from storm_scenario import storm  # noqa: E402
 from gateway_limits import limits  # noqa: E402
 from library_scenario import library  # noqa: E402
 from certificate_scenario import certificate  # noqa: E402
@@ -339,7 +341,7 @@ def offline(gate):
 
 
 SCENARIOS = {scenario.__name__: scenario for scenario in (
-    startup, transport, silent, hostile, garbled, odd, greedy, anonymous, share, keys, sync, absent, restart, crash, offline, clients, types, write, peers, sdk, library, gateway, backends, limits, web, lend, leaving, gone, departed, parted, homes, crowd, secret, load, certificate, rekey, mistakes, full, package, payment)}
+    startup, transport, silent, hostile, garbled, odd, greedy, anonymous, share, keys, sync, absent, restart, crash, offline, clients, types, write, peers, sdk, library, gateway, backends, limits, web, lend, leaving, gone, departed, parted, homes, crowd, secret, load, certificate, rekey, mistakes, full, package, payment, storm)}
 
 
 def main():

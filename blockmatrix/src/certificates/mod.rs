@@ -27,6 +27,7 @@ use trustchain::ct::log::{LogPage, Revocation};
 
 use crate::blockchain::node_chain::NodeBlockchain;
 use crate::identity::FalconIdentity;
+use crate::network::receipt::for_others;
 pub use held::{HeldCertificate, HeldCertificates};
 use records::ChainRecords;
 
@@ -112,7 +113,7 @@ impl CertificateDesk {
         };
         self.judge(question, node, asker).await.unwrap_or_else(|e| {
             info!("Refused {node} a certificate: {e:#}");
-            Answer::Refused(format!("{e:#}"))
+            Answer::Refused(for_others(&e, format!("{e:#}")))
         })
     }
 

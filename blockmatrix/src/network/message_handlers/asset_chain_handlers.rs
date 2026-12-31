@@ -47,7 +47,7 @@ use tracing::{debug, info, warn};
 use crate::blockchain::{NodeBlockchain, PresentedAssetChain};
 
 use super::super::asset_chain_wire::{decode_presented_asset_chain, encode_presented_asset_chain};
-use super::super::receipt::Receipt;
+use super::super::receipt::{for_others, is_full, Receipt};
 use super::super::received_files::ReceivedChainFiles;
 
 /// Handle a received `ASSET_CHAIN_TAG` message (tag 0x55) and answer it.
@@ -65,11 +65,18 @@ pub(super) async fn handle_asset_chain(
         Ok(asset) => {
             // The peer presents a chain until it is acknowledged and not again
             // after a restart of this node, so the chain has to be on disk first.
-            if let Err(e) = files.keep(blockchain, asset).await {
-                warn!("Could not keep a received asset chain, so it is not acknowledged: {e:#}");
-                return;
+            match files.keep(blockchain, asset).await {
+                Ok(()) => Receipt::Accepted,
+                // It is asked again on the next connection. Until then more of them would only fill
+                // the log, which may be on the same disk.
+                Err(e) if is_full(&e) => Receipt::Refused(for_others(&e, String::new())),
+                Err(e) => {
+                    warn!(
+                        "Could not keep a received asset chain, so it is not acknowledged: {e:#}"
+                    );
+                    return;
+                }
             }
-            Receipt::Accepted
         }
         Err(refused) => Receipt::Refused(refused.to_string()),
     };

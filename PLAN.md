@@ -495,6 +495,15 @@ seen it, because all store one after another. New: a test at that loop, which th
 at once in the scenario `clients`; and 16 at once every hour in the 24-hour run. That of `candidate10` was stopped after
 2 hours, with 133 of 133 checks, as it can decide nothing any more.
 
+**The release has no date any more (owner, 2026-12-31: "I don't care about the current release with the problems we
+have").** First the faults that the tests could not see, because in them one thing happened after another. New scenario
+`storm` (`tests/e2e/storm_scenario.py`): 24 hands at four nodes store, fetch, share, write and ask, while nodes are
+killed, stopped, frozen and cut off, packets get lost and a disk is full. Afterwards all that was said to be done has to
+be so. It found, on its first day: an answer to strangers that named the path of a file, and so the user, of this
+machine; 0.3 s of waiting for nothing in every first `fetch` (304 ms before, 1 to 3 ms now); and a full disk that made
+the others send the same again every two seconds. All repaired. It reproduces the standstill of `candidate10` too.
+Six storms of a minute, up to one packet in ten lost, about 300 faults: nothing that was accepted was missing.
+
 **Open, and the owner's to decide:** replacing the public node's machine, its firewall, the settings of the repository.
 
 Claude Opus 5.6 - f3a1ec55

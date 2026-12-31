@@ -13,11 +13,11 @@ work=${GATE_WORK:-${TMPDIR:-/var/tmp}/hypermesh-gate}
 logs=${2:-$work/logs}
 mkdir -p "$logs"
 at_once=$((3 * $(nproc)))
-scenarios=(startup transport silent hostile garbled odd greedy anonymous share keys sync absent restart crash offline clients types write peers sdk library gateway backends limits web lend gone leaving departed parted homes crowd secret load certificate rekey mistakes full package payment)
+scenarios=(startup transport silent hostile garbled odd greedy anonymous share keys sync absent restart crash offline clients types write peers sdk library gateway backends limits web lend gone leaving departed parted homes crowd secret load certificate rekey mistakes full package payment storm)
 for mode in private public; do
   for scenario in "${scenarios[@]}"; do
     while [ "$(jobs -rp | wc -l)" -ge "$at_once" ]; do wait -n; done
-    timeout -k 10 300 unshare -Urn --kill-child sh -c 'ip link set lo up && exec python3 -I "$@"' sh \
+    timeout -k 10 300 unshare -Urnm --kill-child sh -c 'ip link set lo up && exec python3 -I "$@"' sh \
       "$here/two_node.py" "$bin" "$work/$mode-$scenario" "$mode" "$scenario" >"$logs/$mode-$scenario.log" 2>&1 &
   done
 done

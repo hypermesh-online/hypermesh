@@ -57,10 +57,12 @@ impl NetworkManager {
         let mut found = Sources::new();
         let mut until = Instant::now() + ANSWERS_WITHIN;
         loop {
-            let (peer, connection, answer) = tokio::select! {
-                Some(answered) = asked.next() => answered,
+            let answered = tokio::select! {
+                answered = asked.next() => answered,
                 () = sleep_until(until) => return found,
-                else => return found,
+            };
+            let Some((peer, connection, answer)) = answered else {
+                return found; // Everybody has answered.
             };
             let here = answer.map(|answer| answer.here).unwrap_or_else(|e| {
                 debug!("Peer {peer} does not say which shards it has: {e:#}");

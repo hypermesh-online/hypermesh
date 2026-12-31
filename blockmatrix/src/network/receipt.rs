@@ -3,11 +3,14 @@
 
 //! The answer to an invite, a message, an asset chain or a shard, on the stream it came on.
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, bail, Error, Result};
 use serde::{Deserialize, Serialize};
+use std::io::{self, ErrorKind};
 use std::time::Duration;
 use tokio::time::timeout;
 use tracing::{debug, warn};
+
+use crate::fair_share::NoRoom;
 
 const RECEIPT_TIMEOUT: Duration = Duration::from_secs(10);
 /// The slowest link a node is meant to work on (R13: 1 Mb/s), shared by a few messages.
@@ -65,7 +68,7 @@ impl Receipt {
             Ok(()) => Self::Accepted,
             Err(e) => {
                 warn!("Refused a message from peer {peer}: {e:#}");
-                Self::Refused(e.to_string())
+                Self::Refused(for_others(&e, e.to_string()))
             }
         };
         receipt.send(stream, peer).await;
@@ -78,3 +81,33 @@ impl Receipt {
         }
     }
 }
+
+/// Whether something could not be written because the disk is full.
+pub(crate) fn is_full(e: &Error) -> bool {
+    let kinds = e
+        .chain()
+        .filter_map(|cause| cause.downcast_ref::<io::Error>());
+    let mut kinds = kinds.map(io::Error::kind);
+    kinds.any(|kind| matches!(kind, ErrorKind::StorageFull | ErrorKind::QuotaExceeded))
+}
+
+/// What other nodes hear of `e`: `said`, unless that says something of this machine. The path of a
+/// file has its user's name in it.
+pub(crate) fn for_others(e: &Error, said: String) -> String {
+    if is_full(e) {
+        return NoRoom::ForAnybody.to_string();
+    }
+    let is_path = |word: &str| {
+        let word = word.trim_start_matches(|c: char| c.is_ascii_punctuation() && c != '/');
+        word.starts_with('/')
+    };
+    let of_ours = e.chain().any(|cause| cause.is::<io::Error>());
+    if of_ours || said.split_whitespace().any(is_path) {
+        return "this node failed at it; its log says why".to_string();
+    }
+    said
+}
+
+#[cfg(test)]
+#[path = "tests/receipt.rs"]
+mod tests;

@@ -3,6 +3,7 @@
 """Commands and the node they are for: none opens the node's folder while the node has it open."""
 import json
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 from harness import check, sha, wait
@@ -58,6 +59,10 @@ def many_at_once(gate, node):
         stored = {asset for some in pool.map(hand, range(HANDS)) for asset in some}
     check(f"{HANDS} programs at once store {EACH} files each", None not in stored and len(stored) == HANDS * EACH, len(stored))
     check("and all three hear of every one", wait(lambda: all(stored <= p.received() for p in peers), 30), [len(p.received()) for p in peers])
+    began, some = time.time(), list(stored)[:20]
+    got = [asset for asset in some if peers[0].ok("fetch", {"asset_id": asset})]
+    took = time.time() - began
+    check("one after the other is fetched without a wait in between", got == some and took < 4, f"{len(got)} in {took:.1f} s")
 
 
 def elsewhere(node, *command):

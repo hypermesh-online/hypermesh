@@ -296,6 +296,15 @@ Earlier:
 
 ### Fixed
 
+2026-12-31, found by many programs at once on nodes that were killed, frozen and cut off meanwhile:
+
+- A node that could not write something told whoever had sent it the path of the file on its own machine,
+  and with it, as a rule, its user's name. Others now hear that there is no room, or that it failed
+- The first `fetch` of anything took 0.3 s longer than needed, and 5 s if nobody had it: the node waited
+  for more answers when all had answered
+- With a full disk a node left asset chains unanswered. They were sent again every two seconds, and its log
+  grew with each. It now says once that it has no room
+
 2026-12-29, found by two testers who had only the documents:
 
 - A parameter that a command does not know was ignored, so `"privcy": "private"` stored a file for
