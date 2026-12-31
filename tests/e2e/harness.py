@@ -152,16 +152,23 @@ class Node:
         return False, (text.strip().splitlines() or ["no output"])[-1]
 
 
+def throwaway(folder):
+    """An empty folder for a test, in place of one that an earlier test left. Nothing else is ever deleted."""
+    mark = folder / ".left-by-a-test"
+    if folder.exists() and any(folder.iterdir()) and not mark.exists():
+        sys.exit(f"{folder} is not empty, and no test made it: name another folder")
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    mark.touch()
+
+
 class Gate:
     """`hosts` says where nodes run, by name (None is here); without it all run here, on addresses added to lo."""
 
     def __init__(self, binary, work, mode, hosts=None):
         self.binary, self.work, self.mode, self.nodes = pathlib.Path(binary).resolve(), pathlib.Path(work), mode, []
         self.program, self.hosts = self.binary.name, hosts
-        if not str(self.work.resolve()).startswith("/usr/lib/persist/"):
-            sys.exit("workdir must be a throwaway folder under /usr/lib/persist/")
-        shutil.rmtree(self.work, ignore_errors=True)
-        self.work.mkdir(parents=True)
+        throwaway(self.work)
         self.here = Here(self.binary.parent, self.work)
         for addr in [] if hosts else ADDR.values():
             subprocess.run(["ip", "-6", "addr", "add", f"{addr}/128", "dev", "lo", "nodad"], check=True)

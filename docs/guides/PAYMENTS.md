@@ -40,7 +40,7 @@ Without a setting a node uses the **sandbox**: it goes through all the steps, mo
 every record and price from it is marked `"money": false`. A sandbox and a real provider cannot meet.
 
 ```bash
-hypermesh config set payments.provider /home/me/bin/my-bank
+hypermesh config set payments.provider /home/you/bin/my-bank
 hypermesh config set payments.account "DE89 3704 0044 0532 0130 00"
 ```
 

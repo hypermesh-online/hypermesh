@@ -169,7 +169,7 @@ warning: comparison is useless due to type limits
 
 warning: `trustchain` (lib test) generated 16 warnings (run `cargo fix --lib -p trustchain --tests` to apply 2 suggestions)
     Finished `test` profile [optimized + debuginfo] target(s) in 0.17s
-     Running unittests src/lib.rs (/home/persist/repos/projects/web3/target/debug/deps/trustchain-398a11f69e8d0e75)
+     Running unittests src/lib.rs (target/debug/deps/trustchain-398a11f69e8d0e75)
 
 running 215 tests
 test api::rate_limiter::tests::test_rate_limit_error ... ok

@@ -176,7 +176,7 @@ mod tests {
     #[test]
     fn user_domains_not_reserved() {
         assert!(!is_reserved("myhomeserver"));
-        assert!(!is_reserved("alephpt"));
+        assert!(!is_reserved("someone"));
         assert!(!is_reserved("just-a-random-name"));
     }
 
@@ -189,8 +189,8 @@ mod tests {
 
     #[test]
     fn subdomain_with_unreserved_root_is_not_reserved() {
-        // admin.alephpt has root "alephpt" — not reserved
-        assert!(!is_reserved("admin.alephpt"));
+        // admin.someone has root "someone" — not reserved
+        assert!(!is_reserved("admin.someone"));
     }
 
     #[test]

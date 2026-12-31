@@ -73,7 +73,7 @@ fn reserved_registry_loads() {
     assert!(is_reserved("nike"));
     assert!(is_reserved("hypermesh"));
     assert!(is_reserved("foundation"));
-    assert!(!is_reserved("alephpt"));
+    assert!(!is_reserved("someone"));
     assert!(!is_reserved("myhomeserver"));
 }
 
@@ -205,10 +205,10 @@ async fn test_reserved_domain_rejected_when_grant_recipient_mismatch() {
 #[tokio::test]
 async fn test_non_reserved_domain_works_without_grant() {
     let registrar = make_registrar();
-    // "alephpt" is not on the reserved list.
+    // "someone" is not on the reserved list.
     let result = registrar
         .register_domain(
-            "alephpt",
+            "someone",
             PrivacyMode::PUBLIC,
             "test-owner".into(),
             test_proof(),
@@ -220,7 +220,7 @@ async fn test_non_reserved_domain_works_without_grant() {
         result
     );
     let reg = result.expect("test: registration");
-    assert_eq!(reg.domain_name, "alephpt");
+    assert_eq!(reg.domain_name, "someone");
 }
 
 // ── Bonus: grant expiry path ───────────────────────────────────────────

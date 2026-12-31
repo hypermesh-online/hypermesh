@@ -13,7 +13,7 @@
         {
           "severity": "CRITICAL",
           "category": "Security Theater",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/ct/storage.rs",
+          "file": "trustchain/src/ct/storage.rs",
           "line": 527,
           "pattern": "default_for_testing",
           "remediation": "Remove default_for_testing and implement real security: Testing bypass in production code"
@@ -21,7 +21,7 @@
         {
           "severity": "CRITICAL",
           "category": "Security Theater",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/ct/merkle_log.rs",
+          "file": "trustchain/src/ct/merkle_log.rs",
           "line": 306,
           "pattern": "default_for_testing",
           "remediation": "Remove default_for_testing and implement real security: Testing bypass in production code"
@@ -29,7 +29,7 @@
         {
           "severity": "CRITICAL",
           "category": "Security Theater",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/deployment/quality_gates.rs",
+          "file": "trustchain/src/deployment/quality_gates.rs",
           "line": 212,
           "pattern": "default_for_testing",
           "remediation": "Remove default_for_testing and implement real security: Testing bypass in production code"
@@ -37,7 +37,7 @@
         {
           "severity": "CRITICAL",
           "category": "Security Theater",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/ca/production_certificate_authority.rs",
+          "file": "trustchain/src/ca/production_certificate_authority.rs",
           "line": 4,
           "pattern": "default_for_testing",
           "remediation": "Remove default_for_testing and implement real security: Testing bypass in production code"
@@ -45,7 +45,7 @@
         {
           "severity": "CRITICAL",
           "category": "Security Theater",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/ca/production_certificate_authority.rs",
+          "file": "trustchain/src/ca/production_certificate_authority.rs",
           "line": 306,
           "pattern": "default_for_testing",
           "remediation": "Remove default_for_testing and implement real security: Testing bypass in production code"
@@ -53,7 +53,7 @@
         {
           "severity": "CRITICAL",
           "category": "Security Theater",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/ca/production_certificate_authority.rs",
+          "file": "trustchain/src/ca/production_certificate_authority.rs",
           "line": 732,
           "pattern": "default_for_testing",
           "remediation": "Remove default_for_testing and implement real security: Testing bypass in production code"
@@ -61,7 +61,7 @@
         {
           "severity": "CRITICAL",
           "category": "Security Theater",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/ca/security_integration.rs",
+          "file": "trustchain/src/ca/security_integration.rs",
           "line": 570,
           "pattern": "default_for_testing",
           "remediation": "Remove default_for_testing and implement real security: Testing bypass in production code"
@@ -69,7 +69,7 @@
         {
           "severity": "CRITICAL",
           "category": "Security Theater",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/security/monitoring.rs",
+          "file": "trustchain/src/security/monitoring.rs",
           "line": 506,
           "pattern": "default_for_testing",
           "remediation": "Remove default_for_testing and implement real security: Testing bypass in production code"
@@ -77,7 +77,7 @@
         {
           "severity": "CRITICAL",
           "category": "Security Theater",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/ca/mod.rs",
+          "file": "trustchain/src/ca/mod.rs",
           "line": 605,
           "pattern": "default_for_testing",
           "remediation": "Remove default_for_testing and implement real security: Testing bypass in production code"
@@ -85,7 +85,7 @@
         {
           "severity": "CRITICAL",
           "category": "Security Theater",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/ca/mod.rs",
+          "file": "trustchain/src/ca/mod.rs",
           "line": 624,
           "pattern": "default_for_testing",
           "remediation": "Remove default_for_testing and implement real security: Testing bypass in production code"
@@ -99,7 +99,7 @@
         {
           "severity": "CRITICAL",
           "category": "HSM Dependency",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/ca/certificate_authority.rs",
+          "file": "trustchain/src/ca/certificate_authority.rs",
           "line": 3,
           "pattern": "hsm_imports",
           "remediation": "Remove HSM dependency: HSM import found"
@@ -107,7 +107,7 @@
         {
           "severity": "CRITICAL",
           "category": "HSM Dependency",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/ca/certificate_authority.rs",
+          "file": "trustchain/src/ca/certificate_authority.rs",
           "line": 27,
           "pattern": "hsm_imports",
           "remediation": "Remove HSM dependency: HSM import found"
@@ -115,7 +115,7 @@
         {
           "severity": "CRITICAL",
           "category": "HSM Dependency",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/ca/certificate_authority.rs",
+          "file": "trustchain/src/ca/certificate_authority.rs",
           "line": 28,
           "pattern": "hsm_imports",
           "remediation": "Remove HSM dependency: HSM import found"
@@ -123,7 +123,7 @@
         {
           "severity": "CRITICAL",
           "category": "HSM Dependency",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/ca/certificate_authority.rs",
+          "file": "trustchain/src/ca/certificate_authority.rs",
           "line": 33,
           "pattern": "hsm_imports",
           "remediation": "Remove HSM dependency: HSM import found"
@@ -131,7 +131,7 @@
         {
           "severity": "CRITICAL",
           "category": "HSM Dependency",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/ca/certificate_authority.rs",
+          "file": "trustchain/src/ca/certificate_authority.rs",
           "line": 57,
           "pattern": "hsm_imports",
           "remediation": "Remove HSM dependency: HSM import found"
@@ -139,7 +139,7 @@
         {
           "severity": "CRITICAL",
           "category": "HSM Dependency",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/ca/certificate_authority.rs",
+          "file": "trustchain/src/ca/certificate_authority.rs",
           "line": 67,
           "pattern": "hsm_imports",
           "remediation": "Remove HSM dependency: HSM import found"
@@ -147,7 +147,7 @@
         {
           "severity": "CRITICAL",
           "category": "HSM Dependency",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/ca/certificate_authority.rs",
+          "file": "trustchain/src/ca/certificate_authority.rs",
           "line": 84,
           "pattern": "hsm_imports",
           "remediation": "Remove HSM dependency: HSM import found"
@@ -155,7 +155,7 @@
         {
           "severity": "CRITICAL",
           "category": "HSM Dependency",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/ca/certificate_authority.rs",
+          "file": "trustchain/src/ca/certificate_authority.rs",
           "line": 118,
           "pattern": "hsm_imports",
           "remediation": "Remove HSM dependency: HSM import found"
@@ -163,7 +163,7 @@
         {
           "severity": "CRITICAL",
           "category": "HSM Dependency",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/ca/certificate_authority.rs",
+          "file": "trustchain/src/ca/certificate_authority.rs",
           "line": 131,
           "pattern": "hsm_imports",
           "remediation": "Remove HSM dependency: HSM import found"
@@ -171,7 +171,7 @@
         {
           "severity": "CRITICAL",
           "category": "HSM Dependency",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/ca/certificate_authority.rs",
+          "file": "trustchain/src/ca/certificate_authority.rs",
           "line": 135,
           "pattern": "hsm_imports",
           "remediation": "Remove HSM dependency: HSM import found"
@@ -185,7 +185,7 @@
         {
           "severity": "HIGH",
           "category": "DNS Infrastructure",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/dns/production_zones.rs",
+          "file": "trustchain/src/dns/production_zones.rs",
           "line": 3,
           "pattern": "localhost_refs",
           "remediation": "Replace with production DNS: Localhost reference in DNS code"
@@ -193,7 +193,7 @@
         {
           "severity": "HIGH",
           "category": "DNS Infrastructure",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/dns/production_zones.rs",
+          "file": "trustchain/src/dns/production_zones.rs",
           "line": 132,
           "pattern": "localhost_refs",
           "remediation": "Replace with production DNS: Localhost reference in DNS code"
@@ -201,7 +201,7 @@
         {
           "severity": "HIGH",
           "category": "DNS Infrastructure",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/dns/cert_validator.rs",
+          "file": "trustchain/src/dns/cert_validator.rs",
           "line": 185,
           "pattern": "localhost_refs",
           "remediation": "Replace with production DNS: Localhost reference in DNS code"
@@ -209,7 +209,7 @@
         {
           "severity": "HIGH",
           "category": "DNS Infrastructure",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/dns/cert_validator.rs",
+          "file": "trustchain/src/dns/cert_validator.rs",
           "line": 186,
           "pattern": "localhost_refs",
           "remediation": "Replace with production DNS: Localhost reference in DNS code"
@@ -217,7 +217,7 @@
         {
           "severity": "HIGH",
           "category": "DNS Infrastructure",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/dns/cert_validator.rs",
+          "file": "trustchain/src/dns/cert_validator.rs",
           "line": 187,
           "pattern": "localhost_refs",
           "remediation": "Replace with production DNS: Localhost reference in DNS code"
@@ -225,7 +225,7 @@
         {
           "severity": "HIGH",
           "category": "DNS Infrastructure",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/dns/cert_validator.rs",
+          "file": "trustchain/src/dns/cert_validator.rs",
           "line": 314,
           "pattern": "localhost_refs",
           "remediation": "Replace with production DNS: Localhost reference in DNS code"
@@ -233,7 +233,7 @@
         {
           "severity": "HIGH",
           "category": "DNS Infrastructure",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/dns/cert_validator.rs",
+          "file": "trustchain/src/dns/cert_validator.rs",
           "line": 318,
           "pattern": "localhost_refs",
           "remediation": "Replace with production DNS: Localhost reference in DNS code"
@@ -241,7 +241,7 @@
         {
           "severity": "HIGH",
           "category": "DNS Infrastructure",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/dns/cert_validator.rs",
+          "file": "trustchain/src/dns/cert_validator.rs",
           "line": 347,
           "pattern": "localhost_refs",
           "remediation": "Replace with production DNS: Localhost reference in DNS code"
@@ -249,7 +249,7 @@
         {
           "severity": "HIGH",
           "category": "DNS Infrastructure",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/dns/cert_validator.rs",
+          "file": "trustchain/src/dns/cert_validator.rs",
           "line": 350,
           "pattern": "localhost_refs",
           "remediation": "Replace with production DNS: Localhost reference in DNS code"
@@ -257,7 +257,7 @@
         {
           "severity": "HIGH",
           "category": "DNS Infrastructure",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/dns/cert_validator.rs",
+          "file": "trustchain/src/dns/cert_validator.rs",
           "line": 362,
           "pattern": "localhost_refs",
           "remediation": "Replace with production DNS: Localhost reference in DNS code"
@@ -271,7 +271,7 @@
         {
           "severity": "CRITICAL",
           "category": "Consensus Validation",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/consensus/mod.rs",
+          "file": "trustchain/src/consensus/mod.rs",
           "line": 55,
           "pattern": "testing_bypass",
           "remediation": "Remove default_for_testing() from production code"
@@ -279,7 +279,7 @@
         {
           "severity": "CRITICAL",
           "category": "Consensus Validation",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/consensus/mod.rs",
+          "file": "trustchain/src/consensus/mod.rs",
           "line": 80,
           "pattern": "testing_bypass",
           "remediation": "Remove default_for_testing() from production code"
@@ -293,7 +293,7 @@
         {
           "severity": "HIGH",
           "category": "API Security",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/api/handlers.rs",
+          "file": "trustchain/src/api/handlers.rs",
           "line": 632,
           "pattern": "mock_response",
           "remediation": "Replace mock response with real implementation"
@@ -301,7 +301,7 @@
         {
           "severity": "HIGH",
           "category": "API Security",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/api/handlers.rs",
+          "file": "trustchain/src/api/handlers.rs",
           "line": 642,
           "pattern": "mock_response",
           "remediation": "Replace mock response with real implementation"
@@ -309,7 +309,7 @@
         {
           "severity": "HIGH",
           "category": "API Security",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/api/handlers.rs",
+          "file": "trustchain/src/api/handlers.rs",
           "line": 656,
           "pattern": "mock_response",
           "remediation": "Replace mock response with real implementation"
@@ -317,7 +317,7 @@
         {
           "severity": "HIGH",
           "category": "API Security",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/api/handlers.rs",
+          "file": "trustchain/src/api/handlers.rs",
           "line": 670,
           "pattern": "mock_response",
           "remediation": "Replace mock response with real implementation"
@@ -325,7 +325,7 @@
         {
           "severity": "HIGH",
           "category": "API Security",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/api/handlers.rs",
+          "file": "trustchain/src/api/handlers.rs",
           "line": 676,
           "pattern": "mock_response",
           "remediation": "Replace mock response with real implementation"
@@ -333,7 +333,7 @@
         {
           "severity": "HIGH",
           "category": "API Security",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/api/handlers.rs",
+          "file": "trustchain/src/api/handlers.rs",
           "line": 703,
           "pattern": "mock_response",
           "remediation": "Replace mock response with real implementation"
@@ -341,7 +341,7 @@
         {
           "severity": "HIGH",
           "category": "API Security",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/api/handlers.rs",
+          "file": "trustchain/src/api/handlers.rs",
           "line": 727,
           "pattern": "mock_response",
           "remediation": "Replace mock response with real implementation"
@@ -349,7 +349,7 @@
         {
           "severity": "HIGH",
           "category": "API Security",
-          "file": "/home/persist/repos/projects/web3/trustchain/src/api/handlers.rs",
+          "file": "trustchain/src/api/handlers.rs",
           "line": 787,
           "pattern": "mock_response",
           "remediation": "Replace mock response with real implementation"

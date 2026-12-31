@@ -1099,8 +1099,8 @@
     "autonomy": "needs-owner",
     "severity": "high",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/distribution/pos_validator.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/network/placement.rs"
+      "blockmatrix/src/distribution/pos_validator.rs",
+      "blockmatrix/src/network/placement.rs"
     ],
     "failure": "Every peer passes the WHO/authorization gate unconditionally in a release binary: shards of a Private/PrivateNetwork asset can be placed on any node whose privacy *string* matches, with no chain-recorded AuthorizationSet ever consulted. The placement doc's 'WHO + execute: PoS eligibility' claim is false on the live path."
   },
@@ -1110,11 +1110,11 @@
     "autonomy": "needs-owner",
     "severity": "high",
     "files": [
-      "/home/persist/hypermesh/core/trustchain/src/proof_of_state/hypermesh_client.rs",
-      "/home/persist/hypermesh/core/stoq/src/api/mod.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/proof_of_state/mod.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/api/proof_of_state_api.rs",
-      "/home/persist/hypermesh/core/trustchain/src/ca/trustchain_ca.rs"
+      "trustchain/src/proof_of_state/hypermesh_client.rs",
+      "stoq/src/api/mod.rs",
+      "blockmatrix/src/proof_of_state/mod.rs",
+      "blockmatrix/src/api/proof_of_state_api.rs",
+      "trustchain/src/ca/trustchain_ca.rs"
     ],
     "failure": "Network-validated certificate issuance always fails with 'Handler not found' after retries (or never connects); if the route were ever fixed without fixing the handler, any certificate request would be rubber-stamped valid. Status claims of a working CA<->HyperMesh PoS loop are false."
   },
@@ -1124,11 +1124,11 @@
     "autonomy": "needs-owner",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/stoq/src/protocol/pos_validator.rs",
-      "/home/persist/hypermesh/core/stoq/src/transport/manager/pos.rs",
-      "/home/persist/hypermesh/core/stoq/src/transport/manager/constructors.rs",
-      "/home/persist/hypermesh/core/stoq/src/transport/multipath/connection.rs",
-      "/home/persist/hypermesh/core/stoq/src/transport/pos_extension_validator.rs"
+      "stoq/src/protocol/pos_validator.rs",
+      "stoq/src/transport/manager/pos.rs",
+      "stoq/src/transport/manager/constructors.rs",
+      "stoq/src/transport/multipath/connection.rs",
+      "stoq/src/transport/pos_extension_validator.rs"
     ],
     "failure": "'PoS at protocol layer / line-rate' reads as live (crate status lists it as working) but no shipped connection ever validates a PosToken; the stack costs maintenance and misleads audits. PosToken itself now correctly embeds the canonical lib StateProof, so this is pure wiring debt, not type divergence."
   },
@@ -1138,9 +1138,9 @@
     "autonomy": "needs-owner",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/verification/mod.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/verification/shard_commitment.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/blockchain/block.rs"
+      "blockmatrix/src/verification/mod.rs",
+      "blockmatrix/src/verification/shard_commitment.rs",
+      "blockmatrix/src/blockchain/block.rs"
     ],
     "failure": "R12's 'BLAKE3(sorted placements) per block' commitment and the PoSPing spatial-consistency probe protocol exist only as self-tested library code — no block carries a commitment and no probe is ever sent, while the requirement reads as implemented."
   },
@@ -1150,8 +1150,8 @@
     "autonomy": "in-scope-refactor",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/network/message_handlers/block_handlers.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/blockchain/mutations.rs"
+      "blockmatrix/src/network/message_handlers/block_handlers.rs",
+      "blockmatrix/src/blockchain/mutations.rs"
     ],
     "failure": "Every received block is validated twice, and the two bars are only accidentally identical: once a network publishes a ruleset (or resolve_strict activates), the pre-filter at :115 still applies the intrinsic structural bar — a block a network's rules reject is dropped at a different layer with different logging, or vice versa. Maintenance divergence is the concrete risk; today the effective gate is not weaker."
   },
@@ -1161,8 +1161,8 @@
     "autonomy": "in-scope-refactor",
     "severity": "low",
     "files": [
-      "/home/persist/hypermesh/core/trustchain/src/proof_of_state/mod.rs",
-      "/home/persist/hypermesh/core/stoq/src/protocol/bilateral.rs"
+      "trustchain/src/proof_of_state/mod.rs",
+      "stoq/src/protocol/bilateral.rs"
     ],
     "failure": "A peer presenting a signed proof with an arbitrarily stale network_time_offset or ancient timestamps passes admission — the single quantitative bound the canonical model allows (WHEN freshness) is unenforced at the trust boundary it exists for. Impact is bounded by the fresh challenge-nonce signature, but the code's own comments claim more than it checks."
   },
@@ -1172,11 +1172,11 @@
     "autonomy": "needs-owner",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/lib/src/proof.rs",
-      "/home/persist/hypermesh/core/trustchain/src/proof_of_state/validation.rs",
-      "/home/persist/hypermesh/core/trustchain/src/proof_of_state/validator.rs",
-      "/home/persist/hypermesh/core/trustchain/src/proof_of_state/proof.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/proof_of_state/validation.rs"
+      "lib/src/proof.rs",
+      "trustchain/src/proof_of_state/validation.rs",
+      "trustchain/src/proof_of_state/validator.rs",
+      "trustchain/src/proof_of_state/proof.rs",
+      "blockmatrix/src/proof_of_state/validation.rs"
     ],
     "failure": "The same proof is valid on one path and invalid on another (offset 90s: passes received-block accept, fails add_block at 60s, passes handshake with no bar, fails verify_all_proofs at 300s only above 300s). Three things named StateAuthenticator with different shapes make every audit and call-site review error-prone. No single owner of 'the bar' — exactly the divergence D4's seam was built to prevent."
   },
@@ -1186,7 +1186,7 @@
     "autonomy": "mechanical",
     "severity": "low",
     "files": [
-      "/home/persist/hypermesh/core/trustchain/src/proof_of_state/mod.rs"
+      "trustchain/src/proof_of_state/mod.rs"
     ],
     "failure": "Two envelope types owning the same fact; if any future code adopts SignedStateProof the lossy From can emit an unverifiable empty-body envelope with no error. Pure scar tissue post type-unification."
   },
@@ -1196,9 +1196,9 @@
     "autonomy": "mechanical",
     "severity": "low",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/proof_of_state/mod.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/proof_of_state/proof.rs",
-      "/home/persist/hypermesh/core/trustchain/src/proof_of_state/asset_integration.rs"
+      "blockmatrix/src/proof_of_state/mod.rs",
+      "blockmatrix/src/proof_of_state/proof.rs",
+      "trustchain/src/proof_of_state/asset_integration.rs"
     ],
     "failure": "Readers (and status tooling) count these as live PoS surface; the unused ProofOfState trait shadows the real validation traits and invites accidental new implementations against a dead interface."
   },
@@ -1208,9 +1208,9 @@
     "autonomy": "mechanical",
     "severity": "low",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/blockchain/mutations.rs",
-      "/home/persist/hypermesh/core/blockmatrix/tests/s3_0_durability_and_genesis.rs",
-      "/home/persist/hypermesh/core/blockmatrix/tests/s3_4_received_asset_chain.rs"
+      "blockmatrix/src/blockchain/mutations.rs",
+      "blockmatrix/tests/s3_0_durability_and_genesis.rs",
+      "blockmatrix/tests/s3_4_received_asset_chain.rs"
     ],
     "failure": "A runtime downgrade lever ships in the release binary one release past its stated migration window; an operator (or leaked env) silently re-opens unsigned block acceptance, and the two tests mask the remaining unsigned-producer paths."
   },
@@ -1220,8 +1220,8 @@
     "autonomy": "in-scope-refactor",
     "severity": "low",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/blockchain/mutations.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/blockchain/chain.rs"
+      "blockmatrix/src/blockchain/mutations.rs",
+      "blockmatrix/src/blockchain/chain.rs"
     ],
     "failure": "Chain-mutation logic (the security-critical accept path) is buried in 1.5k-line files, making the single-gate invariants (append reservation, lineage stamping, H3 signing order) hard to review."
   },
@@ -1231,7 +1231,7 @@
     "autonomy": "mechanical",
     "severity": "low",
     "files": [
-      "/home/persist/hypermesh/core/lib/src/proof.rs"
+      "lib/src/proof.rs"
     ],
     "failure": "The single-source-of-truth proof module exports banned 'confidence' vocabulary; any future caller adopting it reintroduces graded trust on the canonical type."
   },
@@ -1241,9 +1241,9 @@
     "autonomy": "needs-owner",
     "severity": "high",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/distribution/pos_validator.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/network/placement.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/ipc/handlers/store.rs"
+      "blockmatrix/src/distribution/pos_validator.rs",
+      "blockmatrix/src/network/placement.rs",
+      "blockmatrix/src/ipc/handlers/store.rs"
     ],
     "failure": "Every connected peer is deemed PoS-eligible to hold any asset's shards. A Private (Bounded) asset's shards are pushed to peers that hold no on-chain grant for the asset — the canonical \"PoS decides WHO\" placement claim is false on the shipped binary; only the serve-side F6 gate and encryption stand between a shard and an unauthorized mirror."
   },
@@ -1253,10 +1253,10 @@
     "autonomy": "needs-owner",
     "severity": "high",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/assets/pipeline/streaming_pipeline.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/assets/pipeline/orchestrator.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/ipc/handlers/store.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/bin/node/commands/store.rs"
+      "blockmatrix/src/assets/pipeline/streaming_pipeline.rs",
+      "blockmatrix/src/assets/pipeline/orchestrator.rs",
+      "blockmatrix/src/ipc/handlers/store.rs",
+      "blockmatrix/src/bin/node/commands/store.rs"
     ],
     "failure": "R13 (streaming reconstruction mandatory, bounded memory) is violated on the live path — a 4GB asset OOMs a min-spec node; CLAUDE.md presents the streaming pipeline as the shipped architecture. Two DecryptionKey shapes and two shard-set formats must be kept compatible forever while only one runs."
   },
@@ -1266,11 +1266,11 @@
     "autonomy": "needs-owner",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/lib.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/assets/core/mod.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/assets/adapters/mod.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/assets/proxy/manager.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/ipc/state.rs"
+      "blockmatrix/src/lib.rs",
+      "blockmatrix/src/assets/core/mod.rs",
+      "blockmatrix/src/assets/adapters/mod.rs",
+      "blockmatrix/src/assets/proxy/manager.rs",
+      "blockmatrix/src/ipc/state.rs"
     ],
     "failure": "~15k+ lines (adapters, proxy, privacy, multi_node) present as live features in status docs but never execute in the daemon: adapter state-proof validation, NAT-like memory addressing, privacy-aware allocation, and per-user resource controls all silently do nothing; effort spent maintaining them changes no shipped behavior."
   },
@@ -1280,10 +1280,10 @@
     "autonomy": "needs-owner",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/network/message_handlers/peer_connection.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/blockchain/asset_index.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/ipc/handlers/store.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/network/multi_network.rs"
+      "blockmatrix/src/network/message_handlers/peer_connection.rs",
+      "blockmatrix/src/blockchain/asset_index.rs",
+      "blockmatrix/src/ipc/handlers/store.rs",
+      "blockmatrix/src/network/multi_network.rs"
     ],
     "failure": "The canonical rule \"shards belong to their NETWORK\" is unenforced: a Bounded/Private asset registered under `NetworkScope::Private(fingerprint)` is servable to ANY peer that passes the node-level PoS handshake, relying solely on Kyber encryption for confidentiality; once multi-network participation is real, cross-network leakage of shard presence and bytes is structural."
   },
@@ -1293,9 +1293,9 @@
     "autonomy": "mechanical",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/assets/blockchain.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/assets/matrix_blockchain.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/assets/cross_chain/mod.rs"
+      "blockmatrix/src/assets/blockchain.rs",
+      "blockmatrix/src/assets/matrix_blockchain.rs",
+      "blockmatrix/src/assets/cross_chain/mod.rs"
     ],
     "failure": "Two competing implementations of \"an asset/entity has its own chain\" coexist; the dead one is re-exported at assets/mod.rs:39-43 as public API, inviting new code to build on pre-unification scar tissue and contradicting the node≡asset≡index model."
   },
@@ -1305,10 +1305,10 @@
     "autonomy": "needs-owner",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/lib/src/types.rs",
-      "/home/persist/hypermesh/core/lib/src/protocol.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/blockchain/genesis_assessor.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/transfer/mod.rs"
+      "lib/src/types.rs",
+      "lib/src/protocol.rs",
+      "blockmatrix/src/blockchain/genesis_assessor.rs",
+      "blockmatrix/src/transfer/mod.rs"
     ],
     "failure": "The R10/R15-corrected \"IPv6-addressed asset\" story has no live consumer, and if wired as-is it would break on any asset over 100MB (>14 shards); code readers keep re-verifying a feature that does nothing."
   },
@@ -1318,10 +1318,10 @@
     "autonomy": "needs-owner",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/distribution/redistribution.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/distribution/rebalancing/mod.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/distribution/swarm.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/distribution/migration.rs"
+      "blockmatrix/src/distribution/redistribution.rs",
+      "blockmatrix/src/distribution/rebalancing/mod.rs",
+      "blockmatrix/src/distribution/swarm.rs",
+      "blockmatrix/src/distribution/migration.rs"
     ],
     "failure": "The claimed self-healing loop (grant revoked → shards redistributed; node leaves → rebalance) does not exist on the shipped binary; a revoked mirror keeps its shards and the placement record is never re-derived."
   },
@@ -1331,9 +1331,9 @@
     "autonomy": "mechanical",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/assets/adapters/storage/sharding.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/assets/adapters/storage/distribution.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/assets/proxy/sharding.rs"
+      "blockmatrix/src/assets/adapters/storage/sharding.rs",
+      "blockmatrix/src/assets/adapters/storage/distribution.rs",
+      "blockmatrix/src/assets/proxy/sharding.rs"
     ],
     "failure": "Four places own the fact \"how an asset becomes shards\" (ngauge engine, pipeline, storage adapter, proxy) — any future change to shard semantics must find and reconcile all four; the hardcoded foreign IPv6 would leak a bogus routable address if the adapter path were ever mounted."
   },
@@ -1343,7 +1343,7 @@
     "autonomy": "in-scope-refactor",
     "severity": "low",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/assets/pipeline/orchestrator.rs"
+      "blockmatrix/src/assets/pipeline/orchestrator.rs"
     ],
     "failure": "A reader (or future consumer) of ProcessedAsset.proof_hash treats it as a proof commitment when it commits to nothing; two proof stories coexist in the same flow."
   },
@@ -1353,10 +1353,10 @@
     "autonomy": "mechanical",
     "severity": "low",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/assets/pipeline/distribution.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/distribution/mod.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/distribution/pos_validator.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/proof_of_state/validation.rs"
+      "blockmatrix/src/assets/pipeline/distribution.rs",
+      "blockmatrix/src/distribution/mod.rs",
+      "blockmatrix/src/distribution/pos_validator.rs",
+      "blockmatrix/src/proof_of_state/validation.rs"
     ],
     "failure": "The double `StateAuthenticator` actively conceals the allow-all placement stub: a reader who sees `DefaultStateAuthenticator` on the placement path assumes the real validating trait is in play; the double `ShardPlacement` makes imports pick the wrong shape."
   },
@@ -1366,9 +1366,9 @@
     "autonomy": "in-scope-refactor",
     "severity": "low",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/bin/node/commands/store.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/ipc/handlers/store.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/bin/node/dispatch.rs"
+      "blockmatrix/src/bin/node/commands/store.rs",
+      "blockmatrix/src/ipc/handlers/store.rs",
+      "blockmatrix/src/bin/node/dispatch.rs"
     ],
     "failure": "Two persist implementations drift silently (paths already differ); if anyone activates the dist_ctx branch, published shards are undistributable-on-serve (authorizes_shard=false) — the exact A6.1 bug, reintroduced."
   },
@@ -1378,12 +1378,12 @@
     "autonomy": "mechanical",
     "severity": "low",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/assets/core/asset_id.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/assets/pipeline/streaming_pipeline.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/assets/proxy/sharding.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/assets/pipeline/orchestrator.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/assets/multi_node/multi_network_coordinator.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/distribution/rebalancing/mod.rs"
+      "blockmatrix/src/assets/core/asset_id.rs",
+      "blockmatrix/src/assets/pipeline/streaming_pipeline.rs",
+      "blockmatrix/src/assets/proxy/sharding.rs",
+      "blockmatrix/src/assets/pipeline/orchestrator.rs",
+      "blockmatrix/src/assets/multi_node/multi_network_coordinator.rs",
+      "blockmatrix/src/distribution/rebalancing/mod.rs"
     ],
     "failure": "Slow review surface on the three live/soon-live files; splitting after the pipeline convergence would be churn done twice."
   },
@@ -1393,9 +1393,9 @@
     "autonomy": "in-scope-refactor",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/tests/network_sync_e2e.rs",
-      "/home/persist/hypermesh/core/blockmatrix/tests/scaling_integration.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/blockchain/mutations.rs"
+      "blockmatrix/tests/network_sync_e2e.rs",
+      "blockmatrix/tests/scaling_integration.rs",
+      "blockmatrix/src/blockchain/mutations.rs"
     ],
     "failure": "Plain `cargo test -p blockmatrix --test network_sync_e2e` fails 2 of 3 tests and scaling_integration fails 1 of 4; the only way to keep them green is exporting the one-release security-bypass flag into the whole test environment, which silently disables the H3 signature gate for every other test in the process."
   },
@@ -1405,9 +1405,9 @@
     "autonomy": "in-scope-refactor",
     "severity": "high",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/tests/d_exit_e2e.rs",
-      "/home/persist/hypermesh/core/blockmatrix/tests/p_exit_e2e.rs",
-      "/home/persist/hypermesh/core/blockmatrix/tests/a6_mirror_e2e.rs"
+      "blockmatrix/tests/d_exit_e2e.rs",
+      "blockmatrix/tests/p_exit_e2e.rs",
+      "blockmatrix/tests/a6_mirror_e2e.rs"
     ],
     "failure": "The claimed 'network sync MVP, E2E two-node over QUIC' has zero default-suite coverage of its production signed path: a regression in envelope serialization, wire framing of signed entries, or FALCON verify under QUIC timing ships green. The flakiness two capstones cite is itself an undiagnosed live-path bug with no tracking task."
   },
@@ -1417,9 +1417,9 @@
     "autonomy": "in-scope-refactor",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/tests/network_sync_e2e.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/network/message_handlers/block_handlers.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/network/message_handlers/peer_connection.rs"
+      "blockmatrix/tests/network_sync_e2e.rs",
+      "blockmatrix/src/network/message_handlers/block_handlers.rs",
+      "blockmatrix/src/network/message_handlers/peer_connection.rs"
     ],
     "failure": "If production framing or parse_and_verify_block drifts (field added, length layout changed), the test's private copy keeps passing while real nodes stop interoperating; device/network-scope handling, re-propagation, and the gossip loop can regress with no test failing."
   },
@@ -1429,9 +1429,9 @@
     "autonomy": "in-scope-refactor",
     "severity": "low",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/network/message_handlers/block_handlers.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/proof_of_state/network_rules.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/blockchain/mutations.rs"
+      "blockmatrix/src/network/message_handlers/block_handlers.rs",
+      "blockmatrix/src/proof_of_state/network_rules.rs",
+      "blockmatrix/src/blockchain/mutations.rs"
     ],
     "failure": "Once a network publishes rules diverging from the anchor, the announce pre-filter and the insert gate return different verdicts for the same entry — the exact two-parallel-lists drift the S3.3 QA finding banned for asset chains; a block rejected at :115 for a rule its own network relaxed never reaches the authoritative gate."
   },
@@ -1441,9 +1441,9 @@
     "autonomy": "needs-owner",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/tests/p5_network_isolation.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/network/multi_network.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/network/isolation/default.rs"
+      "blockmatrix/tests/p5_network_isolation.rs",
+      "blockmatrix/src/network/multi_network.rs",
+      "blockmatrix/src/network/isolation/default.rs"
     ],
     "failure": "Per-network shard isolation is enforced only by ShardLocationIndex keying; nothing validates cross-network packets on the live fetch/serve path, while p5/quality-gate green checkmarks and the completed-task record present isolation as enforced."
   },
@@ -1453,9 +1453,9 @@
     "autonomy": "in-scope-refactor",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/network/replication_service/poll.rs",
-      "/home/persist/hypermesh/core/ngauge/src/swarm_analytics.rs",
-      "/home/persist/hypermesh/core/blockmatrix/tests/intelligence_simulation.rs"
+      "blockmatrix/src/network/replication_service/poll.rs",
+      "ngauge/src/swarm_analytics.rs",
+      "blockmatrix/tests/intelligence_simulation.rs"
     ],
     "failure": "The re-replication actuator — the audited-open loop from 2026-07-05 — can regress or misbehave (it already does: anti-affinity dead, replicas cluster onto demand centroids regardless of existing placements) with nothing failing."
   },
@@ -1465,8 +1465,8 @@
     "autonomy": "in-scope-refactor",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/ngauge/src/swarm_analytics.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/network/replication_service/feed.rs"
+      "ngauge/src/swarm_analytics.rs",
+      "blockmatrix/src/network/replication_service/feed.rs"
     ],
     "failure": "A long-lived node under sustained fetch traffic grows one Vec<MatrixPosition> per (network,shard) without limit — memory leak on the live intelligence path, violating the substrate-memory rule (bounded working set) and R13 minimum-spec survivability."
   },
@@ -1476,8 +1476,8 @@
     "autonomy": "needs-owner",
     "severity": "low",
     "files": [
-      "/home/persist/hypermesh/core/ngauge/src/collective_intel.rs",
-      "/home/persist/hypermesh/core/ngauge/src/lib.rs"
+      "ngauge/src/collective_intel.rs",
+      "ngauge/src/lib.rs"
     ],
     "failure": "Dead intelligence code inflates test counts and presents as live analytics; per the vector-space-regions plan it is slated for reuse, so silent bit-rot here lands directly on that work."
   },
@@ -1487,10 +1487,10 @@
     "autonomy": "mechanical",
     "severity": "low",
     "files": [
-      "/home/persist/hypermesh/core/tests/main.rs",
-      "/home/persist/hypermesh/core/tests/byzantine_fault_tolerance_test.rs",
-      "/home/persist/hypermesh/core/blockmatrix/tests/multi_node_integration.rs",
-      "/home/persist/hypermesh/core/blockmatrix/Cargo.toml"
+      "tests/main.rs",
+      "tests/byzantine_fault_tolerance_test.rs",
+      "blockmatrix/tests/multi_node_integration.rs",
+      "blockmatrix/Cargo.toml"
     ],
     "failure": "Test listings and any file-count-based coverage claim include ~13 files of phantom coverage; a future engineer enabling future-tests gets a broken build; the BFT file contradicts the no-consensus canon in a repo-visible name."
   },
@@ -1500,9 +1500,9 @@
     "autonomy": "mechanical",
     "severity": "low",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/blockchain/mutations.rs",
-      "/home/persist/hypermesh/core/blockmatrix/tests/s3_0_durability_and_genesis.rs",
-      "/home/persist/hypermesh/core/blockmatrix/tests/s3_4_received_asset_chain.rs"
+      "blockmatrix/src/blockchain/mutations.rs",
+      "blockmatrix/tests/s3_0_durability_and_genesis.rs",
+      "blockmatrix/tests/s3_4_received_asset_chain.rs"
     ],
     "failure": "cargo test's default parallel threads can interleave the flag-set window with an unsigned-rejection assertion → intermittent spurious pass/fail of H3 security tests, eroding trust in exactly the gate that matters."
   },
@@ -1512,9 +1512,9 @@
     "autonomy": "needs-owner",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/ipc/handlers/store.rs",
-      "/home/persist/hypermesh/core/blockmatrix/tests/streaming_pipeline_integration.rs",
-      "/home/persist/hypermesh/core/blockmatrix/tests/p_exit_e2e.rs"
+      "blockmatrix/src/ipc/handlers/store.rs",
+      "blockmatrix/tests/streaming_pipeline_integration.rs",
+      "blockmatrix/tests/p_exit_e2e.rs"
     ],
     "failure": "'Streaming-first pipeline complete' (CLAUDE.md architecture decisions) reads as live while R13 bounded-memory store/fetch is not what nodes actually run; green streaming tests mask the gap because nothing asserts which pipeline the live handler uses."
   },
@@ -1524,8 +1524,8 @@
     "autonomy": "needs-owner",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/blockchain/mutations.rs",
-      "/home/persist/hypermesh/core/blockmatrix/tests/s3_3_mirror_attestations.rs"
+      "blockmatrix/src/blockchain/mutations.rs",
+      "blockmatrix/tests/s3_3_mirror_attestations.rs"
     ],
     "failure": "A peer can plant on-chain, hash-committed mirror history attributed to an identity that never authorized it; because the gap is comment-only, nothing red exists to force closure and the deferral can silently become permanent."
   },
@@ -1535,8 +1535,8 @@
     "autonomy": "in-scope-refactor",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/bin/node/dispatch.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/ipc/handlers/mod.rs"
+      "blockmatrix/src/bin/node/dispatch.rs",
+      "blockmatrix/src/ipc/handlers/mod.rs"
     ],
     "failure": "With the daemon running, `hypermesh set-privacy`, `hypermesh caesar wallet`, all five `hypermesh trustchain ...` subcommands, `hypermesh ngauge marketplace|metrics|leases`, and `hypermesh catalog browse|info|stats` all return JSON-RPC \"Method not found\" — 15 shipped CLI commands are dead on arrival while their offline fallbacks (where they exist) mask it in tests."
   },
@@ -1546,9 +1546,9 @@
     "autonomy": "in-scope-refactor",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/ipc/handlers/message.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/bin/node/commands/node_bringup.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/network/message_handlers/sync_and_reflection.rs"
+      "blockmatrix/src/ipc/handlers/message.rs",
+      "blockmatrix/src/bin/node/commands/node_bringup.rs",
+      "blockmatrix/src/network/message_handlers/sync_and_reflection.rs"
     ],
     "failure": "`hypermesh message send` returns {\"status\":\"created\"} success while silently discarding the message (no wire send exists anywhere — receive-half only); messages actually received from peers are stored in the PeerContext store but `hypermesh message inbox/history/read` always report empty/not_found. The feature is presented as working CLI surface (dispatch.rs:669-713) but is one-way-in, zero-way-out."
   },
@@ -1558,8 +1558,8 @@
     "autonomy": "in-scope-refactor",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/ipc/handlers/gateway.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/gateway/mod.rs"
+      "blockmatrix/src/ipc/handlers/gateway.rs",
+      "blockmatrix/src/gateway/mod.rs"
     ],
     "failure": "`hypermesh gateway transfer` reports {\"transfer_id\":\"gw-tx-1\",\"status\":\"pending\"} success, then all state is dropped: no lock/confirm/release chain entries, status queries return not_found, and repeated transfers all get the same id. The registration comment at gateway.rs:36-37 ('GatewayManager is now wired to the node's blockchain so that transfer lock/confirm/release entries are written as blocks') describes behavior that cannot occur."
   },
@@ -1569,9 +1569,9 @@
     "autonomy": "needs-owner",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/retrieval",
-      "/home/persist/hypermesh/core/blockmatrix/src/sharing/shard_map.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/ipc/handlers/store.rs"
+      "blockmatrix/src/retrieval",
+      "blockmatrix/src/sharing/shard_map.rs",
+      "blockmatrix/src/ipc/handlers/store.rs"
     ],
     "failure": "Anyone implementing R6 or fixing shard-map bugs has two shard-map representations and two consumer-becomes-provider implementations to choose from; changes to the island are silently no-ops in production while its tests keep passing, sustaining the claim that instruction-based retrieval is implemented when no instruction map is ever transmitted."
   },
@@ -1581,9 +1581,9 @@
     "autonomy": "in-scope-refactor",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/dns/popularity.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/bin/node/commands/connect.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/bin/node/commands/node_bringup.rs"
+      "blockmatrix/src/dns/popularity.rs",
+      "blockmatrix/src/bin/node/commands/connect.rs",
+      "blockmatrix/src/bin/node/commands/node_bringup.rs"
     ],
     "failure": "A remote peer can grow node memory without bound by issuing DNS queries for random names, and the data the module doc (popularity.rs:4-9) promises to feed 'ngauge-driven replication' is never read by anything — dead accumulation with a live remote write path."
   },
@@ -1593,10 +1593,10 @@
     "autonomy": "mechanical",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/runtime",
-      "/home/persist/hypermesh/core/blockmatrix/src/orchestration/lib.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/catalog/lib.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/lib.rs"
+      "blockmatrix/src/runtime",
+      "blockmatrix/src/orchestration/lib.rs",
+      "blockmatrix/src/catalog/lib.rs",
+      "blockmatrix/src/lib.rs"
     ],
     "failure": "Greps and audits keep 'finding' code in these files that does not exist in the binary; a developer editing runtime/phoenix or orchestration/lib.rs gets no compile error and no effect, and the leftover crate-style lib.rs files falsely suggest these modules were once standalone crates still in service."
   },
@@ -1606,8 +1606,8 @@
     "autonomy": "needs-owner",
     "severity": "low",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/api",
-      "/home/persist/hypermesh/core/blockmatrix/CLAUDE.md"
+      "blockmatrix/src/api",
+      "blockmatrix/CLAUDE.md"
     ],
     "failure": "Readers (and status tooling) believe remote STOQ API access to IPC handlers exists; in reality the only API surface is the localhost Unix socket. The module also drags the test-only HyperMeshSystem/extensions stack into apparent liveness."
   },
@@ -1617,7 +1617,7 @@
     "autonomy": "needs-owner",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/intelligence"
+      "blockmatrix/src/intelligence"
     ],
     "failure": "Placement/replication intelligence is canonically ngauge's concern (blockmatrix executes); a second in-crate 'IntelligenceLayer' orchestrator that nothing runs invites new features to be added to the dead layer, and its self-referential tests keep certifying behavior the shipped node never exhibits."
   },
@@ -1627,7 +1627,7 @@
     "autonomy": "needs-owner",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/privacy"
+      "blockmatrix/src/privacy"
     ],
     "failure": "Anyone changing privacy enforcement can change the island and pass its extensive tests while the shipped node's behavior (driven by lib PrivacyMode) is untouched — a policy change that appears to land but does not."
   },
@@ -1637,7 +1637,7 @@
     "autonomy": "needs-owner",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/transport"
+      "blockmatrix/src/transport"
     ],
     "failure": "A module named `transport` inside blockmatrix violates the stoq-owns-transport separation and invites contributions to a stub that will never run; PeerIdentity (an identity concern) hides inside it, coupling proof-of-state code to a dead transport module."
   },
@@ -1647,8 +1647,8 @@
     "autonomy": "needs-owner",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/verification",
-      "/home/persist/hypermesh/core/blockmatrix/src/lib.rs"
+      "blockmatrix/src/verification",
+      "blockmatrix/src/lib.rs"
     ],
     "failure": "R12's spatial-evidence anchoring is claimed but not enforced: blocks are produced and accepted with no shard-commitment check and no PoSPing probes ever run, while the module docs describe an active protocol — auditors and downstream design (NGauge verification feeds) build on a signal that does not exist."
   },
@@ -1658,12 +1658,12 @@
     "autonomy": "needs-owner",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/orchestration",
-      "/home/persist/hypermesh/core/blockmatrix/src/container",
-      "/home/persist/hypermesh/core/blockmatrix/src/integration",
-      "/home/persist/hypermesh/core/blockmatrix/src/security",
-      "/home/persist/hypermesh/core/blockmatrix/src/performance",
-      "/home/persist/hypermesh/core/blockmatrix/src/platform"
+      "blockmatrix/src/orchestration",
+      "blockmatrix/src/container",
+      "blockmatrix/src/integration",
+      "blockmatrix/src/security",
+      "blockmatrix/src/performance",
+      "blockmatrix/src/platform"
     ],
     "failure": "Nearly a quarter of blockmatrix/src compiles, tests, and pads status metrics (files/lines/test counts feed scripts/output/stats.ts) without a single instruction reachable from the shipped binary — inflating the '~75% complete' picture and slowing every audit and refactor that must first disprove liveness."
   },
@@ -1673,8 +1673,8 @@
     "autonomy": "needs-owner",
     "severity": "medium",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/ipc/handlers/catalog.rs",
-      "/home/persist/hypermesh/core/catalog/src/integration/blockmatrix_adapter.rs"
+      "blockmatrix/src/ipc/handlers/catalog.rs",
+      "catalog/src/integration/blockmatrix_adapter.rs"
     ],
     "failure": "catalog.dependencies/catalog.search permanently return the 'alpha... registry not wired' response on every deployable binary; the documented wiring plan points at a binary nobody has written, so the dependency-cycle workaround is complete on both ends yet functionally vaporware."
   },
@@ -1684,7 +1684,7 @@
     "autonomy": "needs-owner",
     "severity": "low",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/cli"
+      "blockmatrix/src/cli"
     ],
     "failure": "Two command surfaces for one concern: topology/asset commands added to CommandExecutor never reach users, and the CLAUDE.md claim points at the dead one."
   },
@@ -1694,7 +1694,7 @@
     "autonomy": "mechanical",
     "severity": "low",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/bin/node/cli.rs"
+      "blockmatrix/src/bin/node/cli.rs"
     ],
     "failure": "An operator on a constrained device runs `hypermesh connect --mode light` expecting ~256MB header-only behavior and silently gets a full node (shard store, pipeline, Caesar, ngauge) with no warning."
   },
@@ -1704,8 +1704,8 @@
     "autonomy": "needs-owner",
     "severity": "low",
     "files": [
-      "/home/persist/hypermesh/core/blockmatrix/src/transfer/mod.rs",
-      "/home/persist/hypermesh/core/blockmatrix/src/gateway/transfer_coordinator.rs"
+      "blockmatrix/src/transfer/mod.rs",
+      "blockmatrix/src/gateway/transfer_coordinator.rs"
     ],
     "failure": "Three transfer implementations coexist (transfer/TransferEngine island, gateway/GatewayManager ephemeral, gateway/TransferCoordinator dormant seam); a developer fixing transfer semantics must first discover which of the three is intended to win."
   },

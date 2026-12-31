@@ -381,7 +381,7 @@ class SecurityAuditor:
             print(f"{i:2}. {rec}")
 
 def main():
-    project_root = "/home/persist/repos/projects/web3"
+    project_root = str(Path(__file__).resolve().parents[2])
 
     auditor = SecurityAuditor(project_root)
     auditor.scan_project()

@@ -21,7 +21,6 @@ needs root on the hosts: the filter stays off unless asked for, and shuts other 
 """
 import argparse
 import pathlib
-import shutil
 import sys
 import time
 
@@ -82,10 +81,7 @@ def main():
     parser.add_argument("--enter", default="")
     parser.add_argument("host", nargs="*")
     args = parser.parse_args()
-    if not str(args.work.resolve()).startswith("/usr/lib/persist/"):
-        sys.exit("workdir must be a throwaway folder under /usr/lib/persist/")
-    shutil.rmtree(args.work, ignore_errors=True)
-    args.work.mkdir(parents=True)
+    harness.throwaway(args.work)
     vms = None
     try:
         if args.host:

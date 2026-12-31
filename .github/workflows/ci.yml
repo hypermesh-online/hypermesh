@@ -40,6 +40,9 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
+      - name: See that no file names somebody's computer
+        run: scripts/check-traces.sh
+
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
@@ -122,7 +125,7 @@ jobs:
       - name: Let many strangers join one public node at once
         run: |
           unshare -Urn --kill-child sh -c 'ip link set lo up && exec python3 -I "$@"' sh \
-            tests/e2e/newcomers.py target/debug/hypermesh /usr/lib/persist/hypermesh/tmp/newcomers 70
+            tests/e2e/newcomers.py target/debug/hypermesh /var/tmp/newcomers 70
 
       - name: Keep the logs
         if: failure()

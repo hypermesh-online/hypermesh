@@ -14,7 +14,6 @@ import argparse
 import json
 import pathlib
 import random
-import shutil
 import sys
 import time
 
@@ -106,10 +105,7 @@ def main():
     parser.add_argument("--round", type=float, default=300)
     parser.add_argument("--fault", type=float, default=3600)
     args = parser.parse_args()
-    if not str(args.work.resolve()).startswith("/usr/lib/persist/"):
-        sys.exit("workdir must be a throwaway folder under /usr/lib/persist/")
-    shutil.rmtree(args.work, ignore_errors=True)
-    args.work.mkdir(parents=True)
+    harness.throwaway(args.work)
     vms = Vms(3, args.work / "vms")
     try:
         if not vms.ready():

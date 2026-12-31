@@ -18,6 +18,8 @@ fi
 
 # Build the WASM package
 echo "Building WASM package..."
+# The program would name this computer's home folder otherwise.
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/home/you"
 wasm-pack build --target web --out-dir ../ui/frontend/public/wasm --scope stoq
 
 # Copy TypeScript definitions to the frontend lib directory
