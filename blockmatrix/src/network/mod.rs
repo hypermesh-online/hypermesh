@@ -22,6 +22,7 @@ pub mod asset_presenter;
 pub mod attestation_wire;
 pub mod blockchain_integration;
 pub(crate) mod certificates;
+pub(crate) mod chain_question;
 pub mod chunk;
 pub mod cluster;
 pub mod connected_peer_routes;
@@ -65,6 +66,7 @@ pub mod stoq_integration;
 pub mod stoq_transfer_transport;
 pub mod swarm_provider;
 pub mod sync_dispatch;
+pub mod told;
 pub mod validation;
 
 use anyhow::{anyhow, Result};
@@ -151,7 +153,7 @@ impl NetworkManager {
             dropped: DroppedPeers::default(),
             kept_links: std::sync::Mutex::default(),
             measured: std::sync::Mutex::default(),
-            unlisted: std::sync::Mutex::default(),
+            told: told::Told::default(),
             peer_ctx: std::sync::OnceLock::new(),
         })
     }

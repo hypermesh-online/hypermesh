@@ -13,6 +13,12 @@ here records a change, not a verified capability: what holds is in the README's 
 
 ### Added
 
+- `store` answers once the linked peers have heard of the asset. `known_by` says how many know it,
+  and a warning that none does. A node that comes back is asked for what its peers lack, not to show
+  everything again; scenario `leaving` (2026-12-30)
+- A node that is linked to nobody asks the gateway it joined through again, and finds the node behind
+  it also when that is another by now. If the gateway's name is not found it goes by the last address
+  (2026-12-30)
 - A gateway can answer browsers over HTTPS (`web_addr`), with a page that says how to connect. `GET
   /api/v1/address` tells a caller its address, so that two people at home can dial each other
   (2026-12-28)

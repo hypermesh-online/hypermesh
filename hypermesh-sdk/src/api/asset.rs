@@ -90,7 +90,11 @@ pub struct Stored {
     /// Where in the matrix its shards went. This node keeps all of them too.
     pub placements: Vec<Placement>,
     pub distributed: Distributed,
-    /// That others may not find it, although it was stored: their nodes no longer list all of yours.
+    /// How many linked nodes know of it by now. Until one does, nobody else can find it.
+    #[serde(default)]
+    pub known_by: usize,
+    /// That others may not find it, although it was stored: no other node knows of it yet, or
+    /// their nodes no longer list all of yours.
     #[serde(default)]
     pub warning: Option<String>,
 }

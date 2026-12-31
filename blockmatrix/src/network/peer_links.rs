@@ -121,26 +121,35 @@ impl NetworkManager {
         *self.privacy_mode.read().await == PrivacyMode::ANONYMOUS
     }
 
-    fn keep_linked(self: &Arc<Self>, addr: SocketAddr, expected: Option<String>) {
+    /// Dial `addr` in the background and keep it linked, as long as the user does not disconnect
+    /// from the peer there. Whom to expect there replaces what was said before.
+    pub fn keep_linked(self: &Arc<Self>, addr: SocketAddr, expected: Option<String>) {
         let mut kept = self
             .kept_links
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if kept.insert(addr) {
-            tokio::spawn(keep_link(self.clone(), addr, expected));
+        let known = kept.get(&addr);
+        if known.is_some_and(|known| expected.is_none() || *known == expected) {
+            return;
         }
+        kept.insert(addr, expected.clone());
+        tokio::spawn(keep_link(self.clone(), addr, expected));
     }
 
-    /// Whether the task for `addr` should end because `peer_id` was dropped.
-    /// Decided under the lock that starts tasks: a peer that is connected to
+    /// Whether the task for `addr` should end: `peer_id` was dropped, or another task expects
+    /// somebody else there. Decided under the lock that starts tasks: a peer that is connected to
     /// again meanwhile keeps this task or gets a new one.
-    fn gives_up(&self, addr: SocketAddr, peer_id: &str) -> bool {
+    fn gives_up(&self, addr: SocketAddr, expected: Option<&str>, peer_id: Option<&str>) -> bool {
         let mut kept = self
             .kept_links
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let dropped = self.dropped.contains(peer_id);
+        if kept.get(&addr).map(Option::as_deref) != Some(expected) {
+            return true;
+        }
+        let dropped = peer_id.is_some_and(|id| self.dropped.contains(id));
         if dropped {
+            info!("No longer dialling {addr}: this node was disconnected from the peer there");
             kept.remove(&addr);
         }
         dropped
@@ -172,11 +181,7 @@ async fn keep_link(network: Arc<NetworkManager>, addr: SocketAddr, expected: Opt
     let mut peer_id = expected.clone();
     let mut retry = FIRST_RETRY;
     loop {
-        if peer_id
-            .as_ref()
-            .is_some_and(|id| network.gives_up(addr, id))
-        {
-            info!("No longer dialling {addr}: this node was disconnected from the peer there");
+        if network.gives_up(addr, expected.as_deref(), peer_id.as_deref()) {
             return;
         }
         if let Some(id) = network.linked_peer(addr, peer_id.as_deref()).await {

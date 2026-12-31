@@ -1,6 +1,7 @@
 use super::*;
 use crate::network::asset_keys::handle_key_request;
 use crate::network::certificates::handle_certificate_question;
+use crate::network::chain_question::handle_chain_question;
 use crate::network::keeping::handle_shard_question;
 use crate::network::payments::handle_payment;
 
@@ -92,6 +93,10 @@ async fn dispatch_to_handler(
         Handler::AssetChain => {
             let files = &ctx.received_files;
             handle_asset_chain(data, stream, peer_node_id, &ctx.blockchain, files).await;
+        }
+        Handler::ChainQuestion => {
+            let files = &ctx.received_files;
+            handle_chain_question(data, stream, peer_node_id, &ctx.blockchain, files).await;
         }
         Handler::ShardLocate => {
             handle_shard_locate(data, stream, peer_node_id, ctx).await;

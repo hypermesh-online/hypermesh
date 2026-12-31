@@ -144,3 +144,4 @@ pub(crate) const TAG_KEY_REQUEST: u8 = crate::network::asset_keys::KEY_REQUEST_T
 pub(crate) const TAG_CERTIFICATE: u8 = crate::network::certificates::CERTIFICATE_TAG;
 pub(crate) const TAG_PAYMENT: u8 = crate::network::payments::PAYMENT_TAG;
 pub(crate) const TAG_SHARD_QUESTION: u8 = crate::network::keeping::SHARD_QUESTION_TAG;
+pub(crate) const TAG_CHAIN_QUESTION: u8 = crate::network::chain_question::CHAIN_QUESTION_TAG;

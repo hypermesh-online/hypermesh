@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use tokio::sync::Mutex;
 use tracing::warn;
 
+use super::chain_question::ChainHead;
 use crate::blockchain::{NodeBlockchain, PresentedAssetChain};
 use crate::persistence::replace_file;
 
@@ -69,6 +70,18 @@ impl ReceivedChainFiles {
         replace_file(&path, &serde_json::to_vec(&chain)?)?;
         saved.insert(asset, entries);
         Ok(())
+    }
+
+    /// Whether `chain` was received up to its newest entry, and is on disk.
+    pub(super) async fn has(&self, blockchain: &NodeBlockchain, chain: &ChainHead) -> bool {
+        let Some(entries) = self.saved.lock().await.get(&chain.asset).copied() else {
+            return false;
+        };
+        let received = blockchain.received_asset_lineage(&chain.asset).await;
+        received.is_some_and(|it| {
+            let newest = it.entries.last().map(|entry| entry.proof_hash);
+            it.entries.len() == entries && newest == Some(chain.newest)
+        })
     }
 }
 

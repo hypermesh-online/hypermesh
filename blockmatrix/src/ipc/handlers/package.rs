@@ -73,8 +73,13 @@ async fn publish(params: Value, state: &DaemonState) -> Result<Value, RpcError> 
     let proof = StateProof::generate_from_network(&state.node_id).await;
     let proof = proof.map_err(internal)?;
     let published = catalog.publish_package(&package, &proof).await;
-    published.map_err(catalog_err)?;
+    let asset = published.map_err(catalog_err)?;
+    let known_by = match &state.network {
+        Some(network) => network.tell_of(&state.blockchain, &asset).await,
+        None => 0,
+    };
     let mut reply = serde_json::to_value(&package).map_err(internal)?;
+    reply["known_by"] = known_by.into();
     reply["left_out"] = draft.left_out.into();
     reply["stored"] = serde_json::to_value(stored).map_err(internal)?;
     Ok(reply)

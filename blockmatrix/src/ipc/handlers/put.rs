@@ -153,6 +153,8 @@ pub(super) struct Stored {
     /// Where in the matrix its shards were placed. This node keeps all of them too.
     placements: Vec<Placed>,
     distributed: Distributed,
+    /// How many linked nodes know of it by now. Others hear of it from them, or from this node.
+    known_by: usize,
     /// That others may not find it, although it was stored.
     #[serde(skip_serializing_if = "Option::is_none")]
     warning: Option<String>,
@@ -213,6 +215,7 @@ pub(super) async fn put(state: &DaemonState, asset: NewAsset) -> Result<Stored, 
             given
         }
     };
+    let (known_by, warning) = tell(state, &hash, controls).await;
     Ok(Stored {
         asset_id: map.asset_id,
         privacy: controls.privacy_name(),
@@ -224,10 +227,25 @@ pub(super) async fn put(state: &DaemonState, asset: NewAsset) -> Result<Stored, 
         registered_block,
         placements,
         distributed,
-        warning: (controls.scope == BlockchainScope::Network)
-            .then(|| peers_that_list_no_more(state))
-            .flatten(),
+        known_by,
+        warning,
     })
+}
+
+/// Tell the linked peers of an asset. Returns how many know of it, and why others may not find it.
+async fn tell(state: &DaemonState, hash: &[u8; 32], controls: Controls) -> (usize, Option<String>) {
+    let network = state.network.as_ref();
+    let Some(network) = network.filter(|_| controls.scope == BlockchainScope::Network) else {
+        return (0, None);
+    };
+    let known_by = network.tell_of(&state.blockchain, hash).await;
+    // An anonymous node tells nobody, as it was asked to.
+    let nobody = known_by == 0 && !network.is_anonymous().await;
+    let nobody = nobody.then(|| {
+        "no other node knows of it yet. Leave this one running: it tells the next one it links to"
+            .to_string()
+    });
+    (known_by, peers_that_list_no_more(state).or(nobody))
 }
 
 /// Peers without room for some of our assets may have none for the next one. They count bytes, so a
@@ -305,6 +323,7 @@ async fn already_stored(
             controls.scope_name()
         )));
     }
+    let (known_by, warning) = tell(state, hash, controls).await;
     Ok(Some(Stored {
         asset_id,
         privacy: controls.privacy_name(),
@@ -316,7 +335,8 @@ async fn already_stored(
         registered_block,
         placements: Vec::new(),
         distributed: Distributed::default(),
-        warning: None,
+        known_by,
+        warning,
     }))
 }
 

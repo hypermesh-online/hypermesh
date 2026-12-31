@@ -161,12 +161,12 @@ pub struct NetworkManager {
     pub(crate) encryption_key: Option<super::SignedEncryptionKey>,
     /// Peers the user disconnected from.
     pub(crate) dropped: super::DroppedPeers,
-    /// The addresses that are kept linked, one task each.
-    pub(super) kept_links: std::sync::Mutex<std::collections::HashSet<SocketAddr>>,
+    /// The addresses that are kept linked, one task each, and the node expected there.
+    pub(super) kept_links: std::sync::Mutex<HashMap<SocketAddr, Option<String>>>,
     /// What this node measured of itself last.
     pub(super) measured: std::sync::Mutex<Option<super::load::Measured>>,
-    /// Who does not list all of this node's assets.
-    pub(super) unlisted: std::sync::Mutex<Vec<super::asset_presenter::Unlisted>>,
+    /// What the linked peers know of this node's assets.
+    pub(super) told: super::told::Told,
     /// What a dialled peer's messages are handled with.
     pub(super) peer_ctx: std::sync::OnceLock<Arc<PeerContext>>,
 }

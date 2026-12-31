@@ -11,7 +11,7 @@ use crate::identity::FalconIdentity;
 use crate::matrix::coordinate::MatrixCoordinate;
 use crate::network::asset_chain_wire::decode_presented_asset_chain;
 use crate::network::peer_auth::{register_authenticated_peer, AuthenticatedPeer};
-use crate::network::MAX_PEER_MESSAGE_BYTES;
+use crate::network::{NetworkNode, MAX_PEER_MESSAGE_BYTES};
 use std::net::Ipv6Addr;
 use trustchain::proof_of_state::StateProof;
 
@@ -108,8 +108,10 @@ async fn link(presenter: &AssetPresenter, network_id: &str) -> Arc<stoq::Connect
     theirs
 }
 
-/// Take one presentation and file it in `chain`, or hang up without an answer.
+/// Say that all chains asked about are lacking, take the one that is presented then and file it in
+/// `chain`, or hang up without an answer.
 async fn take(connection: &stoq::Connection, chain: Option<&NodeBlockchain>) -> [u8; 32] {
+    assert_eq!(asked(connection, true).await, vec![ASSET]);
     let mut stream = connection.accept_stream().await.expect("test: stream");
     let received = stream.receive_limited(MAX_PEER_MESSAGE_BYTES).await;
     let presented = decode_presented_asset_chain(&received.expect("test: message"));
@@ -123,55 +125,85 @@ async fn take(connection: &stoq::Connection, chain: Option<&NodeBlockchain>) -> 
     asset
 }
 
+/// Answer a question about chains, and return the assets it was about.
+async fn asked(connection: &stoq::Connection, lacks: bool) -> Vec<[u8; 32]> {
+    let mut stream = connection.accept_stream().await.expect("test: stream");
+    let question = stream.receive().await.expect("test: question");
+    let chains: Vec<ChainHead> = bincode::deserialize(&question[1..]).expect("test: chains");
+    let answer = bincode::serialize(&vec![lacks; chains.len()]).expect("test: answer");
+    stream.send(&answer).await.expect("test: answers");
+    chains.iter().map(|chain| chain.asset).collect()
+}
+
+/// One round with every linked peer.
+async fn rounds(presenter: &AssetPresenter) {
+    let heads: Arc<Heads> = presenter
+        .blockchain
+        .asset_heads(presenter.presents)
+        .await
+        .into();
+    let linked = presenter.linked().await.into_iter();
+    let rounds = linked.map(|(peer, link)| presenter.round(peer, link, heads.clone()));
+    futures::future::join_all(rounds).await;
+}
+
 /// Whether nothing is presented on `connection` during a whole round.
-async fn quiet(presenter: &mut AssetPresenter, connection: &stoq::Connection) -> bool {
-    presenter.round().await;
+async fn quiet(presenter: &AssetPresenter, connection: &stoq::Connection) -> bool {
+    rounds(presenter).await;
     let next = connection.accept_stream();
     timeout(Duration::from_millis(200), next).await.is_err()
 }
 
 #[tokio::test]
 async fn a_chain_is_presented_until_answered_and_again_after_a_reconnect() {
-    let mut presenter = presenter().await;
+    let presenter = presenter().await;
     let theirs = NodeBlockchain::new(coordinate());
 
     let first = link(&presenter, "net").await;
     // No answer: the peer may never have judged it.
-    let ((), asset) = tokio::join!(presenter.round(), take(&first, None));
+    let ((), asset) = tokio::join!(rounds(&presenter), take(&first, None));
     assert_eq!(asset, ASSET);
-    let ((), asset) = tokio::join!(presenter.round(), take(&first, Some(&theirs)));
+    let ((), asset) = tokio::join!(rounds(&presenter), take(&first, Some(&theirs)));
     assert_eq!(asset, ASSET);
     assert_eq!(theirs.received_asset_hashes().await, vec![ASSET]);
-    assert!(quiet(&mut presenter, &first).await);
+    assert!(quiet(&presenter, &first).await);
 
     let second = link(&presenter, "net").await;
-    let ((), asset) = tokio::join!(presenter.round(), take(&second, Some(&theirs)));
+    let ((), asset) = tokio::join!(rounds(&presenter), take(&second, Some(&theirs)));
     assert_eq!(asset, ASSET);
-    assert!(quiet(&mut presenter, &second).await);
+    assert!(quiet(&presenter, &second).await);
+}
+
+#[tokio::test]
+async fn a_chain_the_peer_has_is_not_shown_again() {
+    let presenter = presenter().await;
+    let connection = link(&presenter, "net").await;
+    let ((), asked) = tokio::join!(rounds(&presenter), asked(&connection, false));
+    assert_eq!(asked, vec![ASSET]);
+    assert!(quiet(&presenter, &connection).await);
 }
 
 #[tokio::test]
 async fn a_peer_of_another_network_is_shown_nothing() {
-    let mut presenter = presenter().await;
+    let presenter = presenter().await;
     let connection = link(&presenter, "another").await;
-    assert!(quiet(&mut presenter, &connection).await);
+    assert!(quiet(&presenter, &connection).await);
 }
 
 #[tokio::test]
 async fn a_version_written_during_a_round_waits_for_the_next() {
-    let mut presenter = presenter().await;
+    let presenter = presenter().await;
     let connection = link(&presenter, "net").await;
-    let (peer, ours) = presenter.network.linked_peers().await.remove(0);
+    let ours = presenter.linked().await.remove("peer").expect("test: peer");
     let theirs = NodeBlockchain::new(coordinate());
-    let heads = presenter.blockchain.asset_heads(Presents::Own).await;
+    let heads: Arc<Heads> = presenter.blockchain.asset_heads(Presents::Own).await.into();
     let us = presenter.network.get_node_id();
     write(&presenter.blockchain, &us).await;
 
-    let mut shown = Shown::default();
-    let sending = presenter.show(&peer, &ours, &heads, &mut shown);
+    let sending = presenter.round("peer".into(), ours, heads);
     tokio::join!(sending, take(&connection, Some(&theirs)));
     assert_eq!(theirs.asset_lineage(&ASSET).await.entries.len(), 1);
 
-    tokio::join!(presenter.round(), take(&connection, Some(&theirs)));
+    tokio::join!(rounds(&presenter), take(&connection, Some(&theirs)));
     assert_eq!(theirs.asset_lineage(&ASSET).await.entries.len(), 2);
 }

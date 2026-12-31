@@ -4,56 +4,49 @@
 //! Presents this node's asset chains to the peers it is linked with.
 //!
 //! This is how nodes sync: there is no shared chain to adopt. A peer gets
-//! every chain once per connection and again whenever one grows, so a node
-//! that joins late catches up as soon as it is linked.
+//! the chains it lacks once per connection and again whenever one grows, so a
+//! node that joins late catches up as soon as it is linked. Every peer has
+//! rounds of its own: a slow one holds up no other.
 
-use serde::Serialize;
+use anyhow::Result;
+use futures::stream::FuturesUnordered;
+use futures::{stream, StreamExt};
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::timeout;
 use tracing::{debug, info};
 
+use super::chain_question::{lacking, ChainHead, CHAINS};
 use super::message_handlers::present_asset_chain;
 use super::receipt::Receipt;
-use super::{NetworkManager, NetworkNode};
+use super::NetworkManager;
 use crate::blockchain::present::{author, Presents};
 use crate::blockchain::{NodeBlockchain, PresentedAssetChain};
 
+/// How often peers are shown what is new, unless its writer waits for that.
 const INTERVAL: Duration = Duration::from_secs(2);
-/// How long one peer may hold up a round. What is left goes in the next one.
+/// How long a round with one peer may take. What is left goes in the next one.
 const PEER_BUDGET: Duration = Duration::from_secs(10);
+/// So many chains are on their way to a peer at a time.
+const AT_ONCE: usize = 16;
 
-/// That a linked peer does not list some of this node's assets. Whoever asks it for them is told
-/// that there is no such asset.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Unlisted {
-    pub node_id: String,
-    pub assets: usize,
-    /// What it said to the last one.
-    pub why: String,
-}
+/// Assets with the sequence numbers of their newest entries.
+type Heads = [([u8; 32], u64)];
 
-/// What one peer has been shown on its current connection.
+/// How many chains a peer has taken in a round and refused, and what it said to the last of those.
 #[derive(Default)]
-struct Shown {
-    connection_id: String,
-    /// Newest sequence number the peer has answered for, by asset.
-    heads: HashMap<[u8; 32], u64>,
-    /// How many chains it has taken in this round, and refused.
+struct Tally {
     taken: usize,
     refused: usize,
-    /// What it said when it refused the last one.
-    why: Option<String>,
-    /// Those of our own that it does not list.
-    unlisted: HashSet<[u8; 32]>,
+    why: String,
 }
 
+#[derive(Clone)]
 pub struct AssetPresenter {
     blockchain: Arc<NodeBlockchain>,
     network: Arc<NetworkManager>,
     presents: Presents,
-    peers: HashMap<String, Shown>,
 }
 
 impl AssetPresenter {
@@ -66,141 +59,169 @@ impl AssetPresenter {
             blockchain,
             network,
             presents,
-            peers: HashMap::new(),
         }
     }
 
     /// Present until the node stops. An anonymous node presents nothing: every
     /// chain is signed with the identity it is hiding.
-    pub async fn run(mut self) {
+    pub async fn run(self) {
         let mut interval = tokio::time::interval(INTERVAL);
+        let mut rounds = FuturesUnordered::new();
+        // Peers in a round, and those of them for which there is something new meanwhile.
+        let (mut busy, mut behind) = (HashSet::new(), HashSet::new());
         loop {
-            interval.tick().await;
-            if !self.network.is_anonymous().await {
-                self.round().await;
-            }
-        }
-    }
-
-    async fn round(&mut self) {
-        let linked = self.network.linked_peers().await;
-        let mut before = std::mem::take(&mut self.peers);
-        let heads = self.blockchain.asset_heads(self.presents).await;
-        let this = &*self;
-        let rounds = linked.into_iter().map(|(peer, connection)| {
-            let mut shown = before.remove(&peer.node_id).unwrap_or_default();
-            (shown.taken, shown.refused) = (0, 0);
-            if shown.connection_id != connection.id() {
-                shown = Shown {
-                    connection_id: connection.id(),
-                    ..Shown::default()
-                };
-            }
-            let heads = &heads;
-            async move {
-                let sending = this.show(&peer, &connection, heads, &mut shown);
-                if timeout(PEER_BUDGET, sending).await.is_err() {
-                    debug!("Peer {} is slow to take asset chains", peer.node_id);
+            let done: Option<String> = tokio::select! {
+                _ = interval.tick() => None,
+                () = self.network.told.wanted.notified() => None,
+                Some(peer) = rounds.next(), if !rounds.is_empty() => Some(peer),
+            };
+            if let Some(peer) = &done {
+                busy.remove(peer);
+                if !behind.remove(peer) {
+                    continue;
                 }
-                (peer.node_id, shown)
             }
-        });
-        self.peers = futures::future::join_all(rounds)
-            .await
-            .into_iter()
-            .collect();
-        self.network.note_unlisted(self.unlisted());
-        self.say_what_became_of_them();
-    }
-
-    fn unlisted(&self) -> Vec<Unlisted> {
-        let refusing = self.peers.iter().filter(|(_, it)| !it.unlisted.is_empty());
-        let told = refusing.map(|(node_id, it)| Unlisted {
-            node_id: node_id.clone(),
-            assets: it.unlisted.len(),
-            why: it.why.clone().unwrap_or_default(),
-        });
-        told.collect()
-    }
-
-    /// One line for a round: a line for each asset and peer would drown the log of a busy node.
-    fn say_what_became_of_them(&self) {
-        let peers = || self.peers.values();
-        let taken: usize = peers().map(|shown| shown.taken).sum();
-        let refused: usize = peers().map(|shown| shown.refused).sum();
-        if refused > 0 {
-            let refusing = peers().filter(|shown| shown.refused > 0);
-            let why = refusing.filter_map(|shown| shown.why.as_deref()).last();
-            let why = why.unwrap_or_default();
-            info!("Peers took {taken} asset chains and refused {refused}, the last because: {why}");
-        } else if taken > 0 {
-            info!("Peers took {taken} asset chains");
+            if self.network.is_anonymous().await {
+                continue;
+            }
+            let mut linked = self.linked().await;
+            linked.retain(|peer, _| done.as_ref().is_none_or(|done| done == peer));
+            let heads: Arc<Heads> = self.blockchain.asset_heads(self.presents).await.into();
+            for (peer, connection) in linked {
+                if busy.insert(peer.clone()) {
+                    rounds.push(self.round(peer, connection, heads.clone()));
+                } else {
+                    behind.insert(peer);
+                }
+            }
         }
     }
 
+    /// The connections of the linked peers, by node id. What others were shown is forgotten.
+    async fn linked(&self) -> HashMap<String, Arc<stoq::Connection>> {
+        let linked = self.network.linked_peers().await.into_iter();
+        let linked: HashMap<_, _> = linked.map(|(peer, link)| (peer.node_id, link)).collect();
+        let ids = linked.iter().map(|(peer, link)| (peer.clone(), link.id()));
+        self.network.told.only(&ids.collect());
+        linked
+    }
+
+    /// Show `peer` what it lacks, and return its id.
+    async fn round(
+        &self,
+        peer: String,
+        connection: Arc<stoq::Connection>,
+        heads: Arc<Heads>,
+    ) -> String {
+        let mut tally = Tally::default();
+        let sending = self.show(&peer, &connection, &heads, &mut tally);
+        match timeout(PEER_BUDGET, sending).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => debug!("Will present to {peer} again: {e:#}"),
+            Err(_) => debug!("Peer {peer} is slow to take asset chains"),
+        }
+        // One line for a round: a line for each asset would drown the log of a busy node.
+        let id = hypermesh_lib::shorten(&peer, 8);
+        let Tally {
+            taken,
+            refused,
+            why,
+        } = tally;
+        if refused > 0 {
+            info!("Peer {id} took {taken} asset chains and refused {refused}, the last because: {why}");
+        } else if taken > 0 {
+            info!("Peer {id} took {taken} asset chains");
+        }
+        peer
+    }
+
+    /// What `peer` answers is noted at once, so that a round that is cut short goes on where it
+    /// stopped.
     async fn show(
         &self,
-        peer: &NetworkNode,
+        peer: &str,
         connection: &stoq::Connection,
-        heads: &[([u8; 32], u64)],
-        shown: &mut Shown,
-    ) {
-        let us = self.network.get_node_id();
+        heads: &Heads,
+        tally: &mut Tally,
+    ) -> Result<()> {
+        let wanted = self.wanted(peer, connection, heads).await?;
+        let us = &self.network.get_node_id();
+        let answers = stream::iter(wanted).map(|(asset, seq)| async move {
+            let chain = self.blockchain.presentable_chain(&asset, us).await?;
+            let ours = is_by(&chain, us);
+            let answer = present_asset_chain(connection, &chain.up_to(seq)).await;
+            Some((asset, seq, ours, answer))
+        });
+        // The peer judges them in the order they are sent in.
+        let mut answers = answers.buffered(AT_ONCE);
+        while let Some(answer) = answers.next().await {
+            let Some((asset, seq, ours, receipt)) = answer else {
+                continue;
+            };
+            let (receipt, id) = (receipt?, hex::encode(asset));
+            self.network.told.note(peer, asset, seq, ours, &receipt);
+            match receipt {
+                Receipt::Accepted => {
+                    debug!("Peer {peer} has the chain of asset {id}");
+                    tally.taken += 1;
+                }
+                Receipt::Refused(why) => {
+                    debug!("Peer {peer} refused the chain of asset {id}: {why}");
+                    tally.refused += 1;
+                    tally.why = why;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Those of `heads` that `peer` may see and lacks.
+    async fn wanted(
+        &self,
+        peer: &str,
+        connection: &stoq::Connection,
+        heads: &Heads,
+    ) -> Result<Vec<([u8; 32], u64)>> {
+        let (us, told) = (self.network.get_node_id(), &self.network.told);
+        let (mut chains, mut seqs) = (Vec::new(), Vec::new());
         for (asset, seq) in heads {
-            if shown.heads.get(asset).is_some_and(|known| known >= seq) {
+            if told.knows_about(peer, asset, *seq) {
                 continue;
             }
             let chain = self.blockchain.presentable_chain(asset, &us).await;
-            let of = |chain: &PresentedAssetChain, whom: &str| {
-                let head = chain.head();
-                head.is_some_and(|entry| author(entry) == whom)
-            };
             // A peer needs no copy of its own asset.
-            if let Some(chain) = chain.filter(|chain| !of(chain, &peer.node_id)) {
-                let ours = of(&chain, &us);
-                // What was written since `heads` was read may need an asset
-                // that is not in `heads`: it waits for the next round.
-                let chain = chain.up_to(*seq);
-                let id = hex::encode(asset);
-                match present_asset_chain(connection, &chain).await {
-                    Ok(Receipt::Accepted) => {
-                        shown.taken += 1;
-                        shown.unlisted.remove(asset);
-                        debug!("Peer {} has the chain of asset {id}", peer.node_id);
-                    }
-                    // The peer's answer will not change until the chain does.
-                    Ok(Receipt::Refused(why)) => {
-                        debug!(
-                            "Peer {} refused the chain of asset {id}: {why}",
-                            peer.node_id
-                        );
-                        shown.refused += 1;
-                        shown.why = Some(why);
-                        if ours {
-                            shown.unlisted.insert(*asset);
-                        }
-                    }
-                    Err(e) => {
-                        debug!("Will present to {} again: {e:#}", peer.node_id);
-                        return;
-                    }
+            let chain = chain.filter(|chain| !is_by(chain, peer));
+            // What was written since `heads` was read may need an asset
+            // that is not in `heads`: it waits for the next round.
+            let chain = chain.map(|chain| chain.up_to(*seq));
+            let Some(newest) = chain.as_ref().and_then(|chain| chain.head()) else {
+                told.settle(peer, *asset, *seq);
+                continue;
+            };
+            chains.push(ChainHead {
+                asset: *asset,
+                newest: newest.proof_hash,
+            });
+            seqs.push(*seq);
+        }
+        let mut wanted = Vec::new();
+        for (chains, seqs) in chains.chunks(CHAINS).zip(seqs.chunks(CHAINS)) {
+            let lacks = lacking(connection, chains).await?;
+            for ((chain, seq), lacks) in chains.iter().zip(seqs).zip(lacks) {
+                if lacks {
+                    wanted.push((chain.asset, *seq));
+                } else {
+                    told.settle(peer, chain.asset, *seq);
                 }
             }
-            shown.heads.insert(*asset, *seq);
         }
+        Ok(wanted)
     }
 }
 
-impl NetworkManager {
-    fn note_unlisted(&self, now: Vec<Unlisted>) {
-        *self.unlisted.lock().unwrap_or_else(PoisonError::into_inner) = now;
-    }
-
-    /// The linked peers that do not list all of this node's assets.
-    pub fn unlisted(&self) -> Vec<Unlisted> {
-        let unlisted = self.unlisted.lock();
-        unlisted.unwrap_or_else(PoisonError::into_inner).clone()
-    }
+/// Whether `node_id` wrote the newest entry of `chain`.
+fn is_by(chain: &PresentedAssetChain, node_id: &str) -> bool {
+    chain.head().is_some_and(|entry| author(entry) == node_id)
 }
 
 #[cfg(test)]

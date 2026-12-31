@@ -183,7 +183,7 @@ impl CatalogProvider for CatalogRegistryAdapter {
         &self,
         package: &CatalogPackage,
         state_proof: &StateProof,
-    ) -> Result<(), CatalogProviderError> {
+    ) -> Result<[u8; 32], CatalogProviderError> {
         let published = self.inner.publish_package(package, state_proof).await;
         published.map_err(provider_error)
     }

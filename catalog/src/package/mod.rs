@@ -60,7 +60,7 @@ impl CatalogRegistry {
         &self,
         package: &CatalogPackage,
         proof: &StateProof,
-    ) -> Result<(), CatalogError> {
+    ) -> Result<[u8; 32], CatalogError> {
         if proof.stake_proof.stake_holder_id != package.publisher {
             return refused("the state proof is not the publisher's");
         }
@@ -73,9 +73,11 @@ impl CatalogRegistry {
         let id = PackageId::of(package);
         let is_first = self.packages.read().await.versions(&id).is_none();
         let entry = record::entry_for(package, is_first, proof)?;
+        let asset = entry.asset_hash;
         let added = chain.add_block(vec![entry]).await;
         added.map_err(|e| anyhow::anyhow!("the chain refused the package: {e}"))?;
-        Ok(self.refresh().await?)
+        self.refresh().await?;
+        Ok(asset)
     }
 
     /// A version that is published has to be higher than the last, and what it needs has to exist.

@@ -196,12 +196,13 @@ pub trait CatalogProvider: Send + Sync {
         Err(CatalogProviderError::Refused(READ_ONLY.into()))
     }
 
-    /// Record a package whose files are stored, as the node `state_proof` names.
+    /// Record a package whose files are stored, as the node `state_proof` names. Returns the
+    /// asset that records it.
     async fn publish_package(
         &self,
         _package: &CatalogPackage,
         _state_proof: &StateProof,
-    ) -> Result<(), CatalogProviderError> {
+    ) -> Result<[u8; 32], CatalogProviderError> {
         Err(CatalogProviderError::Refused(READ_ONLY.into()))
     }
 

@@ -121,8 +121,7 @@ def gateway(gate):
     check("b does not connect to it", not wait(lambda: b.peers() or a.peers(), 6), f"a={a.peers()} b={b.peers()}")
     said = b.log.read_text(errors="replace")
     check("and says why", f"not {ident}" in said, said[-300:])
-    check("b joins once the gateway names that node", b.stop() and way_in.start() and b.start()
-          and wait(lambda: b.peers() == 1, 8))
+    check("b joins once the gateway names that node, without a restart", way_in.start() and wait(lambda: b.peers() == 1, 45))
     way_in.stop()
 
 

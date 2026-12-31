@@ -103,6 +103,7 @@ Good to know:
 - A type you publish is visible to every connected peer.
 - A type's full name is `name@<node id of its publisher>`. The bare name means your own type, or one that every node has.
 - Without a connected peer the shards stay on this node, and `placements` is empty.
+- `known_by` is how many connected nodes know of the asset when the call returns. If it is 0, nobody else finds it until this node has told one: `warning` says so.
 
 ## Data that changes
 

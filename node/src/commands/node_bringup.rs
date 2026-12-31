@@ -181,6 +181,7 @@ async fn start_services(
     acceleration: &Acceleration,
 ) -> Result<()> {
     activate_peer_links(input.cli, network, ctx).await?;
+    crate::gateway_entry::stay_in_touch(input.cli, input.data_dir, network.clone())?;
     spawn_base_loops(input.cli, network, blocks, shards, core, ctx).await;
     spawn_asset_presenter(input, network, ctx);
     spawn_shard_keeper(input, network, shards, ctx)?;

@@ -28,6 +28,7 @@ limits   a gateway among callers that ask for too much, and what it tells and ke
 web      a browser opens the gateway's address: the page, and the same limits over TCP
 lend     a node keeps for others as much as it lends, for those it lends to, and tells the rest
 gone     shards that a crashed or unwilling peer does not take go to another, without delay
+leaving  somebody far away stores something and leaves at once; the next one still gets it, soon
 departed a peer that keeps shards is gone, another loses one, then the owner is gone: nothing is lost
 homes    two people behind home routers link once both dial, and one gives the other something private
 parted   a peer the user disconnects from is not counted on; one that is briefly away is
@@ -61,6 +62,7 @@ from gateway_scenario import backends, gateway  # noqa: E402
 from harness import ADDR, ALPN, PORT, T0, Gate, check, results, sha, wait  # noqa: E402
 from homes_scenario import homes
 from keeping_scenarios import crowd, departed, parted, secret  # noqa: E402
+from leaving_scenario import leaving  # noqa: E402
 from lend_scenario import gone, lend  # noqa: E402
 from load_scenario import load  # noqa: E402
 from mistakes_scenario import full, mistakes  # noqa: E402
@@ -327,7 +329,7 @@ def offline(gate):
 
 
 SCENARIOS = {scenario.__name__: scenario for scenario in (
-    startup, transport, silent, hostile, greedy, anonymous, share, keys, sync, absent, restart, crash, offline, clients, types, write, peers, sdk, gateway, backends, limits, web, lend, gone, departed, parted, homes, crowd, secret, load, certificate, mistakes, full, package, payment)}
+    startup, transport, silent, hostile, greedy, anonymous, share, keys, sync, absent, restart, crash, offline, clients, types, write, peers, sdk, gateway, backends, limits, web, lend, leaving, gone, departed, parted, homes, crowd, secret, load, certificate, mistakes, full, package, payment)}
 
 
 def main():
