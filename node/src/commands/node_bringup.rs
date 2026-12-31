@@ -247,7 +247,7 @@ impl PeerContextBuild<'_> {
             received_files: self.received_files,
             shard_store: self.shards.store.clone(),
             outgoing: InHand::for_largest(12),
-            incoming: InHand::for_largest(8),
+            incoming: [InHand::of(48, 1024 * 1024), InHand::for_largest(8)],
             passing_on: self
                 .cli
                 .reflector

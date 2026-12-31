@@ -310,7 +310,8 @@ Earlier:
   is full
 - Peers that asked for pieces and took none, or began large messages and never ended them, could make a node
   use any amount of memory. What is on its way has a fixed room now, a home gets a quarter of it at most, and
-  who does not go on for ten seconds is let go; scenario `stalled`
+  who does not go on for ten seconds is let go. The more links a node has, the less may a new one send before
+  it is read, and the node says how much; scenario `stalled`
 - `store` waited for peers that answer nothing, up to 45 s. They are asked last, and not waited for
 - On a slow line, or one that loses packets, `store` gave up after ten seconds and placed nothing. It goes on
   for as long as anything moves; scenario `slow`

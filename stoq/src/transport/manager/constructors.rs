@@ -18,6 +18,7 @@ use crate::transport::certificates::CertificateManager;
 use crate::transport::config::TransportConfig;
 use crate::transport::metrics::TransportMetrics;
 use crate::transport::stats::PerformanceStats;
+use crate::transport::unread;
 
 use crate::extensions::DefaultStoqExtensions;
 use crate::protocol::StoqPosIntegration;
@@ -108,17 +109,15 @@ impl StoqTransport {
         config: TransportConfig,
         cert_manager: Arc<CertificateManager>,
     ) -> Result<Self> {
-        let server_transport_config = construction::quinn_transport(&config)?;
-        let client_transport_config = construction::quinn_transport(&config)?;
+        let client_transport_config = construction::quinn_transport(&config, unread::MOST)?;
         construction::log_congestion(&config);
         let rustls_server_config = cert_manager.server_crypto_config().await?;
-        let mut server_config = construction::server_config(rustls_server_config)?;
-        server_config.transport_config(Arc::new(server_transport_config));
+        let server_config = construction::server_config(rustls_server_config)?;
         let rustls_client_config = cert_manager.client_crypto_config().await?;
         let mut client_config = construction::client_config(rustls_client_config)?;
         client_config.transport_config(Arc::new(client_transport_config));
         let socket = construction::bind_socket(&config)?;
-        let endpoint = construction::endpoint(server_config, socket, &client_config)?;
+        let endpoint = construction::endpoint(server_config.clone(), socket, &client_config)?;
         let metrics = Arc::new(TransportMetrics::new());
         let memory_pool = construction::memory_pool(&config);
         let falcon_transport = construction::falcon(&config);
@@ -133,6 +132,7 @@ impl StoqTransport {
         Ok(Self {
             config,
             endpoint: Arc::new(endpoint),
+            for_callers: server_config,
             connections: Arc::new(DashMap::new()),
             handshakes: Default::default(),
             homes: Default::default(),

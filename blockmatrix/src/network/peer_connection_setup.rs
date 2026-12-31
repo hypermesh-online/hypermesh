@@ -77,9 +77,11 @@ impl NetworkManager {
         let ours = PeerMetadata {
             network_id: our_network_id.to_string(),
             encryption_key: self.encryption_key.clone(),
+            lets_unread: connection.lets_unread(),
         };
         ours.send(&mut stream).await?;
         let theirs = PeerMetadata::read(&mut stream).await;
+        connection.may_leave_unread(theirs.lets_unread);
 
         let _ = stream.finish_send();
 

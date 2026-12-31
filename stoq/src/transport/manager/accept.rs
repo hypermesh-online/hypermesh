@@ -13,15 +13,23 @@ use tokio::task::JoinSet;
 use tracing::{debug, info};
 
 use super::homes::Place;
-use super::StoqTransport;
+use super::{construction, StoqTransport};
 use crate::transport::connection::{Connection, Endpoint};
+use crate::transport::unread;
 
 /// With this many handshakes under way, a new caller first has to show that it
 /// receives what is sent to its address. Until it does, it costs no memory here.
 const BUSY: usize = 16;
 
+/// A caller whose handshake is complete.
+pub(crate) struct Caller {
+    connected: quinn::Connection,
+    place: Place,
+    lets_unread: u32,
+}
+
 /// Handshakes under way, started by [`StoqTransport::accept_next`].
-pub(crate) type Handshakes = Arc<Mutex<JoinSet<Result<(quinn::Connection, Place)>>>>;
+pub(crate) type Handshakes = Arc<Mutex<JoinSet<Result<Caller>>>>;
 
 fn accepted_endpoint(remote_addr: SocketAddr) -> Result<Endpoint> {
     let SocketAddr::V6(addr) = remote_addr else {
@@ -60,18 +68,13 @@ impl StoqTransport {
                     None => return Ok(None),
                 },
                 Some(done) = handshakes.join_next() => {
-                    let (connected, place) = done??;
-                    return self.accepted(connected, place).map(Some);
+                    return self.accepted(done??).map(Some);
                 }
             }
         }
     }
 
-    fn start_handshake(
-        &self,
-        incoming: quinn::Incoming,
-        handshakes: &mut JoinSet<Result<(quinn::Connection, Place)>>,
-    ) {
+    fn start_handshake(&self, incoming: quinn::Incoming, handshakes: &mut JoinSet<Result<Caller>>) {
         let caller = incoming.remote_address();
         let limit = self.config.max_connections.map(|max| max as usize);
         if limit.is_some_and(|max| self.endpoint.open_connections() >= max) {
@@ -89,24 +92,36 @@ impl StoqTransport {
             return incoming.refuse();
         };
         let deadline = self.config.connection_timeout;
+        let lets_unread = unread::beside(self.endpoint.open_connections());
+        let settings = construction::quinn_transport(&self.config, lets_unread);
+        let mut for_caller = self.for_callers.clone();
         handshakes.spawn(async move {
-            match tokio::time::timeout(deadline, incoming).await {
-                Ok(connected) => Ok((connected?, place)),
-                Err(_) => Err(anyhow!("{caller} did not complete the handshake in time")),
-            }
+            for_caller.transport_config(Arc::new(settings?));
+            let connecting = incoming.accept_with(Arc::new(for_caller))?;
+            let connected = tokio::time::timeout(deadline, connecting).await;
+            let late = |_| anyhow!("{caller} did not complete the handshake in time");
+            Ok(Caller {
+                connected: connected.map_err(late)??,
+                place,
+                lets_unread,
+            })
         });
     }
 
-    fn accepted(&self, connected: quinn::Connection, place: Place) -> Result<Arc<Connection>> {
+    fn accepted(&self, caller: Caller) -> Result<Arc<Connection>> {
+        let (place, lets_unread) = (caller.place, caller.lets_unread);
+        let connected = caller.connected;
         let caller = connected.remote_address();
-        let connection = Arc::new(Connection::new_optimized(
+        let mut connection = Connection::new_optimized(
             connected,
             accepted_endpoint(caller)?,
             self.metrics.clone(),
             self.memory_pool.clone(),
             self.config.frame_batch_size,
             self.config.connection_idle_timeout,
-        ));
+        );
+        connection.lets_unread = lets_unread;
+        let connection = Arc::new(connection);
         self.keep_while_open(&connection, Some(place));
         info!("Accepted connection from {caller}");
         Ok(connection)

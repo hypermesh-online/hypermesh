@@ -84,7 +84,11 @@ def load(gate):
         return
     of_b, of_c, own = loads(a)[ident_b], loads(a)[ident_c], a.ok("ngauge.capacity")["load"]
     check("the processors are measured", is_share(of_b["cpu"]) and is_share(own["cpu"]) and own["cpu"] > 0, (of_b, own))
-    check("and the memory", abs(own["memory"] - memory_in_use()) < 0.1 and abs(of_b["memory"] - own["memory"]) < 0.2, own)
+
+    def memory():
+        """What is in use, what a measured and what b told a. Other tests on this machine take and give back a lot."""
+        return memory_in_use(), a.ok("ngauge.capacity")["load"]["memory"], loads(a)[ident_b]["memory"]
+    check("and the memory", wait(lambda: max(memory()) - min(memory()) < 0.1, 30), memory())
     check("b would keep more for others, c nothing", of_b["lendable_bytes"] > BLUR and of_c["lendable_bytes"] == 0, (of_b, of_c))
 
     large = store(a, 24_000_000)

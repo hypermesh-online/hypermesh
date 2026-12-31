@@ -9,11 +9,12 @@ use bytes::Bytes;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::OwnedSemaphorePermit;
 use tokio::time::timeout;
 
 use crate::transport::metrics::TransportMetrics;
 use crate::transport::silence::stands_still;
+use crate::transport::unread::Waiting;
 
 /// Of one framed message. A handshake carries the sender's key and a proof that names it, and a key
 /// that was changed as often as it may be takes 26 KB (`hypermesh_lib::sign`): 135 KB of text.
@@ -22,14 +23,6 @@ const LONGEST_MSG: usize = 160 * 1024;
 /// What is given to the connection, or taken from it, at once. It is small, so that a slow line gets
 /// one through within the patience of [`Stream::send_steadily`].
 const PIECE: usize = 16 * 1024;
-/// Bytes that a peer may send before they are read here, on all its streams together.
-pub(crate) const UNREAD: u32 = 2 * 1024 * 1024;
-/// And on one of them.
-pub(crate) const UNREAD_OF_STREAM: u32 = 512 * 1024;
-/// A node reads what a peer has to say one after the other. If what waits used up all of
-/// [`UNREAD`], nothing more would come of the message that is being read, and both sides would wait
-/// for good. So a node has no more than this waiting at a peer; the rest is for answers.
-pub(crate) const WAITING: u32 = UNREAD / 2;
 /// How long the end of a message may take, however steadily it moves.
 const LAST: Duration = Duration::from_secs(120);
 
@@ -41,8 +34,8 @@ pub struct Stream {
     send: quinn::SendStream,
     recv: quinn::RecvStream,
     metrics: Arc<TransportMetrics>,
-    /// For a stream that this side opened: its share of [`WAITING`], once it has a message.
-    waiting: Option<Arc<Semaphore>>,
+    /// For a stream that this side opened. The turn comes with its message.
+    waiting: Option<Waiting>,
     turn: Option<OwnedSemaphorePermit>,
 }
 
@@ -51,7 +44,7 @@ impl Stream {
         connection: quinn::Connection,
         (send, recv): (quinn::SendStream, quinn::RecvStream),
         metrics: Arc<TransportMetrics>,
-        waiting: Option<Arc<Semaphore>>,
+        waiting: Option<Waiting>,
     ) -> Self {
         Self {
             connection,
@@ -67,10 +60,7 @@ impl Stream {
     /// stream is dropped, which is after the answer.
     async fn wait_for_turn(&mut self, length: usize) -> Result<()> {
         if let Some(waiting) = &self.waiting {
-            let unread = u32::try_from(length).unwrap_or(u32::MAX);
-            let turn = waiting.clone();
-            let turn = turn.acquire_many_owned(unread.min(UNREAD_OF_STREAM));
-            self.turn = Some(turn.await?);
+            self.turn = Some(waiting.turn(length).await?);
         }
         Ok(())
     }

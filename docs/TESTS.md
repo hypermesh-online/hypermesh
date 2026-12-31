@@ -59,7 +59,7 @@ Since 31 December one scenario lets 24 hands at four nodes store, fetch, share, 
 | Found | Now |
 |---|---|
 | Several programs storing at once could stop a node for good | It goes on |
-| **60 peers that stopped halfway, in what they asked for or sent, brought a node from 270 to 1,600 MB.** A public node is ended at 1,200 | 40 to 150 MB more. Who does not go on for ten seconds is let go. One home gets a quarter of the room at most |
+| **60 peers that stopped halfway, in what they asked for or sent, brought a node from 270 to 1,600 MB.** A public node is ended at 1,200 | 40 to 150 MB more. Who does not go on for ten seconds is let go. One home gets a quarter of the room at most, and a node with many links lets each send less ahead. With 950 such peers from ten homes: 640 MB at most |
 | Beside such peers `store` took 45 s, and hardly a piece of the file reached anybody | Not measurable. Who left something unanswered is asked last |
 | On a slow line, or one that loses 5 packets in 100, `store` placed no piece at all with others, though `fetch` worked | It places them all, as fast as the line lets it: 600 KB in 23 s at 40 KB a second |
 | A node whose gateway was gone took 10 s to start | 3 s, if it knows its network |

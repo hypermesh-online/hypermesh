@@ -6,7 +6,7 @@ HyperMesh is a sovereign distributed computing platform. Each node runs as a sys
 
 The workspace holds 14 Rust crates, layered bottom-up across 9 layers. A React dashboard (`ui/`), a Tauri desktop shell (`desktop/`) and a React Native mobile shell (`mobile/`) sit outside the workspace.
 
-**14 workspace members** | **1,177 Rust source files** | **299,467 lines** | **4,328 test functions** (counted in the tree, not a pass result) | **266 of 822 tracked features working** (the `crate-status.toml` files, 2026-12-31)
+**14 workspace members** | **1,179 Rust source files** | **299,624 lines** | **4,330 test functions** (counted in the tree, not a pass result) | **267 of 823 tracked features working** (the `crate-status.toml` files, 2026-12-31)
 
 ## Design Philosophy
 
@@ -69,7 +69,7 @@ No circular dependencies. All other crates depend on hypermesh-lib.
 
 ### STOQ
 
-**Crate**: `stoq/` | **19,189 lines** | **339 test functions** | **Status**: beta, 16 of 53 tracked features working
+**Crate**: `stoq/` | **19,320 lines** | **341 test functions** | **Status**: beta, 17 of 54 tracked features working
 
 STOQ is the OS-level transport protocol. It runs QUIC over IPv6, with optional eBPF/XDP packet classification.
 
@@ -115,7 +115,7 @@ Manages decentralized identity through a Certificate Authority. X.509 certificat
 
 ## Layer 4 -- BlockMatrix (Matrix)
 
-**Crate**: `blockmatrix/` | **137,315 lines** | **2,024 test functions** | **Status**: beta, 116 of 227 tracked features working
+**Crate**: `blockmatrix/` | **137,341 lines** | **2,024 test functions** | **Status**: beta, 116 of 227 tracked features working
 
 The largest crate. Assigns every node a position in a 3D coordinate space (the Block-MATRIX) and manages the entire asset lifecycle.
 

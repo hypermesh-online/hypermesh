@@ -16,6 +16,7 @@
 //! Without any of them, for every message type, known or not: lengths that are too large, cut-off
 //! messages, and text whose characters lie across the places where a node might cut it.
 
+use std::net::Ipv6Addr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -27,6 +28,7 @@ use blockmatrix::network::{NetworkManager, NetworkNode, SignedEncryptionKey, TAG
 use blockmatrix::proof_of_state::BlockMatrixProofProvider;
 use hypermesh_lib::{NodeSigner, PrivacyMode, StateProofProvider};
 use ngauge::streaming::{LoadSnapshot, MetricsFrame, MetricsPayload};
+use stoq::transport::NetworkType;
 use stoq::{StoqTransport, TransportConfig};
 use tokio::io::AsyncReadExt;
 
@@ -100,9 +102,11 @@ async fn connect(
     network: &str,
     mode: PrivacyMode,
     identity: Arc<FalconIdentity>,
+    from: Ipv6Addr,
 ) -> Result<NetworkManager> {
     let config = TransportConfig {
         port: 0,
+        bind_address: from,
         ..TransportConfig::default()
     };
     let key = SignedEncryptionKey::issue(&identity)?;
@@ -111,7 +115,8 @@ async fn connect(
         signer.node_id().to_string(),
         signer.clone(),
     ));
-    let transport = Arc::new(StoqTransport::new(config).await?);
+    let transport = StoqTransport::new_for_network(config, NetworkType::P2P);
+    let transport = Arc::new(transport.await?);
     let at = MatrixCoordinate::new(7, 7, 7)?;
     let manager =
         NetworkManager::new(at, transport, mode, vec![], signer, proofs, network.into()).await?;
@@ -137,7 +142,11 @@ async fn main() -> Result<()> {
     let (seen, seed) = (args.next(), args.next());
     let identity = Arc::new(FalconIdentity::generate());
     let own_id = identity.node_id().to_string();
-    let manager = connect(&node, &network, mode, identity.clone()).await?;
+    // The addresses it calls from, one after the other. None: whichever the system takes.
+    let homes: Vec<Ipv6Addr> = args.map(|home| home.parse()).collect::<Result<_, _>>()?;
+    let from = |link: usize| homes.get(link % homes.len().max(1)).copied();
+    let from = |link: usize| from(link).unwrap_or(Ipv6Addr::UNSPECIFIED);
+    let manager = connect(&node, &network, mode, identity.clone(), from(0)).await?;
     let peers = manager.get_connected_nodes().await;
     let target = peers.first().context("not linked")?;
     if about.as_deref() == Some("greedy") {
@@ -150,9 +159,9 @@ async fn main() -> Result<()> {
     if let Some(way @ ("asks" | "sends")) = about.as_deref() {
         let (shards, links) = seen.zip(seed).context("usage: … asks <folder> <links>")?;
         let mut peers = vec![manager];
-        for _ in 1..links.parse::<usize>()? {
+        for link in 1..links.parse::<usize>()? {
             let identity = Arc::new(FalconIdentity::generate());
-            peers.push(connect(&node, &network, mode, identity).await?);
+            peers.push(connect(&node, &network, mode, identity, from(link)).await?);
         }
         return stalled::run(peers, shards.as_ref(), way == "sends").await;
     }

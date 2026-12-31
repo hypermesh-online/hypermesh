@@ -5,6 +5,7 @@
 //! The certificate kept on disk between runs.
 
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 use tracing::{debug, info, warn};
@@ -17,13 +18,15 @@ impl CertificateManager {
 
     /// Determine the filesystem cache directory for certificate persistence.
     ///
-    /// Falls back to `$HOME/.stoq/certs/<node_id>`, then `/tmp/stoq-certs/<node_id>`.
+    /// `$STOQ_CERT_DIR/<node_id>` (tests, by `.cargo/config.toml`), or else
+    /// `$HOME/.stoq/certs/<node_id>`, then `/tmp/stoq-certs/<node_id>`.
     /// Returns `None` if no directory could be created.
     pub(super) fn resolve_cache_dir(node_id: &str) -> Option<std::path::PathBuf> {
-        let base = std::env::var("HOME")
-            .ok()
-            .map(|h| std::path::PathBuf::from(h).join(".stoq").join("certs"))
-            .unwrap_or_else(|| std::path::PathBuf::from("/tmp/stoq-certs"));
+        let of_home = || std::env::var_os("HOME").map(|h| Path::new(&h).join(".stoq/certs"));
+        let base = std::env::var_os("STOQ_CERT_DIR").map(PathBuf::from);
+        let base = base
+            .or_else(of_home)
+            .unwrap_or_else(|| PathBuf::from("/tmp/stoq-certs"));
         let dir = base.join(node_id);
         hypermesh_lib::private_dir(&dir).ok()?;
         Some(dir)

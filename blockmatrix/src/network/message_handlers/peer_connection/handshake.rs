@@ -32,7 +32,9 @@ pub(super) async fn handle_handshake_connection(
             .map(|c| c.network_id.clone())
             .unwrap_or_default(),
         encryption_key: local.encryption_key.clone(),
+        lets_unread: connection.lets_unread(),
     };
+    connection.may_leave_unread(theirs.lets_unread);
     if let Err(e) = ours.send(stream).await {
         debug!("Failed to send handshake metadata to peer: {e}");
     }

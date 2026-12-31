@@ -2,8 +2,8 @@
 // Licensed under the Business Source License 1.1.
 
 //! What two nodes tell each other right after the bilateral PoS handshake,
-//! on the same stream: which network they are on, and the Kyber key others
-//! must use to encrypt to them.
+//! on the same stream: which network they are on, the Kyber key others must
+//! use to encrypt to them, and how much of what is sent may wait there.
 
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
@@ -24,6 +24,10 @@ pub(crate) struct PeerMetadata {
     pub network_id: String,
     #[serde(default)]
     pub encryption_key: Option<SignedEncryptionKey>,
+    /// Bytes that the other side may send before they are read
+    /// ([`stoq::Connection::may_leave_unread`]).
+    #[serde(default)]
+    pub lets_unread: u32,
 }
 
 impl PeerMetadata {

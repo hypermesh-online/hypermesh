@@ -10,11 +10,11 @@ use parking_lot::Mutex;
 use std::net::Ipv6Addr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use tokio::sync::Semaphore;
 
 use super::metrics::TransportMetrics;
+use super::unread::{self, Waiting};
 
-pub(super) mod stream;
+mod stream;
 pub use stream::Stream;
 
 /// Connection endpoint information
@@ -170,7 +170,9 @@ pub struct Connection {
     /// Since when the peer leaves unanswered what wants an answer
     pub(super) unanswered: Arc<parking_lot::Mutex<Option<tokio::time::Instant>>>,
     /// Room for what waits to be read by the peer
-    waiting: Arc<Semaphore>,
+    pub(super) waiting: Waiting,
+    /// Bytes that the peer may send before they are read
+    pub(super) lets_unread: u32,
 }
 
 impl PosValidationState {
@@ -219,7 +221,8 @@ impl Connection {
             pos_state: std::sync::atomic::AtomicU8::new(PosValidationState::Pending.to_u8()),
             last_local_addr: parking_lot::Mutex::new(None),
             unanswered: Arc::default(),
-            waiting: Arc::new(Semaphore::new(stream::WAITING as usize)),
+            waiting: Waiting::default(),
+            lets_unread: unread::MOST,
         }
     }
 
@@ -387,6 +390,7 @@ impl Clone for Connection {
             last_local_addr: parking_lot::Mutex::new(*self.last_local_addr.lock()),
             unanswered: self.unanswered.clone(),
             waiting: self.waiting.clone(),
+            lets_unread: self.lets_unread,
         }
     }
 }

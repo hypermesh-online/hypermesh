@@ -12,7 +12,7 @@ hostile  a linked peer sends malformed messages of every type, and the node carr
 garbled  two peers do all that a node does, and some of their messages arrive damaged
 odd      a peer signs assets, messages and invites with one odd value in each
 greedy   a linked peer sends more than its share of whatever a node keeps
-stalled  forty linked peers stop in the middle of what they ask for or send
+stalled  160 linked peers from four homes stop in the middle of what they ask for or send
 slow     a line of 40 KB a second between two nodes
 anonymous  an anonymous node reports nothing to its peers, not even its assets
 share    store, fetch, share, message and dns between two connected nodes

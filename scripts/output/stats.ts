@@ -18,7 +18,7 @@ export const crateStats: CrateStats[] = [
   {
     "id": "block-matrix",
     "files": 554,
-    "linesOfCode": 137315,
+    "linesOfCode": 137341,
     "testCount": 2024
   },
   {
@@ -101,9 +101,9 @@ export const crateStats: CrateStats[] = [
   },
   {
     "id": "stoq",
-    "files": 90,
-    "linesOfCode": 19189,
-    "testCount": 339
+    "files": 92,
+    "linesOfCode": 19320,
+    "testCount": 341
   },
   {
     "id": "trustchain",
@@ -120,8 +120,8 @@ export const crateStats: CrateStats[] = [
 ];
 
 export const totalStats = {
-  "totalFiles": 1403,
-  "totalLines": 329377,
-  "totalTests": 4335,
+  "totalFiles": 1405,
+  "totalLines": 329534,
+  "totalTests": 4337,
   "crateCount": 18
 };

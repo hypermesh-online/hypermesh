@@ -27,8 +27,10 @@ const WAITS: Duration = Duration::from_secs(60);
 const HOMES: usize = 4;
 const KIB: usize = 1024;
 
-/// Room for messages of any size, for all peers together.
+/// Room for messages up to some size, for all peers together.
 pub struct InHand {
+    /// The largest of them, in KiB.
+    largest: u32,
     kib: usize,
     all: Arc<Semaphore>,
     /// The share of each home that has something here. A home has a whole /64 of addresses.
@@ -44,18 +46,30 @@ pub struct Turn {
 impl InHand {
     /// Room for so many of the largest messages at once.
     pub fn for_largest(messages: usize) -> Self {
-        let kib = messages.max(HOMES) * MAX_PEER_MESSAGE_BYTES / KIB;
+        Self::of(messages, MAX_PEER_MESSAGE_BYTES)
+    }
+
+    /// Room for `messages` at once that have no more than `largest` bytes.
+    pub fn of(messages: usize, largest: usize) -> Self {
+        let largest = largest / KIB;
+        let kib = messages.max(HOMES) * largest;
         Self {
+            largest: u32::try_from(largest).unwrap_or(u32::MAX),
             kib,
             all: Arc::new(Semaphore::new(kib)),
             homes: Mutex::default(),
         }
     }
 
+    /// Bytes of the largest message that there is room for here.
+    pub fn largest(&self) -> usize {
+        self.largest as usize * KIB
+    }
+
     /// Wait for room for a message to or from `peer`. It may be of the largest size: nobody knows
     /// before it is here. [`Turn::is_of`] gives back what it does not need.
     pub async fn turn(&self, peer: SocketAddr) -> Result<Turn> {
-        let largest = u32::try_from(MAX_PEER_MESSAGE_BYTES / KIB)?;
+        let largest = self.largest;
         let of_home = self.share_of(peer).acquire_many_owned(largest).await?;
         let of_all = self.all.clone().acquire_many_owned(largest).await?;
         Ok(Turn { of_home, of_all })

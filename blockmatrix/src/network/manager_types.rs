@@ -68,8 +68,8 @@ pub struct PeerContext {
     pub shard_store: Arc<ShardStore>,
     /// Room for the shards on their way to peers.
     pub outgoing: super::in_hand::InHand,
-    /// Room for the large messages on their way here.
-    pub incoming: super::in_hand::InHand,
+    /// Room for larger messages on their way here: for those up to 1 MiB, and for the largest.
+    pub incoming: [super::in_hand::InHand; 2],
     /// A reflector gets its peers each other's shards.
     pub passing_on: Option<super::passing_on::PassingOn>,
     /// Sync manager for chain synchronization state.

@@ -15,6 +15,7 @@ import time
 from hosts import Here
 
 ADDR = {"a": "fd00:be7a::1", "b": "fd00:be7a::2", "c": "fd00:be7a::3", "d": "fd00:be7a::4"}
+HOMES = [f"fd00:be7a:0:{i}::1" for i in range(1, 5)]  # Of strangers, each a network of its own.
 ADDR |= {name: f"fd00:be7a::1:{i}" for i, name in enumerate(["z", *(f"n{i}" for i in range(9))])}
 PORT = 9292
 # All that our programs get of this environment. The second is set when lines are counted (scripts/coverage.py).
@@ -170,7 +171,7 @@ class Gate:
         self.program, self.hosts = self.binary.name, hosts
         throwaway(self.work)
         self.here = Here(self.binary.parent, self.work)
-        for addr in [] if hosts else ADDR.values():
+        for addr in [] if hosts else [*ADDR.values(), *HOMES]:
             subprocess.run(["ip", "-6", "addr", "add", f"{addr}/128", "dev", "lo", "nodad"], check=True)
 
     def host(self, name):

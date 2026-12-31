@@ -233,10 +233,12 @@ enum Heard {
 }
 
 /// A larger message has to wait for room.
-const SMALL: usize = 1024 * 1024;
+const SMALL: usize = 64 * 1024;
 
-async fn receive_peer_message(stream: &mut stoq::Stream, short_id: &str, room: &InHand) -> Heard {
-    let (mut message, mut turn) = (Vec::new(), None);
+/// Hear a message out. Nobody says how long one is, so it gets a place in the first `room`, and one in
+/// the next if it turns out larger.
+async fn receive_peer_message(stream: &mut stoq::Stream, short_id: &str, room: &[InHand]) -> Heard {
+    let (mut message, mut turn, mut place) = (Vec::new(), None, SMALL);
     loop {
         let Ok(piece) = timeout(PATIENCE, stream.receive_piece()).await else {
             warn!("Closed the link to {short_id}: it stopped in the middle of a message");
@@ -256,9 +258,11 @@ async fn receive_peer_message(stream: &mut stoq::Stream, short_id: &str, room: &
             warn!("Dropped a message from {short_id}: {most} bytes are the most");
             return Heard::Nothing;
         }
-        if turn.is_none() && message.len() > SMALL {
+        let larger = room.iter().find(|room| room.largest() > place);
+        if let Some(room) = larger.filter(|_| message.len() > place) {
             turn = room.turn(stream.peer_address()).await.ok();
-            message.reserve_exact(most - message.len());
+            place = room.largest();
+            message.reserve_exact(place.min(most) - message.len());
         }
     }
 }

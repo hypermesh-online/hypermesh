@@ -42,6 +42,8 @@ pub(crate) static CRYPTO_INIT: std::sync::Once = std::sync::Once::new();
 pub struct StoqTransport {
     pub(crate) config: TransportConfig,
     pub(crate) endpoint: Arc<quinn::Endpoint>,
+    /// Without what differs from caller to caller, see [`Self::accept_next`]
+    for_callers: quinn::ServerConfig,
     pub(crate) connections: Arc<DashMap<String, Arc<Connection>>>,
     pub(crate) handshakes: accept::Handshakes,
     pub(crate) homes: homes::Homes,
@@ -94,6 +96,7 @@ impl Clone for StoqTransport {
         Self {
             config: self.config.clone(),
             endpoint: self.endpoint.clone(),
+            for_callers: self.for_callers.clone(),
             connections: self.connections.clone(),
             handshakes: self.handshakes.clone(),
             homes: self.homes.clone(),

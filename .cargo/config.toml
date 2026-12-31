@@ -6,6 +6,10 @@
 # Enable incremental compilation for faster rebuilds
 incremental = true
 
+[env]
+# What `cargo test` and `cargo run` start keeps its certificates here, not in the home folder.
+STOQ_CERT_DIR = { value = "target/test-certs", relative = true }
+
 [target.x86_64-unknown-linux-gnu]
 # Use lld linker for faster linking
 linker = "clang"
