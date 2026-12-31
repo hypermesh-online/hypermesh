@@ -22,8 +22,9 @@
 //!   proximity provider (P3, [`crate::network::locality`]). Peers we have not
 //!   measured fall back to their announced matrix coordinate — deterministic,
 //!   never fabricated.
-//! - **ORDER** — a peer that said it keeps nothing more ([`crate::network::load`]) is chosen only
-//!   when there is no other. It is asked all the same then: what it said may be out of date.
+//! - **ORDER** — a peer that left something unanswered in the last minute, or said it keeps nothing
+//!   more ([`crate::network::load`]), is chosen only when there is no other. It is asked all the
+//!   same then: that may be out of date.
 //! - **execute** — the octant optimizer places shards within the eligible pool.
 //!
 //! ## Cold start (documented deterministic fallback)
@@ -78,15 +79,27 @@ fn peer_coordinate(locality: &ngauge::LocalityProvider, peer: &NetworkNode) -> M
     }
 }
 
-/// The peers that did not say they are too full for these shards, or all if every one did.
+/// The peers that answer and did not say they are too full for these shards. If there are none,
+/// those that answer, and if nobody does, all.
 fn those_with_room(peers: &[NetworkNode], shards: &[Shard]) -> Vec<NetworkNode> {
     let largest = shards.iter().map(|shard| shard.data.len()).max();
-    let has_room = |peer: &&NetworkNode| !peer.says_it_is_full(largest.unwrap_or(0));
-    let with_room: Vec<NetworkNode> = peers.iter().filter(has_room).cloned().collect();
-    if with_room.is_empty() {
+    let answers = |peer: &NetworkNode| {
+        let connection = peer.connection.as_ref();
+        connection.is_none_or(|connection| !connection.leaves_unanswered())
+    };
+    let answering = those(peers, answers);
+    those(&answering, |peer| {
+        !peer.says_it_is_full(largest.unwrap_or(0))
+    })
+}
+
+/// The peers that are `good`, or all if none is.
+fn those(peers: &[NetworkNode], good: impl Fn(&NetworkNode) -> bool) -> Vec<NetworkNode> {
+    let those: Vec<_> = peers.iter().filter(|peer| good(peer)).cloned().collect();
+    if those.is_empty() {
         return peers.to_vec();
     }
-    with_room
+    those
 }
 
 /// How many of an asset's shards a peer keeps already, by its node id.

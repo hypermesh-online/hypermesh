@@ -146,7 +146,9 @@ impl NetworkManager {
         let Some(seq) = chain.and_then(|chain| Some(chain.head()?.asset_seq())) else {
             return 0;
         };
+        // Who left the last thing unanswered is not waited for.
         let linked = self.linked_peers().await.into_iter();
+        let linked = linked.filter(|(_, link)| !link.leaves_unanswered());
         let linked: Vec<String> = linked.map(|(peer, _)| peer.node_id).collect();
         let (told, until) = (&self.told, Instant::now() + PATIENCE);
         told.wanted.notify_one();

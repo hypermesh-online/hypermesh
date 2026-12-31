@@ -34,6 +34,7 @@ pub use dropped_peers::DroppedPeers;
 pub use known_keys::KnownKeys;
 pub mod gossip;
 pub mod hash_bucket;
+pub mod in_hand;
 pub mod keeping;
 pub mod lending;
 pub mod load;

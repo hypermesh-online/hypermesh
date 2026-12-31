@@ -2,13 +2,15 @@
 # Copyright 2026 Hypermesh Foundation. All rights reserved.
 # Licensed under the Business Source License 1.1.
 """Scenarios of two_node.py about strangers and hostile peers, and about what a node keeps to itself."""
+import collections
 import json
+import os
 import socket
 import subprocess
 import threading
 import time
 
-from harness import ADDR, ALPN, PORT, check, wait
+from harness import ADDR, ALPN, PORT, check, sha, wait
 from lend_scenario import resident
 from load_scenario import loads
 
@@ -23,6 +25,51 @@ def one_way(target):
             far.sendto(near.recv(65535), target)
     threading.Thread(target=pass_on, daemon=True).start()
     return near.getsockname()[1]
+
+
+def line(target, rate):
+    """The port of a relay to `target` and back that lets `rate` bytes a second through each way, 40 ms late."""
+    near, far = (socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) for _ in range(2))
+    near.bind(("::1", 0))
+    caller = []
+
+    def carry(source, send):
+        free, late = 0.0, collections.deque()
+        while True:
+            source.settimeout(max(late[0][0] - time.time(), 0.001) if late else None)
+            try:
+                data, sender = source.recvfrom(65535)
+                now = time.time()
+                if source is near:
+                    caller[:] = [sender]
+                if free - now < 1.0:  # What waits longer than a second is lost, as in a real line.
+                    free = max(free, now) + len(data) / rate
+                    late.append((free + 0.04, data))
+            except TimeoutError:
+                pass
+            while late and late[0][0] <= time.time():
+                send(late.popleft()[1])
+    threading.Thread(target=carry, args=(near, lambda data: far.sendto(data, target)), daemon=True).start()
+    far.bind(("::", 0))
+    threading.Thread(target=carry, args=(far, lambda data: near.sendto(data, caller[0])), daemon=True).start()
+    return near.getsockname()[1]
+
+
+def slow(gate):
+    """A line that is slower than any a node is meant for still carries what is stored and fetched over it."""
+    a = gate.node("a", ["none"])
+    b = gate.node("b", [f"[::1]:{line((ADDR['a'], PORT), 40_000)}"])
+    if not check("a starts, and b links to it over a line of 40 KB a second", a.start() and b.start() and wait(lambda: a.peers() == b.peers() == 1, 20)):
+        return
+    for teller, hearer in ((b, a), (a, b)):
+        file = teller.home / "file"
+        file.write_bytes(os.urandom(600_000))
+        began = time.time()
+        stored = teller.ask("store", str(file), "--privacy", "public")
+        check(f"{teller.name} stores 600 KB, and {hearer.name} takes every piece", stored.get("distributed", {}).get("sent") == 6, (round(time.time() - began), stored.get("distributed", stored)))
+    asset = stored.get("asset_id", "nothing")
+    check("b learns of it", wait(lambda: b.knows(asset), 30))
+    check("and opens it from the pieces it has", *b.fetches(asset, sha(file), "over"))
 
 
 def silent(gate):
@@ -92,6 +139,39 @@ def greedy(gate):
     long = b.rpc("message.send", {"recipient": ident_a, "body": "x" * 70_000})
     check("a longer text than fits a message is not sent, and b is told what to do", "as a file" in json.dumps(long.get("error")), long)
     check("a starts again with all of it", a.stop() and a.start(30) and a.knows(asset) and "is there room?" in json.dumps(a.ok("message.inbox")))
+
+
+def stalled(gate):
+    """Peers that ask for pieces and take none, or begin to send one and never end it, cost a node little."""
+    a, b, up = gate.pair()
+    if not up:
+        return
+    large = a.home / "large"
+    large.write_bytes(os.urandom(60_000_000))
+    check("a stores 60 MB, in pieces of 6", "result" in a.put(large, privacy="public"))
+    shards = next((a.home / "data").glob("*/shards"))
+    for way, most in (("asks", 200), ("sends", 300)):
+        before, top = resident(a), 0
+        program = [str(gate.binary.parent / "examples" / "hostile_peer"), f"[{ADDR['a']}]:{PORT}", "beta-gate", gate.mode, way, str(shards), "40"]
+        with subprocess.Popen(program, env={**a.env, "HOME": str(gate.work)}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as peers:
+            check(f"40 peers link to a, and each {way} eight times", "40 peers wait" in peers.stdout.readline() and a.peers() > 40, a.peers())
+            until = time.time() + 15  # By now a has shown them what it stores, and got no answer.
+            while time.time() < until:
+                top = max(top, resident(a))
+                time.sleep(0.2)
+            grown = (top - before) // 1_000_000
+            check(f"a does not grow by more than {most} MB", grown < most, f"{grown} MB")
+            small = a.home / way
+            small.write_bytes(os.urandom(20_000))
+            began = time.time()
+            stored = a.put(small, privacy="public").get("result", {})
+            took = time.time() - began
+            check("a stores a file meanwhile, and b keeps its pieces", stored.get("distributed", {}).get("sent") == 6 and took < 5, (round(took, 1), stored.get("distributed")))
+            check("and b opens it", *b.fetches(stored.get("asset_id"), sha(small), way))
+            if way == "sends":
+                check("a lets go of those that do not go on, one after the other", wait(lambda: a.peers() <= 21, 40), a.peers())
+            peers.stdin.close()
+        wait(lambda: a.peers() == 1, 40)
 
 
 def anonymous(gate):

@@ -8,14 +8,16 @@
 use anyhow::{anyhow, Result};
 use std::sync::Arc;
 use tokio::sync::Semaphore;
+use tokio::time::timeout;
 use tracing::{debug, info, warn};
 
 use crate::bootstrap::PrivacyMode;
 use crate::matrix::coordinate::MatrixCoordinate;
 
+use super::super::in_hand::{InHand, Turn, PATIENCE};
 use super::super::passing_on::{FOR_ONE_PEER, SILENCE};
 use super::super::peer_auth::{self, AuthenticatedPeers};
-use super::super::{NetworkNode, PeerContext, CONN_TYPE_HANDSHAKE, MAX_PEER_MESSAGE_BYTES};
+use super::super::{NetworkNode, PeerContext, CONN_TYPE_HANDSHAKE};
 
 use super::asset_chain_handlers::handle_asset_chain;
 use super::attestation_handlers::handle_mirror_attestation;
@@ -62,17 +64,23 @@ pub(crate) async fn run_peer_message_loop(
     );
     register_peer_as_reflector(&ctx, &peer_node_id, peer_coord).await;
 
-    let passing_on = Arc::new(Semaphore::new(FOR_ONE_PEER));
+    let shards = Arc::new(Semaphore::new(FOR_ONE_PEER));
     loop {
         let Some(mut stream) = accept_peer_stream(&connection, short_id).await else {
             break;
         };
-        let Some(data) = receive_peer_message(&mut stream, short_id).await else {
-            continue;
+        let heard = receive_peer_message(&mut stream, short_id, &ctx.incoming).await;
+        let (data, _room) = match heard {
+            Heard::Message(data, room) => (data, room),
+            Heard::Nothing => continue,
+            Heard::Stopped => {
+                connection.close(); // Whatever else it has begun is in memory too.
+                break;
+            }
         };
-        if data[0] == TAG_PASSING_ON {
-            // This waits for other peers, and must not hold up what else this one says.
-            let turn = passing_on.clone().acquire_owned().await;
+        if matches!(data[0], TAG_PASSING_ON | TAG_SHARD_FETCH) {
+            // This waits for other peers or for room, and must not hold up what else this one says.
+            let turn = shards.clone().acquire_owned().await;
             let (peer, id, ctx) = (peer_node_id.clone(), connection_id.clone(), ctx.clone());
             let connection = connection.clone();
             tokio::spawn(async move {
@@ -214,22 +222,43 @@ async fn accept_peer_stream(connection: &stoq::Connection, short_id: &str) -> Op
     }
 }
 
-async fn receive_peer_message(stream: &mut stoq::Stream, short_id: &str) -> Option<bytes::Bytes> {
-    match stream.receive_limited(MAX_PEER_MESSAGE_BYTES).await {
-        Ok(data) => {
-            let most = largest_message(*data.first()?);
-            if data.len() > most {
-                warn!(
-                    "Dropped a message of {} bytes from {short_id}: {most} are the most",
-                    data.len()
-                );
-                return None;
+/// What came of listening to a peer.
+enum Heard {
+    /// A message, not empty, and the room it takes if it is large.
+    Message(Vec<u8>, Option<Turn>),
+    /// Nothing that can be used.
+    Nothing,
+    /// It stopped in the middle.
+    Stopped,
+}
+
+/// A larger message has to wait for room.
+const SMALL: usize = 1024 * 1024;
+
+async fn receive_peer_message(stream: &mut stoq::Stream, short_id: &str, room: &InHand) -> Heard {
+    let (mut message, mut turn) = (Vec::new(), None);
+    loop {
+        let Ok(piece) = timeout(PATIENCE, stream.receive_piece()).await else {
+            warn!("Closed the link to {short_id}: it stopped in the middle of a message");
+            return Heard::Stopped;
+        };
+        match piece {
+            Ok(Some(piece)) => message.extend_from_slice(&piece),
+            Ok(None) if message.is_empty() => return Heard::Nothing,
+            Ok(None) => return Heard::Message(message, turn),
+            Err(e) => {
+                warn!("Dropped a message from {short_id}: {e}");
+                return Heard::Nothing;
             }
-            Some(data)
         }
-        Err(e) => {
-            warn!("Dropped a message from {}: {}", short_id, e);
-            None
+        let most = message.first().map_or(0, |tag| largest_message(*tag));
+        if message.len() > most {
+            warn!("Dropped a message from {short_id}: {most} bytes are the most");
+            return Heard::Nothing;
+        }
+        if turn.is_none() && message.len() > SMALL {
+            turn = room.turn(stream.peer_address()).await.ok();
+            message.reserve_exact(most - message.len());
         }
     }
 }

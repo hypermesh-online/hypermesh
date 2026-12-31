@@ -6,13 +6,34 @@
 
 use anyhow::{anyhow, Result};
 use bytes::Bytes;
+use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::time::timeout;
 
 use crate::transport::metrics::TransportMetrics;
+use crate::transport::silence::stands_still;
 
 /// Of one framed message. A handshake carries the sender's key and a proof that names it, and a key
 /// that was changed as often as it may be takes 26 KB (`hypermesh_lib::sign`): 135 KB of text.
 const LONGEST_MSG: usize = 160 * 1024;
+
+/// What is given to the connection, or taken from it, at once. It is small, so that a slow line gets
+/// one through within the patience of [`Stream::send_steadily`].
+const PIECE: usize = 16 * 1024;
+/// Bytes that a peer may send before they are read here, on all its streams together.
+pub(crate) const UNREAD: u32 = 2 * 1024 * 1024;
+/// And on one of them.
+pub(crate) const UNREAD_OF_STREAM: u32 = 512 * 1024;
+/// A node reads what a peer has to say one after the other. If what waits used up all of
+/// [`UNREAD`], nothing more would come of the message that is being read, and both sides would wait
+/// for good. So a node has no more than this waiting at a peer; the rest is for answers.
+pub(crate) const WAITING: u32 = UNREAD / 2;
+/// How long the end of a message may take, however steadily it moves.
+const LAST: Duration = Duration::from_secs(120);
+
+const TAKES_NOTHING: &str = "the peer takes nothing any more";
 
 /// Bidirectional stream over a connection
 pub struct Stream {
@@ -20,21 +41,38 @@ pub struct Stream {
     send: quinn::SendStream,
     recv: quinn::RecvStream,
     metrics: Arc<TransportMetrics>,
+    /// For a stream that this side opened: its share of [`WAITING`], once it has a message.
+    waiting: Option<Arc<Semaphore>>,
+    turn: Option<OwnedSemaphorePermit>,
 }
 
 impl Stream {
     pub(crate) fn new(
         connection: quinn::Connection,
-        send: quinn::SendStream,
-        recv: quinn::RecvStream,
+        (send, recv): (quinn::SendStream, quinn::RecvStream),
         metrics: Arc<TransportMetrics>,
+        waiting: Option<Arc<Semaphore>>,
     ) -> Self {
         Self {
             connection,
             send,
             recv,
             metrics,
+            waiting,
+            turn: None,
         }
+    }
+
+    /// Wait until the peer has read enough of what it was sent before. The turn is over when the
+    /// stream is dropped, which is after the answer.
+    async fn wait_for_turn(&mut self, length: usize) -> Result<()> {
+        if let Some(waiting) = &self.waiting {
+            let unread = u32::try_from(length).unwrap_or(u32::MAX);
+            let turn = waiting.clone();
+            let turn = turn.acquire_many_owned(unread.min(UNREAD_OF_STREAM));
+            self.turn = Some(turn.await?);
+        }
+        Ok(())
     }
 
     /// A value only the two ends of this TLS session can compute (RFC 5705).
@@ -53,6 +91,7 @@ impl Stream {
     pub async fn send(&mut self, data: &[u8]) -> Result<()> {
         #[cfg(feature = "garble")]
         let data = &crate::garble::message(data)[..];
+        self.wait_for_turn(data.len()).await?;
         // Use zero-copy when possible
         if data.len() <= 1024 * 1024 {
             // 1MB threshold for zero-copy
@@ -71,10 +110,62 @@ impl Stream {
     pub async fn send_bytes(&mut self, bytes: Bytes) -> Result<()> {
         #[cfg(feature = "garble")]
         let bytes = Bytes::from(crate::garble::message(&bytes));
+        self.wait_for_turn(bytes.len()).await?;
         self.send.write_all(&bytes).await?;
         self.send.finish()?;
         self.metrics.record_bytes_sent(bytes.len());
         Ok(())
+    }
+
+    /// Where the peer is.
+    pub fn peer_address(&self) -> SocketAddr {
+        self.connection.remote_address()
+    }
+
+    /// Send a large message and return once the peer has all of it. If it takes nothing for as long
+    /// as `patience`, the rest is given up: until then this side has it in memory.
+    pub async fn send_steadily(&mut self, data: Bytes, patience: Duration) -> Result<()> {
+        #[cfg(feature = "garble")]
+        let data = Bytes::from(crate::garble::message(&data));
+        let length = data.len();
+        self.wait_for_turn(length).await?;
+        let sent = self.send_pieces(data, patience).await;
+        if sent.is_err() {
+            let _ = self.send.reset(0_u32.into()); // Frees what is not acknowledged.
+        }
+        sent?;
+        self.metrics.record_bytes_sent(length);
+        Ok(())
+    }
+
+    async fn send_pieces(&mut self, mut data: Bytes, patience: Duration) -> Result<()> {
+        while !data.is_empty() {
+            let piece = data.split_to(data.len().min(PIECE));
+            let taken = timeout(patience, self.send.write_chunk(piece)).await;
+            taken.map_err(|_| anyhow!(TAKES_NOTHING))??;
+        }
+        self.send.finish()?;
+        self.arrives(patience).await
+    }
+
+    /// Wait until the peer has all of a message that was sent. What was sent waits on this side
+    /// first, on a slow line for long: only if nothing moves for `patience` has the peer stopped.
+    pub async fn arrives(&mut self, patience: Duration) -> Result<()> {
+        let acknowledged = tokio::select! {
+            acknowledged = timeout(LAST, self.send.stopped()) => acknowledged.ok(),
+            () = stands_still(&self.connection, patience) => None,
+        };
+        acknowledged.ok_or_else(|| anyhow!(TAKES_NOTHING))??;
+        Ok(())
+    }
+
+    /// The next bytes of a message, or `None` after the last.
+    pub async fn receive_piece(&mut self) -> Result<Option<Bytes>> {
+        let piece = self.recv.read_chunk(PIECE, true).await?;
+        let piece = piece.map(|piece| piece.bytes);
+        self.metrics
+            .record_bytes_received(piece.as_ref().map_or(0, Bytes::len));
+        Ok(piece)
     }
 
     /// Receive data from the stream, up to 64KB.

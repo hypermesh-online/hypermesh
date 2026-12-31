@@ -12,14 +12,15 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{anyhow, ensure, Result};
+use anyhow::{ensure, Result};
 use hypermesh_lib::ContentHash;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use tokio::sync::{Semaphore, SemaphorePermit};
-use tokio::time::{timeout, Instant};
+use tokio::sync::Semaphore;
+use tokio::time::Instant;
 use tracing::debug;
 
+use super::in_hand::InHand;
 use super::shard_search::{get_from, Source, Sources};
 use super::shard_transport::build_enveloped_response;
 use super::NetworkManager;
@@ -33,11 +34,9 @@ pub(crate) const PASSING_ON_TAG: u8 = 0x5B;
 pub(crate) const SHARDS: usize = 128;
 /// No more reflectors than this between a node and a peer that has the shard.
 pub(crate) const REFLECTORS: u8 = 2;
-/// So much may be under way for one peer. The next thing it says has to wait.
+/// So many shards may be under way to one peer. The next thing it says has to wait.
 pub(crate) const FOR_ONE_PEER: usize = 4;
 const SEARCHES: usize = 32;
-/// Each has a shard in memory, until the peer has taken it.
-const TRANSFERS: usize = 32;
 /// How long it is remembered who has a shard, and that nobody has.
 const REMEMBERED_FOR: Duration = Duration::from_secs(60);
 const NOBODY_FOR: Duration = Duration::from_secs(5);
@@ -45,9 +44,6 @@ const REMEMBERED: usize = 20_000;
 
 /// How long a peer may leave everything unanswered.
 pub(crate) const SILENCE: Duration = Duration::from_secs(5);
-/// How long it may take over an answer, besides what its line needs at the slowest (R13).
-const TAKEN_WITHIN: Duration = Duration::from_secs(10);
-const SLOWEST_BYTES_PER_SECOND: u64 = 100_000;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) enum Wish {
@@ -58,15 +54,11 @@ pub(crate) enum Wish {
     Get { shard: [u8; 32], further: u8 },
 }
 
-/// An answer, and the turn that ends when it is sent.
-type Granted<'a> = (Vec<u8>, Option<SemaphorePermit<'a>>);
-
 pub struct PassingOn {
     network: Arc<NetworkManager>,
     blockchain: Arc<NodeBlockchain>,
     found: Mutex<HashMap<ContentHash, (Instant, Vec<Source>)>>,
     searches: Semaphore,
-    transfers: Semaphore,
 }
 
 impl PassingOn {
@@ -76,18 +68,17 @@ impl PassingOn {
             blockchain,
             found: Mutex::default(),
             searches: Semaphore::new(SEARCHES),
-            transfers: Semaphore::new(TRANSFERS),
         }
     }
 
-    async fn grant(&self, wish: Wish, peer: &str) -> Result<Granted<'_>> {
+    async fn grant(&self, wish: Wish, peer: &str) -> Result<Vec<u8>> {
         match wish {
             Wish::Which { shards, further } => {
                 ensure!(shards.len() <= SHARDS, "more shards than an asset has");
                 ensure!(further < REFLECTORS, "more reflectors than may be asked");
                 let shards: Vec<_> = shards.into_iter().map(ContentHash).collect();
                 let answer = self.which(&shards, peer, further).await?;
-                Ok((bincode::serialize(&answer)?, None))
+                Ok(bincode::serialize(&answer)?)
             }
             Wish::Get { shard, further } => self.get(ContentHash(shard), peer, further).await,
         }
@@ -112,16 +103,14 @@ impl PassingOn {
         Ok(shards.iter().map(can_get).collect())
     }
 
-    async fn get(&self, shard: ContentHash, asker: &str, further: u8) -> Result<Granted<'_>> {
+    async fn get(&self, shard: ContentHash, asker: &str, further: u8) -> Result<Vec<u8>> {
         let sources = self.known(&shard, asker, further);
-        let turn = self.transfers.acquire().await?;
         let found = get_from(&sources, shard).await.inspect_err(|_| {
             self.found.lock().remove(&shard);
         })?;
         debug!("Passed shard {} on", hex::encode(shard.0));
         let chain = Some(self.blockchain.as_ref());
-        let answer = build_enveloped_response(&shard, &found.data, chain).await;
-        Ok((answer, Some(turn)))
+        Ok(build_enveloped_response(&shard, &found.data, chain).await)
     }
 
     /// Who is known to have `shard`, or to get it by way of fewer than `further` reflectors, is
@@ -168,27 +157,34 @@ pub(crate) async fn handle_wish(
     stream: &mut stoq::Stream,
     peer: &str,
     passing_on: Option<&PassingOn>,
+    outgoing: &InHand,
 ) {
-    let answer = match (bincode::deserialize::<Wish>(&data[1..]), passing_on) {
-        (Ok(wish), Some(passing_on)) => passing_on.grant(wish, peer).await,
+    let sent = match (bincode::deserialize::<Wish>(&data[1..]), passing_on) {
+        (Ok(wish @ Wish::Get { .. }), Some(passing_on)) => {
+            let shard = async { granted(passing_on.grant(wish, peer).await, peer) };
+            outgoing.answer(stream, shard).await
+        }
+        (Ok(wish), Some(passing_on)) => {
+            let answer = granted(passing_on.grant(wish, peer).await, peer);
+            stream.send(&answer).await
+        }
         (Ok(Wish::Which { shards, .. }), None) if shards.len() <= SHARDS => {
             let none = bincode::serialize(&vec![false; shards.len()]);
-            none.map(|none| (none, None)).map_err(Into::into)
+            stream.send(&none.unwrap_or_default()).await
         }
-        (Ok(_), None) => Err(anyhow!("this node passes nothing on")),
-        (Err(e), _) => Err(e.into()),
+        _ => stream.send(&[]).await,
     };
-    // Nothing at all says that the shard could not be had.
-    let (answer, _turn) = answer.unwrap_or_else(|e| {
-        debug!("Passed nothing on to {peer}: {e:#}");
-        (Vec::new(), None)
-    });
-    let on_its_way = Duration::from_secs(answer.len() as u64 / SLOWEST_BYTES_PER_SECOND);
-    match timeout(TAKEN_WITHIN + on_its_way, stream.send(&answer)).await {
-        Ok(Ok(())) => {}
-        Ok(Err(e)) => debug!("Peer {peer} got no answer to its wish: {e:#}"),
-        Err(_) => debug!("Peer {peer} did not take the answer to its wish"),
+    if let Err(e) = sent {
+        debug!("Peer {peer} got no answer to its wish: {e:#}");
     }
+}
+
+/// Nothing at all says that the shard could not be had.
+fn granted(answer: Result<Vec<u8>>, peer: &str) -> Vec<u8> {
+    answer.unwrap_or_else(|e| {
+        debug!("Passed nothing on to {peer}: {e:#}");
+        Vec::new()
+    })
 }
 
 #[cfg(test)]

@@ -16,15 +16,15 @@ HyperMesh 0.2.0-beta.1, 31 December 2026. **There is no release yet.** The build
 
 ## Completeness
 
-Eight rules say what HyperMesh is; the [README](../README.md#what-it-is) shows them. A rule holds only if programs that do what a user does show it, on every change. [`tests/e2e/run.sh`](../tests/e2e/run.sh) starts real nodes as separate programs, in 42 scenarios, in a private and in a public network: 1,669 of 1,669 checks. An unoptimised build passes them on two processor cores as well, and on GitHub on every change.
+Eight rules say what HyperMesh is; the [README](../README.md#what-it-is) shows them. A rule holds only if programs that do what a user does show it, on every change. [`tests/e2e/run.sh`](../tests/e2e/run.sh) starts real nodes as separate programs, in 44 scenarios, in a private and in a public network: 1,717 of 1,717 checks. An unoptimised build passes them on two processor cores as well, and on GitHub on every change.
 
 | Checks | About |
 |---|---|
 | 563 | Files, names, types, messages, packages, payments, the SDK, the C library |
 | 354 | Who may read, write and store; a node that changes its key |
-| 270 | Nodes that crash, leave, or come back |
+| 286 | Nodes that crash, leave, or come back; a very slow line |
 | 204 | Joining: the gateway, browsers, homes behind a router, crowds, a node linked only to a public one |
-| 206 | Strangers who send nonsense, too much, or nothing; damaged and odd input, different on every run |
+| 238 | Strangers who send nonsense, too much, or nothing, or stop halfway; damaged and odd input, different on every run |
 | 72 | What people get wrong, and a node that has no more room |
 
 Rules 7 and 8 do not hold: a network has no first block that a joining node adopts, and the kernel does not check traffic.
@@ -54,11 +54,15 @@ The long run: three nodes in three virtual machines store, share and fetch for 2
 
 ### Under load
 
-Since 31 December one scenario lets 24 hands at four nodes store, fetch, share, write and ask at once, while nodes are killed, stopped, frozen and cut off, packets get lost, and a disk is full. Afterwards everything that a node said was done has to be so. Outside the gate it also ran with 24 nodes around one public node. What that found, all repaired:
+Since 31 December one scenario lets 24 hands at four nodes store, fetch, share, write and ask at once, while nodes are killed, stopped, frozen and cut off, packets get lost, and a disk is full. Afterwards everything that a node said was done has to be so. Outside the gate it also ran with 24 nodes around one public node. What that and more tests under load found, all repaired:
 
 | Found | Now |
 |---|---|
 | Several programs storing at once could stop a node for good | It goes on |
+| **60 peers that stopped halfway, in what they asked for or sent, brought a node from 270 to 1,600 MB.** A public node is ended at 1,200 | 40 to 150 MB more. Who does not go on for ten seconds is let go. One home gets a quarter of the room at most |
+| Beside such peers `store` took 45 s, and hardly a piece of the file reached anybody | Not measurable. Who left something unanswered is asked last |
+| On a slow line, or one that loses 5 packets in 100, `store` placed no piece at all with others, though `fetch` worked | It places them all, as fast as the line lets it: 600 KB in 23 s at 40 KB a second |
+| A node whose gateway was gone took 10 s to start | 3 s, if it knows its network |
 | Who was linked only to the public node could not open files whose owner had other peers too: it knew of them, and found too few pieces | The public node passes the pieces on |
 | The first `fetch` of anything waited 0.3 s for nothing | 1 to 3 ms on one machine |
 | A node that could not write a file told others its path, and so the name of its user | They hear that there is no room, or that it failed |

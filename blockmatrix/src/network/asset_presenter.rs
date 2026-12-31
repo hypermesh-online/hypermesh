@@ -117,10 +117,15 @@ impl AssetPresenter {
     ) -> String {
         let mut tally = Tally::default();
         let sending = self.show(&peer, &connection, &heads, &mut tally);
-        match timeout(PEER_BUDGET, sending).await {
+        let shown = timeout(PEER_BUDGET, sending).await;
+        match &shown {
             Ok(Ok(())) => {}
             Ok(Err(e)) => debug!("Will present to {peer} again: {e:#}"),
             Err(_) => debug!("Peer {peer} is slow to take asset chains"),
+        }
+        let answered = tally.taken + tally.refused > 0;
+        if answered || !matches!(shown, Ok(Ok(()))) {
+            connection.note_answer(answered);
         }
         // One line for a round: a line for each asset would drown the log of a busy node.
         let id = hypermesh_lib::shorten(&peer, 8);

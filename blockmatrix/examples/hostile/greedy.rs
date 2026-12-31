@@ -60,7 +60,9 @@ pub async fn run(target: &NetworkNode, identity: &FalconIdentity) -> Result<()> 
 pub async fn ask(target: &NetworkNode, payload: &[u8]) -> Result<String> {
     let connection = target.connection.as_ref().context("not linked")?;
     let mut stream = connection.open_stream().await?;
-    stream.send(payload).await?;
+    if let Err(e) = stream.send(payload).await {
+        return Ok(e.to_string()); // The node did not hear it out.
+    }
     let answer = stream.receive().await;
     Ok(answer.map_or_else(|e| e.to_string(), |a| String::from_utf8_lossy(&a).into()))
 }

@@ -113,7 +113,11 @@ def gateway(gate):
 
     comes_back(b, ident)
     way_in.stop()
-    check("b restarts without the gateway", b.stop() and b.start() and wait(lambda: b.peers() == 1, 8))
+    began = time.time()
+    steps = {step: bool(done()) and round(time.time() - began, 1) for step, done in (
+        ("stopped", b.stop), ("started", b.start), ("linked", lambda: wait(lambda: b.peers() == 1, 8)))}
+    did = all(took is not False for took in steps.values())
+    check("b restarts without the gateway", did, (steps, "" if did else b.log.read_text(errors="replace")[-900:]))
     check("b stops, and a", b.stop() and a.stop())
     a.host.move(a.home / "data", a.home / "data-before")
     check("another node starts at a's address", a.start() and a.ok("status")["node_id"] != ident)

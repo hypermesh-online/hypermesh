@@ -308,6 +308,13 @@ Earlier:
   grew with each. It now says once that it has no room
 - Whoever stored on a node with a full disk got the path of a file for an answer. Now it is told that the disk
   is full
+- Peers that asked for pieces and took none, or began large messages and never ended them, could make a node
+  use any amount of memory. What is on its way has a fixed room now, a home gets a quarter of it at most, and
+  who does not go on for ten seconds is let go; scenario `stalled`
+- `store` waited for peers that answer nothing, up to 45 s. They are asked last, and not waited for
+- On a slow line, or one that loses packets, `store` gave up after ten seconds and placed nothing. It goes on
+  for as long as anything moves; scenario `slow`
+- A node that knows its network waits 3 s at its start for a gateway that is away, not 10
 
 2026-12-29, found by two testers who had only the documents:
 

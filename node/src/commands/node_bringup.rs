@@ -15,6 +15,7 @@ use blockmatrix::blockchain::present::Presents;
 use blockmatrix::bootstrap::{NodeBootstrap, PrivacyMode};
 use blockmatrix::matrix::coordinate::MatrixCoordinate;
 use blockmatrix::network::asset_presenter::AssetPresenter;
+use blockmatrix::network::in_hand::InHand;
 use blockmatrix::network::keeping::ShardKeeper;
 use blockmatrix::network::load::LoadReporter;
 use blockmatrix::network::passing_on::PassingOn;
@@ -245,6 +246,8 @@ impl PeerContextBuild<'_> {
             blockchain: self.bootstrap.blockchain().clone(),
             received_files: self.received_files,
             shard_store: self.shards.store.clone(),
+            outgoing: InHand::for_largest(12),
+            incoming: InHand::for_largest(8),
             passing_on: self
                 .cli
                 .reflector

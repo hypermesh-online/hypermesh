@@ -10,10 +10,11 @@ use parking_lot::Mutex;
 use std::net::Ipv6Addr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use tokio::sync::Semaphore;
 
 use super::metrics::TransportMetrics;
 
-mod stream;
+pub(super) mod stream;
 pub use stream::Stream;
 
 /// Connection endpoint information
@@ -166,6 +167,10 @@ pub struct Connection {
     pos_state: std::sync::atomic::AtomicU8,
     /// Last known local socket address for connection migration detection
     last_local_addr: parking_lot::Mutex<Option<std::net::SocketAddr>>,
+    /// Since when the peer leaves unanswered what wants an answer
+    pub(super) unanswered: Arc<parking_lot::Mutex<Option<tokio::time::Instant>>>,
+    /// Room for what waits to be read by the peer
+    waiting: Arc<Semaphore>,
 }
 
 impl PosValidationState {
@@ -213,6 +218,8 @@ impl Connection {
             idle_timeout,
             pos_state: std::sync::atomic::AtomicU8::new(PosValidationState::Pending.to_u8()),
             last_local_addr: parking_lot::Mutex::new(None),
+            unanswered: Arc::default(),
+            waiting: Arc::new(Semaphore::new(stream::WAITING as usize)),
         }
     }
 
@@ -308,24 +315,17 @@ impl Connection {
 
     /// Open a new bidirectional stream
     pub async fn open_stream(&self) -> Result<Stream> {
-        let (send, recv) = self.inner.open_bi().await?;
-        Ok(Stream::new(
-            self.inner.clone(),
-            send,
-            recv,
-            self.metrics.clone(),
-        ))
+        let stream = self.inner.open_bi().await?;
+        let (metrics, waiting) = (self.metrics.clone(), self.waiting.clone());
+        let connection = self.inner.clone();
+        Ok(Stream::new(connection, stream, metrics, Some(waiting)))
     }
 
     /// Accept an incoming bidirectional stream
     pub async fn accept_stream(&self) -> Result<Stream> {
-        let (send, recv) = self.inner.accept_bi().await?;
-        Ok(Stream::new(
-            self.inner.clone(),
-            send,
-            recv,
-            self.metrics.clone(),
-        ))
+        let stream = self.inner.accept_bi().await?;
+        let (connection, metrics) = (self.inner.clone(), self.metrics.clone());
+        Ok(Stream::new(connection, stream, metrics, None))
     }
 
     /// Check if connection is still active
@@ -385,6 +385,8 @@ impl Clone for Connection {
             idle_timeout: self.idle_timeout,
             pos_state: std::sync::atomic::AtomicU8::new(self.pos_state.load(Ordering::Relaxed)),
             last_local_addr: parking_lot::Mutex::new(*self.last_local_addr.lock()),
+            unanswered: self.unanswered.clone(),
+            waiting: self.waiting.clone(),
         }
     }
 }

@@ -14,7 +14,7 @@ sudo systemctl edit --full blockmatrix     # add: --gateway trust.hypermesh.onli
 sudo systemctl enable --now blockmatrix
 ```
 
-The shipped unit already runs a public node with `--reflector`: it tells its peers of each other's assets and passes the pieces of them on, no more than 32 at once and 4 for one peer. With large files those can take 500 MB of memory. It keeps no copy of those. Everybody it links to learns its node id, its address and its place in the matrix. It lends 10 % of its disk unless you [change that](ONBOARDING.md#5-what-you-lend).
+The shipped unit already runs a public node with `--reflector`: it tells its peers of each other's assets and passes the pieces of them on. It keeps no copy of those. What is on its way takes 320 MB of memory at most, and one home gets no more than a quarter of that; the rest waits its turn. Our own public node may use 1,200 MB in all (`MemoryMax` in `scripts/deploy/public-node/node.conf`). Everybody it links to learns its node id, its address and its place in the matrix. It lends 10 % of its disk unless you [change that](ONBOARDING.md#5-what-you-lend).
 
 ## The gateway
 

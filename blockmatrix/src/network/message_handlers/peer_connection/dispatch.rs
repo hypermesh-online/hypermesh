@@ -118,7 +118,8 @@ async fn dispatch_to_handler(
             handle_shard_question(data, stream, peer_node_id, &ctx.shard_store).await;
         }
         Handler::PassingOn => {
-            handle_wish(data, stream, peer_node_id, ctx.passing_on.as_ref()).await;
+            let passing_on = ctx.passing_on.as_ref();
+            handle_wish(data, stream, peer_node_id, passing_on, &ctx.outgoing).await;
         }
         other => dispatch_control(other, data, stream, peer_node_id, ctx).await,
     }

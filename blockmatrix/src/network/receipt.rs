@@ -13,6 +13,8 @@ use tracing::{debug, warn};
 use crate::fair_share::NoRoom;
 
 const RECEIPT_TIMEOUT: Duration = Duration::from_secs(10);
+/// The longest that a message may take beside others, without counting its own length.
+const AMONG_OTHERS: Duration = Duration::from_secs(120);
 /// The slowest link a node is meant to work on (R13: 1 Mb/s), shared by a few messages.
 const SLOWEST_BYTES_PER_SECOND: u64 = 25_000;
 /// How long a peer may leave everything unanswered.
@@ -37,21 +39,26 @@ impl Receipt {
             .map_err(|_| anyhow!("the peer did not acknowledge the message"))
     }
 
-    /// Send a large `message` and wait for its receipt: longer on a slow link, and no longer than
-    /// it takes to notice that the peer is gone.
+    /// Send a large `message` and wait for its receipt: for as long as it is on its way, and no
+    /// longer than it takes to notice that the peer is gone or takes nothing.
     pub(crate) async fn of(connection: &stoq::Connection, message: &[u8]) -> Result<Self> {
         let exchange = async {
             let mut stream = connection.open_stream().await?;
             stream.send(message).await?;
+            stream.arrives(RECEIPT_TIMEOUT).await?;
             Self::read(&mut stream).await
         };
         let on_its_way = Duration::from_secs(message.len() as u64 / SLOWEST_BYTES_PER_SECOND);
-        tokio::select! {
-            answer = timeout(RECEIPT_TIMEOUT + on_its_way, exchange) => {
-                answer.map_err(|_| anyhow!(NOT_IN_TIME))?
+        let answer = tokio::select! {
+            answer = timeout(AMONG_OTHERS + on_its_way, exchange) => {
+                answer.unwrap_or_else(|_| Err(anyhow!(NOT_IN_TIME)))
             }
-            () = connection.falls_silent(SILENCE) => bail!("the peer does not answer any more"),
-        }
+            () = connection.falls_silent(SILENCE) => {
+                Err(anyhow!("the peer does not answer any more"))
+            }
+        };
+        connection.note_answer(answer.is_ok());
+        answer
     }
 
     /// Success only if the message was kept.

@@ -1,4 +1,5 @@
 use super::*;
+use crate::network::message_handlers::protocol::TAG_SHARD_FETCH;
 
 pub(in crate::network::message_handlers) async fn handle_shard_dispatch(
     data: &[u8],
@@ -10,13 +11,22 @@ pub(in crate::network::message_handlers) async fn handle_shard_dispatch(
     // with an ENVELOPE carrying the shard's on-chain registration — the
     // fetcher re-anchors it on its own chain (torrent share-compute model).
     let chain = Some(ctx.blockchain.as_ref());
-    match shard_transport::handle_shard_message(data, peer_node_id, &ctx.shard_store, chain).await {
-        Ok(answer) => {
-            if let Err(e) = stream.send(&answer).await {
-                warn!("Failed to send shard response: {}", e);
-            }
-        }
-        Err(e) => warn!("Shard message error: {}", e),
+    let answer = async {
+        let store = &ctx.shard_store;
+        let answer = shard_transport::handle_shard_message(data, peer_node_id, store, chain).await;
+        answer.unwrap_or_else(|e| {
+            warn!("Shard message error: {e}");
+            Vec::new()
+        })
+    };
+    let sent = if data.first() == Some(&TAG_SHARD_FETCH) {
+        ctx.outgoing.answer(stream, answer).await
+    } else {
+        let receipt = answer.await;
+        stream.send(&receipt).await
+    };
+    if let Err(e) = sent {
+        warn!("Failed to send shard response: {e}");
     }
 }
 

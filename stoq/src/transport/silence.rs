@@ -13,7 +13,21 @@ const TICK: Duration = Duration::from_millis(250);
 /// Datagrams that a peer need not answer: acknowledgements of its own, and one lost.
 const UNANSWERED: u64 = 2;
 
+/// How long a peer that left something unanswered counts as one that does.
+const REMEMBERED_FOR: Duration = Duration::from_secs(60);
+
 impl Connection {
+    /// Remember whether the peer answered something that wants an answer.
+    pub fn note_answer(&self, came: bool) {
+        *self.unanswered.lock() = (!came).then(Instant::now);
+    }
+
+    /// Whether the last thing that wanted an answer got none, a short time ago.
+    pub fn leaves_unanswered(&self) -> bool {
+        let since = *self.unanswered.lock();
+        since.is_some_and(|since| since.elapsed() < REMEMBERED_FOR)
+    }
+
     /// Returns once the peer has answered nothing for `limit`, although data was sent to it.
     ///
     /// QUIC acknowledges what arrives, so a peer on a slow link, or one that is busy with what it
@@ -34,6 +48,20 @@ impl Connection {
             } else if since.elapsed() >= limit && sent_now > sent + UNANSWERED {
                 return;
             }
+        }
+    }
+}
+
+/// Returns once nothing of any message has left on `connection` for `limit`: the peer takes no
+/// more, or has it all. A slow line, or one that loses much, does not stand still.
+pub(super) async fn stands_still(connection: &quinn::Connection, limit: Duration) {
+    let mut left = connection.stats().frame_tx.stream;
+    let mut since = Instant::now();
+    while since.elapsed() < limit {
+        sleep(TICK).await;
+        let now = connection.stats().frame_tx.stream;
+        if now != left {
+            (left, since) = (now, Instant::now());
         }
     }
 }

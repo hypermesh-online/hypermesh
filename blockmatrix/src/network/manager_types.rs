@@ -66,6 +66,10 @@ pub struct PeerContext {
     pub received_files: super::received_files::ReceivedChainFiles,
     /// Shard store (for shard send/fetch operations).
     pub shard_store: Arc<ShardStore>,
+    /// Room for the shards on their way to peers.
+    pub outgoing: super::in_hand::InHand,
+    /// Room for the large messages on their way here.
+    pub incoming: super::in_hand::InHand,
     /// A reflector gets its peers each other's shards.
     pub passing_on: Option<super::passing_on::PassingOn>,
     /// Sync manager for chain synchronization state.

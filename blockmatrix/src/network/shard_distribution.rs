@@ -20,9 +20,9 @@ use crate::network::shard_transport::{peer_shard_id, ShardTransport};
 use crate::network::NetworkNode;
 
 /// Shards on their way at once.
-const AT_ONCE: usize = 4;
-/// After this long no further peers are tried.
-const TIME_FOR_OTHERS: Duration = Duration::from_secs(30);
+const AT_ONCE: usize = 8;
+/// After this long no further peers are tried. What is left goes to peers later (`keeping`).
+const TIME_FOR_OTHERS: Duration = Duration::from_secs(12);
 
 /// What became of an asset's shards.
 #[derive(Debug, Default)]

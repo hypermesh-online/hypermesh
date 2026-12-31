@@ -32,6 +32,15 @@ fn accepted_endpoint(remote_addr: SocketAddr) -> Result<Endpoint> {
     Ok(Endpoint::new(*addr.ip(), remote_addr.port()))
 }
 
+/// Bytes that may be on their way to all peers together, sent and not acknowledged.
+const ON_THEIR_WAY: usize = 128 * 1024 * 1024;
+
+/// What each of so many connections may have of that. The most is enough for 300 Mbit/s over 100 ms.
+fn send_window(connections: usize) -> u64 {
+    let share = ON_THEIR_WAY / connections.max(1);
+    share.clamp(256 * 1024, 4 * 1024 * 1024) as u64
+}
+
 impl StoqTransport {
     /// Accept an incoming connection, returning an error if the endpoint is closed.
     pub async fn accept(&self) -> Result<Arc<Connection>> {
@@ -108,6 +117,7 @@ impl StoqTransport {
     pub(super) fn keep_while_open(&self, connection: &Arc<Connection>, place: Option<Place>) {
         let (id, open) = (connection.id(), connection.inner.clone());
         self.connections.insert(id.clone(), connection.clone());
+        open.set_send_window(send_window(self.connections.len()));
         self.metrics.record_connection_established();
         let connections = self.connections.clone();
         let adaptive = self.adaptive_connections.clone();

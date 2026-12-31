@@ -10,11 +10,12 @@ use crate::protocol::{
     StoqProtocolHandler,
 };
 use crate::transport::config::{CongestionControl, TransportConfig};
+use crate::transport::connection::stream::{UNREAD, UNREAD_OF_STREAM};
 use crate::transport::connection::MemoryPool;
 use crate::transport::falcon::FalconTransport;
 use anyhow::{anyhow, Result};
 use parking_lot::RwLock;
-use quinn::{TransportConfig as QuinnTransportConfig, VarInt};
+use quinn::TransportConfig as QuinnTransportConfig;
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::Arc;
 use std::time::Duration;
@@ -28,8 +29,8 @@ pub(super) fn quinn_transport(config: &TransportConfig) -> Result<QuinnTransport
     // A quiet connection stays up, and one whose peer is gone ends at the timeout.
     transport.keep_alive_interval(Some(config.max_idle_timeout / 3));
     transport.send_window(config.send_buffer_size as u64);
-    transport
-        .receive_window(VarInt::try_from(config.receive_buffer_size as u64).unwrap_or(VarInt::MAX));
+    transport.receive_window(UNREAD.into());
+    transport.stream_receive_window(UNREAD_OF_STREAM.into());
     transport.datagram_receive_buffer_size(Some(config.max_datagram_size));
     transport.datagram_send_buffer_size(config.max_datagram_size);
     Ok(transport)

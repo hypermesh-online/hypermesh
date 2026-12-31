@@ -2,15 +2,19 @@
 // Licensed under the Business Source License 1.1.
 
 //! A peer that proves who it is and then sends nonsense, for the gate's scenario `hostile`, or lies,
-//! for `load`, or sends more than its share, for `greedy`, or signs odd things, for `odd`.
+//! for `load`, or sends more than its share, for `greedy`, or signs odd things, for `odd`, or stops in
+//! the middle, for `stalled`.
 //!
 //! usage: hostile_peer <[ipv6]:port of a node> <network id> <private|public>
-//!        [node id | greedy | odd <folder of received chains> <number>]
+//!        [node id | greedy | odd <folder of received chains> <number>
+//!         | asks <folder of shards> <links> | sends <folder of shards> <links>]
 //!
 //! With a node id it says how busy that node is, then that it is busier than possible itself, prints
 //! its own node id, and stays until its input ends. With `greedy` it sends whatever a node keeps
-//! ([`greedy`]), and with `odd` what follows from the number ([`odd`]). Without any of them, for every message type, known or not: lengths that are too large,
-//! cut-off messages, and text whose characters lie across the places where a node might cut it.
+//! ([`greedy`]), with `odd` what follows from the number ([`odd`]), and with `asks` or `sends` it is so
+//! many peers that ask for shards and do not take them, or send one without an end ([`stalled`]).
+//! Without any of them, for every message type, known or not: lengths that are too large, cut-off
+//! messages, and text whose characters lie across the places where a node might cut it.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,6 +34,8 @@ use tokio::io::AsyncReadExt;
 mod greedy;
 #[path = "hostile/odd.rs"]
 mod odd;
+#[path = "hostile/stalled.rs"]
+mod stalled;
 
 /// `é` takes two bytes: here bytes 7-8 and 15-16.
 const TEXT: &str = "0123456é89abcdéfghij0123456é";
@@ -140,6 +146,15 @@ async fn main() -> Result<()> {
     if about.as_deref() == Some("odd") {
         let (seen, seed) = seen.zip(seed).context("usage: … odd <folder> <number>")?;
         return odd::run(target, &identity, seen.as_ref(), seed.parse()?).await;
+    }
+    if let Some(way @ ("asks" | "sends")) = about.as_deref() {
+        let (shards, links) = seen.zip(seed).context("usage: … asks <folder> <links>")?;
+        let mut peers = vec![manager];
+        for _ in 1..links.parse::<usize>()? {
+            let identity = Arc::new(FalconIdentity::generate());
+            peers.push(connect(&node, &network, mode, identity).await?);
+        }
+        return stalled::run(peers, shards.as_ref(), way == "sends").await;
     }
     if let Some(other) = about {
         report(target, &other, 0.999).await?;

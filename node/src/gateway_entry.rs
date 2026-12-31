@@ -29,6 +29,8 @@ use tracing::{debug, info, warn};
 use crate::cli::{Cli, PrivacyModeArg, DEFAULT_NETWORK_ID};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a node that knows from last time whom to connect to waits for a new answer at its start.
+const TIMEOUT_IF_KNOWN: Duration = Duration::from_secs(3);
 /// How often a node that is linked to nobody asks its gateway.
 const ASK_AGAIN: Duration = Duration::from_secs(30);
 /// In the node's data folder.
@@ -69,13 +71,14 @@ pub(crate) async fn enter(cli: &mut Cli, data_dir: &Path) -> Result<()> {
         return Ok(());
     }
     let way = Way::of(cli, gateway.clone(), file)?;
-    let (entry, address) = match way.ask().await {
+    let known = last(&way.file).filter(|last| last.gateway == gateway);
+    let patience = known.as_ref().map_or(TIMEOUT, |_| TIMEOUT_IF_KNOWN);
+    let (entry, address) = match way.ask(patience).await {
         Ok((entry, address)) => {
             way.remember(&entry, address)?;
             (entry, address)
         }
         Err(e) => {
-            let known = last(&way.file).filter(|last| last.gateway == gateway);
             let Some(known) = known else {
                 bail!("gateway {gateway} did not let this node in: {e:#}");
             };
@@ -126,15 +129,15 @@ impl Way {
     }
 
     /// Whom the gateway names, and where that node is.
-    async fn ask(&self) -> Result<(GatewayEntry, SocketAddr)> {
+    async fn ask(&self, patience: Duration) -> Result<(GatewayEntry, SocketAddr)> {
         let asking = async {
             let entry = ask(&self.gateway, self.certificate.as_deref()).await?;
             let address = resolve(&entry.stoq_endpoint).await?;
             Ok((entry, address))
         };
-        let answer = tokio::time::timeout(TIMEOUT, asking).await;
+        let answer = tokio::time::timeout(patience, asking).await;
         answer.unwrap_or_else(|_| {
-            let secs = TIMEOUT.as_secs();
+            let secs = patience.as_secs();
             Err(anyhow!("no answer within {secs}s{}", want_of_ipv6()))
         })
     }
@@ -163,7 +166,7 @@ impl Way {
     }
 
     async fn ask_again(&self, network_id: &str, network: &Arc<NetworkManager>) -> Result<()> {
-        let (entry, address) = self.ask().await?;
+        let (entry, address) = self.ask(TIMEOUT).await?;
         ensure!(
             entry.network_id == network_id,
             "it is on network {} now",
