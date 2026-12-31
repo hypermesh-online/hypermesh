@@ -30,7 +30,17 @@ sha256() {
 }
 
 : > "$out/$target.sha256"
+moves() { # Is this Linux program loaded at another address each time, and does it need no library?
+    local headers
+    headers=$(readelf -hlW "$1") || return 1
+    [[ $headers =~ Type:\ +DYN ]] && [[ $headers != *INTERP* ]]
+}
+
 add_program() { # <name> <key in the manifest>
+    if [[ $target == *-linux-* ]] && ! moves "$programs/$1"; then
+        echo "$1 is not a static program that can be loaded at any address (static-pie)" >&2
+        exit 1
+    fi
     install -m 755 "$programs/$1" "$stage/$name/$1"
     echo "$(sha256 "$stage/$name/$1")  $2" >> "$out/$target.sha256"
 }
