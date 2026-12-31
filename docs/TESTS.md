@@ -11,7 +11,7 @@ HyperMesh 0.2.0-beta.1, 29 December 2026. All of this ran against programs that 
 | [Speed](#speed) | How fast is it, and what does it need? | Measured below | ARM hardware; many files at once |
 | [Accessibility](#accessibility) | Can everybody read the website? | No fault left that a program can find | A screen reader, used by a person |
 | [Ease of use](#ease-of-use) | Does a stranger get through the guide? | Yes, but 4 things would have stopped or misled one. Repaired | People. The tester was a program |
-| [Integration](#integration) | Can a developer build on it from the documents alone? | Yes, but 2 things were dangerous. Repaired | The C library; a real bank |
+| [Integration](#integration) | Can a developer build on it from the documents alone? | Yes, but 2 things were dangerous. Repaired | The C library from other languages than Python; a real bank |
 | [Compliance](#compliance) | Licences, known holes, personal data | See below | Any certification |
 
 ## Completeness

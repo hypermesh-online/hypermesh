@@ -43,6 +43,7 @@ mistakes what people get wrong in their first hour gives nothing away and loses 
 full     a node without room for more of somebody's assets says so to them
 package  folders of files published by one node and installed by another, with what they need
 sdk      the examples of hypermesh-sdk, built next to the binary, against two nodes
+library  the C library as Python loads it (sdk/python), built next to the binary, every call to a node
 
 Run through run.sh, which supplies the namespace. Only the shipped binary is driven. In every
 scenario but `startup`, node a gets one unparsable peer entry: that brings its network up without
@@ -60,6 +61,7 @@ from abuse_scenarios import anonymous, greedy, hostile, silent  # noqa: E402
 from asset_scenarios import peers, sdk, types, write  # noqa: E402
 from client_scenario import clients  # noqa: E402
 from gateway_limits import limits  # noqa: E402
+from library_scenario import library  # noqa: E402
 from certificate_scenario import certificate  # noqa: E402
 from garbled_scenario import garbled  # noqa: E402
 from gateway_scenario import backends, gateway  # noqa: E402
@@ -337,7 +339,7 @@ def offline(gate):
 
 
 SCENARIOS = {scenario.__name__: scenario for scenario in (
-    startup, transport, silent, hostile, garbled, odd, greedy, anonymous, share, keys, sync, absent, restart, crash, offline, clients, types, write, peers, sdk, gateway, backends, limits, web, lend, leaving, gone, departed, parted, homes, crowd, secret, load, certificate, rekey, mistakes, full, package, payment)}
+    startup, transport, silent, hostile, garbled, odd, greedy, anonymous, share, keys, sync, absent, restart, crash, offline, clients, types, write, peers, sdk, library, gateway, backends, limits, web, lend, leaving, gone, departed, parted, homes, crowd, secret, load, certificate, rekey, mistakes, full, package, payment)}
 
 
 def main():

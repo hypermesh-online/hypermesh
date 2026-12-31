@@ -449,7 +449,7 @@ uintptr_t hypermesh_falcon_signature_max_len(void);
 // `client` must be a valid pointer returned by `hypermesh_connect`.
 char *hypermesh_dashboard_list(hypermesh_client_t *client);
 
-// Deploy a dashboard from the given path. Returns result as JSON.
+// Deploy the folder at `path`, which holds a `dashboard.toml`. Returns its hash and block as JSON.
 //
 // # Safety
 //

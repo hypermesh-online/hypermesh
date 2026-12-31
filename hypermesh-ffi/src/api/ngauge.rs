@@ -61,7 +61,7 @@ pub unsafe extern "C" fn hypermesh_ngauge_traffic(
     }
 }
 
-/// Fetch marketplace resource pool info. Returns JSON.
+/// Reserved: no node answers this yet, so it returns NULL with "method not found".
 ///
 /// # Safety
 ///
@@ -86,7 +86,7 @@ pub unsafe extern "C" fn hypermesh_ngauge_marketplace(
     }
 }
 
-/// Fetch detailed node-level metrics. Returns JSON.
+/// Reserved: no node answers this yet, so it returns NULL with "method not found".
 ///
 /// # Safety
 ///
@@ -111,7 +111,7 @@ pub unsafe extern "C" fn hypermesh_ngauge_node_metrics(
     }
 }
 
-/// Fetch active resource leases. Returns JSON array.
+/// Reserved: no node answers this yet, so it returns NULL with "method not found".
 ///
 /// # Safety
 ///

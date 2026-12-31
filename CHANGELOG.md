@@ -13,6 +13,9 @@ here records a change, not a verified capability: what holds is in the README's 
 
 ### Added
 
+- The gate drives a node through the C library, as Python loads it; scenario `library`. Deploying a
+  dashboard, browsing types and asking for a package had never worked through it, and now do
+  (2026-12-30)
 - `hypermesh update` installs a newer release if its makers signed it, restarts the service, and puts
   the old programs back if the new node does not stay up. `hypermesh-update.timer` or the installer's
   `--auto-update` does so without being asked. It replaces the daemon's `system.apply_update`, which

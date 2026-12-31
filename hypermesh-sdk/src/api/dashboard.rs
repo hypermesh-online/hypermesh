@@ -4,8 +4,11 @@
 //! Dashboards: web pages kept as assets. Nothing serves them to browsers yet.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
+use anyhow::Context;
 use base64::Engine;
+use hypermesh_lib::bundle::Bundle;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -45,9 +48,45 @@ impl DashboardApi<'_> {
         self.client.call("dashboard.deploy", params).await
     }
 
+    /// Deploy the folder of a `dashboard.toml`, with the folders it names under `[access]`.
+    pub async fn deploy_folder(self, folder: &Path) -> Result<Dashboard, SdkError> {
+        let read = read_folder(folder).map_err(|e| SdkError::File(format!("{e:#}")));
+        let (name, manifest, files) = read?;
+        self.deploy(&name, &manifest, &files).await
+    }
+
     pub async fn list(self) -> Result<Vec<Dashboard>, SdkError> {
         self.client
             .call_list("dashboard.list", json!({}), "dashboards")
             .await
     }
+}
+
+/// What a manifest has to say for its folder to be read. The node checks the rest.
+#[derive(Deserialize)]
+struct Manifest {
+    dashboard: Head,
+    access: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+struct Head {
+    name: String,
+}
+
+type Files = BTreeMap<String, Vec<u8>>;
+
+fn read_folder(folder: &Path) -> anyhow::Result<(String, String, Files)> {
+    let path = folder.join("dashboard.toml");
+    let text = std::fs::read_to_string(&path).with_context(|| path.display().to_string())?;
+    let manifest: Manifest = toml::from_str(&text).with_context(|| path.display().to_string())?;
+    let mut files = Files::new();
+    for (scope, inside) in &manifest.access {
+        let (found, _) = Bundle::read_folder(&folder.join(inside), |_| false)?;
+        let named = |(path, file): (&String, &hypermesh_lib::bundle::BundledFile)| {
+            (format!("{scope}/{path}"), file.content.clone())
+        };
+        files.extend(found.files().iter().map(named));
+    }
+    Ok((manifest.dashboard.name, text, files))
 }

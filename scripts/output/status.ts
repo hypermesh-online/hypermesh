@@ -632,16 +632,17 @@ export const crateStatuses: CrateStatus[] = [
         "[component] Direct content-hash mirror invariant (hypermesh_compute_content_hash/hypermesh_verify_content_hash — BLAKE3, R4; altered bytes fail verification) — also called from a C program linked against the built library (tests/smoke.c)",
         "[component] hypermesh_publish (identity, bytes, len) — emits the BLAKE3[32] content address and a serialized WireSignedProof whose FALCON-1024 signature is over BLAKE3(proof_bytes||nonce), not over the raw asset bytes; the wire shape follows TrustChainProofProvider::generate_proof — also called from a C program linked against the built library (tests/smoke.c)",
         "[component] hypermesh_verify_proof (wire_proof, len) — verify-only, delegates to hypermesh_signed_proof_verify (the validate_proof check); holds no key; a genuine proof verifies and a tampered one is rejected — also called from a C program linked against the built library (tests/smoke.c)",
-        "[component] hypermesh_falcon_signature_max_len() = 1280 (the longest FALCON-1024 signature) for caller buffer sizing — also called from a C program linked against the built library (tests/smoke.c)"
+        "[component] hypermesh_falcon_signature_max_len() = 1280 (the longest FALCON-1024 signature) for caller buffer sizing — also called from a C program linked against the built library (tests/smoke.c)",
+        "[integrated] Connection and raw calls (hypermesh_connect, disconnect, call) and the reason of a refused call (hypermesh_last_error) (tests/e2e/run.sh library)",
+        "[integrated] Node, peers, blocks, topology, settings, names and domains (hypermesh_status, peers, blockchain_*, topology_info, config_*, dns_*, domain_*) (tests/e2e/run.sh library)",
+        "[integrated] Assets (hypermesh_asset_store, asset_fetch, asset_list) — a file stored and fetched back byte for byte (tests/e2e/run.sh library)",
+        "[integrated] Dashboards (hypermesh_dashboard_deploy, dashboard_list) — deploys a folder with its dashboard.toml; until 2026-12-30 every deploy was refused (tests/e2e/run.sh library)",
+        "[integrated] Types, packages and load (hypermesh_catalog_browse, catalog_search, catalog_package_info, ngauge_capacity, ngauge_traffic) (tests/e2e/run.sh library)",
+        "[integrated] Python loader (ctypes, sdk/python/hypermesh/ffi.py) (tests/e2e/run.sh library)"
       ],
       "inDevelopment": [
-        "Opaque client handle (hypermesh_connect/disconnect with tokio runtime) — implemented over the SDK client; the tests cover only connect with no daemon (NULL plus last error) and NULL handling, none connects to a daemon socket or frees a live handle",
-        "Raw JSON-RPC call (hypermesh_call — any IPC method accessible from C) — wraps the SDK raw_call; only the NULL-handle case is tested, no test sends a call through it",
         "Thread-local error state (hypermesh_last_error, set on failure) — passes its own unit tests through the exported symbol; no language loader, app or C program loads the library in a run on this branch",
         "Memory management (hypermesh_free_string for caller-owned strings; accepts NULL) — passes its own unit tests through the exported symbol; no language loader, app or C program loads the library in a run on this branch",
-        "Domain API (hypermesh_domain_list, domain_register) — both send registered methods with the parameters their handlers read and return the daemon JSON unchanged; no test calls a daemon through them, only NULL-handle behaviour is tested",
-        "Dashboard API (hypermesh_dashboard_list, dashboard_deploy) — dashboard_list reaches the registered dashboard.list; dashboard_deploy sends only {path}, and the daemon dashboard.deploy requires name, manifest_toml and files, so it is rejected as invalid params",
-        "Config API (hypermesh_config_show, config_get) — both send registered methods with the parameters their handlers read and return the daemon JSON unchanged; no test calls a daemon through them, only NULL-handle behaviour is tested",
         "C header file (include/hypermesh.h with extern C guards) — carries the guards and the exported function names; no test checks it against the exports or compiles it",
         "NULL-safe — every typed daemon-IPC wrapper and hypermesh_call return NULL for a NULL client; hypermesh_disconnect and hypermesh_free_string accept NULL — passes its own unit tests through the exported symbol; no language loader, app or C program loads the library in a run on this branch",
         "Direct PoS proof verify (hypermesh_signed_proof_verify — WireSignedProof envelope; an authentic proof verifies, a tampered or malformed one is rejected) — passes its own unit tests through the exported symbol; no language loader, app or C program loads the library in a run on this branch",
@@ -651,19 +652,16 @@ export const crateStatuses: CrateStatus[] = [
         "FALCON key seam — the secret key stays inside the opaque hypermesh_identity_t handle: no exported function accepts or returns secret key bytes, signing and publishing need the handle, and verification is keyless — passes its own unit tests through the exported symbol; no language loader, app or C program loads the library in a run on this branch",
         "Caesar API (hypermesh_caesar_overview, request, pay, cancel, list, show, prices) — answer correctly through sdk/python/hypermesh/ffi.py between two running nodes (run by hand 2026-12-28); no recorded test does it",
         "TrustChain API (hypermesh_trustchain_certificates, issue, validate, revoke, dns_zones) — answer correctly through sdk/python/hypermesh/ffi.py between two running nodes (run by hand 2026-12-27); no recorded test does it",
-        "NGauge API (hypermesh_ngauge_capacity, traffic, marketplace, node_metrics, leases) — capacity and traffic return the measured figures as JSON; ngauge.marketplace, ngauge.node_metrics and ngauge.leases are not registered by the daemon",
-        "Catalog API (hypermesh_catalog_browse, search, package_info, registry_stats) — search answers from the node's registry; catalog.browse, catalog.package_info and catalog.registry_stats are not registered",
         "TypeScript FFI loader (ffi-napi + ref-napi, optional dependency) — sdk/typescript/src/ffi_bindings.ts and ffi.ts bind the exported functions; no test or recorded run loads the library through it",
         "C# FFI loader (P/Invoke with cross-platform NativeLibrary resolver) — sdk/csharp/Ffi binds the exported functions; no test or recorded run loads the library through it",
         "Go FFI loader (cgo wrapper with build tag) — sdk/go/ffi.go binds the exported functions behind the cgo build tag; no test or recorded run loads the library through it",
-        "C++ FFI loader (direct linking via FfiClient class + CMake target) — sdk/cpp/src/ffi_client.cpp and the hypermesh_ffi_client CMake target; no test or recorded run builds or links it",
-        "Node, DNS, topology and asset calls (hypermesh_status, dns_register, dns_resolve, topology_info, asset_list, asset_store, asset_fetch) — answer correctly through sdk/python/hypermesh/ffi.py against a running node (run by hand 2026-12-27); no recorded test does it",
-        "Network and blockchain calls (hypermesh_peers, blockchain_height, blockchain_block) — use the SDK calls that the beta gate drives; not run through the C boundary against a node",
-        "Python FFI loader (ctypes) — loads the library and drives a running node for the calls above (run by hand 2026-12-27); no recorded test does it"
+        "C++ FFI loader (direct linking via FfiClient class + CMake target) — sdk/cpp/src/ffi_client.cpp and the hypermesh_ffi_client CMake target; no test or recorded run builds or links it"
       ],
-      "planned": []
+      "planned": [
+        "Reserved calls (hypermesh_catalog_registry_stats, ngauge_marketplace, ngauge_node_metrics, ngauge_leases) — no node answers them; they return NULL with method not found"
+      ]
     },
-    "completion": 22
+    "completion": 45
   },
   {
     "id": "hypermesh-lib",

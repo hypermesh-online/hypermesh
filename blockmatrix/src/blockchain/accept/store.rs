@@ -75,8 +75,9 @@ const ENTRY_BOOKKEEPING_BYTES: usize = 512;
 ///   measured directly. These are the only two terms that serialize, and they
 ///   are the two smallest.
 ///
-/// It is deliberately an OVER-estimate. Under-counting is what turns a byte
-/// budget back into the fiction the count caps were.
+/// It bounds the entry, not all that a node keeps because of it. Measured on the static release build
+/// (2026-12-30, 1,300 assets of one other node): 13 KB of memory each, against about 7 KB charged. A
+/// full store therefore means about 130 MB.
 pub fn entry_footprint_bytes(entry: &BlockAssetEntry) -> usize {
     let Some(envelope) = entry.signed_proof.as_ref() else {
         return UNMEASURED_ENTRY_BYTES;

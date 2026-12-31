@@ -18,7 +18,7 @@ export const crateStats: CrateStats[] = [
   {
     "id": "block-matrix",
     "files": 549,
-    "linesOfCode": 136551,
+    "linesOfCode": 136552,
     "testCount": 2018
   },
   {
@@ -60,7 +60,7 @@ export const crateStats: CrateStats[] = [
   {
     "id": "hypermesh-ffi",
     "files": 22,
-    "linesOfCode": 3236,
+    "linesOfCode": 3238,
     "testCount": 36
   },
   {
@@ -72,7 +72,7 @@ export const crateStats: CrateStats[] = [
   {
     "id": "hypermesh-sdk",
     "files": 21,
-    "linesOfCode": 2327,
+    "linesOfCode": 2366,
     "testCount": 6
   },
   {
@@ -121,7 +121,7 @@ export const crateStats: CrateStats[] = [
 
 export const totalStats = {
   "totalFiles": 1398,
-  "totalLines": 328335,
+  "totalLines": 328377,
   "totalTests": 4328,
   "crateCount": 18
 };

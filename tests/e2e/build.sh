@@ -11,3 +11,4 @@ cargo build --locked "$@" -p hypermesh-node -p blockmatrix --features hypermesh-
 mkdir -p "$programs/examples"
 cp --remove-destination "$programs/hypermesh" "$programs/examples/gate_node"
 cargo build --locked "$@" -p hypermesh-node -p gateway -p trustchain -p hypermesh-sdk --bins --examples
+cargo build --locked "$@" -p hypermesh-ffi --lib
