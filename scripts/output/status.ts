@@ -81,7 +81,7 @@ export const crateStatuses: CrateStatus[] = [
         "[integrated] TOML config (~/.hypermesh/config.toml) — load, save, partial files; a file with a typing error or a setting that does not exist is refused by name instead of read as defaults (tests/e2e/run.sh startup, 2026-12-27)",
         "[integrated] Malformed messages — a linked peer sends 9,215 of them, 95 for each of 97 message types, and the node reads them all and goes on serving (tests/e2e/run.sh hostile, 2026-12-27); before, one 41-byte shard message ended a release build",
         "[integrated] Anonymous nodes report nothing — neither its load, reflector heartbeats nor asset chains leave an anonymous node (tests/e2e/run.sh anonymous, 2026-12-27); the peers it is linked to do learn its permanent node id in the handshake",
-        "[component] Config show, get and set — the config.show, config.get and config.set IPC handlers and dotpath get and set over the TOML config; the CLI wrapper handle_config and init have no test",
+        "[component] Config show, get and set — the config.show and config.get IPC handlers, and dotpath get and set over the TOML config by the command; the CLI wrapper handle_config and init have no test",
         "[component] DomainRegistration struct with chain-id and network-id derivation, parent chain derivation and JSON persistence",
         "[component] domain.register records the domain as a DNS-category asset on the node chain and persists the registration, domain.list reads registrations from disk",
         "[component] Dashboard manifest (dashboard.toml) with parse and validate, scope-aware access (public and private)",
@@ -227,7 +227,6 @@ export const crateStatuses: CrateStatus[] = [
         "Intelligence feature — the cargo feature is in the default set and the daemon builds an NGaugeBridge and runs the 10s demand feed, and each request is counted once; what the bridge reports is read by no command",
         "Built-in type definitions — CatalogRegistry::with_builtin_types() defines Message, Invitation and Document JSON schemas, but only a unit test calls it, so no shipped registry is built with it",
         "Message CLI — hypermesh message send/inbox/history/read dispatch to message.* IPC handlers that are stubs: send returns created without encrypting, storing or sending; inbox and history return empty",
-        "Identity distribution — add_key_rotation_block, the TAG_KEY_ROTATION (0x08) receive handler with split-brain warning and validate_key_continuity() exist, but nothing rotates a key and no code sends TAG_KEY_ROTATION; identity.rotate, which only claimed to, is removed",
         "DaemonState federation_manager and threshold_coordinator fields — always None in the shipped daemon; nothing reads the coordinator since trustchain.request_cert, which signed any bytes with the node's key, was removed",
         "Cross-network transfer wire protocol — TAG_TRANSFER_LOCK/REGISTER_REQ/REGISTER_ACK/RELEASE/ROLLBACK (0x40-0x44) are routed and auth-gated, but the shipped daemon never constructs a TransferCoordinator, so every receive handler logs and drops and nothing sends these tags",
         "TransferCoordinator orchestrator — Initiated→Locked→ShardsHandedOff→Registered→Released path with TargetRejected / RegisterTimeout rollback and FederationGate short-circuit is built and unit-tested, but TransferCoordinator::new has no caller outside tests",
@@ -245,8 +244,7 @@ export const crateStatuses: CrateStatus[] = [
         "Subprocess harness, single host — scripts/run-matrix-harness.sh spawns N hypermesh processes on loopback ports 19000+N and reports how many are still alive; tests/i1_multihost_harness.rs has in-process scenarios plus one #[ignore] subprocess smoke check; no multi-host run is recorded",
         "StoqTransferTransport — TransferTransport over STOQ (lock/release/rollback fanout, register request to one peer with a oneshot ack through Weak<TransferCoordinator>) is written, but StoqTransferTransport::new has no caller anywhere, not even in tests",
         "Release feed subscription — ReleaseFeedSubscriber (release.feed/v1 entries, FALCON-1024 verification, latest-by-channel cache) is built and tested, but the daemon sets release_feed_subscriber: None and nothing outside tests calls ingest, so no feed is subscribed or cached on a shipped node",
-        "system.check_update + system.apply_update IPC — both registered, but with release_feed_subscriber None the shipped daemon answers up_to_date with note release feed not configured and rejects apply_update as not configured; the stage-fsync-rename swap is reachable only from unit tests and needs a base64 binary param no client sends",
-        "hypermesh update CLI command + status banner — update [--channel] [--version] calls system.check_update / system.apply_update over IPC and status prints an Update available line when check_update reports one; the release feed is never configured on the shipped daemon, so the banner cannot appear and update answers Already up to date or not configured",
+        "system.check_update IPC — registered, but with release_feed_subscriber None the shipped daemon answers up_to_date with note release feed not configured; hypermesh status would show a newer version it reports",
         "Light node mode (--mode light) — HeaderSyncManager + WitnessedProofVerifier exist with tests and the --mode flag parses, but cli.mode is never read and DaemonState.light_sync_manager is always None: a node started with --mode light or thin runs as a full node with no warning",
         "Capability tokens — FALCON-signed CapabilityToken (ViewOnly/Wallet/AssetWrite/Admin scopes, device pubkey binding, expiry, RevocationRegistry, validate()) is built and tested, but CapabilityTokenIssuer::new has no caller outside tests and the daemon sets capability_token_issuer: None, so no token can be issued or checked on a shipped node",
         "auth.create_session/list_sessions/revoke_session IPC — registered, but create and revoke answer auth not configured because capability_token_issuer is None on the shipped daemon; list_sessions returns an in-memory list that is therefore always empty",
@@ -273,7 +271,7 @@ export const crateStatuses: CrateStatus[] = [
       "planned": [
         "MFA identity Tier 3 — recovery execution (passphrase-based key recovery, threshold peer attestation k-of-n, Shamir key backup distribution) (§6.2.3)",
         "Placement PoS-eligibility gate (W2-39/W2-51) — the live store/placement path is a hardcoded allow-all stub (DefaultStateAuthenticator 'Testing mode allows all'); WHO/authorization is unenforced, no on-chain AuthorizationSet consulted",
-        "Auth-gate ungated wire tags (W2-11/W1-30) — TAG_TRANSFER and TAG_KEY_ROTATION are still taken from callers without a handshake; TAG_SHARD_ANNOUNCE and TAG_SHARD_LOCATE no longer are",
+        "Auth-gate ungated wire tags (W2-11/W1-30) — TAG_TRANSFER is still taken from callers without a handshake; TAG_SHARD_ANNOUNCE and TAG_SHARD_LOCATE no longer are",
         "Bounded network-fed maps (W1-6/W1-31/W1-36) — BlockPropagator.seen_blocks, SwarmDemandTracker demand map, and swarm_analytics consumer_positions grow without bound (substrate-memory rule: evict, never grow)",
         "R4 Anonymous HashOnly dedup selection (W1-40) — built + tested but never selected live; an Anonymous node still announces provider/location, defeating the privacy scope",
         "Received-block structural size rule + ChainValidator on the received path (W1-3) — received blocks bypass ChainValidator and max_block_size is decorative (Block::size() is a fixed-formula estimate)",
@@ -634,7 +632,7 @@ export const crateStatuses: CrateStatus[] = [
         "[component] Direct content-hash mirror invariant (hypermesh_compute_content_hash/hypermesh_verify_content_hash — BLAKE3, R4; altered bytes fail verification) — also called from a C program linked against the built library (tests/smoke.c)",
         "[component] hypermesh_publish (identity, bytes, len) — emits the BLAKE3[32] content address and a serialized WireSignedProof whose FALCON-1024 signature is over BLAKE3(proof_bytes||nonce), not over the raw asset bytes; the wire shape follows TrustChainProofProvider::generate_proof — also called from a C program linked against the built library (tests/smoke.c)",
         "[component] hypermesh_verify_proof (wire_proof, len) — verify-only, delegates to hypermesh_signed_proof_verify (the validate_proof check); holds no key; a genuine proof verifies and a tampered one is rejected — also called from a C program linked against the built library (tests/smoke.c)",
-        "[component] hypermesh_falcon_signature_max_len() = 1280 (PQClean FALCON-1024 signature length) for caller buffer sizing — also called from a C program linked against the built library (tests/smoke.c)"
+        "[component] hypermesh_falcon_signature_max_len() = 1280 (the longest FALCON-1024 signature) for caller buffer sizing — also called from a C program linked against the built library (tests/smoke.c)"
       ],
       "inDevelopment": [
         "Opaque client handle (hypermesh_connect/disconnect with tokio runtime) — implemented over the SDK client; the tests cover only connect with no daemon (NULL plus last error) and NULL handling, none connects to a daemon socket or frees a live handle",
@@ -689,7 +687,8 @@ export const crateStatuses: CrateStatus[] = [
         "[component] ErasureCodingParams with adaptive shard sizing (R14) — for_asset_size scales RS parameters with asset size and the daemon store path asks it through ngauge's ShardingConfig::adaptive_for_size",
         "[component] Shard, ShardMetadata, ShardingStats, ShardingError types (A1 — moved here from blockmatrix with the sharding to NGauge move so consumers avoid an ngauge dependency cycle; Shard::calculate_hash and verify are BLAKE3 integrity helpers)",
         "[component] BLAKE3 validation helpers (validate_blake3_hash, compute_blake3_hash) — consumed by the hypermesh-ffi C ABI only",
-        "[component] NodeId (BLAKE3 of the FALCON-1024 public key, [u8;32]) — the node binary derives its fingerprint with it",
+        "[component] NodeId (BLAKE3 of the node's first FALCON-1024 public key, [u8;32]) — the node binary derives its fingerprint with it",
+        "[integrated] One place for signatures (sign) — every key and signature names its algorithm and one that is not known is refused by name; a key can be followed by up to eight others, each signed by the one before, and the node id stays (rekey)",
         "[component] W1-4 canonical bincode proof_hash — the block-entry proof_hash and its FALCON envelope are computed over StateProof::to_bytes() (lib/src/proof.rs) in blockmatrix block.rs; the wire-proof digest is still JSON (TrustChainProofProvider in trustchain proof_of_state/mod.rs, build_wire_signed_proof in hypermesh-ffi api/crypto.rs)"
       ],
       "inDevelopment": [
@@ -721,7 +720,7 @@ export const crateStatuses: CrateStatus[] = [
         "Rename spine_point/spine_seq wire fields on the signed MirrorAttestation type (W2-0) — spine is non-authoritative; the value is a lineage_id, and the name is frozen into cross-version JSON wire compat"
       ]
     },
-    "completion": 41
+    "completion": 43
   },
   {
     "id": "hypermesh-sdk",
@@ -855,7 +854,9 @@ export const crateStatuses: CrateStatus[] = [
         "[integrated] domain, dns and dashboard commands — the same JSON answers with a daemon and without (tests/e2e/run.sh clients, share)",
         "[integrated] store and fetch without a daemon — for this device only; asking for the network is refused (tests/e2e/run.sh offline)",
         "[integrated] Key folders closed to other users of the machine — the data folder, the identity folder and the certificate cache are set to owner-only on every start; until 2026-12-27 any local user could read the node's secret keys (tests/e2e/run.sh startup)",
-        "[integrated] Stop and restart — SIGTERM ends the node cleanly; chain, assets, messages, invites, names, keys and dropped peers are still there afterwards; a stored asset also survives a kill right after the reply (tests/e2e/run.sh restart, crash, keys, peers)"
+        "[integrated] Stop and restart — SIGTERM ends the node cleanly; chain, assets, messages, invites, names, keys and dropped peers are still there afterwards; a stored asset also survives a kill right after the reply (tests/e2e/run.sh restart, crash, keys, peers)",
+        "[integrated] update — installs a newer release that its makers signed and restarts the service; an older, unsigned or foreign one is refused, and if the new node does not stay up the old programs are put back; the same from a timer (tests/e2e/installer.sh, on a machine of its own)",
+        "[integrated] A public node that makes itself — a bare Debian machine fetches the signed release, makes its identity and certificate, puts up its targets, publishes the release as a package and updates itself, with nobody logging in (tests/e2e/public_node.sh, with stand-ins for GitHub, Google and the certificate authority)"
       ],
       "inDevelopment": [
         "Start-up services left inert — the CA discovery loop has no federation manager; the older block-sync loops run and carry no blocks",
@@ -865,7 +866,7 @@ export const crateStatuses: CrateStatus[] = [
         "--mode light|thin (W2-89) — accepted and silently ignored; runs a full node with no warning"
       ]
     },
-    "completion": 75
+    "completion": 79
   },
   {
     "id": "stoq",
@@ -946,7 +947,7 @@ export const crateStatuses: CrateStatus[] = [
         "[component] Revocation list persists as JSON (revocations.json under ./trustchain-data) and reloads at start: CertificateStore::revoke_certificate flushes it and with_data_dir reads it; issued certificates themselves are held in memory only",
         "[component] OcspResponder::check_status maps a certificate-store lookup to good, revoked or unknown and signs the response with FALCON-1024 (tests check the signature is present); the shipped HTTP/3 endpoint reads a store issuance never fills and drops the signature",
         "[component] FourProofValidator::validate_state_proof returns a binary Valid or Invalid over the four proofs and gates TrustChainCA::issue_certificate_local; tests cover the accept path only; the struct named StateAuthenticator in validator.rs has constructors and no caller",
-        "[component] FalconIdentity holds FALCON-1024 signing and Kyber-1024 KEM keypairs, implements NodeSigner and NodeEncryptor, uses node id BLAKE3(FALCON public key), and persists keys as DER files with no permission restriction; it is the identity the node and gateway load",
+        "[component] FalconIdentity holds FALCON-1024 signing and Kyber-1024 KEM keypairs, implements NodeSigner and NodeEncryptor, uses node id BLAKE3(first FALCON public key), and keeps its keys in a folder that only its user can open; it is the identity the node and gateway load",
         "[component] TrustChainProofProvider (StateProofProvider) signs BLAKE3(serde_json StateProof || 32-byte nonce) with the node FALCON-1024 key into a WireSignedProof and verifies it, then checks the inner proofs structurally; validate_proof keeps no record of seen nonces, so the nonce alone does not stop a replay",
         "[component] Proof of State types live in hypermesh-lib (S1): trustchain defines no proof structs of its own, re-exports the canonical StateProof set and attaches generation and FALCON-1024 logic through the StateProofOps extension trait",
         "[component] No stake magnitude in lib or trustchain code (S1): no stake_amount, minimum_stake or PoW difficulty; PoStake is an identity binding and PoWork a work hash; trustchain/config/*.toml still list minimum_stake, minimum_storage and minimum_compute keys that no struct reads",
@@ -960,6 +961,7 @@ export const crateStatuses: CrateStatus[] = [
         "[component] The bilateral handshake rejects a proof whose WireSignedProof signer key differs from the key that authenticated the peer (BLAKE3(pubkey) equals node id), via check_proof_signer in stoq bilateral.rs:181 and :246; the lib helpers signer_matches and signer_pubkey_bytes have test callers only",
         "[component] Device fingerprint (BLAKE3 over machine-id, DMI, disk serial and MAC read through OsAbstraction) is folded into all four genesis proof builders in blockmatrix genesis_proof.rs; it is read from the host, not attested, and falls back to empty identifiers if the OS abstraction is unavailable",
         "[integrated] Certificate authority of a node's own assets (ca::asset) — an X.509 certificate (ECDSA P-256) for the asker's own key, naming the asset by the URI hypermesh://owner/asset, under a root that the owner made when it first started and proved its own with a FALCON-1024 signed state proof; given only to a node the asset is shared with, on an order that answers the owner's fresh challenge and carries all four proofs; names and addresses must belong to it; at most 32 valid ones per node and asset (tests/e2e/run.sh certificate, tests/asset_certificate_tests.rs)",
+        "[integrated] Changing a node's key (FalconIdentity::change_key, hypermesh trustchain new-key) — the node keeps its id, assets, shares and certificates, its own chain records the change, and peers that met it with the new key refuse the old one (tests/e2e/run.sh rekey); the Kyber key and the ECDSA root stay",
         "[integrated] Signed files (ca::asset::signed_file) — a node signs a text file with its root key (ECDSA, for openssl) and with a state proof made for that file (FALCON-1024); another node checks it knowing only the signer's node id; releases are signed that way (tests/e2e/run.sh certificate)",
         "[integrated] Certificate transparency log (ct::log) — an append-only RFC 6962 tree on disk whose head the owner signs with FALCON-1024; revocations are entries too, so neither a certificate nor a revocation can be taken out unnoticed by a node that saw an earlier head; entries about assets that are not public show only their hash (tests/e2e/run.sh certificate)"
       ],
@@ -985,7 +987,6 @@ export const crateStatuses: CrateStatus[] = [
         "Identity-typed certificates (CertificateSubjectType) — TrustChainCA maps the subject type to KeyUsage/EKU at issuance, but every CertificateRequest in the tree sets subject_type to None, so only the Node profile is issued",
         "Cross-crate identity integration (AuthenticatedNode wraps lib::NodeId) — the type exists but is built only inside HyperMeshTrustValidator, which nothing outside trust/ and tests constructs",
         "TrustAssetKind with the Transmission variant (R10) — the enum and its conversions to and from lib SystemAssetKind exist; only the module's own tests call them",
-        "Key rotation entries — KeyRotationEntry with a FALCON-1024 transition signature from the old key and chain verification from genesis are implemented and tested; no shipped caller rotates a key or verifies a chain (rotate_keys, add_key_rotation_block and verify_peer_rotation have test callers only)",
         "Recovery secret — recovery.rs makes one per node and commits the node to it (HKDF-SHA512 then BLAKE3, bound to the node id); no recovery step exists, so nothing checks a secret against the commitment",
         "Certificate operation metrics — CAMetrics (ca/config.rs:94) is defined but held and updated by no CA; the shipped metrics handler returns certificates_issued as the constant 0",
         "CA federation with PoS-validated peers — FederationManager::add_peer_with_proof grants Full or Conditional trust only after a four-proof check, but no shipped caller adds a peer: the HTTP/3 server builds an empty manager and the node daemon passes None",
@@ -1008,8 +1009,7 @@ export const crateStatuses: CrateStatus[] = [
         "Cascading revocation across federated CAs — CascadingRevocation revokes down a parent and child certificate tree in memory and RevocationPropagator queues notices for peer CAs without network I/O; both are unit-tested and neither has a caller outside tests",
         "Offline device grace period renewal — GracePeriodManager (scope-dependent grace windows and renewal tokens) is implemented and unit-tested, with no caller outside tests",
         "Field device bootstrap with intermittent connectivity — FieldBootstrap (provisional self-signed certificate, queued enrollment, retry after connectivity loss) is implemented and unit-tested, with no caller outside tests",
-        "Rotation chain verification in the bilateral handshake — handshake messages carry a rotation_chain field and blockmatrix has verify_peer_rotation, but nothing calls it after a handshake and FalconIdentity always sends an empty chain, so peers do not verify key continuity on reconnect",
-        "Identity distribution — blockmatrix can write a KeyRotationEntry onto the identity asset chain (add_key_rotation_block, test callers only) and stores announced rotations per peer without verifying them (handle_key_rotation); nothing sends a rotation and no theft alert exists (§6.2.4)",
+        "Alert of a stolen key — a peer refuses a key that its node has replaced and logs it, but does not tell the node or other peers (§6.2.4)",
         "Bounded replay table (S2.2) — ReplayTable accepts each (network, peer, session, epoch, nonce) once while retained, rejects an epoch older than the session's latest, caps entries per peer and globally with expiry-ordered reclamation and a typed ReplayError; merged here, but nothing outside its own tests calls it",
         "Scoped authority and owner-signed grants (S2.2) — TrustedStaticAuthority authorizes a peer only if its id derives from its key and it is an unrevoked network member, and an asset operation only for the owner or an unexpired ScopedGrant with FALCON-1024 signatures; merged here, nothing outside its own tests calls it"
       ],
@@ -1021,7 +1021,7 @@ export const crateStatuses: CrateStatus[] = [
         "Let's Encrypt / ACME cert bootstrap for trust.hypermesh.online gateway TLS — no ACME code exists in trustchain, gateway or blockmatrix"
       ]
     },
-    "completion": 27
+    "completion": 29
   },
   {
     "id": "ui",

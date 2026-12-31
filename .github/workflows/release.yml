@@ -82,7 +82,7 @@ jobs:
       # Installs it as a user would, on a machine of its own, before anybody can download it.
       - name: Try the archive (x86_64 Linux)
         if: matrix.target == 'x86_64-unknown-linux-musl'
-        run: tests/e2e/installer.sh packed
+        run: tests/e2e/installer.sh packed && tests/e2e/public_node.sh packed
 
       - name: Collect archive and hashes
         run: |

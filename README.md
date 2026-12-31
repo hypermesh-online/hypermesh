@@ -89,7 +89,7 @@ tests/e2e/build.sh
 tests/e2e/run.sh target/debug/hypermesh     # real nodes, about a minute, no root needed
 ```
 
-`tests/e2e/two_host.py` does the same between machines. **14 workspace crates** | **1,153 Rust source files** | **297,290 lines of Rust** | **4,326 test functions**. What each crate can do, and what is being worked on, is noted in its `crate-status.toml`.
+`tests/e2e/two_host.py` does the same between machines. **14 workspace crates** | **1,172 Rust source files** | **298,425 lines of Rust** | **4,321 test functions**. What each crate can do, and what is being worked on, is noted in its `crate-status.toml`.
 
 Holes in security: [SECURITY.md](SECURITY.md). Everything else: [issues](https://github.com/hypermesh-online/hypermesh/issues).
 

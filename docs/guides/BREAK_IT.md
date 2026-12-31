@@ -11,7 +11,8 @@ Your own nodes, as many as you like, and one of ours: `trust.hypermesh.online`, 
 Connect to it as in [How to connect](ONBOARDING.md), then get the list of targets, with their ids and hashes, from the network itself:
 
 ```bash
-hypermesh package install break-it@becdba98025effeb6f022a632716effe0f6f95722ff99c9a593ae0cee395715a --into targets      # a few seconds after your node joined
+ours=$(curl -s https://trust.hypermesh.online/api/v1/bootstrap | grep -oE '[0-9a-f]{64}')   # our node's id
+hypermesh package install break-it@$ours --into targets      # a few seconds after your node joined
 cat targets/*/break-it/TARGETS.md
 ```
 

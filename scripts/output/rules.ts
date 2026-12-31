@@ -47,7 +47,8 @@ export const rules: Rule[] = [
       "peers",
       "homes",
       "anonymous",
-      "gateway"
+      "gateway",
+      "rekey"
     ],
     "open": "Over IPv6 only: a home without it cannot join."
   },
@@ -59,6 +60,7 @@ export const rules: Rule[] = [
       "share",
       "lend",
       "gone",
+      "leaving",
       "departed",
       "parted",
       "crowd"

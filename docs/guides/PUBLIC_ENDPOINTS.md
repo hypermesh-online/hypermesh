@@ -46,7 +46,19 @@ sudo systemctl enable --now gateway
 curl https://mesh.example.org/health
 ```
 
-To set up a fresh Debian machine with all of this, certificate and renewal included, there is `scripts/deploy/deploy-to-gcp.sh <name>`; `trust.hypermesh.online` is made with it. Its settings for a machine that strangers attack are in `scripts/deploy/public-node/`.
+## A machine that sets itself up
+
+`trust.hypermesh.online` is such a machine. On Google Cloud:
+
+```bash
+scripts/deploy/deploy-to-gcp.sh new my-node mesh.example.org
+```
+
+This creates a Debian machine that does the rest itself: it fetches the newest release and checks its signature, makes its own identity and first block, gets its certificate, and from then on installs new releases and Debian's updates. Nobody logs in and nothing secret is sent there. It keeps its log for seven days. The addresses it needs open are in the script's first lines.
+
+Elsewhere, copy `scripts/deploy/public-node/` and `scripts/install.sh` into one folder of a fresh Debian machine and run `sudo bash setup.sh mesh.example.org` there. It deletes that folder when it is done.
+
+The identity is the machine's alone. If it was broken into, delete it and make another: a gateway names its node to whoever asks, so a new one is found under the same name. What was stored under the old identity is gone, unless peers keep it.
 
 ## Joining through the gateway
 

@@ -38,21 +38,21 @@
 
 ### **GitHub Organization**: [hypermesh-online](https://github.com/hypermesh-online)
 
-Working / total tracked features per `crate-status.toml` (2026-12-29; 99 working entries marked [integrated] come from the beta gate `tests/e2e/run.sh`, the rest are component level; regenerate with `./scripts/sync-status.sh`):
+Working / total tracked features per `crate-status.toml` (2026-12-30; 103 working entries marked [integrated] come from the beta gate `tests/e2e/run.sh`, the rest are component level; regenerate with `./scripts/sync-status.sh`):
 
 | Component | Repository | Status | Critical Gap |
 |-----------|------------|--------|--------------|
-| **BlockMatrix** | `/blockmatrix` | ⚡ **50% (113/226)** | Cross-network transfers not end to end |
+| **BlockMatrix** | `/blockmatrix` | ⚡ **50% (113/224)** | Cross-network transfers not end to end |
 | **Caesar** | `/caesar` | ⚡ **18% (6/33)** | Payments and prices work between nodes with the sandbox or a program of the owner's; no ready-made provider for a bank or card processor; the earlier packet protocol is used by no node |
 | **Caesar-SDK** | `/caesar-sdk` | ⚡ **67% (4/6)** | No real provider built or tried; the earlier ingress and egress traits are used by no node |
 | **Catalog** | `/catalog` | ⚡ **21% (8/39)** | Types and packages live in every node; no private packages; the separate `catalog-server` has no registry attached |
 | **NGauge** | `/ngauge` | ⚡ **30% (9/30)** | Nodes tell each other how busy they are; analytics and marketplace unreachable |
 | **Gateway** | `/gateway` | ⚡ **28% (13/46)** | Lets nodes in and answers TrustChain lookups from the node beside it; nothing behind it authenticates a caller, so writes get 403; SNI, load balancing and federation not wired into the binary |
 | **Hypermesh-eBPF** | `/hypermesh-ebpf` | ⚡ **3% (1/31)** | AF_XDP redirect never fires, not zero-copy; two disconnected orchestrators; optional at runtime; the Step 03/04 kernel binding gate and admission lifecycle (guest-qualified only) are called by nothing in stoq or blockmatrix |
-| **Node** | `/node` | ⚡ **75% (9/12)** | Builds the `hypermesh` program |
-| **Lib** | `/lib` | ⚡ **41% (17/41)** | Several canonical types have no consumer outside lib |
+| **Node** | `/node` | ⚡ **79% (11/14)** | Builds the `hypermesh` program |
+| **Lib** | `/lib` | ⚡ **43% (18/42)** | Several canonical types have no consumer outside lib |
 | **STOQ** | `/stoq` | ⚡ **30% (16/53)** | PoS gate, extensions, adaptive tiers and multipath not called on a live path; sends no binding claim, so the 9292 gate drops its handshake (both guest qualifications FAILED) |
-| **TrustChain** | `/trustchain` | ⚡ **27% (20/73)** | Certificates, log and names per asset work between nodes; X.509 is ECDSA; the older CA, federation, threshold signing and CRL/OCSP propagation are not called by the daemon |
+| **TrustChain** | `/trustchain` | ⚡ **29% (21/72)** | Certificates, log and names per asset work between nodes; X.509 is ECDSA; the older CA, federation, threshold signing and CRL/OCSP propagation are not called by the daemon |
 | **HyperMesh SDK** | `/hypermesh-sdk` | ⚡ **85% (11/13)** | No event subscription; joining a domain is not offered, because the daemon does not check the invitation |
 | **HyperMesh FFI** | `/hypermesh-ffi` | ⚡ **22% (7/32)** | No recorded test loads the library against a daemon (done by hand from Python, 2026-12-27 and 2026-12-28); `dashboard_deploy` lacks fields the daemon requires |
 | **Base** | `/base` | ⚡ **25% (3/12)** | Address derivation called only by the substrate |
@@ -517,14 +517,10 @@ Every node carries a Catalog on its own chain (`node/src/types.rs`): it writes t
 
 ### **Build & Deployment**
 
-- **`trust.hypermesh.online`**: Debian 13 on GCP, `persist@trust.hypermesh.online` with `~/.ssh/hypermesh_deploy`. Runs `blockmatrix.service` (public, reflector, network `mesh`, UDP 9292) and `gateway.service` (UDP 8443, TCP 443). Set up by `scripts/deploy/public-node/`; `targets.sh` put up what people may attack (`docs/guides/BREAK_IT.md`). **Keep its data folder**: the guides name its node id
-- **GCP project**: `project-f56ebf7e-1ca0-45ca-b92`, zone `us-central1-a`, instance `trust-hypermesh-online`, tag `hypermesh-node`. It has no service account; firewall rules are made with an authenticated local gcloud. STOQ needs UDP 9292 over IPv6
-- **Deploy**: build for musl, pack, install the archive:
-  ```bash
-  cargo build --release --locked --target x86_64-unknown-linux-musl -p hypermesh-node -p gateway --bins
-  scripts/release/package.sh <version> x86_64-unknown-linux-musl <folder with both programs> <output>
-  scripts/deploy/deploy-to-gcp.sh trust.hypermesh.online <archive>
-  ```
+- **`trust.hypermesh.online`**: a Debian machine on Google Cloud that sets itself up and updates itself (`scripts/deploy/deploy-to-gcp.sh new … --ours`, `scripts/deploy/public-node/`). Runs `blockmatrix.service` (public, reflector, network `mesh`, UDP 9292) and `gateway.service` (UDP 8443, TCP 443). It holds nothing of ours, and nobody logs in. It gets a new node id whenever it is made anew, so no guide names one
+- **Nothing public names a person's computer, account, project or login** (`scripts/check-traces.sh`, in CI). Google's account, project and zone come from gcloud's settings
+- **Try a build that is not released**: `scripts/deploy/deploy-to-gcp.sh try <machine> <name> <archive>`, by Google's tunnel, on a machine made for that
+- **Tests of the installer and of such a machine**: `tests/e2e/installer.sh`, `tests/e2e/public_node.sh` (podman)
 - **Releases**: `docs/RELEASING.md`. GitHub builds a draft; a node of its owner signs it (`hypermesh trustchain sign`)
 - **STOQ is UDP-only**: `nc -z` (TCP) will always fail for STOQ ports. Use `nc -zu` for UDP check, but QUIC won't respond to raw UDP probes anyway. The real test is connecting a node.
 - **Data format**: a change that an earlier version would misread (the Block struct, shard maps, grants) raises `DATA_FORMAT` (`blockmatrix/src/persistence/blockchain_storage/metadata.rs`) and converts or refuses the format before it. A node refuses data of the alpha versions, which carry no number: move the data folder away on the remote before starting.
@@ -568,7 +564,7 @@ Every node carries a Catalog on its own chain (`node/src/types.rs`): it writes t
 - ❌ **HTTP/REST APIs**: REMOVED from the node - node-to-node traffic runs through STOQ; the gateway and `trustchain-http3-server` still serve HTTP/3 for browsers and SDK clients
 - ❌ **Lua VM Integration**: REMOVED - Remote execution on HyperMesh nodes only
 
-**Current Phase**: Beta, before its release; 253 of 822 tracked features working (2026-12-29), 4,326 Rust test functions in the 14 workspace crates (counted, not a pass result)
+**Current Phase**: Beta, before its release; 257 of 822 tracked features working (2026-12-30), 4,321 Rust test functions in the 14 workspace crates (counted, not a pass result)
 **Next Milestone**: `v0.2.0-beta.1`, by `docs/RELEASING.md`
 
 **Critical Understanding**:

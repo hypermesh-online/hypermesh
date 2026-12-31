@@ -13,6 +13,16 @@ here records a change, not a verified capability: what holds is in the README's 
 
 ### Added
 
+- `hypermesh update` installs a newer release if its makers signed it, restarts the service, and puts
+  the old programs back if the new node does not stay up. `hypermesh-update.timer` or the installer's
+  `--auto-update` does so without being asked. It replaces the daemon's `system.apply_update`, which
+  no node could use (2026-12-30)
+- A public node makes itself: `scripts/deploy/deploy-to-gcp.sh new` creates a machine that fetches the
+  signed release, makes its own identity and certificate, and keeps itself up to date. Nobody logs in,
+  no secret goes there, and `trust.hypermesh.online` publishes each release over HyperMesh as well.
+  `tests/e2e/public_node.sh` (2026-12-30)
+- `scripts/check-traces.sh`, in CI: no public file names somebody's computer, project or login
+  (2026-12-30)
 - `hypermesh trustchain new-key`: a node changes the key it signs with and stays the same node, with
   its assets, shares, certificates and names. Peers that met it with the new key refuse the old one.
   Every key and signature names its algorithm, so that FIPS 206 can come as a second one; scenario

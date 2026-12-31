@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Put up the targets of docs/guides/BREAK_IT.md on the public node, once, and publish their list as
-# the package break-it. Runs as root there:
+# the package break-it. setup.sh --ours runs it there, as root:
 #
-#   ssh <machine> sudo bash -s < scripts/deploy/public-node/targets.sh
+#   targets.sh <name of the machine>
 #
 # What the private asset and the flag say is known to nobody: only their hashes are written down.
 set -euo pipefail
+name=$1
 export HYPERMESH_SOCK=/run/hypermesh/ctl.sock
 
 work=/var/lib/hypermesh/blockmatrix/targets
@@ -42,7 +43,7 @@ license = "BUSL-1.1"
 description = "What to attack on the public node of HyperMesh"
 TOML
 cat > "$work/break-it/TARGETS.md" <<LIST
-# Targets on trust.hypermesh.online
+# Targets on $name
 
 Put up on $(date -u +%F). The rules and the other targets: docs/guides/BREAK_IT.md in
 https://github.com/hypermesh-online/hypermesh, or https://hypermesh.online/developers/docs/start/break-it/

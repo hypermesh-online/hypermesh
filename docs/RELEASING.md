@@ -37,10 +37,10 @@ That starts the node once, in `~/.local/share/hypermesh-release`, and writes its
    ```bash
    gh release download v0.2.0-beta.1 --dir draft
    gh attestation verify draft/hypermesh-*-x86_64-unknown-linux-musl.tar.gz --repo hypermesh-online/hypermesh
-   scripts/deploy/deploy-to-gcp.sh trust.hypermesh.online draft/hypermesh-v0.2.0-beta.1-x86_64-unknown-linux-musl.tar.gz
+   scripts/deploy/deploy-to-gcp.sh try <machine> <its name> draft/hypermesh-v0.2.0-beta.1-x86_64-unknown-linux-musl.tar.gz
    ```
 
-   Let it run there for a day, and `tests/e2e/long_run.py` with the same programs here.
+   Let it run for a day on a machine made for that, and `tests/e2e/long_run.py` with the same programs here.
 7. **Sign it.** This also publishes it.
 
    ```bash
@@ -49,6 +49,12 @@ That starts the node once, in `~/.local/share/hypermesh-release`, and writes its
 
    It refuses a draft with a file that is not in the list, one that the workflow did not make from this tag, and a signer that the installer does not trust.
 8. **Install it** as anybody would: [INSTALL.md](guides/INSTALL.md).
+
+Nobody brings a release to `trust.hypermesh.online`. It looks for one every six hours, checks the signature, installs it, puts the old one back if the new one does not run, and publishes it over HyperMesh. So does everybody's machine that has `hypermesh-update.timer` on: a signed release is out of our hands within hours. One that raises `DATA_FORMAT` cannot be put back, because the older program refuses the converted data. Say so in its notes.
+
+## The public machine
+
+`scripts/deploy/deploy-to-gcp.sh new <machine> trust.hypermesh.online --ours` makes it ([what it does](guides/PUBLIC_ENDPOINTS.md#a-machine-that-sets-itself-up)). It gets a new identity each time and holds nothing of ours: no key, no token, no login, no address we came from. If it was broken into, delete it and make another.
 
 To see whether everything builds without making a release: `gh workflow run release.yml --ref <branch> -f version=v0.2.0-beta.1`.
 
@@ -60,7 +66,7 @@ To see whether everything builds without making a release: `gh workflow run rele
 | `aarch64-unknown-linux-musl` | Tested under emulation, not on a real machine |
 | `x86_64-apple-darwin`, `aarch64-apple-darwin`, `x86_64-pc-windows-msvc` | None. `hypermesh-ebpf` compiles for Linux only. A run on a branch tries them, one on a tag does not |
 
-An archive for Linux holds `hypermesh`, `gateway`, `gateway.toml`, the units of both, `install.sh` and `LICENSE`. Beside the archives lie `SHA256SUMS`, its signatures `SHA256SUMS.sig` and `SHA256SUMS.proof`, and `release-manifest.json`, the same hashes for [updates that a node makes itself](RELEASING_LATER.md#updates-that-a-node-makes-itself), which none does yet.
+An archive for Linux holds `hypermesh`, `gateway`, `gateway.toml`, the units of both and of the updates, `install.sh` and `LICENSE`. Beside the archives lie `SHA256SUMS`, its signatures `SHA256SUMS.sig` and `SHA256SUMS.proof`, and `release-manifest.json`, the same hashes for [updates from a release feed](RELEASING_LATER.md#updates-that-a-node-makes-itself), which no node follows yet.
 
 `scripts/install.ps1` for Windows has nothing to install yet. It checks the hashes and not the signature.
 
@@ -70,9 +76,10 @@ An archive for Linux holds `hypermesh`, `gateway`, `gateway.toml`, the units of 
 cargo build --release --locked --target x86_64-unknown-linux-musl -p hypermesh-node -p gateway --bins
 scripts/release/package.sh v0.2.0-beta.1 x86_64-unknown-linux-musl target/x86_64-unknown-linux-musl/release packed
 tests/e2e/installer.sh packed
+tests/e2e/public_node.sh packed
 ```
 
-`installer.sh` needs podman. It installs the archive on a machine of its own, starts both units, joins with another node, installs again over the running one, and tries archives that nobody or somebody else has signed.
+`installer.sh` needs podman. It installs the archive on a machine of its own, starts both units, joins with another node, installs again over the running one, tries archives that nobody or somebody else has signed, and updates: to a good release, a bad one, an old one and a foreign one.
 
 ## When something fails
 

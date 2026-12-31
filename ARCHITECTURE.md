@@ -6,7 +6,7 @@ HyperMesh is a sovereign distributed computing platform. Each node runs as a sys
 
 The workspace holds 14 Rust crates, layered bottom-up across 9 layers. A React dashboard (`ui/`), a Tauri desktop shell (`desktop/`) and a React Native mobile shell (`mobile/`) sit outside the workspace.
 
-**14 workspace members** | **1,153 Rust source files** | **297,290 lines** | **4,326 test functions** (counted in the tree, not a pass result) | **253 of 822 tracked features working** (the `crate-status.toml` files, 2026-12-29)
+**14 workspace members** | **1,172 Rust source files** | **298,425 lines** | **4,321 test functions** (counted in the tree, not a pass result) | **257 of 822 tracked features working** (the `crate-status.toml` files, 2026-12-30)
 
 ## Design Philosophy
 
@@ -47,7 +47,7 @@ A minimal node runs layers 1-4. The gateway is a separate program.
 
 ## Layer 1 -- hypermesh-lib (Foundation)
 
-**Crate**: `lib/` | **8,188 lines** | **191 test functions** | **Status**: beta, 17 of 41 tracked features working
+**Crate**: `lib/` | **9,164 lines** | **204 test functions** | **Status**: beta, 18 of 42 tracked features working
 
 The single source of truth for canonical types shared across its 12 dependent crates:
 
@@ -69,7 +69,7 @@ No circular dependencies. All other crates depend on hypermesh-lib.
 
 ### STOQ
 
-**Crate**: `stoq/` | **18,982 lines** | **341 test functions** | **Status**: beta, 16 of 53 tracked features working
+**Crate**: `stoq/` | **19,057 lines** | **339 test functions** | **Status**: beta, 16 of 53 tracked features working
 
 STOQ is the OS-level transport protocol. It runs QUIC over IPv6, with optional eBPF/XDP packet classification.
 
@@ -98,7 +98,7 @@ Today only pass and drop occur: no userspace code inserts a socket into `xsk_map
 
 ## Layer 3 -- TrustChain (Trust)
 
-**Crate**: `trustchain/` | **43,371 lines** | **446 test functions** | **Status**: beta, 20 of 73 tracked features working
+**Crate**: `trustchain/` | **43,015 lines** | **443 test functions** | **Status**: beta, 21 of 72 tracked features working
 
 Manages decentralized identity through a Certificate Authority. X.509 certificates are signed with ECDSA P-256 through rcgen; FALCON-1024 signs identities, the STOQ handshake and Proof of State.
 
@@ -115,7 +115,7 @@ Manages decentralized identity through a Certificate Authority. X.509 certificat
 
 ## Layer 4 -- BlockMatrix (Matrix)
 
-**Crate**: `blockmatrix/` | **137,646 lines** | **2,035 test functions** | **Status**: beta, 113 of 226 tracked features working
+**Crate**: `blockmatrix/` | **136,551 lines** | **2,018 test functions** | **Status**: beta, 113 of 224 tracked features working
 
 The largest crate. Assigns every node a position in a 3D coordinate space (the Block-MATRIX) and manages the entire asset lifecycle.
 
@@ -179,7 +179,7 @@ The packet protocol from before (CaesPacket, Governor, demurrage, settlement, co
 
 ### caesar-sdk
 
-**Crate**: `caesar-sdk/` | **1,655 lines** | **27 test functions** | **Status**: beta, 4 of 6 tracked features working
+**Crate**: `caesar-sdk/` | **1,874 lines** | **28 test functions** | **Status**: beta, 4 of 6 tracked features working
 
 - `PaymentProvider`: pay, was it paid, has it come
 - `Sandbox`, which moves nothing and says so, and `Program`, a provider that is a program of the owner's
@@ -209,7 +209,7 @@ Built and unit-tested, but unreachable from a shipped caller:
 
 ## Layer 7 -- Catalog (Registry)
 
-**Crate**: `catalog/` | **33,759 lines** | **363 test functions** | **Status**: beta, 8 of 39 tracked features working
+**Crate**: `catalog/` | **33,569 lines** | **358 test functions** | **Status**: beta, 8 of 39 tracked features working
 
 The types that assets are of. Every node carries a Catalog on its own chain: it writes the system types before it registers its hardware, holds values to their type (JSON Schema), and shows the types its user publishes to connected peers (`node/src/types.rs`). Packages are folders of files published under a node's name, in versions; the files are one public asset, the name is another whose chain lists the versions (`catalog/src/package/`). Catalog is a **registry and package manager**, not a marketplace and not an execution environment.
 
@@ -228,7 +228,7 @@ The types that assets are of. Every node carries a Catalog on its own chain: it 
 
 ## Layer 8 -- Gateway (Entry Point)
 
-**Crate**: `gateway/` | **8,061 lines** | **205 test functions** | **Status**: beta, 13 of 46 tracked features working
+**Crate**: `gateway/` | **8,062 lines** | **205 test functions** | **Status**: beta, 13 of 46 tracked features working
 
 HTTP/3 + STOQ dual-listener for `trust.hypermesh.online`. 4 operational roles:
 
