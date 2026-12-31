@@ -24,8 +24,9 @@ use std::os::raw::c_char;
 pub unsafe extern "C" fn hypermesh_catalog_browse(
     client: *mut HypermeshClientHandle,
     query: *const c_char,
-    _page: u32,
+    page: u32,
 ) -> *mut c_char {
+    let _ = page;
     let h = match borrow_handle(client) {
         Some(h) => h,
         None => return std::ptr::null_mut(),

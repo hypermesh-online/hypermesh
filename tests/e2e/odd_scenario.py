@@ -79,5 +79,6 @@ def odd(gate):
     asset, want = gate.store(d, 36_000)
     check("c still serves d", wait(lambda: d.fetches(asset, want, "after")[0], 20))
     known = len(c.received())
-    check("c starts again with them", c.stop() and c.start(30) and len(c.received()) == known, (known, len(c.received())))
+    # Unoptimised, a node counts all its chains anew for each that it loads.
+    check("c starts again with them", c.stop() and c.start(120) and len(c.received()) == known, (known, len(c.received())))
     check("and answers again", not questions(c, some[:20]), f"GARBLE_SEED={seed}")

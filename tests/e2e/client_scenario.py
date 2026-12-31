@@ -5,9 +5,10 @@ import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-from harness import check, sha
+from harness import check, sha, wait
 
 WRITES, LOOPS = 60, 4
+HANDS, EACH = 16, 15
 
 
 def beside(node):
@@ -37,6 +38,26 @@ def beside(node):
     check(f"{WRITES} assets are stored beside {len(asked)} commands", not failed, f"{len(failed)} failed {failed[:1]}")
     check("and every command is answered", asked and not odd, f"{len(odd)} failed {odd[:1]}")
     return stored
+
+
+def many_at_once(gate, node):
+    """Many programs store at the same moment, while the node tells three peers of it."""
+    peers = [gate.node(name, ["a"]) for name in "bcd"]
+    if not check("three nodes link with it", all([p.start(30) for p in peers]) and wait(lambda: node.peers() == 3, 15), node.peers()):
+        return
+
+    def hand(number):
+        stored = []
+        for n in range(EACH):
+            path = node.home / f"hand-{number}-{n}"
+            path.write_text(f"hand {number}, file {n}")
+            stored.append(node.put(path, privacy="public").get("result", {}).get("asset_id"))
+        return stored
+
+    with ThreadPoolExecutor(HANDS) as pool:
+        stored = {asset for some in pool.map(hand, range(HANDS)) for asset in some}
+    check(f"{HANDS} programs at once store {EACH} files each", None not in stored and len(stored) == HANDS * EACH, len(stored))
+    check("and all three hear of every one", wait(lambda: all(stored <= p.received() for p in peers), 30), [len(p.received()) for p in peers])
 
 
 def elsewhere(node, *command):
@@ -81,3 +102,4 @@ def clients(gate):
     check("a starts again", a.ready(20))
     kept = [a.fetches(asset, want, "kept")[0] for asset, want in list(stored.items())[::6]]
     check("what was stored is there", kept and all(kept), kept)
+    many_at_once(gate, a)

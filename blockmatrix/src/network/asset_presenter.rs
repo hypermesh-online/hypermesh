@@ -9,11 +9,11 @@
 //! rounds of its own: a slow one holds up no other.
 
 use anyhow::Result;
-use futures::stream::FuturesUnordered;
 use futures::{stream, StreamExt};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::task::JoinSet;
 use tokio::time::timeout;
 use tracing::{debug, info};
 
@@ -66,14 +66,16 @@ impl AssetPresenter {
     /// chain is signed with the identity it is hiding.
     pub async fn run(self) {
         let mut interval = tokio::time::interval(INTERVAL);
-        let mut rounds = FuturesUnordered::new();
+        // Each a task of its own: a round that nobody ran while this one waits below might have been
+        // handed the lock on the chain, and nothing would be read or written any more.
+        let mut rounds = JoinSet::new();
         // Peers in a round, and those of them for which there is something new meanwhile.
         let (mut busy, mut behind) = (HashSet::new(), HashSet::new());
         loop {
             let done: Option<String> = tokio::select! {
                 _ = interval.tick() => None,
                 () = self.network.told.wanted.notified() => None,
-                Some(peer) = rounds.next(), if !rounds.is_empty() => Some(peer),
+                Some(Ok(peer)) = rounds.join_next() => Some(peer),
             };
             if let Some(peer) = &done {
                 busy.remove(peer);
@@ -89,7 +91,7 @@ impl AssetPresenter {
             let heads: Arc<Heads> = self.blockchain.asset_heads(self.presents).await.into();
             for (peer, connection) in linked {
                 if busy.insert(peer.clone()) {
-                    rounds.push(self.round(peer, connection, heads.clone()));
+                    rounds.spawn(self.clone().round(peer, connection, heads.clone()));
                 } else {
                     behind.insert(peer);
                 }
@@ -108,7 +110,7 @@ impl AssetPresenter {
 
     /// Show `peer` what it lacks, and return its id.
     async fn round(
-        &self,
+        self,
         peer: String,
         connection: Arc<stoq::Connection>,
         heads: Arc<Heads>,

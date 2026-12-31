@@ -35,6 +35,10 @@ fn coordinate() -> MatrixCoordinate {
 
 /// Write `ASSET` on `chain`, or its next version.
 async fn write(chain: &NodeBlockchain, node_id: &str) {
+    write_asset(chain, node_id, ASSET).await;
+}
+
+async fn write_asset(chain: &NodeBlockchain, node_id: &str, asset: [u8; 32]) {
     let mut proof = StateProof::new_for_testing();
     proof.stake_proof.stake_holder_id = node_id.to_string();
     let storage = StoragePointer::Sharded {
@@ -42,7 +46,7 @@ async fn write(chain: &NodeBlockchain, node_id: &str) {
         placements: vec![],
     };
     let registration = AssetRegistration::genesis(coordinate());
-    let entry = BlockAssetEntry::new_bound(ASSET, &proof, storage, registration);
+    let entry = BlockAssetEntry::new_bound(asset, &proof, storage, registration);
     chain.add_block(vec![entry]).await.expect("test: add");
 }
 
@@ -72,6 +76,14 @@ async fn presenter() -> AssetPresenter {
 
 /// Link `presenter` to a peer called "peer" and return the peer's end.
 async fn link(presenter: &AssetPresenter, network_id: &str) -> Arc<stoq::Connection> {
+    link_to("peer", presenter, network_id).await
+}
+
+async fn link_to(
+    name: &str,
+    presenter: &AssetPresenter,
+    network_id: &str,
+) -> Arc<stoq::Connection> {
     let peer = loopback().await;
     let port = peer.local_addr().expect("test: address").port();
     let endpoint = stoq::Endpoint::new(Ipv6Addr::LOCALHOST, port);
@@ -79,7 +91,7 @@ async fn link(presenter: &AssetPresenter, network_id: &str) -> Arc<stoq::Connect
     let (ours, theirs) = tokio::join!(dialled, peer.accept());
     let ours = ours.expect("test: dial");
     let row = AuthenticatedPeer {
-        node_id: "peer".into(),
+        node_id: name.into(),
         connection_id: ours.id(),
         pubkey: vec![1],
         coordinate: (0, 0, 0),
@@ -92,13 +104,13 @@ async fn link(presenter: &AssetPresenter, network_id: &str) -> Arc<stoq::Connect
     let node = NetworkNode {
         coordinate: coordinate(),
         address: endpoint.to_socket_addr(),
-        node_id: "peer".into(),
+        node_id: name.into(),
         privacy_mode: PrivacyMode::PRIVATE,
         connection: Some(ours),
         load: None,
     };
     let mut nodes = presenter.network.nodes.write().await;
-    nodes.insert("peer".into(), node);
+    nodes.insert(name.into(), node);
     let theirs = theirs.expect("test: accept");
     // The transport must outlive its connection.
     tokio::spawn(async move {
@@ -143,7 +155,7 @@ async fn rounds(presenter: &AssetPresenter) {
         .await
         .into();
     let linked = presenter.linked().await.into_iter();
-    let rounds = linked.map(|(peer, link)| presenter.round(peer, link, heads.clone()));
+    let rounds = linked.map(|(peer, link)| presenter.clone().round(peer, link, heads.clone()));
     futures::future::join_all(rounds).await;
 }
 
@@ -200,10 +212,43 @@ async fn a_version_written_during_a_round_waits_for_the_next() {
     let us = presenter.network.get_node_id();
     write(&presenter.blockchain, &us).await;
 
-    let sending = presenter.round("peer".into(), ours, heads);
+    let sending = presenter.clone().round("peer".into(), ours, heads);
     tokio::join!(sending, take(&connection, Some(&theirs)));
     assert_eq!(theirs.asset_lineage(&ASSET).await.entries.len(), 1);
 
     tokio::join!(rounds(&presenter), take(&connection, Some(&theirs)));
     assert_eq!(theirs.asset_lineage(&ASSET).await.entries.len(), 2);
+}
+
+/// A round that has been handed the lock on the chain, and is not run, would keep all others out.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_chain_can_be_written_while_many_peers_are_told() {
+    let presenter = presenter().await;
+    for peer in 0..8 {
+        let peer = link_to(&format!("peer {peer}"), &presenter, "net").await;
+        tokio::spawn(async move {
+            loop {
+                asked(&peer, false).await;
+            }
+        });
+    }
+    let (chain, network) = (presenter.blockchain.clone(), presenter.network.clone());
+    let presenting = tokio::spawn(presenter.run());
+    let writers = (0..8u8).map(|writer| {
+        let (chain, network) = (chain.clone(), network.clone());
+        tokio::spawn(async move {
+            for number in 0..100u8 {
+                let mut asset = [writer; 32];
+                asset[0] = number;
+                write_asset(&chain, &network.get_node_id(), asset).await;
+                network.told.wanted.notify_one();
+            }
+        })
+    });
+    let written = futures::future::join_all(writers);
+    let written = timeout(Duration::from_secs(60), written).await;
+    presenting.abort();
+    for writer in written.expect("the chain stands still") {
+        writer.expect("test: writes");
+    }
 }

@@ -314,10 +314,10 @@ char *hypermesh_caesar_show(hypermesh_client_t *client, const char *id);
 // `asset` must be a valid null-terminated UTF-8 string.
 char *hypermesh_caesar_prices(hypermesh_client_t *client, const char *asset, uint32_t limit);
 
-// Browse catalog packages. Returns JSON with paginated results.
+// The types this node knows, as JSON: up to 1,000 at once.
 //
-// `query` is an optional search filter (may be NULL for unfiltered).
-// `page` is the zero-based page number.
+// `query` keeps those whose name or description has it (NULL for all).
+// `page` is not used.
 //
 // # Safety
 //
@@ -333,7 +333,7 @@ char *hypermesh_catalog_browse(hypermesh_client_t *client, const char *query, ui
 // `query` must be a valid null-terminated UTF-8 string.
 char *hypermesh_catalog_search(hypermesh_client_t *client, const char *query);
 
-// Get detailed info about a specific catalog package. Returns JSON.
+// Every version of a package, as JSON. `name` is its name, or `name@<node id>` for another node's.
 //
 // # Safety
 //
@@ -341,7 +341,7 @@ char *hypermesh_catalog_search(hypermesh_client_t *client, const char *query);
 // `name` must be a valid null-terminated UTF-8 string.
 char *hypermesh_catalog_package_info(hypermesh_client_t *client, const char *name);
 
-// Fetch catalog registry statistics. Returns JSON.
+// Reserved: no node answers this yet, so it returns NULL with "method not found".
 //
 // # Safety
 //
@@ -633,21 +633,21 @@ char *hypermesh_ngauge_capacity(hypermesh_client_t *client);
 // `client` must be a valid pointer returned by `hypermesh_connect`.
 char *hypermesh_ngauge_traffic(hypermesh_client_t *client);
 
-// Fetch marketplace resource pool info. Returns JSON.
+// Reserved: no node answers this yet, so it returns NULL with "method not found".
 //
 // # Safety
 //
 // `client` must be a valid pointer returned by `hypermesh_connect`.
 char *hypermesh_ngauge_marketplace(hypermesh_client_t *client);
 
-// Fetch detailed node-level metrics. Returns JSON.
+// Reserved: no node answers this yet, so it returns NULL with "method not found".
 //
 // # Safety
 //
 // `client` must be a valid pointer returned by `hypermesh_connect`.
 char *hypermesh_ngauge_node_metrics(hypermesh_client_t *client);
 
-// Fetch active resource leases. Returns JSON array.
+// Reserved: no node answers this yet, so it returns NULL with "method not found".
 //
 // # Safety
 //

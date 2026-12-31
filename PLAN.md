@@ -479,12 +479,21 @@ public node that makes itself, with nobody logging in (`scripts/deploy/deploy-to
 person's computer, project or login. The two faults of `candidate7` and `candidate8` in the entries above are repaired:
 a node goes by the last address when a name is not found, and asks its gateway again while it is linked to nobody.
 
-**`candidate10` (2026-12-31, commit `84642856`) is meant for the release.** Checking `candidate9` had shown that the
+**`candidate10` (2026-12-31, commit `84642856`) is rejected too**, see below. Checking `candidate9` had shown that the
 programs built on GitHub sat at the same address on every start; `scripts/release/package.sh` refuses that now. A
 machine squeezed onto two processors showed that a gateway's early answer was taken for a refusal; repaired in node and
 gateway. Gate 1,607 of 1,607 with its programs, installer 28 and public node 17 of 17 on GitHub. Its 24-hour run began
 on 2026-12-30 at 23:32. The first gate on those programs had 1,605: on a fast machine the scenario `garbled` stored so
 much that a node, rightly, kept no more for one author. The scenario is bounded now; the programs are unchanged.
+
+**A node stood still for good when several programs stored at once (found and repaired 2026-12-31).** Four at once were
+enough, after 60 to 300 files: `store`, `status` and `asset list` never answered again, until a restart; nothing stored
+was lost. `1de95f5a` of the day before had brought it in, so `candidate8` on the public node does not have it. The loop
+that tells peers of new assets ran its rounds with them inside its own task; one that had been handed the lock on the
+chain while the loop waited for the same lock was never run again. Each round is a task of its own now. No scenario had
+seen it, because all store one after another. New: a test at that loop, which the old code fails every time; 16 programs
+at once in the scenario `clients`; and 16 at once every hour in the 24-hour run. That of `candidate10` was stopped after
+2 hours, with 133 of 133 checks, as it can decide nothing any more.
 
 **Open, and the owner's to decide:** replacing the public node's machine, its firewall, the settings of the repository.
 

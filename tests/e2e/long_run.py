@@ -6,7 +6,7 @@
 usage: long_run.py <hypermesh-binary> <workdir> [--hours 24.5] [--round 300] [--fault 3600]
 
 Every round one node stores an asset and shares it with the next, which fetches it. After every --fault
-seconds b or c is stopped or killed and started again; a is never touched, so its memory, open files and
+seconds one stores 16 at the same moment, and b or c is stopped or killed and started again; a is never touched, so its memory, open files and
 threads show leaks. The default length passes the 45 minutes after which links are renewed and the
 24 hours after which a lent key expires. Samples: <workdir>/samples.jsonl. The end fetches every asset.
 """
@@ -16,6 +16,7 @@ import pathlib
 import random
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import harness  # noqa: E402
@@ -62,6 +63,20 @@ class LongRun:
         check(f"{other.name} still opens an older one of {owner.name}'s", *other.fetches(asset, want, "older"))
         self.sample()
 
+    def many(self):
+        """16 programs store at the same moment."""
+        owner, other = self.nodes[self.faults % 3], self.nodes[(self.faults + 1) % 3]
+
+        def store(number):
+            path = owner.home / f"many-{self.faults}-{number}"
+            path.write_text(f"{owner.name}, {self.faults}, {number}")
+            return owner, other, owner.put(path, privacy="public").get("result", {}).get("asset_id"), harness.sha(path)
+
+        with ThreadPoolExecutor(16) as pool:
+            stored = [row for row in pool.map(store, range(16)) if row[2]]
+        self.assets += stored
+        check(f"{owner.name} stores 16 assets at once", len(stored) == 16, len(stored))
+
     def fault(self):
         node, kill = self.nodes[1 + self.faults % 2], self.faults % 4 >= 2
         self.faults += 1
@@ -77,6 +92,7 @@ class LongRun:
             began = time.time()
             self.round()
             if time.time() > next_fault:
+                self.many()
                 self.fault()
                 next_fault += self.args.fault
             time.sleep(max(0, min(self.args.round - (time.time() - began), end - time.time())))
