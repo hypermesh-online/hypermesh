@@ -288,6 +288,6 @@ Built, and used by no node: `release.feed/v1` (`catalog/typedefs/release_feed.js
 
 - the Foundation's FALCON-1024 key, and a setting that names it (`DaemonState.release_feed_subscriber` is `None`);
 - somebody who asks for new entries: nothing calls `ReleaseFeedSubscriber::ingest`;
-- the download. `system.apply_update` checks the signature, the protocol's major version and `requires_min_version`, and swaps a program only if the caller hands it one. `hypermesh update` does not.
+- somebody who acts on it. A node cannot replace its own program, because it gives up writing outside its folder when it starts. `hypermesh update` runs the installer, which looks on GitHub and checks the ECDSA signature.
 
 What is signed is `version || 0x00 || channel || 0x00 || binary_hashes, keys sorted, no whitespace || 0x00 || issued_at as u64 little-endian seconds`.

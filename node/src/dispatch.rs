@@ -7,7 +7,10 @@
 //! Only `connect`, and the commands that work without a daemon when none
 //! runs, open the node on this machine. The rest ask the daemon.
 
-use anyhow::{bail, Result};
+use std::path::Path;
+use std::process::Command;
+
+use anyhow::{bail, Context, Result};
 use serde_json::json;
 
 use blockmatrix::dns::domain::NO_JOINING;
@@ -60,7 +63,7 @@ pub(crate) async fn dispatch_command(mut cli: Cli) -> Result<()> {
         Commands::Share { action } => dispatch_share(action, json).await,
         Commands::Message { action } => dispatch_message(action, json).await,
         Commands::Ping { target, count } => ping::run_ping(&target, count, &cli).await,
-        Commands::Update { channel, version } => update(channel, version, json).await,
+        Commands::Update { version } => update(version),
         Commands::Config { action } => handle_config(&action, &cli),
         Commands::Destroy { chaotic } => handle_destroy(chaotic, &cli).await,
     }
@@ -117,35 +120,33 @@ async fn tell_of_update() -> Result<()> {
         if let Some(notes) = answer["release_notes_url"].as_str() {
             eprintln!("Release notes: {notes}");
         }
-        eprintln!("Run 'hypermesh update --version {version}' to apply.");
+        eprintln!("To install it: hypermesh update");
     }
     Ok(())
 }
 
-/// Find the channel's newest version unless one is named, then have the daemon check it.
-async fn update(channel: String, version: Option<String>, json: bool) -> Result<()> {
-    let client = IpcClient::new();
-    if !client.is_daemon_running().await {
-        bail!("No daemon running. Start with: hypermesh connect public");
+/// Run the installer that came with this program. It checks the signature of what it fetches.
+fn update(version: Option<String>) -> Result<()> {
+    let program = std::env::current_exe()?;
+    let prefix = program.parent().and_then(Path::parent).unwrap_or(&program);
+    let installer = prefix.join("lib/hypermesh/install.sh");
+    if !installer.exists() {
+        bail!(
+            "{} was not put there by the installer, so it cannot be updated by it.",
+            program.display()
+        );
     }
-    let version = match version {
-        Some(version) => version,
-        None => {
-            let found = client.call_ok("system.check_update", json!({ "channel": channel }));
-            match found.await?["available_version"].as_str() {
-                Some(version) => version.to_string(),
-                None => {
-                    eprintln!(
-                        "Nothing newer is known on channel '{channel}'. Name a version with \
-                         --version."
-                    );
-                    return Ok(());
-                }
-            }
-        }
-    };
-    let params = json!({ "version": version, "channel": channel });
-    service_ipc_call("system.apply_update", params, json).await
+    let mut run = Command::new("bash");
+    run.arg(&installer)
+        .args(["--update", "--prefix"])
+        .arg(prefix);
+    if let Some(version) = version {
+        run.args(["--version", &version]);
+    }
+    let done = run
+        .status()
+        .with_context(|| format!("bash {}", installer.display()))?;
+    std::process::exit(done.code().unwrap_or(1))
 }
 
 async fn dispatch_dns(action: DnsAction, cli: &Cli) -> Result<()> {

@@ -18,17 +18,46 @@ It takes the newest release, betas included. Before it unpacks anything it check
 | `--prefix <folder>` | Somewhere else than `/usr/local/bin` |
 | `--no-systemd` | Only the programs |
 | `--archive <file>` | An archive you already have, with `SHA256SUMS` and `SHA256SUMS.sig` beside it |
+| `--auto-update` | Update by itself from now on: see [below](#updating) |
 
-With options: `curl ... | sudo bash -s -- --version v0.2.0-beta.1`. Run it again to update; your data and settings stay.
+With options: `curl ... | sudo bash -s -- --version v0.2.0-beta.1`.
 
 | In the archive | Goes to |
 |---|---|
 | `hypermesh` | `/usr/local/bin/`: the node, and every command |
 | `gateway` | `/usr/local/bin/`: for those who [run one](PUBLIC_ENDPOINTS.md) |
 | `gateway.toml` | `/etc/hypermesh/`, unless there is one |
-| `systemd/*.service` | `/etc/systemd/system/`: `blockmatrix` (the node) and `gateway` |
+| `install.sh` | `/usr/local/lib/hypermesh/`, for updates |
+| `systemd/*` | `/etc/systemd/system/`: `blockmatrix` (the node), `gateway`, and `hypermesh-update` |
 
 Without root, or without systemd, only the programs are installed.
+
+## Updating
+
+```bash
+sudo hypermesh update
+```
+
+If there is a newer release, and it carries the Foundation's signature, this installs it and restarts the service. It never goes back to an older one. If the new node does not come up and stay up, the old programs are put back. Your data and settings stay. A node that you started yourself goes on with the old version until you start it again.
+
+To have the machine look for updates a few times a day and install them:
+
+```bash
+sudo systemctl enable --now hypermesh-update.timer
+```
+
+## Without GitHub
+
+`trust.hypermesh.online` publishes each release over HyperMesh too. With a node that runs, you get it from whichever peers have it:
+
+```bash
+publisher=$(curl -s https://trust.hypermesh.online/api/v1/bootstrap | grep -oE '[0-9a-f]{64}')
+hypermesh package info hypermesh@$publisher                 # which versions there are
+hypermesh package install hypermesh@$publisher --version "=0.2.0-beta.1" --into release
+sudo /usr/local/lib/hypermesh/install.sh --archive release/*/hypermesh/hypermesh-*-$(uname -m)-*.tar.gz
+```
+
+It does not matter who passed it on: the installer that you have already checks the same signature.
 
 ## Checking a release by hand
 

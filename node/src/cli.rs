@@ -324,13 +324,9 @@ pub enum Commands {
         chaotic: bool,
     },
 
-    /// Not in use yet: update by running the installer again
+    /// Install the newest release, if it is newer than this program and signed by its makers
     Update {
-        /// Release channel (stable, beta, nightly).
-        #[clap(long, default_value = "stable")]
-        channel: String,
-        /// Specific version to apply. If omitted, uses the latest
-        /// available entry on the channel.
+        /// This release instead of the newest, like v0.2.0
         #[clap(long)]
         version: Option<String>,
     },

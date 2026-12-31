@@ -43,7 +43,8 @@ case $target in
         add_program gateway "gateway-$target"
         install -m 644 gateway/config/gateway.toml "$stage/$name/gateway.toml"
         mkdir "$stage/$name/systemd"
-        install -m 644 systemd/blockmatrix.service systemd/gateway.service "$stage/$name/systemd/"
+        install -m 644 systemd/blockmatrix.service systemd/gateway.service \
+            systemd/hypermesh-update.service systemd/hypermesh-update.timer "$stage/$name/systemd/"
         ;;
 esac
 

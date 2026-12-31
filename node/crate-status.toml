@@ -17,6 +17,9 @@ items = [
     "[integrated] store and fetch without a daemon — for this device only; asking for the network is refused (tests/e2e/run.sh offline)",
     "[integrated] Key folders closed to other users of the machine — the data folder, the identity folder and the certificate cache are set to owner-only on every start; until 2026-12-27 any local user could read the node's secret keys (tests/e2e/run.sh startup)",
     "[integrated] Stop and restart — SIGTERM ends the node cleanly; chain, assets, messages, invites, names, keys and dropped peers are still there afterwards; a stored asset also survives a kill right after the reply (tests/e2e/run.sh restart, crash, keys, peers)",
+    # Added 2026-12-30
+    "[integrated] update — installs a newer release that its makers signed and restarts the service; an older, unsigned or foreign one is refused, and if the new node does not stay up the old programs are put back; the same from a timer (tests/e2e/installer.sh, on a machine of its own)",
+    "[integrated] A public node that makes itself — a bare Debian machine fetches the signed release, makes its identity and certificate, puts up its targets, publishes the release as a package and updates itself, with nobody logging in (tests/e2e/public_node.sh, with stand-ins for GitHub, Google and the certificate authority)",
 ]
 
 [features.in_development]

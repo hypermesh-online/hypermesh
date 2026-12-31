@@ -1,54 +1,8 @@
 #!/usr/bin/env bash
 # Runs inside the machine that installer.sh starts.
 set -uo pipefail
-failed=0
-check() { # <what> <command...>
-    local what=$1 said
-    shift
-    if said=$("$@" 2>&1); then echo "PASS  $what"; else echo "FAIL  $what -- ${said: -400}"; failed=1; fi
-}
-refused() { ! "$@"; }
-within() { # <seconds> <command...>
-    local end=$((SECONDS + $1))
-    shift
-    until "$@"; do [ $SECONDS -lt $end ] || return 1; sleep 0.3; done
-}
+source /e2e/github_inside.sh
 
-[ -f /packed/hypermesh-*-linux-musl.tar.gz ] || { echo "there is no archive to try" >&2; exit 2; }
-archive=$(basename /packed/hypermesh-*-linux-musl.tar.gz)
-target=$(uname -m)-unknown-linux-musl
-version=${archive#hypermesh-}
-version=${version%-"$target".tar.gz}
-export CURL_CA_BUNDLE=/web/github.pem
-
-# What GitHub would answer
-releases=/web/hypermesh-online/hypermesh/releases/download/$version
-api=/web/repos/hypermesh-online/hypermesh
-mkdir -p "$releases" "$api"
-cp "/packed/$archive" "$releases/"
-mkdir /web/program && tar xzf "/packed/$archive" -C /web/program --strip-components 1
-signer() { # <name> <command...>, as scripts/release/sign.sh has it
-    HYPERMESH_SOCK=/web/$1/ctl.sock /web/program/hypermesh --json --data-dir "/web/$1" "${@:2}"
-}
-sign() { # <name>
-    (cd "$releases" && sha256sum -- *.tar.gz > SHA256SUMS && signer "$1" trustchain sign SHA256SUMS) >/dev/null
-}
-for name in ours another; do mkdir -m 700 "/web/$name" && signer "$name" status >/dev/null; done
-printf '[{"url": "x", "tag_name": "%s", "prerelease": true}]' "$version" > "$api/releases?per_page=1"
-certificate() { # <file without ending> <names>
-    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj "/CN=test" \
-        -addext "subjectAltName=$2" -addext "basicConstraints=critical,CA:FALSE" -keyout "$1.key" -out "$1.pem" 2>/dev/null
-}
-certificate /web/github "DNS:github.com,DNS:api.github.com"
-(cd /web && exec openssl s_server -quiet -accept 443 -cert github.pem -key github.key -WWW) >/dev/null 2>&1 &
-within 10 curl -s -o /dev/null "https://api.github.com/repos/hypermesh-online/hypermesh/releases?per_page=1"
-within 30 systemctl is-system-running --quiet
-
-# The script as it is, but for whose signature it trusts
-echo first > /web/first
-our_node=$(signer ours trustchain sign /web/first | grep -oE '[0-9a-f]{64}')
-ours=$(/web/program/hypermesh --json trustchain verify /web/first --by "$our_node" | sed -n 's/.*"root_key": "\(.*\)\\n".*/\1/p')
-sed -z "s|\nSIGNER=\"[^\"]*\"|\nSIGNER=\"$ours\"|" /install.sh > /web/install.sh
 install_it() { bash < /web/install.sh; }
 nothing_there() { [ ! -e /usr/local/bin/hypermesh ] && [ ! -e /etc/hypermesh ]; }
 node_id() { hypermesh --json status | grep -oE '"node_id": *"[0-9a-f]+"' | head -1; }
@@ -74,8 +28,7 @@ certificate /etc/hypermesh/certs/server "DNS:localhost"
 mv /etc/hypermesh/certs/server.pem /etc/hypermesh/certs/server.crt
 chown root:hypermesh-gateway /etc/hypermesh/certs/* && chmod 640 /etc/hypermesh/certs/*
 sed -i 's|^stoq_public_endpoint = .*|stoq_public_endpoint = "[::1]:9292"|' /etc/hypermesh/gateway.toml
-# 443 is taken by what stands in for GitHub; 444 needs the same permission.
-sed -i 's|^# web_addr = .*|web_addr = "[::]:444"|' /etc/hypermesh/gateway.toml
+sed -i 's|^# web_addr = .*|web_addr = "[::]:443"|' /etc/hypermesh/gateway.toml
 check "the gateway's unit starts" systemctl enable --now gateway
 
 # A person on the same machine, whose node knows nothing but the gateway
@@ -105,12 +58,33 @@ rm /etc/hypermesh/node.env
 systemctl reset-failed blockmatrix; systemctl restart blockmatrix
 
 check "a browser gets the page" eval '
-    curl -s --cacert /etc/hypermesh/certs/server.crt https://localhost:444/ | grep -q "How to connect"'
+    curl -s --cacert /etc/hypermesh/certs/server.crt https://localhost/ | grep -q "How to connect"'
 check "both units are up, and nothing had to restart them" within 20 eval 'unit_is_up blockmatrix && unit_is_up gateway && node_id'
 echo "# mine" >> /etc/hypermesh/gateway.toml
 check "installing again over a running node" install_it
 check "keeps the gateway's settings" grep -q "# mine" /etc/hypermesh/gateway.toml
 check "and after a restart it is the same node" eval '
     systemctl restart blockmatrix && within 20 node_id && [ "$(node_id)" = "$first" ]'
+
+# What an update does. The newer releases hold the same programs, one byte longer, or one that does not run
+update_by_itself() { systemctl start hypermesh-update; }
+the_log() { journalctl -u hypermesh-update --no-pager -o cat "$@"; }
+is_there() { [ "$(sha256sum < "/web/hypermesh-$1-$target/hypermesh")" = "$(sha256sum < /usr/local/bin/hypermesh)" ]; }
+same_node_is_up() { within 20 node_id && [ "$(node_id)" = "$first" ] && systemctl is-active --quiet gateway; }
+check "there is nothing to update to" eval 'hypermesh update | grep -q "nothing newer"'
+next_release v0.0.1 ours
+check "an older release is none, though we signed it" eval 'hypermesh update | grep -q "nothing newer" && is_there "$version"'
+next_release v98.0.0 another
+check "a newer one that somebody else signed is not installed" eval 'refused update_by_itself && is_there "$version" && same_node_is_up'
+next_release v99.0.0 ours
+check "somebody who is not root is told to be" eval '
+    ! said=$(runuser -u person -- env CURL_HOME=/web hypermesh update 2>&1) && grep -q "Put .sudo. before" <<<"$said"'
+check "the service installs a newer one that we signed" eval 'update_by_itself && is_there v99.0.0'
+check "and the same node runs again, and the gateway" same_node_is_up
+next_release v100.0.0 ours '#!/bin/false'
+check "if the new node does not start, the old one is back" eval 'refused update_by_itself && is_there v99.0.0 && same_node_is_up'
+check "and it does not try that release again by itself" eval 'update_by_itself && the_log -n 5 | grep -q "did not work here before"'
+check "looking for updates can be left to the machine" eval 'bash /web/install.sh --version v99.0.0 --auto-update && systemctl is-active --quiet hypermesh-update.timer'
+[ $failed = 0 ] || { the_log | tail -40; } # and of the rest:
 [ $failed = 0 ] || { journalctl -u blockmatrix -u gateway --no-pager | tail -40; tail -20 /home/person/log; }
 exit $failed

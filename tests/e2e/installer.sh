@@ -17,8 +17,7 @@ image=${INSTALLER_IMAGE:-docker.io/library/archlinux:latest}
 trap 'podman rm -f -t 2 "$machine" >/dev/null' EXIT
 # SYS_ADMIN, inside the machine only: systemd needs it to confine the two units.
 podman run -d --name "$machine" --network none --systemd always --cap-add SYS_ADMIN \
-    --add-host github.com:127.0.0.1 --add-host api.github.com:127.0.0.1 \
-    -v "$packed:/packed:ro" -v "$here/installer_inside.sh:/inside.sh:ro" \
-    -v "$here/../../scripts/install.sh:/install.sh:ro" \
+    -v "$packed:/packed:ro" -v "$here:/e2e:ro" \
+    -v "$here/../../scripts:/scripts:ro" \
     "$image" /usr/lib/systemd/systemd >/dev/null
-podman exec "$machine" bash /inside.sh
+podman exec "$machine" bash /e2e/installer_inside.sh

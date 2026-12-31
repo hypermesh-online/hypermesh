@@ -105,7 +105,6 @@ It holds for what a package needs too, and is checked before anything is fetched
 
 - **"which this node does not know"**: connect to the publisher, or to a node that has the package. `hypermesh peer list` shows who is connected. New versions take a few seconds to arrive.
 - **"needs N shards and only M could be found"**: too few of the nodes that have the files are connected.
-- **"Permission denied"** where the node runs as a system service: the node itself reads and writes the folders, as the user `hypermesh`. See [Installation](INSTALL.md#as-a-service).
 
 ## Limits
 

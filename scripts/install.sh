@@ -10,9 +10,11 @@
 #   --target <triple> Force a specific Rust target triple
 #   --archive <file>  Install this archive, with SHA256SUMS and SHA256SUMS.sig beside it, from the
 #                     disk instead of downloading one
+#   --update          Only if there is a newer release: install it and restart what runs. If the node
+#                     then does not answer, put the old one back
+#   --auto-update     Do so by itself from now on, a few times a day (systemd)
 #
-# To update, run it again. `hypermesh update` needs the foundation's signed
-# release feed, which no node follows yet.
+# It leaves itself in <prefix>/lib/hypermesh, where `hypermesh update` finds it.
 set -euo pipefail
 
 # Whose releases this installs (scripts/release/sign.sh): the root key of a HyperMesh node, and that
@@ -29,20 +31,25 @@ INSTALL_SYSTEMD=true
 VERIFY=true
 FORCE_TARGET=""
 FROM_DISK=""
+NAMED=false
+UPDATE=false
+AUTO_UPDATE=false
 GITHUB_ORG="hypermesh-online"
 GITHUB_REPO="hypermesh"
 
 # Parse arguments
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --version)    VERSION="$2"; shift 2 ;;
+        --version)    VERSION="$2"; NAMED=true; shift 2 ;;
         --prefix)     PREFIX="$2"; shift 2 ;;
         --no-systemd) INSTALL_SYSTEMD=false; shift ;;
         --no-verify)  VERIFY=false; shift ;;
         --target)     FORCE_TARGET="$2"; shift 2 ;;
         --archive)    FROM_DISK="$2"; shift 2 ;;
+        --update)     UPDATE=true; shift ;;
+        --auto-update) AUTO_UPDATE=true; shift ;;
         -h|--help)
-            echo "Usage: install.sh [--version <tag>] [--prefix <dir>] [--no-systemd] [--no-verify] [--target <triple>] [--archive <file>]"
+            echo "Usage: install.sh [--version <tag>] [--prefix <dir>] [--no-systemd] [--no-verify] [--target <triple>] [--archive <file>] [--update] [--auto-update]"
             exit 0 ;;
         *) echo "Unknown option: $1"; exit 1 ;;
     esac
@@ -91,6 +98,11 @@ detect_target() {
     echo "$triple"
 }
 
+if $AUTO_UPDATE && { ! $INSTALL_SYSTEMD || [ "$(id -u)" -ne 0 ]; }; then
+    echo "ERROR: --auto-update needs root and systemd." >&2
+    exit 1
+fi
+
 if [ -n "$FORCE_TARGET" ]; then
     TARGET="$FORCE_TARGET"
 else
@@ -132,6 +144,26 @@ elif [ -z "$VERSION" ]; then
         | grep -oE '"tag_name": *"[^"]+"' | head -1 | cut -d'"' -f4) || true
     if [ -z "$VERSION" ]; then
         echo "ERROR: Could not determine the newest version. Use --version to specify." >&2
+        exit 1
+    fi
+fi
+
+# A signed release stays signed when it is old. An update never goes back to one.
+newer() { # <version> than <version>. One with a hyphen comes before the one without
+    [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "${1/-/\~}" "${2/-/\~}" | sort -V | tail -1)" = "${1/-/\~}" ]
+}
+if $UPDATE; then
+    present=v$("$PREFIX/bin/hypermesh" --version | cut -d' ' -f2)
+    if ! newer "$VERSION" "$present"; then
+        echo "HyperMesh $present is installed. There is nothing newer."
+        exit 0
+    fi
+    if ! $NAMED && [ "$(cat "$PREFIX/lib/hypermesh/put-back" 2>/dev/null)" = "$VERSION" ]; then
+        echo "HyperMesh $VERSION did not work here before. To try again, name it with --version."
+        exit 0
+    fi
+    if [ "$(id -u)" -ne 0 ] && [ ! -w "$PREFIX/bin/hypermesh" ]; then
+        echo "ERROR: $PREFIX/bin/hypermesh is not yours. Put \`sudo\` before the command." >&2
         exit 1
     fi
 fi
@@ -213,11 +245,30 @@ if [ ! -w "$PREFIX/bin" ] 2>/dev/null && [ "$(id -u)" -ne 0 ]; then
     fi
 fi
 
-$NEED_SUDO install -d "$PREFIX/bin"
+SYSTEMD_DIR="/etc/systemd/system"
+UNITS="blockmatrix.service gateway.service hypermesh-update.service hypermesh-update.timer"
+answers() { # Does the service's node?
+    local socket=/run/hypermesh/ctl.sock
+    [ -S $socket ] &&
+        HYPERMESH_SOCK=$socket timeout 5 "$PREFIX/bin/hypermesh" --json status 2>/dev/null | grep -q '"uptime_secs"'
+}
+WAS_UP=false
+if $UPDATE; then
+    if answers; then WAS_UP=true; fi
+    before=()
+    keep() { [ ! -e "$1" ] || before+=("$1"); }
+    keep "$PREFIX/lib/hypermesh/install.sh"
+    for file in $BINARIES; do keep "$PREFIX/bin/$file"; done
+    for file in $UNITS; do keep "$SYSTEMD_DIR/$file"; done
+    tar -cPf "$TMPDIR/before.tar" "${before[@]}"
+fi
+
+$NEED_SUDO install -d "$PREFIX/bin" "$PREFIX/lib/hypermesh"
 for bin in $BINARIES; do
     $NEED_SUDO install -m 755 "$STAGE_DIR/$bin" "$PREFIX/bin/$bin"
     echo "  Installed $bin"
 done
+$NEED_SUDO install -m 755 "$STAGE_DIR/install.sh" "$PREFIX/lib/hypermesh/install.sh"
 
 # ---------------------------------------------------------------------------
 # Linux-only: system user, dirs, settings, systemd
@@ -231,7 +282,9 @@ case "$TARGET" in
                 id -u "$user" >/dev/null 2>&1 ||
                     useradd -r -U -s /usr/sbin/nologin -d /var/lib/hypermesh "$user"
             done
-            install -d -o hypermesh -g hypermesh /var/lib/hypermesh /var/lib/hypermesh/blockmatrix
+            # Root's, so that neither user can put a link where root expects a folder.
+            install -d -m 755 -o root -g root /var/lib/hypermesh
+            install -d -o hypermesh -g hypermesh /var/lib/hypermesh/blockmatrix
             install -d -o hypermesh-gateway -g hypermesh-gateway /var/lib/hypermesh/gateway
             install -d -o hypermesh -g hypermesh /var/log/hypermesh
             install -d /etc/hypermesh
@@ -246,13 +299,15 @@ case "$TARGET" in
 
         if $INSTALL_SYSTEMD && [ "$(id -u)" -eq 0 ] && command -v systemctl >/dev/null 2>&1; then
             echo "Installing systemd units..."
-            SYSTEMD_DIR="/etc/systemd/system"
-            for unit in blockmatrix.service gateway.service; do
+            for unit in $UNITS; do
                 # The units name /usr/local; the programs may be elsewhere.
-                sed "s|/usr/local/bin/|$PREFIX/bin/|" "$STAGE_DIR/systemd/$unit" > "$SYSTEMD_DIR/$unit"
+                sed "s|/usr/local|$PREFIX|g" "$STAGE_DIR/systemd/$unit" > "$SYSTEMD_DIR/$unit"
                 echo "  Installed $unit"
             done
             systemctl daemon-reload
+            if $AUTO_UPDATE; then
+                systemctl enable --now hypermesh-update.timer
+            fi
             echo
             echo "Start the node, a public one, with:"
             echo "  systemctl enable --now blockmatrix"
@@ -272,6 +327,30 @@ case "$TARGET" in
 esac
 
 # ---------------------------------------------------------------------------
+# An update: the new version has to prove itself
+# ---------------------------------------------------------------------------
+if $UPDATE && $WAS_UP; then
+    echo "Restarting..."
+    restart() { systemctl daemon-reload; systemctl restart blockmatrix; systemctl try-restart gateway; }
+    comes_up() { # and stays up for ten seconds, within ninety
+        local since=0
+        for _ in $(seq 90); do
+            sleep 1
+            if answers; then since=$((since + 1)); else since=0; fi
+            [ $since -lt 10 ] || return 0
+        done
+        return 1
+    }
+    if ! { restart && comes_up; }; then
+        tar -xPf "$TMPDIR/before.tar"
+        echo "$VERSION" > "$PREFIX/lib/hypermesh/put-back"
+        restart || true
+        echo "ERROR: The node did not answer with HyperMesh $VERSION. $present is back in its place." >&2
+        exit 1
+    fi
+fi
+
+# ---------------------------------------------------------------------------
 # Done
 # ---------------------------------------------------------------------------
 echo
@@ -285,4 +364,7 @@ case "$TARGET" in
         ;;
 esac
 echo
-echo "To update, run this installer again."
+if $UPDATE && ! $WAS_UP; then
+    echo "A node that you started yourself goes on with the old version until you start it again."
+fi
+echo "To update: hypermesh update"
