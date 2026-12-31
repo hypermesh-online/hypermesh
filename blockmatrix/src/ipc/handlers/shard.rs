@@ -3,7 +3,6 @@
 
 //! Shard IPC handlers — local lookup and network fetch fallback.
 
-use hypermesh_lib::Why;
 use std::sync::Arc;
 
 use anyhow::Context;
@@ -16,7 +15,7 @@ use crate::ipc::protocol::{RpcError, INVALID_PARAMS};
 use crate::ipc::state::DaemonState;
 use crate::network::passing_on::REFLECTORS;
 use crate::network::shard_search::{get_from, Sources};
-use hypermesh_lib::ContentHash;
+use hypermesh_lib::{ContentHash, Why};
 
 /// Shards of an asset arrive side by side, and only one of them is to register it.
 static REGISTERING: Mutex<()> = Mutex::const_new(());

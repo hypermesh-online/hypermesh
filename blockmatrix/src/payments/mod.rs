@@ -15,7 +15,6 @@ mod ledger;
 mod till;
 mod view;
 
-use hypermesh_lib::Why;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -27,7 +26,7 @@ use caesar::exchange::{
 use caesar::prices::{Market, Price, Prices};
 use caesar_sdk::{Amount, Movement, PaymentProvider, ProviderError, Quantity};
 use chrono::Utc;
-use hypermesh_lib::NodeSigner;
+use hypermesh_lib::{NodeSigner, Why};
 use tokio::sync::{Mutex, MutexGuard};
 use tracing::{info, warn};
 

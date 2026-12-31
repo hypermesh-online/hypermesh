@@ -10,7 +10,7 @@
 //! other's messages.
 
 use anyhow::{anyhow, Result};
-use hypermesh_lib::NetworkId;
+use hypermesh_lib::{NetworkId, Why};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tracing::{debug, info};
@@ -74,15 +74,21 @@ impl PeerRegistry<'_> {
             connection.close();
             return Err(anyhow!("the peer at {} is this node", session.node.address));
         }
+        if session.asked_for {
+            // Counts also if the peer hangs up. Two that disconnected from each other would refuse
+            // each other for good if each waited for the other to let it in.
+            self.dropped.remove(&peer_id)?;
+        }
         if !connection.is_active() {
-            return Err(anyhow!("peer {peer_id} closed the connection"));
+            return Err(Why::Refused.says(format!(
+                "peer {peer_id} closed the connection. If its user disconnected from this node, \
+                 they have to connect to it again"
+            )));
         }
 
         let mut nodes = self.nodes.write().await;
         let mut routes = self.routes.write().await;
-        if session.asked_for {
-            self.dropped.remove(&peer_id)?;
-        } else if self.dropped.contains(&peer_id) {
+        if self.dropped.contains(&peer_id) {
             connection.close();
             return Err(Dropped(peer_id).into());
         }

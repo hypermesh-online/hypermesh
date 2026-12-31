@@ -12,8 +12,7 @@ use crate::dns::FoundationGrant;
 use crate::ipc::handler::RequestHandler;
 use crate::ipc::protocol::{RpcError, INTERNAL_ERROR, INVALID_PARAMS};
 use crate::ipc::state::DaemonState;
-use hypermesh_lib::NodeSigner;
-use hypermesh_lib::Why;
+use hypermesh_lib::{NodeSigner, Why};
 use trustchain::proof_of_state::{StateProof, StateProofOps};
 
 /// Register DNS-related IPC methods.

@@ -6,13 +6,12 @@
 
 use anyhow::{anyhow, bail, Context, Result};
 use futures::stream::{FuturesUnordered, StreamExt};
-use hypermesh_lib::ContentHash;
+use hypermesh_lib::{ContentHash, Why};
 use std::future::Future;
 
 use super::shard_files::ShardFiles;
 use super::shard_map::ShardMap;
 use crate::assets::pipeline::{AssetPipeline, DecryptionKey, Shard, ShardMetadata};
-use hypermesh_lib::Why;
 
 /// Shards asked for at the same time.
 const AT_ONCE: usize = 4;

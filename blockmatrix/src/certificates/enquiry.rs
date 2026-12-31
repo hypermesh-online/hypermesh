@@ -6,14 +6,13 @@
 use std::time::Duration;
 
 use anyhow::{bail, ensure, Context, Result};
-use hypermesh_lib::NodeSigner;
+use hypermesh_lib::{NodeSigner, Why};
 use tokio::time::timeout;
 use trustchain::ca::asset::{AssetCertificate, CertificateFacts, PendingCertificate, Wanted};
 use trustchain::ct::log::{check_log, LogLine, Revocation, SignedHead};
 
 use super::{held, Answer, CertificateDesk, HeldCertificate, Named, Question};
 use crate::network::NetworkManager;
-use hypermesh_lib::Why;
 
 /// More entries than any log we would read whole.
 const MAX_LOG: usize = 100_000;

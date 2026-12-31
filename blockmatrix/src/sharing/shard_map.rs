@@ -25,7 +25,7 @@
 
 use anyhow::{anyhow, bail, Result};
 use hypermesh_lib::protocol::ErasureCodingParams;
-use hypermesh_lib::ContentHash;
+use hypermesh_lib::{ContentHash, Why};
 use serde::{Deserialize, Serialize};
 
 use crate::assets::core::NetworkScope;
@@ -33,7 +33,6 @@ use crate::assets::pipeline::{ProcessedAsset, Shard, ShardMetadata};
 use crate::blockchain::block::{BlockAssetEntry, StoragePointer};
 use crate::blockchain::present::author;
 use crate::sharing::key_wrap::KeyEnvelope;
-use hypermesh_lib::Why;
 
 /// The persisted shard map for a stored asset.
 ///

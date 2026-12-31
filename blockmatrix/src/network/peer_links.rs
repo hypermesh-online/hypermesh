@@ -7,7 +7,7 @@
 //! Each peer has its own task, so an unreachable one delays neither the node's
 //! startup nor the other peers, and a peer that restarts is dialled again.
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use hypermesh_lib::Why;
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -104,6 +104,9 @@ impl NetworkManager {
             let never = "an Anonymous node accepts connections and makes none";
             return Err(Why::Invalid.says(never));
         }
+        if let Some(node_id) = expected {
+            self.dropped.remove(node_id)?;
+        }
         let terms = Dial {
             expected,
             asked_for: true,
@@ -112,15 +115,13 @@ impl NetworkManager {
         let dialled = timeout(DIAL_TIMEOUT, dial).await;
         let failure = match dialled.unwrap_or_else(|_| Err(no_answer())) {
             Ok(peer) => {
-                self.call(addr, Some(&peer))?;
+                let kept = self.call(addr, Some(&peer));
+                kept.context("linked, but only until this node restarts")?;
                 return Ok(peer);
             }
             Err(e) if Why::of(&e) == Some(Why::NotReachable) => e,
             Err(e) => return Err(e),
         };
-        if let Some(node_id) = expected {
-            self.dropped.remove(node_id)?;
-        }
         self.call(addr, expected)?;
         Err(failure.context("this node goes on calling there until told to disconnect"))
     }

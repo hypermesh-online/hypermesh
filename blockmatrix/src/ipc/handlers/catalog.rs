@@ -6,14 +6,13 @@
 //! The daemon holds the registry as `Arc<dyn CatalogProvider>`; the `node`
 //! binary puts it there. Without one, the answers say so.
 
-use hypermesh_lib::Why;
 use std::sync::Arc;
 
 use crate::catalog::{CatalogDependencyNode, CatalogPeerClient, CatalogProvider, CatalogTypeInfo};
 use crate::ipc::handler::RequestHandler;
 use crate::ipc::protocol::{RpcError, INTERNAL_ERROR, INVALID_PARAMS};
 use crate::ipc::state::DaemonState;
-use hypermesh_lib::ContentHash;
+use hypermesh_lib::{ContentHash, Why};
 
 fn invalid_params(msg: impl Into<String>) -> RpcError {
     RpcError {

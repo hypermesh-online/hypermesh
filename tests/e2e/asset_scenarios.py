@@ -169,6 +169,12 @@ def peers(gate):
     check("a lists b, and nobody as dropped", [p["node_id"] for p in a.ask("peer", "list")["peers"]] == [ident_b]
           and a.ask("peer", "list")["dropped"] == [])
     check("the link is kept: b restarts and is back", b.stop() and b.start() and wait(lambda: a.peers() == 1, 15))
+    a.ask("peer", "disconnect", ident_b)
+    b.ask("peer", "disconnect", ident_a)
+    refused = json.dumps(a.ask("peer", "connect", at["b"]))
+    check("each disconnects from the other: a alone does not get b back, and is told why", "have to connect to it again" in refused, refused)
+    back = b.ask("peer", "connect", at["a"])
+    check("but both do", back.get("node_id") == ident_a and wait(lambda: a.peers() == 1, 5), back)
     c = gate.node("c", ["none"])
     check("a third node starts", c.start())
     joined = c.ask("peer", "connect", at["a"])

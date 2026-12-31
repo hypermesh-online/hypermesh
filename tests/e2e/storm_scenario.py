@@ -15,7 +15,7 @@ import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
-from harness import ADDR, check, wait
+from harness import ADDR, PORT, check, wait
 
 SECONDS, LOSS = int(os.environ.get("STORM_SECONDS", "25")), int(os.environ.get("STORM_LOSS", "3"))
 HANDS = 24
@@ -40,7 +40,9 @@ class Storm:
     def __init__(self, nodes, seed):
         self.nodes, self.dice, self.end = nodes, random.Random(seed), time.time() + SECONDS
         self.ids = {n.name: n.ok("status")["node_id"] for n in nodes}
-        self.kept, self.told, self.opened = [], [], []  # What nodes have said is done.
+        self.kept, self.told, self.opened, self.sent = [], [], [], []  # What nodes have said is done.
+        self.small = None  # A node whose disk is full can change nothing, not even whom it lets in.
+        self.parted = set()  # Who disconnected from whom, and has not said that they are linked again.
         self.wrong, self.late = [], []
         self.did, self.faults, self.refusals = Counter(), Counter(), Counter()
         self.calm = {n.name: 0.0 for n in nodes}  # Since when nothing was done to a node; inf: something is.
@@ -82,7 +84,9 @@ class Storm:
     def share(self, node, other, dice):
         mine = [k for k in self.kept if k["owner"] is node and not k["public"]]
         if mine and other is not node:
-            self.ask(node, "share.send", {"asset_id": dice.choice(mine)["asset"], "recipient": self.ids[other.name]})
+            asset = dice.choice(mine)["asset"]
+            if self.ask(node, "share.send", {"asset_id": asset, "recipient": self.ids[other.name]}):
+                self.sent.append((node, other, asset))
         for invite in ((self.ask(other, "share.inbox") or {}).get("invites") or [])[-1:]:
             if self.ask(other, "share.accept", {"invite_id": invite["invite_id"]}):
                 self.opened.append((other, invite["asset_id"]))
@@ -91,6 +95,19 @@ class Storm:
         said = other is not node and self.ask(node, "message.send", {"recipient": self.ids[other.name], "body": f"storm {number}"})
         if said:
             self.told.append((other, said["message_id"]))
+
+    def quarrel(self, node, other):
+        """One sends the other away, and calls it back a moment later."""
+        if other is not node is not self.small and self.ask(node, "network.disconnect", {"node_id": self.ids[other.name]}):
+            self.parted.add((node, other))
+            time.sleep(0.5)
+            self.make_up(node, other)
+
+    def make_up(self, node, other):
+        back = {"address": f"[{ADDR[other.name]}]:{PORT}", "node_id": self.ids[other.name]}
+        if self.ask(node, "network.connect", back):
+            self.parted.discard((node, other))
+        return (node, other) not in self.parted
 
     def hand(self, number):
         dice = random.Random(self.dice.random())
@@ -105,6 +122,8 @@ class Storm:
                 self.share(node, other, dice)
             elif what < 0.85:
                 self.write(node, other, number)
+            elif what < 0.853:
+                self.quarrel(node, other)
             else:
                 self.ask(node, dice.choice(QUESTIONS))
 
@@ -157,6 +176,9 @@ def afterwards(storm, dice, small):
     nodes = storm.nodes
     silent = [(n.name, method) for n in nodes for method in QUESTIONS if storm.ask(n, method) is None]
     check("every node answers every question", not silent, silent)
+    # In turns: two that sent each other away get back together only if both ask.
+    wait(lambda: all([storm.make_up(n, other) for n, other in list(storm.parted)]), 60, 1)
+    check("whoever sent another away gets it back", not storm.parted, [(n.name, other.name) for n, other in storm.parted])
     linked = wait(lambda: all(n.peers() == len(nodes) - 1 for n in nodes), 60)
     check("all are linked again", linked, [n.peers() for n in nodes])
     missing = [(k["owner"].name, k["asset"]) for k in storm.kept if not storm.fetch(k["owner"], k)]
@@ -172,6 +194,14 @@ def afterwards(storm, dice, small):
     shut = [(n.name, asset) for n, asset in storm.opened if asset in by_id and not wait(lambda: storm.fetch(n, by_id[asset]), 15, 1)]
     check("what was shared and accepted opens", not shut, f"{len(shut)} of {len(storm.opened)} do not {shut[:2]}")
     shared = {(n.name, asset) for n, asset in storm.opened}
+
+    def on_the_way():
+        invited = {(n.name, it["asset_id"]) for n in nodes for it in n.ok("share.inbox", {"limit": 100_000}).get("invites") or []}
+        links = {(n.name, peer["node_id"]) for n in nodes for peer in n.ok("network.peers").get("peers") or []}
+        return [(n.name, asset) for sender, n, asset in storm.sent if n is not small and (sender.name, storm.ids[n.name]) in links
+                and (n.name, asset) not in invited | shared]
+    check("and what was sent to a node that was away has arrived", storm.sent and wait(lambda: not on_the_way(), 90, 2),
+          f"{len(on_the_way())} of {len(storm.sent)} have not {on_the_way()[:2]}")
     leaked = [(n.name, k["asset"]) for k in storm.kept[-60:] if not k["public"] for n in nodes
               if n is not k["owner"] and (n.name, k["asset"]) not in shared and storm.fetch(n, k)]
     check("and nothing private opens for anybody else", not leaked, leaked[:3])
@@ -188,6 +218,7 @@ def storm(gate):
         return
     nft(LINE % LOSS)
     raging = Storm(nodes, seed)
+    raging.small = d if disk else None
     raging.rage()
     nft("delete table inet storm")
     check("nobody got wrong bytes, and every node stops and starts", not raging.wrong, (f"STORM_SEED={seed}", raging.wrong[:4]))

@@ -5,10 +5,9 @@
 //!
 //! Exposes cross-scope asset transfer operations over JSON-RPC 2.0.
 
-use hypermesh_lib::Why;
 use std::sync::Arc;
 
-use hypermesh_lib::BlockchainScope;
+use hypermesh_lib::{BlockchainScope, Why};
 
 use crate::gateway::GatewayManager;
 use crate::ipc::handler::RequestHandler;
