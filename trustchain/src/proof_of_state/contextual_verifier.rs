@@ -163,6 +163,17 @@ fn names_node(proof: &StateProof, node: &str) -> Result<()> {
     Ok(())
 }
 
+/// What to do about it, if the clock of the node that made this proof just now is another than ours.
+fn clocks_apart(proof: &StateProof) -> String {
+    let made = proof.time_proof.time_verification_timestamp;
+    let apart = made.elapsed().unwrap_or_else(|ahead| ahead.duration());
+    if apart <= MAX_SKEW {
+        return String::new();
+    }
+    let seconds = apart.as_secs();
+    format!(". The clocks of the two nodes are {seconds} seconds apart: set the one that is wrong")
+}
+
 /// All four must hold, and be about the node that signed them.
 async fn four_proofs(proof: &StateProof, node: &str) -> Result<()> {
     names_node(proof, node)?;
@@ -171,7 +182,8 @@ async fn four_proofs(proof: &StateProof, node: &str) -> Result<()> {
     match judge.validate_state_proof(proof).await? {
         StateProofResult::Valid { .. } => Ok(()),
         StateProofResult::Invalid { failed_proofs, .. } => {
-            bail!("these proofs do not hold: {}", failed_proofs.join(", "))
+            let failed = failed_proofs.join(", ");
+            bail!("these proofs do not hold: {failed}{}", clocks_apart(proof))
         }
         StateProofResult::Pending { .. } => bail!("the proofs were not judged"),
     }

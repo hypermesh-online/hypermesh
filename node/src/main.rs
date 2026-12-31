@@ -62,6 +62,9 @@ fn main() -> Result<()> {
         return config::handle_config(action, &cli);
     }
     config::merge_config_into_cli(&mut cli)?;
+    if is_daemon {
+        trustchain::proof_of_state::clock_is_set()?;
+    }
     let teller = match is_daemon {
         true => confine::before_the_network(&cli)?,
         false => None,

@@ -302,6 +302,11 @@ Earlier:
   each lost packet for a full line. It holds now, and its default is `Sparing`, CUBIC that lets up to
   two lost packets in a hundred pass while nothing queues. 10 MB over 20 Mbit/s with one packet in a
   hundred lost: 3 s to fetch, not 27. `CongestionControl::Bbr2` is gone; it never was BBR. Scenario `lossy`
+- A folder that a node made at the very moment it opened its public socket could never be entered again, not
+  even by the node: the file mask of the whole process took that right away for that moment
+- A node does not start while its machine's clock is not set (before 2024 or after 2034), and says so. It ran
+  before, but nobody took its proofs, and its certificate authority stayed shut until the next start. Who is
+  refused a certificate because two clocks disagree is told so, and by how much
 - Somebody linked only to the public node could not open files whose owner had other peers too. A reflector
   now passes on the pieces of the assets it tells of, by way of at most one more reflector
 - A node that could not write something told whoever had sent it the path of the file on its own machine,

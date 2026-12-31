@@ -14,7 +14,7 @@ use crate::ipc::protocol::{
 use anyhow::{Context, Result};
 use nix::sys::stat::{umask, Mode};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
@@ -152,9 +152,12 @@ impl IpcServer {
 }
 
 /// The rights of a socket are what the process leaves to others of whatever it makes. What other
-/// threads make meanwhile is in the data folder, which is closed as a whole.
+/// threads make meanwhile is in the data folder, which is closed as a whole. The right to enter it
+/// must stay with the owner, or a folder made at that moment could never be used.
 fn bind_for_all(path: &Path) -> std::io::Result<UnixListener> {
-    let before = umask(Mode::from_bits_truncate(0o111));
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _until_restored = ONE_AT_A_TIME.lock();
+    let before = umask(Mode::from_bits_truncate(0o011));
     let listener = UnixListener::bind(path);
     umask(before);
     listener
@@ -373,6 +376,30 @@ mod tests {
         assert!(second.is_err_and(|e| e.to_string().contains("another node")));
     }
 
+    #[test]
+    fn a_folder_made_while_a_socket_is_opened_can_be_used() {
+        let tmp = TempDir::new().expect("test: tempdir");
+        let runtime = tokio::runtime::Runtime::new().expect("test: runtime");
+        let _inside = runtime.enter();
+        std::thread::scope(|threads| {
+            let opened = threads.spawn(|| {
+                let _inside = runtime.enter();
+                for n in 0..2000 {
+                    let path = tmp.path().join(format!("{n}.sock"));
+                    drop(bind_for_all(&path).expect("test: bind"));
+                }
+            });
+            for n in 0.. {
+                if opened.is_finished() {
+                    break;
+                }
+                let folder = tmp.path().join(format!("folder-{n}"));
+                std::fs::create_dir(&folder).expect("test: folder");
+                std::fs::write(folder.join("file"), "x").expect("test: file in it");
+            }
+        });
+    }
+
     #[tokio::test]
     async fn one_open_to_all_answers_its_own_questions_only() {
         use std::os::unix::fs::PermissionsExt;
@@ -389,7 +416,7 @@ mod tests {
         let mode = std::fs::metadata(&sock)
             .expect("test: socket")
             .permissions();
-        assert_eq!(mode.mode() & 0o777, 0o666);
+        assert_eq!(mode.mode() & 0o777, 0o766);
         tokio::spawn(async move { server.answer(listener).await });
 
         let client = IpcClient::with_path(sock);

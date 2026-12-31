@@ -24,22 +24,31 @@ pub use hypermesh_lib::proof::{SpaceProof, StakeProof, TimeProof, WorkProof};
 // Hardware / clock assessment helpers (R1: assessed, not self-reported)
 // ---------------------------------------------------------------------------
 
+/// Fails if this machine's clock is not set. A node must not start then: all it signs says when.
+pub fn clock_is_set() -> Result<()> {
+    can_be_now(SystemTime::now()).map(drop)
+}
+
+/// The seconds since 1970 at `now`, if it is a time at which this program can run.
+fn can_be_now(now: SystemTime) -> Result<Duration> {
+    const FROM_2024: u64 = 1_704_067_200;
+    const TO_2035: u64 = 2_051_222_400;
+    let since = now
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default();
+    anyhow::ensure!(
+        (FROM_2024..TO_2035).contains(&since.as_secs()),
+        "this machine's clock says {}, which cannot be. Set it, and start the node again",
+        chrono::DateTime::<chrono::Utc>::from(now).format("%-d %B %Y")
+    );
+    Ok(since)
+}
+
 /// Verify the system clock is real and monotonic, returning a genuine
 /// wall-vs-monotonic drift reading (not a hardcoded constant).
 async fn perform_ntp_sync() -> Result<Duration> {
     let mono_start = std::time::Instant::now();
-    let wall = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map_err(|e| anyhow!("System clock before UNIX epoch: {e}"))?;
-
-    let year_2024 = 1_704_067_200u64; // 2024-01-01 UTC
-    let year_2035 = 2_051_222_400u64; // 2035-01-01 UTC
-    if wall.as_secs() <= year_2024 || wall.as_secs() >= year_2035 {
-        return Err(anyhow!(
-            "System clock {} outside plausible epoch window (2024..2035)",
-            wall.as_secs()
-        ));
-    }
+    let wall = can_be_now(SystemTime::now())?;
 
     let mono_elapsed = mono_start.elapsed();
     let offset = mono_elapsed + Duration::from_nanos(wall.subsec_nanos() as u64);
@@ -237,6 +246,15 @@ pub fn test_time_proof() -> TimeProof {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_clock_that_is_not_set_is_named() {
+        let boot = SystemTime::UNIX_EPOCH + Duration::from_secs(1007);
+        let said = can_be_now(boot).unwrap_err().to_string();
+        assert!(said.contains("1 January 1970"), "{said}");
+        assert!(can_be_now(boot + Duration::from_secs(4_000_000_000)).is_err());
+        assert!(can_be_now(SystemTime::now()).is_ok());
+    }
 
     #[test]
     fn test_stake_proof_validation() {

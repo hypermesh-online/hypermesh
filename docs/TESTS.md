@@ -63,6 +63,7 @@ Since 31 December one scenario lets 24 hands at four nodes store, fetch, share, 
 | Beside such peers `store` took 45 s, and hardly a piece of the file reached anybody | Not measurable. Who left something unanswered is asked last |
 | On a slow line, or one that loses 5 packets in 100, `store` placed no piece at all with others, though `fetch` worked | It places them all, as fast as the line lets it: 600 KB in 23 s at 40 KB a second |
 | **A line that loses one packet in 100 was used for a tenth of what it carries.** Every loss was taken for a full line, though we had set another method: that setting had never reached the transport | The setting holds, and a few losses are let pass while nothing queues: 10 MB in 3 s, not 27. Beside it on the same line, an old node gets as much as beside another old one |
+| A node that started before its machine's clock was set ran, but could link to nobody, and issued no certificate even after the clock was right | It does not start and says why; the service tries again every 5 s. With a clock 300 days wrong everything works but certificates, and the refusal says how far the clocks are apart |
 | A node whose gateway was gone took 10 s to start | 3 s, if it knows its network |
 | Who was linked only to the public node could not open files whose owner had other peers too: it knew of them, and found too few pieces | The public node passes the pieces on |
 | The first `fetch` of anything waited 0.3 s for nothing | 1 to 3 ms on one machine |
