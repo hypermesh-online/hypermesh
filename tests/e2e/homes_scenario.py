@@ -79,3 +79,11 @@ def homes(gate):
     check("now b gets the invite, without a sending it again", wait(lambda: b.ok("share.inbox")["invites"], 10))
     b.ask("share", "accept", sent.get("invite_id", "?"))
     check("and fetches what only it may read", *b.fetches(asset, do("sha256sum", private).split()[0], "private"))
+    # A router forgets whom it let answer. Without that b's call alone would do.
+    memory = "net.netfilter.nf_conntrack_udp_timeout_stream="
+    a.stop()
+    do(*a.host.enter, "sysctl", "-qw", f"{memory}1")
+    before = a.host.refused()
+    check("a is off, and its router lets b in no more", wait(lambda: a.host.refused() > before, 60))
+    do(*a.host.enter, "sysctl", "-qw", f"{memory}120")
+    check("a starts, and nobody has to call again", a.start() and wait(lambda: a.peers() == b.peers() == 2, 60), (a.peers(), b.peers()))

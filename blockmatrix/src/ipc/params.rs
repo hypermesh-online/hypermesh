@@ -35,7 +35,7 @@ fn names(method: &str) -> Option<&'static [&'static str]> {
         "message.read" => &["message_id"],
 
         "network.connect" => &["address", "node_id"],
-        "network.disconnect" => &["node_id"],
+        "network.disconnect" => &["node_id", "address"],
         "peer.pubkey" => &["node_id", "name"],
 
         "dns.register" => &["name", "addr", "asset"],

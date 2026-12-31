@@ -174,6 +174,19 @@ def peers(gate):
     joined = c.ask("peer", "connect", at["a"])
     check("it joins while everything runs", joined.get("node_id") == ident_a and wait(lambda: a.peers() == 2, 5), joined)
     check("and learns of the asset", wait(lambda: c.knows(secret), 10))
+    check("it restarts, and nobody has to connect it again", c.stop() and c.start() and wait(lambda: c.peers() == 1, 10))
+    b.stop()
+    away = json.dumps(c.ask("peer", "connect", at["b"]))
+    calling = c.ask("peer", "list").get("calling")
+    check("it calls b, which is off: that is an error, and c goes on calling", "no answer" in away and "goes on calling" in away
+          and calling == [{"address": at["b"], "node_id": None}], (away, calling))
+    check("once b is back they are linked", b.start() and wait(lambda: ident_b in str(c.ask("peer", "list")["peers"]), 45)
+          and wait(lambda: c.ask("peer", "list")["calling"] == [], 5), c.ask("peer", "list"))
+    check("and c calls b, and nobody else at that address", wait(lambda: ident_b in (c.home / "data" / "called_peers.json").read_text(), 5))
+    gone = c.ask("peer", "disconnect", at["b"])
+    check("c lets b go by its address", gone.get("node_id") == ident_b and gone.get("was_connected") is True, gone)
+    check("and has forgotten it after a restart", c.stop() and c.start() and wait(lambda: c.peers() == 1, 10)
+          and c.ask("peer", "list")["calling"] == [] and ident_b not in str(c.ask("peer", "list")["peers"]), c.ask("peer", "list"))
 
 
 def sdk(gate):

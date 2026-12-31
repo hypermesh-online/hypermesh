@@ -12,9 +12,10 @@ use crate::cli::Cli;
 use crate::local_node::{daemon_answers, data_dir, in_use, FolderLock};
 
 /// What a node writes into its data folder, besides the one folder named after its id.
-const WRITTEN: [&str; 14] = [
+const WRITTEN: [&str; 15] = [
     "absent_peers.json",
     "assets",
+    "called_peers.json",
     "certificates",
     "dropped_peers.json",
     "gateway.pem",

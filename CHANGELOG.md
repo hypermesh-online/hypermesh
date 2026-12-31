@@ -306,6 +306,11 @@ Earlier:
   block nobody knows was reported as a success. Now what is not known is an error, and four codes say what a
   program can do about it (`docs/guides/SDK.md`, Errors; `SdkError::why`). A request's `id` may be a text, and
   the command line says why without the name of the call. Scenario `mistakes`
+- A link made with `peer connect` was gone after a restart, and a call that nobody answered was given up after ten
+  seconds: two people behind routers had to call each other within the same minute, again after every restart.
+  Now a node goes on calling whomever its user named, until `peer disconnect`, which takes an address too;
+  `peer list` shows whom it calls in vain. The node that answered is the only one accepted there from then on.
+  Scenarios `peers` and `homes`
 - Something shared with a node that is not linked at that moment had to be sent again by hand. Now the invite
   waits, over a restart too, and goes out once the two are linked; `share send` answers `waiting`, and
   `share revoke` takes it back. Scenarios `absent` and `homes`

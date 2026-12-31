@@ -81,7 +81,7 @@ Then each dials the other:
 hypermesh peer connect '[<their address>]:9292'
 ```
 
-Your router lets answers in, but not calls. Once both of you have called, each call looks like an answer, and the nodes link within seconds. If that does not work, one of you allows UDP port 9292 to the node in the router. A node that was restarted has to dial again. Addresses at home change; when the link does not come back, exchange them again.
+Your router lets answers in, but not calls. Whoever dials first is told that nobody answers, and their node goes on calling. Once the other has dialled too, each call looks like an answer, and the nodes link within a minute. They find each other again after a restart; `hypermesh peer list` shows whom a node is still calling. If it does not work, one of you allows UDP port 9292 to the node in the router. Addresses at home change; when the link does not come back, exchange them again.
 
 Now send it. `hypermesh peer list` shows their node id:
 

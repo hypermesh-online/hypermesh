@@ -165,6 +165,8 @@ pub struct NetworkManager {
     pub(crate) encryption_key: Option<super::SignedEncryptionKey>,
     /// Peers the user disconnected from.
     pub(crate) dropped: super::DroppedPeers,
+    /// Peers the user connected to.
+    pub(super) called: super::CalledPeers,
     pub(crate) known_keys: super::KnownKeys,
     /// The addresses that are kept linked, one task each, and the node expected there.
     pub(super) kept_links: std::sync::Mutex<HashMap<SocketAddr, Option<String>>>,

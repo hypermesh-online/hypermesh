@@ -120,7 +120,7 @@ Registering the name again moves it to the new asset. Another node asks with `fi
 - Nothing can be deleted yet, and another node keeps track of about 1,200 assets of one author. After that, `Stored::warning` says so.
 - Two programs that change the same thing at once do not notice each other: the later one wins. Let one program write.
 
-The network is controlled with `node.network()`: `peers()`, `connect(address, expected_node_id)` and `disconnect(node_id)`. A dropped peer stays out, also after a restart, until you connect to it again.
+The network is controlled with `node.network()`: `peers()`, `connect(address, expected_node_id)`, `disconnect(node_id)` and `disconnect_at(address)`. The node keeps a link you made, also after a restart, and goes on calling whoever does not answer. A dropped peer stays out, also after a restart, until you connect to it again.
 
 Sharing is `node.share()`: `send`, `inbox`, `accept`, `reject`, `revoke`. How the keys are handed over, expire and are renewed is in [Post-Quantum Key Distribution](../PQKD.md).
 

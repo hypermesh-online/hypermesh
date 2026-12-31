@@ -21,8 +21,17 @@ pub struct Peer {
 pub struct Peers {
     /// Connected now.
     pub peers: Vec<Peer>,
+    /// Told to connect to, and not answering so far.
+    pub calling: Vec<Called>,
     /// Node ids of those kept disconnected.
     pub dropped: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Called {
+    pub address: String,
+    /// The only node accepted there; `None` until one has answered.
+    pub node_id: Option<String>,
 }
 
 /// See [`HyperMeshClient::network`].
@@ -36,8 +45,9 @@ impl NetworkApi<'_> {
         self.client.call("network.peers", json!({})).await
     }
 
-    /// Connect to the node at `address` (`[ipv6]:port`) and keep the link.
-    /// With a `node_id` no other node is accepted there. Returns the node id.
+    /// Connect to the node at `address` (`[ipv6]:port`) and keep the link, also after a restart.
+    /// With a `node_id` no other node is accepted there. Returns the node id. If nobody answers,
+    /// the error is [`Why::NotReachable`](crate::Why), and the node goes on calling.
     pub async fn connect(self, address: &str, node_id: Option<&str>) -> Result<String, SdkError> {
         #[derive(Deserialize)]
         struct Connected {
@@ -58,5 +68,12 @@ impl NetworkApi<'_> {
         let params = json!({ "node_id": node_id });
         let peer: Disconnected = self.client.call("network.disconnect", params).await?;
         Ok(peer.was_connected)
+    }
+
+    /// Give up calling whoever is at `address`, and disconnect from the peer there, if any.
+    pub async fn disconnect_at(self, address: &str) -> Result<(), SdkError> {
+        let params = json!({ "address": address });
+        self.client.raw_call("network.disconnect", params).await?;
+        Ok(())
     }
 }

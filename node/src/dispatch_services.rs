@@ -58,10 +58,13 @@ pub(crate) async fn dispatch_peer(action: PeerAction, json: bool) -> Result<()> 
             "network.connect",
             serde_json::json!({ "address": address, "node_id": node_id }),
         ),
-        PeerAction::Disconnect { node_id } => (
-            "network.disconnect",
-            serde_json::json!({ "node_id": node_id }),
-        ),
+        PeerAction::Disconnect { peer } => {
+            let named = match peer.parse::<std::net::SocketAddr>() {
+                Ok(_) => "address",
+                Err(_) => "node_id",
+            };
+            ("network.disconnect", serde_json::json!({ named: peer }))
+        }
     };
     service_ipc_call(method, params, json).await
 }

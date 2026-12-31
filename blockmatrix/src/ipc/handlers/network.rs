@@ -41,12 +41,14 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
     );
 }
 
-/// The connected peers, and those this node was told to stay disconnected from.
+/// The connected peers, those this node calls in vain, and those it was told to stay
+/// disconnected from.
 async fn peers(state: &DaemonState) -> serde_json::Value {
     let Some(network) = &state.network else {
         return serde_json::json!({
             "count": 0,
             "peers": [],
+            "calling": [],
             "dropped": [],
             "note": "this node is running without a network",
         });
@@ -62,9 +64,14 @@ async fn peers(state: &DaemonState) -> serde_json::Value {
             })
         })
         .collect();
+    let calling = network.calling().await.into_iter();
+    let calling = calling.map(|(address, node_id)| {
+        serde_json::json!({ "address": address.to_string(), "node_id": node_id })
+    });
     serde_json::json!({
         "count": peers.len(),
         "peers": peers,
+        "calling": calling.collect::<Vec<_>>(),
         "dropped": network.dropped_peers(),
     })
 }
@@ -79,13 +86,10 @@ async fn connect(
     state: &DaemonState,
 ) -> Result<serde_json::Value, RpcError> {
     let network = network_of(state)?;
-    let address = params["address"].as_str();
-    let address: SocketAddr = address
-        .and_then(|text| text.parse().ok())
-        .ok_or_else(|| invalid("'address' must be an address and port, such as [fd00::1]:9292"))?;
+    let address = address_of(&params)?;
     let peer = network.link(address, params["node_id"].as_str()).await;
     let peer = peer.map_err(|e| {
-        let why = Why::of(&e).unwrap_or(Why::NotReachable);
+        let why = Why::of(&e).unwrap_or(Why::Refused);
         why.says(format!("not connected to {address}: {e:#}"))
     })?;
     Ok(serde_json::json!({ "node_id": peer, "address": address.to_string() }))
@@ -101,6 +105,15 @@ async fn disconnect(
     state: &DaemonState,
 ) -> Result<serde_json::Value, RpcError> {
     let network = network_of(state)?;
+    if params["node_id"].is_null() && !params["address"].is_null() {
+        let address = address_of(&params)?;
+        let (node_id, was_connected) = network.unlink_at(address).await.map_err(internal)?;
+        return Ok(serde_json::json!({
+            "node_id": node_id,
+            "address": address.to_string(),
+            "was_connected": was_connected,
+        }));
+    }
     let node_id = params["node_id"].as_str().unwrap_or_default();
     let mut key_hash = [0u8; 32];
     hex::decode_to_slice(node_id, &mut key_hash)
@@ -109,6 +122,13 @@ async fn disconnect(
     let node_id = hex::encode(key_hash);
     let was_connected = network.unlink(&node_id).await.map_err(internal)?;
     Ok(serde_json::json!({ "node_id": node_id, "was_connected": was_connected }))
+}
+
+fn address_of(params: &serde_json::Value) -> Result<SocketAddr, RpcError> {
+    let address = params["address"].as_str();
+    address
+        .and_then(|text| text.parse().ok())
+        .ok_or_else(|| invalid("'address' must be an address and port, such as [fd00::1]:9292"))
 }
 
 fn network_of(state: &DaemonState) -> Result<&Arc<NetworkManager>, RpcError> {

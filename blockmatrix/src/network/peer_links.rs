@@ -7,9 +7,11 @@
 //! Each peer has its own task, so an unreachable one delays neither the node's
 //! startup nor the other peers, and a peer that restarts is dialled again.
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, Result};
+use hypermesh_lib::Why;
+use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::{Arc, PoisonError};
+use std::sync::{Arc, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::time::{sleep, timeout};
 use tracing::{debug, info, warn};
@@ -81,35 +83,89 @@ impl NetworkManager {
         for peer in self.bootstrap_nodes.iter().cloned() {
             self.keep_linked(peer.address, peer.node_id);
         }
+        for (address, node_id) in self.called.list() {
+            // What the node was started with counts, if both name an address.
+            if !self.bootstrap_nodes.iter().any(|it| it.address == address) {
+                self.keep_linked(address, node_id);
+            }
+        }
     }
 
-    /// Connect to the peer at `addr` because the user asked, and keep it
-    /// linked. With `expected`, any other node found there is refused, now and
-    /// whenever the link is renewed. Returns the peer's node id.
+    /// Connect to the peer at `addr` because the user asked, and keep it linked, also after a
+    /// restart. With `expected`, any other node found there is refused; without, whoever answers
+    /// is the one expected from then on. If nobody answers, this node goes on calling: two nodes
+    /// behind routers find each other only if both do. Returns the peer's node id.
     pub async fn link(
         self: &Arc<Self>,
         addr: SocketAddr,
         expected: Option<&str>,
     ) -> Result<String> {
         if self.only_accepts().await {
-            bail!("an Anonymous node accepts connections and makes none");
+            let never = "an Anonymous node accepts connections and makes none";
+            return Err(Why::Invalid.says(never));
         }
         let terms = Dial {
             expected,
             asked_for: true,
         };
         let dial = self.dial(addr, self.peer_ctx.get().cloned(), terms);
-        let peer = timeout(DIAL_TIMEOUT, dial)
-            .await
-            .map_err(|_| no_answer())??;
-        self.keep_linked(addr, expected.map(str::to_string));
-        Ok(peer)
+        let dialled = timeout(DIAL_TIMEOUT, dial).await;
+        let failure = match dialled.unwrap_or_else(|_| Err(no_answer())) {
+            Ok(peer) => {
+                self.call(addr, Some(&peer))?;
+                return Ok(peer);
+            }
+            Err(e) if Why::of(&e) == Some(Why::NotReachable) => e,
+            Err(e) => return Err(e),
+        };
+        if let Some(node_id) = expected {
+            self.dropped.remove(node_id)?;
+        }
+        self.call(addr, expected)?;
+        Err(failure.context("this node goes on calling there until told to disconnect"))
+    }
+
+    fn call(self: &Arc<Self>, addr: SocketAddr, node_id: Option<&str>) -> Result<()> {
+        let moved_from = self.called.add(addr, node_id)?;
+        self.kept_links().retain(|it, _| !moved_from.contains(it));
+        self.keep_linked(addr, node_id.map(str::to_string));
+        Ok(())
     }
 
     /// Disconnect from a peer, and neither dial it nor let it in until
     /// [`link`](Self::link) asks for it again. Returns whether it was connected.
     pub async fn unlink(&self, node_id: &str) -> Result<bool> {
-        self.registry().dismiss(node_id).await
+        let was_connected = self.registry().dismiss(node_id).await?;
+        self.called.remove(|_, called| called == Some(node_id))?;
+        Ok(was_connected)
+    }
+
+    /// Give up calling whoever is at `addr`, and [`unlink`](Self::unlink) from the peer there, if
+    /// one is known. Returns its node id and whether it was connected.
+    pub async fn unlink_at(&self, addr: SocketAddr) -> Result<(Option<String>, bool)> {
+        let called = self.called.list().into_iter();
+        let named = called.filter(|(it, _)| *it == addr).find_map(|(_, id)| id);
+        self.called.remove(|it, _| it == addr)?;
+        self.kept_links().remove(&addr);
+        let linked = self.linked_peer(addr, None).await;
+        let Some(node_id) = linked.or(named) else {
+            return Ok((None, false));
+        };
+        let was_connected = self.unlink(&node_id).await?;
+        Ok((Some(node_id), was_connected))
+    }
+
+    /// Whom the user told this node to connect to, and who does not answer: the address, and the
+    /// node expected there.
+    pub async fn calling(&self) -> Vec<(SocketAddr, Option<String>)> {
+        let mut calling = Vec::new();
+        for (address, node_id) in self.called.list() {
+            let linked = self.linked_peer(address, node_id.as_deref()).await;
+            if linked.is_none() {
+                calling.push((address, node_id));
+            }
+        }
+        calling
     }
 
     /// The peers that were disconnected with [`unlink`](Self::unlink).
@@ -124,10 +180,7 @@ impl NetworkManager {
     /// Dial `addr` in the background and keep it linked, as long as the user does not disconnect
     /// from the peer there. Whom to expect there replaces what was said before.
     pub fn keep_linked(self: &Arc<Self>, addr: SocketAddr, expected: Option<String>) {
-        let mut kept = self
-            .kept_links
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut kept = self.kept_links();
         let known = kept.get(&addr);
         if known.is_some_and(|known| expected.is_none() || *known == expected) {
             return;
@@ -136,14 +189,30 @@ impl NetworkManager {
         tokio::spawn(keep_link(self.clone(), addr, expected));
     }
 
+    fn kept_links(&self) -> MutexGuard<'_, HashMap<SocketAddr, Option<String>>> {
+        let kept = self.kept_links.lock();
+        kept.unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// From now on only `peer_id` is expected at `addr`, if the user asked for whoever answers
+    /// there. Returns whether that is so.
+    fn settles_on(&self, addr: SocketAddr, peer_id: &str) -> bool {
+        if !self.called.waits_for_anybody(addr) {
+            return false;
+        }
+        if let Err(e) = self.called.add(addr, Some(peer_id)) {
+            warn!("After a restart any node may answer at {addr}: {e:#}");
+        }
+        let mut kept = self.kept_links();
+        let expected = kept.get_mut(&addr);
+        expected.is_some_and(|expected| expected.replace(peer_id.to_string()).is_none())
+    }
+
     /// Whether the task for `addr` should end: `peer_id` was dropped, or another task expects
     /// somebody else there. Decided under the lock that starts tasks: a peer that is connected to
     /// again meanwhile keeps this task or gets a new one.
     fn gives_up(&self, addr: SocketAddr, expected: Option<&str>, peer_id: Option<&str>) -> bool {
-        let mut kept = self
-            .kept_links
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut kept = self.kept_links();
         if kept.get(&addr).map(Option::as_deref) != Some(expected) {
             return true;
         }
@@ -177,7 +246,7 @@ impl NetworkManager {
 }
 
 /// Keep one address linked until the user disconnects from the peer there.
-async fn keep_link(network: Arc<NetworkManager>, addr: SocketAddr, expected: Option<String>) {
+async fn keep_link(network: Arc<NetworkManager>, addr: SocketAddr, mut expected: Option<String>) {
     let mut peer_id = expected.clone();
     let mut retry = FIRST_RETRY;
     let mut told = String::new();
@@ -186,6 +255,9 @@ async fn keep_link(network: Arc<NetworkManager>, addr: SocketAddr, expected: Opt
             return;
         }
         if let Some(id) = network.linked_peer(addr, peer_id.as_deref()).await {
+            if expected.is_none() && network.settles_on(addr, &id) {
+                expected = Some(id.clone());
+            }
             peer_id = Some(id);
             retry = FIRST_RETRY;
             told.clear();
@@ -194,7 +266,7 @@ async fn keep_link(network: Arc<NetworkManager>, addr: SocketAddr, expected: Opt
         }
         let terms = Dial {
             expected: expected.as_deref(),
-            asked_for: false,
+            asked_for: network.called.waits_for_anybody(addr),
         };
         let dial = network.dial(addr, network.peer_ctx.get().cloned(), terms);
         let failure = match timeout(DIAL_TIMEOUT, dial).await {
@@ -225,5 +297,5 @@ async fn keep_link(network: Arc<NetworkManager>, addr: SocketAddr, expected: Opt
 }
 
 fn no_answer() -> anyhow::Error {
-    anyhow!("no answer within {}s", DIAL_TIMEOUT.as_secs())
+    Why::NotReachable.says(format!("no answer within {}s", DIAL_TIMEOUT.as_secs()))
 }

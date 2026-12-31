@@ -63,9 +63,10 @@ pub enum AssetAction {
 
 #[derive(Subcommand, Debug)]
 pub enum PeerAction {
-    /// List the connected peers, and those kept disconnected
+    /// List the connected peers, those the node is still calling, and those kept disconnected
     List,
-    /// Connect the running node to a peer, and keep the link as long as it runs
+    /// Connect the running node to a peer, and keep the link, also after a restart. If nobody
+    /// answers, the node goes on calling
     Connect {
         /// Address and port, such as [fd00::1]:9292
         address: String,
@@ -76,8 +77,8 @@ pub enum PeerAction {
     /// Disconnect from a peer and stay disconnected, also after a restart,
     /// until `peer connect`
     Disconnect {
-        /// Node ID of the peer
-        node_id: String,
+        /// Node ID of the peer, or the address the node calls in vain
+        peer: String,
     },
 }
 

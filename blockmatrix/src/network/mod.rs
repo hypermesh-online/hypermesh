@@ -21,6 +21,7 @@ mod asset_keys;
 pub mod asset_presenter;
 pub mod attestation_wire;
 pub mod blockchain_integration;
+mod called_peers;
 pub(crate) mod certificates;
 pub(crate) mod chain_question;
 pub mod chunk;
@@ -30,6 +31,7 @@ pub mod consumer_provider;
 pub mod discovery;
 mod dropped_peers;
 mod known_keys;
+pub use called_peers::CalledPeers;
 pub use dropped_peers::DroppedPeers;
 pub use known_keys::KnownKeys;
 pub mod gossip;
@@ -83,7 +85,7 @@ use tracing::{info, warn};
 use crate::bootstrap::PrivacyMode;
 use crate::matrix::coordinate::MatrixCoordinate;
 use crate::network::stoq_integration::MatrixStoqIntegration;
-use hypermesh_lib::NetworkId;
+use hypermesh_lib::{NetworkId, Why};
 use peer_admission::{Admission, PeerRegistry, PeerSession};
 
 /// On what terms a peer is dialled.
@@ -155,6 +157,7 @@ impl NetworkManager {
             network_id,
             encryption_key: None,
             dropped: DroppedPeers::default(),
+            called: CalledPeers::default(),
             known_keys: KnownKeys::default(),
             kept_links: std::sync::Mutex::default(),
             measured: std::sync::Mutex::default(),
@@ -172,6 +175,12 @@ impl NetworkManager {
     /// Neither dial nor let in the peers on this list.
     pub fn with_dropped_peers(mut self, dropped: DroppedPeers) -> Self {
         self.dropped = dropped;
+        self
+    }
+
+    /// Call the peers on this list.
+    pub fn with_called_peers(mut self, called: CalledPeers) -> Self {
+        self.called = called;
         self
     }
 
@@ -227,7 +236,8 @@ impl NetworkManager {
     ) -> Result<String> {
         info!("Connecting to peer at {}", addr);
         let endpoint = self.peer_endpoint(addr)?;
-        let connection = self.transport.connect(&endpoint).await?;
+        let connection = self.transport.connect(&endpoint).await;
+        let connection = connection.map_err(|e| Why::NotReachable.says(format!("{e:#}")))?;
         let our_network_id = peer_ctx
             .as_ref()
             .map(|c| c.network_id.as_str())

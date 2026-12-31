@@ -10,6 +10,7 @@
 
 pub use hypermesh_lib::replace_file;
 pub mod blockchain_storage;
+pub mod kept;
 pub mod manager;
 pub mod matrix_state;
 pub mod record_files;

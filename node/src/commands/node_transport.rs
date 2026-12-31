@@ -122,10 +122,13 @@ pub(super) async fn create_network(
     )
     .await?;
     let dropped = blockmatrix::network::DroppedPeers::in_data_dir(data_dir)?;
+    let called =
+        blockmatrix::network::CalledPeers::in_data_dir(data_dir, &cli.network_id, privacy_mode)?;
     let known_keys = blockmatrix::network::KnownKeys::in_data_dir(data_dir)?;
     Ok(manager
         .with_encryption_key(encryption_key)
         .with_dropped_peers(dropped)
+        .with_called_peers(called)
         .with_known_keys(known_keys))
 }
 

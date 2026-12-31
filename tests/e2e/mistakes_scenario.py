@@ -46,6 +46,7 @@ def reasons(a, b, note):
     check("what its owner has to share first has another", code_of(said) == REFUSED, said)
     said = {"message.send": a.rpc("message.send", {"recipient": "ab" * 32, "body": "hello"}),
             "network.connect": a.rpc("network.connect", {"address": "[::1]:9"})}
+    a.rpc("network.disconnect", {"address": "[::1]:9"})
     wrong = {method: answer for method, answer in said.items() if code_of(answer) != NOT_REACHABLE}
     check("and whoever is not there a third", not wrong, wrong)
 
