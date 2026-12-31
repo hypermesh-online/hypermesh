@@ -564,7 +564,7 @@ Every node carries a Catalog on its own chain (`node/src/types.rs`): it writes t
 - ❌ **HTTP/REST APIs**: REMOVED from the node - node-to-node traffic runs through STOQ; the gateway and `trustchain-http3-server` still serve HTTP/3 for browsers and SDK clients
 - ❌ **Lua VM Integration**: REMOVED - Remote execution on HyperMesh nodes only
 
-**Current Phase**: Beta, before its release; 264 of 820 tracked features working (2026-12-31), 4,325 Rust test functions in the 14 workspace crates (counted, not a pass result)
+**Current Phase**: Beta, before its release; 264 of 820 tracked features working (2026-12-31), 4,326 Rust test functions in the 14 workspace crates (counted, not a pass result)
 **Next Milestone**: `v0.2.0-beta.1`, by `docs/RELEASING.md`
 
 **Critical Understanding**:

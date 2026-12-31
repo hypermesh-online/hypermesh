@@ -58,6 +58,8 @@ class Storm:
         if "error" in answer:
             if re.search(r"(refused|refused the message): .*/", answer["error"]["message"]):
                 self.wrong.append((node.name, "was told of another's folders", answer["error"]["message"][:160]))
+            if "os error 28" in answer["error"]["message"]:
+                self.wrong.append((node.name, "was not told plainly that its disk is full", answer["error"]["message"][:160]))
             why = re.sub(r"[0-9a-f]{12,}|\d+", "#", answer["error"]["message"])
             self.refusals[f"{method}: {why[:160]}"] += 1
         return answer.get("result")

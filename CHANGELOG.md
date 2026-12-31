@@ -306,6 +306,8 @@ Earlier:
   for more answers when all had answered
 - With a full disk a node left asset chains unanswered. They were sent again every two seconds, and its log
   grew with each. It now says once that it has no room
+- Whoever stored on a node with a full disk got the path of a file for an answer. Now it is told that the disk
+  is full
 
 2026-12-29, found by two testers who had only the documents:
 

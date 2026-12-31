@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use tracing::warn;
 
 /// Async handler function signature.
 ///
@@ -215,7 +216,7 @@ impl RequestHandler {
                 response.bytes = (!bytes.is_empty()).then_some(bytes.len() as u64);
                 (response, bytes)
             }
-            Err(refused) => (RpcResponse::refusal(id, refused), Vec::new()),
+            Err(refused) => (RpcResponse::refusal(id, plainly(refused)), Vec::new()),
         }
     }
 
@@ -258,6 +259,21 @@ impl RequestHandler {
             data: None,
         })?;
         context.validate(token, required).await
+    }
+}
+
+/// What the system says when there is no room: on the disk, or in its owner's share of it.
+const DISK_FULL: [&str; 2] = ["(os error 28)", "(os error 122)"];
+
+/// A full disk can show at any file. Whoever asked needs to hear what to do, not at which.
+fn plainly(refused: RpcError) -> RpcError {
+    if !DISK_FULL.iter().any(|sign| refused.message.contains(sign)) {
+        return refused;
+    }
+    warn!("The disk is full: {}", refused.message);
+    RpcError {
+        message: "the disk of this node is full: make room on it, then try again".to_string(),
+        ..refused
     }
 }
 
@@ -315,5 +331,19 @@ mod tests {
         let err = resp.error.expect("test: error present");
         assert_eq!(err.code, INVALID_PARAMS);
         assert_eq!(err.message, "bad params");
+    }
+
+    #[test]
+    fn a_full_disk_is_named_and_not_the_file_it_showed_at() {
+        let full = std::io::Error::from_raw_os_error(28);
+        let of = |message: String| RpcError {
+            code: INVALID_PARAMS,
+            message,
+            data: None,
+        };
+        let told = plainly(of(format!("store: write /var/lib/x/shard: {full}")));
+        assert!(told.message.starts_with("the disk of this node is full"));
+        assert_eq!(told.code, INVALID_PARAMS);
+        assert_eq!(plainly(of("no such asset".into())).message, "no such asset");
     }
 }
