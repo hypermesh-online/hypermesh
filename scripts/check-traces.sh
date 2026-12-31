@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Does a tracked file say whose computer it comes from, or how to reach a machine of ours? Everything
+# Does a file, tracked or new, say whose computer it comes from, or how to reach a machine of ours? Everything
 # here is public. Home folders of nobody in particular are fine: person, user, you, runner.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 
 found=0
 look() { # <what it is> <extended regular expression> <what is fine>
-    if git grep -anoE "$2" -- ':!scripts/check-traces.sh' | grep -vE "$3"; then
+    if git grep --untracked -anoE "$2" -- ':!scripts/check-traces.sh' | grep -vE "$3"; then
         echo "^ $1" >&2
         found=1
     fi

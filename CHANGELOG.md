@@ -298,6 +298,8 @@ Earlier:
 
 2026-12-31, found by many programs at once on nodes that were killed, frozen and cut off meanwhile:
 
+- Somebody linked only to the public node could not open files whose owner had other peers too. A reflector
+  now passes on the pieces of the assets it tells of, by way of at most one more reflector
 - A node that could not write something told whoever had sent it the path of the file on its own machine,
   and with it, as a rule, its user's name. Others now hear that there is no room, or that it failed
 - The first `fetch` of anything took 0.3 s longer than needed, and 5 s if nobody had it: the node waited

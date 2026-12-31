@@ -3,6 +3,7 @@ use crate::network::asset_keys::handle_key_request;
 use crate::network::certificates::handle_certificate_question;
 use crate::network::chain_question::handle_chain_question;
 use crate::network::keeping::handle_shard_question;
+use crate::network::passing_on::handle_wish;
 use crate::network::payments::handle_payment;
 
 /// Route a single message payload to the appropriate handler.
@@ -115,6 +116,9 @@ async fn dispatch_to_handler(
         }
         Handler::ShardQuestion => {
             handle_shard_question(data, stream, peer_node_id, &ctx.shard_store).await;
+        }
+        Handler::PassingOn => {
+            handle_wish(data, stream, peer_node_id, ctx.passing_on.as_ref()).await;
         }
         other => dispatch_control(other, data, stream, peer_node_id, ctx).await,
     }

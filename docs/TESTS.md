@@ -1,13 +1,13 @@
 # What we test, and what came out
 
-HyperMesh 0.2.0-beta.1, 31 December 2026. All of this ran against programs that GitHub built from the release branch (trial run 52903750294, commit `84642856`), unless a line says otherwise. We ran these tests ourselves: **nobody outside the project has audited it.**
+HyperMesh 0.2.0-beta.1, 31 December 2026. **There is no release yet.** The build we had meant for it failed on 31 December: with many programs storing at once, a node stood still for good. That is repaired, and since then we test nodes under load ([what that found](#under-load)). The numbers of the gate are those of the repaired branch; speed, website and guides were tested on the build before. We ran these tests ourselves: **nobody outside the project has audited it.**
 
 | Area | The question | Result | Not tested yet |
 |---|---|---|---|
 | [Completeness](#completeness) | Does it do what we say it is? | 6 of 8 rules hold | The two that do not hold |
 | [Security](#security) | What can a stranger do to a node? | 206 of 206 checks | An attack by somebody independent |
 | [Access](#access) | Does only the right person get in? | 354 of 354 checks | Several users on one node |
-| [Reliability](#reliability) | Is anything lost when machines fail, or with time? | 244 of 244 checks; 24-hour run on this build until 1 January | Weeks, and hundreds of real people |
+| [Reliability](#reliability) | Is anything lost when machines fail, or with time? | 270 of 270 checks. The 24-hour run has to be done again | Weeks, and hundreds of real people |
 | [Speed](#speed) | How fast is it, and what does it need? | Measured below | ARM hardware; many files at once |
 | [Accessibility](#accessibility) | Can everybody read the website? | No fault left that a program can find | A screen reader, used by a person |
 | [Ease of use](#ease-of-use) | Does a stranger get through the guide? | Yes, but 4 things would have stopped or misled one. Repaired | People. The tester was a program |
@@ -16,14 +16,14 @@ HyperMesh 0.2.0-beta.1, 31 December 2026. All of this ran against programs that 
 
 ## Completeness
 
-Eight rules say what HyperMesh is; the [README](../README.md#what-it-is) shows them. A rule holds only if programs that do what a user does show it, on every change. [`tests/e2e/run.sh`](../tests/e2e/run.sh) starts real nodes as separate programs, in 40 scenarios, in a private and in a public network: 1,607 of 1,607 checks. An unoptimised build passes them on two processor cores as well, and on GitHub on every change.
+Eight rules say what HyperMesh is; the [README](../README.md#what-it-is) shows them. A rule holds only if programs that do what a user does show it, on every change. [`tests/e2e/run.sh`](../tests/e2e/run.sh) starts real nodes as separate programs, in 42 scenarios, in a private and in a public network: 1,669 of 1,669 checks. An unoptimised build passes them on two processor cores as well, and on GitHub on every change.
 
 | Checks | About |
 |---|---|
-| 555 | Files, names, types, messages, packages, payments, the SDK, the C library |
+| 563 | Files, names, types, messages, packages, payments, the SDK, the C library |
 | 354 | Who may read, write and store; a node that changes its key |
-| 244 | Nodes that crash, leave, or come back |
-| 176 | Joining: the gateway, browsers, homes behind a router, crowds |
+| 270 | Nodes that crash, leave, or come back |
+| 204 | Joining: the gateway, browsers, homes behind a router, crowds, a node linked only to a public one |
 | 206 | Strangers who send nonsense, too much, or nothing; damaged and odd input, different on every run |
 | 72 | What people get wrong, and a node that has no more room |
 
@@ -42,7 +42,7 @@ Please [break it](guides/BREAK_IT.md).
 
 ## Access
 
-A key opens an asset for whom the owner named, for as long as the owner said, and not after it is revoked. A node without permission is refused the content, the next version, and the knowledge that the asset exists. A certificate for an asset comes from its owner only. On the machine itself, only root and the user who runs the node can speak to it or read its folder.
+A key opens an asset for whom the owner named, for as long as the owner said, and not after it is revoked. A node without permission is refused the content and the next version. That a private asset exists it does learn, with its owner, its size, its time and a fingerprint of its content, but not its name. What nobody is to learn of stays on your device with `--scope device`. A certificate for an asset comes from its owner only. On the machine itself, only root and the user who runs the node can speak to it or read its folder.
 
 What cannot be taken back: a copy somebody made while they were allowed to read. The end of a key they already hold is kept by their own program, so somebody who changes that program can keep the key.
 
@@ -50,7 +50,19 @@ What cannot be taken back: a copy somebody made while they were allowed to read.
 
 Nodes are stopped, killed in the middle of writing, cut off, and taken away for good. In these tests no stored file was lost, and missing pieces were made again while the owner was there. 120 newcomers joined one node at once; each found the files of all.
 
-The long run: three nodes in three virtual machines store, share and fetch for 24.5 hours, and one of two is stopped or killed every hour. Two earlier builds ran it to the end, with all 1,542 checks passed.
+The long run: three nodes in three virtual machines store, share and fetch for 24.5 hours, and one of two is stopped or killed every hour. Two earlier builds ran it to the end, with all 1,542 checks passed. The build now has not run it yet.
+
+### Under load
+
+Since 31 December one scenario lets 24 hands at four nodes store, fetch, share, write and ask at once, while nodes are killed, stopped, frozen and cut off, packets get lost, and a disk is full. Afterwards everything that a node said was done has to be so. Outside the gate it also ran with 24 nodes around one public node. What that found, all repaired:
+
+| Found | Now |
+|---|---|
+| Several programs storing at once could stop a node for good | It goes on |
+| Who was linked only to the public node could not open files whose owner had other peers too: it knew of them, and found too few pieces | The public node passes the pieces on |
+| The first `fetch` of anything waited 0.3 s for nothing | 1 to 3 ms on one machine |
+| A node that could not write a file told others its path, and so the name of its user | They hear that there is no room, or that it failed |
+| A full disk made the others send the same again every two seconds | It says once that it has no room |
 
 ## Speed
 

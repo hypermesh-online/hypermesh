@@ -13,6 +13,7 @@ use crate::blockchain::block::{BlockAssetEntry, StoragePointer};
 use crate::ipc::handler::RequestHandler;
 use crate::ipc::protocol::{RpcError, INVALID_PARAMS};
 use crate::ipc::state::DaemonState;
+use crate::network::passing_on::REFLECTORS;
 use crate::network::shard_search::{get_from, Sources};
 use hypermesh_lib::ContentHash;
 
@@ -109,7 +110,9 @@ impl<'a> ShardSources<'a> {
             format!("shard {name} not found locally or on network")
         };
         let network = state.network.as_ref().with_context(not_found)?;
-        let peers = self.peers.get_or_init(|| network.who_has(&self.shards));
+        let peers = self
+            .peers
+            .get_or_init(|| network.who_has(&self.shards, None, REFLECTORS));
         let having = peers.await.get(&shard).map_or(&[][..], Vec::as_slice);
         let found = get_from(having, shard).await.with_context(not_found)?;
         let announce_targets =

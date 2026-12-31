@@ -31,7 +31,7 @@ With `<node id>@` only that node is accepted there. Machines in different places
 
 ### As a service
 
-`sudo systemctl edit --full blockmatrix`: in `ExecStart`, change `connect public` to `connect private` and `mesh` to your name, add the `-b` options, and take `--reflector` away or leave it (with it, the node tells its peers of each other's assets).
+`sudo systemctl edit --full blockmatrix`: in `ExecStart`, change `connect public` to `connect private` and `mesh` to your name, add the `-b` options, and take `--reflector` away or leave it (with it, the node tells its peers of each other's assets, and passes the pieces on).
 
 ### With a gateway of your own
 

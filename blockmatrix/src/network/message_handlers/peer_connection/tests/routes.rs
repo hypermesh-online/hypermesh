@@ -19,6 +19,7 @@ const ROUTES: &[(u8, Handler, bool)] = &[
     (TAG_PAYMENT, Handler::Payment, true),
     (TAG_SHARD_QUESTION, Handler::ShardQuestion, true),
     (TAG_CHAIN_QUESTION, Handler::ChainQuestion, true),
+    (TAG_PASSING_ON, Handler::PassingOn, true),
     (TAG_DIRECT_MESSAGE, Handler::DirectMessage, true),
     (TAG_TRANSFER, Handler::Transfer, false),
     (TAG_CA_KEY_SHARE, Handler::CaKeyShare, true),

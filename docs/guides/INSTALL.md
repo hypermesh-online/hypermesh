@@ -90,7 +90,7 @@ sudo systemctl enable --now blockmatrix
 sudo hypermesh status
 ```
 
-It is a public node on the network `mesh` that also tells its peers of each other's assets (`--reflector`). Without the first line it connects to nobody by itself.
+It is a public node on the network `mesh` that also tells its peers of each other's assets and passes the pieces of them on (`--reflector`), which uses your line. Without the first line it connects to nobody by itself.
 
 - Put `sudo` before every command: the node belongs to the user `hypermesh`, and answers only that user and root. It is another node than one you started yourself before; a command asks yours while it runs, and otherwise the service.
 - Its settings are in a file of its own: `sudo hypermesh --config /var/lib/hypermesh/.hypermesh/config.toml config set lend.storage 25%`, then `sudo systemctl restart blockmatrix`.

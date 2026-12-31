@@ -36,6 +36,7 @@ departed a peer that keeps shards is gone, another loses one, then the owner is 
 homes    two people behind home routers link once both dial, and one gives the other something private
 parted   a peer the user disconnects from is not counted on; one that is briefly away is
 crowd    an asset is found with the one of many peers that has it
+through  a node linked to nobody but a reflector opens what the others stored, also through two of them
 secret   the id of a private asset does not tell what it is
 load     nodes tell their peers how busy they are; a full one is not asked to keep more; a gateway shows it
 certificate  a node gets, checks and loses a certificate for another's asset; the log, the names
@@ -78,6 +79,7 @@ from odd_scenario import odd  # noqa: E402
 from package_scenario import package  # noqa: E402
 from payment_scenario import payment  # noqa: E402
 from rekey_scenario import rekey  # noqa: E402
+from through_scenario import through  # noqa: E402
 from web_scenario import web  # noqa: E402
 
 
@@ -341,7 +343,7 @@ def offline(gate):
 
 
 SCENARIOS = {scenario.__name__: scenario for scenario in (
-    startup, transport, silent, hostile, garbled, odd, greedy, anonymous, share, keys, sync, absent, restart, crash, offline, clients, types, write, peers, sdk, library, gateway, backends, limits, web, lend, leaving, gone, departed, parted, homes, crowd, secret, load, certificate, rekey, mistakes, full, package, payment, storm)}
+    startup, transport, silent, hostile, garbled, odd, greedy, anonymous, share, keys, sync, absent, restart, crash, offline, clients, types, write, peers, sdk, library, gateway, backends, limits, web, lend, leaving, gone, departed, parted, homes, crowd, secret, load, certificate, rekey, mistakes, full, package, payment, storm, through)}
 
 
 def main():

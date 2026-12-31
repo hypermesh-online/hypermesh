@@ -13,7 +13,7 @@ work=${GATE_WORK:-${TMPDIR:-/var/tmp}/hypermesh-gate}
 logs=${2:-$work/logs}
 mkdir -p "$logs"
 at_once=$((3 * $(nproc)))
-scenarios=(startup transport silent hostile garbled odd greedy anonymous share keys sync absent restart crash offline clients types write peers sdk library gateway backends limits web lend gone leaving departed parted homes crowd secret load certificate rekey mistakes full package payment storm)
+scenarios=(startup transport silent hostile garbled odd greedy anonymous share keys sync absent restart crash offline clients types write peers sdk library gateway backends limits web lend gone leaving departed parted homes crowd secret load certificate rekey mistakes full package payment storm through)
 for mode in private public; do
   for scenario in "${scenarios[@]}"; do
     while [ "$(jobs -rp | wc -l)" -ge "$at_once" ]; do wait -n; done

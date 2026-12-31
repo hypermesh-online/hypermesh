@@ -96,7 +96,7 @@ pub struct Cli {
     #[clap(long)]
     pub kernel_filter: bool,
 
-    /// Tell peers of each other's assets too, as public nodes do
+    /// Tell peers of each other's assets too, and pass them on, as public nodes do
     #[clap(long, global = true, help_heading = NODE)]
     pub reflector: bool,
 

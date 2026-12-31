@@ -66,6 +66,8 @@ pub struct PeerContext {
     pub received_files: super::received_files::ReceivedChainFiles,
     /// Shard store (for shard send/fetch operations).
     pub shard_store: Arc<ShardStore>,
+    /// A reflector gets its peers each other's shards.
+    pub passing_on: Option<super::passing_on::PassingOn>,
     /// Sync manager for chain synchronization state.
     pub sync_manager: Arc<tokio::sync::Mutex<SyncManager>>,
     /// Reflector pool for tracking block-serving peers.

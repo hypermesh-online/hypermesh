@@ -51,7 +51,7 @@ async fn write_asset(chain: &NodeBlockchain, node_id: &str, asset: [u8; 32]) {
 }
 
 /// A presenter for a node that has stored one asset.
-async fn presenter() -> AssetPresenter {
+pub(in crate::network) async fn presenter() -> AssetPresenter {
     let identity = Arc::new(FalconIdentity::generate());
     let chain = NodeBlockchain::new(coordinate()).with_signer(identity.clone());
     write(&chain, &identity.node_id).await;
@@ -74,12 +74,18 @@ async fn presenter() -> AssetPresenter {
     AssetPresenter::new(Arc::new(chain), network, Presents::Own)
 }
 
+impl AssetPresenter {
+    pub(in crate::network) fn node(&self) -> (Arc<NetworkManager>, Arc<NodeBlockchain>) {
+        (self.network.clone(), self.blockchain.clone())
+    }
+}
+
 /// Link `presenter` to a peer called "peer" and return the peer's end.
 async fn link(presenter: &AssetPresenter, network_id: &str) -> Arc<stoq::Connection> {
     link_to("peer", presenter, network_id).await
 }
 
-async fn link_to(
+pub(in crate::network) async fn link_to(
     name: &str,
     presenter: &AssetPresenter,
     network_id: &str,

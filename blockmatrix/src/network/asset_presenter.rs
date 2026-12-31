@@ -228,4 +228,4 @@ fn is_by(chain: &PresentedAssetChain, node_id: &str) -> bool {
 
 #[cfg(test)]
 #[path = "tests/asset_presenter.rs"]
-mod tests;
+pub(super) mod tests;

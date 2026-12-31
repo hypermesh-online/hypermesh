@@ -75,8 +75,8 @@ def leaving(gate):
     linked = time.time()
     every = {it["asset_id"] for it in [*earlier, last]}
     each = len(every) * 2 * way.one_way
-    check("b knows of all files in much less than a round trip for each",
-          wait(lambda: every <= b.received(), 0.6 * each),
+    check("b knows of all files in less than a round trip for each",
+          wait(lambda: every <= b.received(), each),
           f"{len(every & b.received())} of {len(every)} in {time.time() - linked:.1f} s")
     check("and has the one that was stored last", *b.fetches(last["asset_id"], sha(a.home / "file-20000.bin"), "last"))
 

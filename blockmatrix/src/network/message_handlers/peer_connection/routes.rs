@@ -34,6 +34,7 @@ pub fn message_requires_auth(tag: u8) -> bool {
             | TAG_PAYMENT
             | TAG_SHARD_QUESTION
             | TAG_CHAIN_QUESTION
+            | TAG_PASSING_ON
             // Both are about who has which shard, which only peers may say or ask.
             | TAG_SHARD_ANNOUNCE | TAG_SHARD_LOCATE
             // S3.4: an attestation is a third party's statement about an asset
@@ -88,6 +89,8 @@ pub(crate) enum Handler {
     ShardQuestion,
     /// Question about which presented asset chains are here. `TAG_CHAIN_QUESTION`.
     ChainQuestion,
+    /// Wish for shards that peers of ours have. `TAG_PASSING_ON`.
+    PassingOn,
     /// Direct message. `TAG_DIRECT_MESSAGE`.
     DirectMessage,
     /// Cross-network transfer message. `TAG_TRANSFER`.
@@ -169,6 +172,7 @@ pub(crate) fn route_message(tag: u8, is_authenticated: bool) -> Route {
         TAG_PAYMENT => Route::Handler(Handler::Payment),
         TAG_SHARD_QUESTION => Route::Handler(Handler::ShardQuestion),
         TAG_CHAIN_QUESTION => Route::Handler(Handler::ChainQuestion),
+        TAG_PASSING_ON => Route::Handler(Handler::PassingOn),
         TAG_DIRECT_MESSAGE => Route::Handler(Handler::DirectMessage),
         TAG_TRANSFER => Route::Handler(Handler::Transfer),
         TAG_CA_KEY_SHARE => Route::Handler(Handler::CaKeyShare),

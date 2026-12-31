@@ -503,6 +503,10 @@ be so. It found, on its first day: an answer to strangers that named the path of
 machine; 0.3 s of waiting for nothing in every first `fetch` (304 ms before, 1 to 3 ms now); and a full disk that made
 the others send the same again every two seconds. All repaired. It reproduces the standstill of `candidate10` too.
 Six storms of a minute, up to one packet in ten lost, about 300 faults: nothing that was accepted was missing.
+With 24 nodes around one public node it found the gravest so far, which needs no load at all: an owner spreads the
+shards over all its peers, so a node linked only to the public one knew of every file and could open none of ten.
+A reflector now passes shards on (`network/passing_on.rs`; new scenario `through`): 0 of 40 files missing after the
+same storm, 9 and 14 before.
 
 **Open, and the owner's to decide:** replacing the public node's machine, its firewall, the settings of the repository.
 

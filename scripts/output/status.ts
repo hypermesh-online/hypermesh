@@ -127,6 +127,7 @@ export const crateStatuses: CrateStatus[] = [
         "[component] Loopback listener isolation — --stoq-bind-address sets the local IPv6 listener address (default ::); on a loopback bind the node skips physical-interface selection and creates no eBPF orchestrator, and NetworkManager::accept_connections stops when the STOQ endpoint closes",
         "[integrated] Payments — caesar.request, pay, cancel, list, show, prices and overview: each step is on the node's own chain before it counts, the other node is told when it is connected, and the owner's provider is asked what became of a payment before anything is paid again; a peer makes 100 requests a day at most (tests/e2e/run.sh payment)",
         "[integrated] Published prices — an asset per traded name lists up to 64 of them, peers see it and read only what both nodes of a trade signed (tests/e2e/run.sh payment)",
+        "[integrated] A reflector gets its peers each other's shards — who is linked to nobody else opens what the others stored, also by way of two reflectors and without the owner (tests/e2e/run.sh through, 2026-12-31)",
         "[component] Assets are presented in the order they were written, so that a peer hears of a package's files before the package; a reflector passes them on in that order too",
         "[integrated] share.send — signs an invite as the node, notes who may ask for the key and for how long (valid_secs, 24 hours by default), and reports delivered only on the recipient's receipt; refuses to share an asset borrowed from another node; 36 KB and 3 MB assets, private and public, CLI and IPC (tests/e2e/run.sh share)",
         "[integrated] message.* IPC handlers — send encrypts, signs and delivers and fails when the recipient is not connected or refuses; the recipient's inbox decrypts it; history and read run on the same store but are not driven by the gate (tests/e2e/run.sh share, restart)",
@@ -279,7 +280,7 @@ export const crateStatuses: CrateStatus[] = [
         "gateway.transfer IPC (W2-77) — constructs a per-request GatewayManager; transfers evaporate, status/list permanently empty, reports false 'pending'"
       ]
     },
-    "completion": 50
+    "completion": 51
   },
   {
     "id": "caesar",

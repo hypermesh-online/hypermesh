@@ -23,7 +23,7 @@ use crate::transport::error::TransportError;
 
 mod answer;
 mod mock;
-use answer::build_enveloped_response;
+pub(super) use answer::build_enveloped_response;
 pub use answer::parse_shard_response;
 pub use mock::MockShardTransport;
 

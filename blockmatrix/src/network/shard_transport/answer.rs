@@ -34,7 +34,7 @@ pub(super) fn frame_shard_response(shard_data: &[u8], registration_json: &[u8]) 
 /// on-chain asset lists this shard), the shard is still served — the trailing
 /// registration segment is simply empty (the fetcher caches it but does not
 /// become an authoritative mirror, matching the pre-A6.6 behavior).
-pub(super) async fn build_enveloped_response(
+pub(in crate::network) async fn build_enveloped_response(
     shard_id: &ContentHash,
     shard_data: &[u8],
     blockchain: Option<&NodeBlockchain>,

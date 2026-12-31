@@ -134,7 +134,7 @@ hypermesh config set lend.peers '["<node id>"]'   # only to these; [] is every p
 | `--network-id <name>` | `mesh` | Nodes of another network get nothing from yours |
 | `--stoq-port <port>` | `9292` | UDP |
 | `--data-dir <folder>` | `~/.blockmatrix` | Where the node lives |
-| `--reflector` | off | Tell peers of each other's assets too, as public nodes do |
+| `--reflector` | off | Tell peers of each other's assets too, and pass the pieces of them on, as public nodes do. That uses your line |
 | `network.gone_after` (file) | `24h` | How long a peer may be away before its pieces go to another |
 | `--json` | off | Answers for programs |
 

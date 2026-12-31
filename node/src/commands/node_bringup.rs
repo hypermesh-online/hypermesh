@@ -17,6 +17,7 @@ use blockmatrix::matrix::coordinate::MatrixCoordinate;
 use blockmatrix::network::asset_presenter::AssetPresenter;
 use blockmatrix::network::keeping::ShardKeeper;
 use blockmatrix::network::load::LoadReporter;
+use blockmatrix::network::passing_on::PassingOn;
 use blockmatrix::network::received_files::ReceivedChainFiles;
 use blockmatrix::network::shard_store::ShardStore;
 use blockmatrix::network::shard_transport::StoqShardTransport;
@@ -123,8 +124,8 @@ pub(crate) async fn start_network(input: NetworkStartInput<'_>) -> Result<Networ
     );
     let shards = shard_base.with_provider(input.nid, &input.cli.network_id);
     let acceleration = Acceleration::new(node_kernel_acceleration_allowed(input.cli));
-    let ctx = make_peer_context(&input, &manager, &blocks, &shards, &core, &acceleration).await;
     let network = std::sync::Arc::new(manager);
+    let ctx = make_peer_context(&input, &network, &blocks, &shards, &core, &acceleration).await;
     start_services(
         &input,
         &network,
@@ -140,7 +141,7 @@ pub(crate) async fn start_network(input: NetworkStartInput<'_>) -> Result<Networ
 
 async fn make_peer_context(
     input: &NetworkStartInput<'_>,
-    manager: &NetworkManager,
+    manager: &std::sync::Arc<NetworkManager>,
     blocks: &BlockSyncSetup,
     shards: &ShardServices,
     core: &PeerCore,
@@ -231,7 +232,7 @@ struct PeerContextBuild<'a> {
     certificates: Option<std::sync::Arc<blockmatrix::certificates::CertificateDesk>>,
     payments: Option<std::sync::Arc<blockmatrix::payments::PaymentDesk>>,
     received_files: ReceivedChainFiles,
-    manager: &'a NetworkManager,
+    manager: &'a std::sync::Arc<NetworkManager>,
     blocks: &'a BlockSyncSetup,
     shards: &'a ShardServices,
     core: &'a PeerCore,
@@ -244,6 +245,10 @@ impl PeerContextBuild<'_> {
             blockchain: self.bootstrap.blockchain().clone(),
             received_files: self.received_files,
             shard_store: self.shards.store.clone(),
+            passing_on: self
+                .cli
+                .reflector
+                .then(|| PassingOn::new(self.manager.clone(), self.bootstrap.blockchain().clone())),
             sync_manager: self.blocks.sync_manager.clone(),
             reflector_pool: self.blocks.reflector_pool.clone(),
             block_propagator: self.blocks.block_propagator.clone(),

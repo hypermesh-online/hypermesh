@@ -7,11 +7,13 @@
 
 use anyhow::{anyhow, Result};
 use std::sync::Arc;
+use tokio::sync::Semaphore;
 use tracing::{debug, info, warn};
 
 use crate::bootstrap::PrivacyMode;
 use crate::matrix::coordinate::MatrixCoordinate;
 
+use super::super::passing_on::FOR_ONE_PEER;
 use super::super::peer_auth::{self, AuthenticatedPeers};
 use super::super::{NetworkNode, PeerContext, CONN_TYPE_HANDSHAKE, MAX_PEER_MESSAGE_BYTES};
 
@@ -25,9 +27,9 @@ use super::message_utils::ingest_gossip;
 use super::protocol::{
     largest_message, TAG_ASSET_CHAIN, TAG_CA_KEY_SHARE, TAG_CA_SIGN_REQUEST, TAG_CA_SIGN_RESPONSE,
     TAG_CERTIFICATE, TAG_CHAIN_QUESTION, TAG_CRL_REQUEST, TAG_CRL_RESPONSE, TAG_DIRECT_MESSAGE,
-    TAG_GOSSIP, TAG_KEY_REQUEST, TAG_METRICS, TAG_MIRROR_ATTEST, TAG_PAYMENT, TAG_SHARD_ANNOUNCE,
-    TAG_SHARD_FETCH, TAG_SHARD_LOCATE, TAG_SHARD_QUESTION, TAG_SHARD_SEND, TAG_SHARE_INVITE,
-    TAG_SYNC_MESSAGE, TAG_TRANSFER, TAG_TRANSFER_LOCK, TAG_TRANSFER_REGISTER_ACK,
+    TAG_GOSSIP, TAG_KEY_REQUEST, TAG_METRICS, TAG_MIRROR_ATTEST, TAG_PASSING_ON, TAG_PAYMENT,
+    TAG_SHARD_ANNOUNCE, TAG_SHARD_FETCH, TAG_SHARD_LOCATE, TAG_SHARD_QUESTION, TAG_SHARD_SEND,
+    TAG_SHARE_INVITE, TAG_SYNC_MESSAGE, TAG_TRANSFER, TAG_TRANSFER_LOCK, TAG_TRANSFER_REGISTER_ACK,
     TAG_TRANSFER_REGISTER_REQ, TAG_TRANSFER_RELEASE, TAG_TRANSFER_ROLLBACK,
 };
 use super::sync_and_reflection::{
@@ -60,6 +62,7 @@ pub(crate) async fn run_peer_message_loop(
     );
     register_peer_as_reflector(&ctx, &peer_node_id, peer_coord).await;
 
+    let passing_on = Arc::new(Semaphore::new(FOR_ONE_PEER));
     loop {
         let Some(mut stream) = accept_peer_stream(&connection, short_id).await else {
             break;
@@ -67,6 +70,16 @@ pub(crate) async fn run_peer_message_loop(
         let Some(data) = receive_peer_message(&mut stream, short_id).await else {
             continue;
         };
+        if data[0] == TAG_PASSING_ON {
+            // This waits for other peers, and must not hold up what else this one says.
+            let turn = passing_on.clone().acquire_owned().await;
+            let (peer, id, ctx) = (peer_node_id.clone(), connection_id.clone(), ctx.clone());
+            tokio::spawn(async move {
+                dispatch_message(&data, &mut stream, &peer, &id, &peer_coord, &ctx).await;
+                drop(turn);
+            });
+            continue;
+        }
 
         dispatch_message(
             &data,

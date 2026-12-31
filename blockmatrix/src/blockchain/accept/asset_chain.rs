@@ -6,6 +6,10 @@
 //! node's own block chain. The accept path that fills the store lives in the
 //! parent [`super`] module.
 
+use std::collections::HashSet;
+
+use hypermesh_lib::ContentHash;
+
 use super::super::block::{BlockAssetEntry, StoragePointer};
 use super::super::chain::NodeBlockchain;
 use super::super::lineage::AssetLineage;
@@ -103,6 +107,19 @@ impl NodeBlockchain {
         let store = self.received_chains.read().await;
         let mut entries = store.asset_hashes().flat_map(|asset| store.entries(asset));
         entries.find(lists_it).cloned()
+    }
+
+    /// Those of `shards` that a received chain lists.
+    pub async fn received_shards(&self, shards: &[ContentHash]) -> HashSet<ContentHash> {
+        let wanted: HashSet<_> = shards.iter().collect();
+        let store = self.received_chains.read().await;
+        let entries = store.asset_hashes().flat_map(|asset| store.entries(asset));
+        let listed = entries.filter_map(|entry| match &entry.storage_pointer {
+            StoragePointer::Sharded { shard_hashes, .. } => Some(shard_hashes),
+            _ => None,
+        });
+        let listed = listed.flatten().map(|hash| ContentHash(*hash));
+        listed.filter(|hash| wanted.contains(hash)).collect()
     }
 
     /// Number of distinct received asset-chains adopted.
