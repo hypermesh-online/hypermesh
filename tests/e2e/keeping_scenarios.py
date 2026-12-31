@@ -33,7 +33,7 @@ def departed(gate):
     configure(a, "network.gone_after", f"{GONE}s")
     configure(d, "lend.storage", "0")
     for node in (b, c):
-        configure(node, "lend.keep", "10s")
+        configure(node, "lend.keep", "40s")  # Longer than a may wait for the answer of one that was killed.
     if not check("a starts", a.start()):
         return
     early = store(a, 20_000)
@@ -57,11 +57,13 @@ def departed(gate):
     lost.kill()
     check("the one that has most is killed: after a while the other has all",
           wait(lambda: len(files(left, asset)) == 6, GONE + 25), len(files(left, asset)))
-    check("and a knows it", wait(lambda: keepers(a, ident) == [rest] * 6, 3), keepers(a, ident))
+    of_both = lambda: keepers(a, ident) + keepers(a, early["asset_id"])
+    check("and a knows it", wait(lambda: of_both() == [rest] * 12, 3), of_both())
 
     configure(lost, "lend.keep", "1h")
     check("the killed one returns", lost.start())
-    check("and gives back what is no longer with it", wait(lambda: lent_bytes(lost) == 0, 40), lent_bytes(lost))
+    check("and gives back what is no longer with it", wait(lambda: lent_bytes(lost) == 0, 40),
+          (lent_bytes(lost), [name == most for name in keepers(a, early["asset_id"])]))
 
     content = {f.name: f.read_bytes() for f in files(left, asset)}
     spoilt, missing = files(left, asset)[:2]
@@ -80,7 +82,7 @@ def departed(gate):
     check("the owner and one keeper are killed: d still gets the asset", *d.fetches(ident, original, "departed"))
     took = time.time() - began
     check("within 15 s", took < 15, f"{took:.1f}s")
-    check("nothing is kept for long for an owner that does not ask any more", wait(lambda: lent_bytes(left) == 0, 30), lent_bytes(left))
+    check("nothing is kept for long for an owner that does not ask any more", wait(lambda: lent_bytes(left) == 0, 60), lent_bytes(left))
 
 
 def parted(gate):

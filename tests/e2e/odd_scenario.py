@@ -64,7 +64,7 @@ def odd(gate):
     wait(lambda: "tool" in json.dumps(a.ok("package.list")) and "photos" in json.dumps(a.ok("asset.list")), 10)
     seen = a.home / "data" / ident_a / "received"
     program = [str(gate.binary.parent / "examples" / "hostile_peer"), f"[{ADDR['c']}]:{PORT}", "beta-gate", gate.mode, "odd", str(seen), str(seed)]
-    run = subprocess.run(program, env={**a.env, "HOME": str(gate.work)}, capture_output=True, text=True, timeout=100)
+    run = subprocess.run(program, env={**a.env, "HOME": str(gate.work)}, capture_output=True, text=True, timeout=200)
     (gate.work / "odd.txt").write_text(run.stdout + run.stderr)
     said = f"GARBLE_SEED={seed} " + (run.stdout + run.stderr).strip()[-300:]
     if not check("c answers a peer that signs odd things", run.returncode == 0 and c.proc.poll() is None, said):

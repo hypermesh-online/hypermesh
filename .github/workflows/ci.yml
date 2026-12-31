@@ -120,7 +120,10 @@ jobs:
         run: tests/e2e/build.sh
 
       - name: Run every scenario in both privacy modes
-        run: tests/e2e/run.sh target/debug/hypermesh gate-logs
+        # In memory: this machine's disk is so slow that nodes seem not to answer.
+        run: |
+          mount -t tmpfs -o size=6g tmpfs /var/tmp
+          tests/e2e/run.sh target/debug/hypermesh gate-logs
 
       - name: Let many strangers join one public node at once
         run: |

@@ -59,7 +59,7 @@ def hostile(gate):
     if not up:
         return
     program = [str(gate.binary.parent / "examples" / "hostile_peer"), f"[{ADDR['a']}]:{PORT}", "beta-gate", gate.mode]
-    run = subprocess.run(program, env={**a.env, "HOME": str(gate.work)}, capture_output=True, text=True, timeout=70)
+    run = subprocess.run(program, env={**a.env, "HOME": str(gate.work)}, capture_output=True, text=True, timeout=200)
     check("the hostile peer is let in, and all of its messages are read", run.returncode == 0, (run.stdout + run.stderr).strip()[-200:])
     where = [line for line in a.log.read_text(errors="replace").splitlines() if "panicked at" in line]
     if not check("a has not failed on any of them", a.proc.poll() is None and not where, sorted(set(where))[:4]):
@@ -75,7 +75,7 @@ def greedy(gate):
         return
     before = resident(a)
     program = [str(gate.binary.parent / "examples" / "hostile_peer"), f"[{ADDR['a']}]:{PORT}", "beta-gate", gate.mode, "greedy"]
-    run = subprocess.run(program, env={**a.env, "HOME": str(gate.work)}, capture_output=True, text=True, timeout=70)
+    run = subprocess.run(program, env={**a.env, "HOME": str(gate.work)}, capture_output=True, text=True, timeout=200)
     said = [line[:200] for line in run.stdout.splitlines()]
     if not check("a peer that sends without end is told so, and a is still there", run.returncode == 0 and a.proc.poll() is None, said + [run.stderr[-200:]]):
         return

@@ -278,7 +278,10 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Run every scenario with instrumented programs
-        run: tests/e2e/coverage.sh gate.lcov gate-logs
+        # In memory: this machine's disk is so slow that nodes seem not to answer.
+        run: |
+          mount -t tmpfs -o size=6g tmpfs /var/tmp
+          tests/e2e/coverage.sh gate.lcov gate-logs
 
       - name: Upload the lines it ran
         uses: actions/upload-artifact@v4
