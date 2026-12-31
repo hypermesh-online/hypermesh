@@ -63,4 +63,5 @@ seccompiler = "0.5"
 
 [dev-dependencies]
 libc = "0.2"
+rcgen = { workspace = true }
 tempfile = { workspace = true }

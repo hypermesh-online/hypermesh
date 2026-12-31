@@ -57,10 +57,14 @@ impl Http3Proxy {
         body: Option<Bytes>,
     ) -> Result<Response<Bytes>> {
         let mut stream = requests.send_request(req).await?;
-        if let Some(data) = body {
-            stream.send_data(data).await?;
-        }
-        stream.finish().await?;
+        let said = async {
+            if let Some(data) = body {
+                stream.send_data(data).await?;
+            }
+            stream.finish().await
+        };
+        // Fails if the backend needed no more. Then its answer is on the way all the same.
+        let _ = said.await;
 
         let resp = stream.recv_response().await?;
         let mut body = Vec::new();

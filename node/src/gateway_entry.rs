@@ -266,7 +266,8 @@ async fn ask(gateway: &str, certificate: Option<&Path>) -> Result<GatewayEntry> 
     let mut stream = requests
         .send_request(http::Request::get(url).body(())?)
         .await?;
-    stream.finish().await?;
+    // Fails if the gateway needed no more than the head. Then its answer is on the way all the same.
+    let _ = stream.finish().await;
     let status = stream.recv_response().await?.status();
     let mut body = Vec::new();
     while let Some(chunk) = stream.recv_data().await? {

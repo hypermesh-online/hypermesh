@@ -13,6 +13,10 @@ here records a change, not a verified capability: what holds is in the README's 
 
 ### Added
 
+- A node on a slow machine is no longer turned away by its gateway with `Remote reset: 0x0`: the answer
+  counts, also when it comes before the node has finished asking (2026-12-30)
+- The released programs are loaded at another address each time, as they should have been: the builds
+  on GitHub always sat at the same one. `scripts/release/package.sh` refuses such a program (2026-12-30)
 - The gate drives a node through the C library, as Python loads it; scenario `library`. Deploying a
   dashboard, browsing types and asking for a package had never worked through it, and now do
   (2026-12-30)

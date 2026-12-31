@@ -20,6 +20,11 @@ fn a_folder_belongs_to_one_node_at_a_time() {
         .contains("does not answer at"));
 
     drop(first);
-    assert!(!FolderLock::is_held(folder.path()));
+    // A program that another test starts has the file open too, until it runs.
+    let is_free = |_| {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        !FolderLock::is_held(folder.path())
+    };
+    assert!((0..300).any(is_free));
     assert!(take().is_some());
 }

@@ -33,6 +33,8 @@ const REQUESTS_AT_ONCE: u32 = 100;
 const UNREAD_BYTES: u32 = 256 * 1024;
 /// How often callers that are gone are forgotten, and refusals reported.
 const TIDY: Duration = Duration::from_secs(10);
+/// Time for the end of a request to come in after its answer went out.
+const LAST_WORD: Duration = Duration::from_secs(1);
 /// Time to finish what was begun when the gateway is told to stop.
 pub const DRAIN: Duration = Duration::from_secs(5);
 
@@ -205,6 +207,8 @@ impl Server {
         timeout(deadline, send(&mut stream, answer)).await??;
         let ms = began.elapsed().as_millis() as u64;
         info!(%method, %path, status, ms, "request");
+        // Told to stop before it has said all, a caller may take the answer for a broken one.
+        let _ = timeout(LAST_WORD, stream.recv_data()).await;
         Ok(())
     }
 }
