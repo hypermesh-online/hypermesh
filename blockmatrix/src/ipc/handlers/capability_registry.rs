@@ -83,6 +83,7 @@ pub fn required_capability(method: &str) -> Capability {
         | "dashboard.info"
         | "package.list"
         | "package.info"
+        | "share.list"
         | "share.inbox"
         | "message.inbox"
         | "message.history"
@@ -183,6 +184,7 @@ mod tests {
             "asset.list",
             "asset.info",
             "topology.info",
+            "share.list",
             "share.inbox",
             "message.inbox",
             "system.check_update",

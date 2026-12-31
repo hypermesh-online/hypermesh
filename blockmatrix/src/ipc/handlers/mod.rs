@@ -325,6 +325,7 @@ pub(crate) mod tests {
             "gateway.initiate_transfer",
             "share.send",
             "share.revoke",
+            "share.list",
             "share.inbox",
             "share.accept",
             "share.reject",

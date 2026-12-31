@@ -7,11 +7,19 @@
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
-use super::shard_files::file_name;
+use super::shard_files::{file_name, ids_in};
 use crate::persistence::replace_file;
 
 /// How long a handed-over key is valid unless the owner says otherwise.
 pub const DEFAULT_VALID_SECS: u64 = 24 * 60 * 60;
+
+/// `node` may have the key to `asset_id`, `valid_secs` at a time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Grant {
+    pub asset_id: String,
+    pub node: String,
+    pub valid_secs: u64,
+}
 
 /// One small file per share, `<dir>/<asset>/<node>`, holding the seconds.
 #[derive(Debug, Clone)]
@@ -43,6 +51,27 @@ impl Grants {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
             Err(e) => Err(e).context("revoke the share"),
         }
+    }
+
+    /// Who may have the key to what: to `asset_id`, or to any of our assets.
+    pub fn list(&self, asset_id: Option<&str>) -> Result<Vec<Grant>> {
+        let assets = match asset_id {
+            Some(asset_id) => vec![file_name(asset_id)?.to_string()],
+            None => ids_in(&self.dir)?,
+        };
+        let mut grants = Vec::new();
+        for asset_id in assets {
+            for node in ids_in(&self.dir.join(&asset_id))? {
+                // One that cannot be read gives nobody the key either.
+                let valid_secs = self.valid_secs(&asset_id, &node);
+                grants.extend(valid_secs.map(|valid_secs| Grant {
+                    asset_id: asset_id.clone(),
+                    node,
+                    valid_secs,
+                }));
+            }
+        }
+        Ok(grants)
     }
 
     /// For how long `node` may have the key, or `None` if it may not.

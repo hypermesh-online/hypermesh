@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::Instant;
 
-use super::shard_files::file_name;
+use super::shard_files::{file_name, ids_in};
 use crate::network::message_handlers::TAG_SHARE_INVITE;
 use crate::network::NetworkManager;
 use crate::persistence::replace_file;
@@ -53,12 +53,12 @@ impl WaitingInvites {
         let Ok(node) = file_name(node) else {
             return Vec::new();
         };
-        let files = std::fs::read_dir(self.dir.join(node));
-        let names = files.into_iter().flatten().flatten();
-        names
-            .filter_map(|file| file.file_name().into_string().ok())
-            .filter(|name| file_name(name).is_ok())
-            .collect()
+        ids_in(&self.dir.join(node)).unwrap_or_default()
+    }
+
+    /// Whether `node` still has to get the invite to `asset_id`.
+    pub fn holds(&self, node: &str, asset_id: &str) -> bool {
+        self.path(node, asset_id).is_ok_and(|path| path.exists())
     }
 
     /// Deliver what waits to every node that is linked, for as long as this node runs.

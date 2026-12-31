@@ -139,6 +139,9 @@ async fn private(a: &Node, b: &Node) -> Result<()> {
     let hour = Some(Duration::from_secs(3600));
     let sent = a.client.share().send(&stored.asset_id, &b.id, hour).await?;
     show("a shares it with b for an hour", sent.delivered)?;
+    let may_open = a.client.share().list(Some(&stored.asset_id)).await?;
+    let only_b = may_open.len() == 1 && may_open[0].recipient == b.id;
+    show("a sees that b may open it, and nobody else", only_b)?;
     b.client.share().accept(&sent.invite_id).await?;
     show("b accepts, and reads it", b.read(&stored).await? == car)?;
     let revoked = a.client.share().revoke(&stored.asset_id, &b.id).await?;

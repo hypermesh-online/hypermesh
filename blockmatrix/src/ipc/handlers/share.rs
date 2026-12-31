@@ -52,6 +52,18 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
         );
     }
 
+    // share.list -- who may open which of this node's assets
+    {
+        let s = state.clone();
+        handler.register(
+            "share.list",
+            Arc::new(move |params| {
+                let s = s.clone();
+                Box::pin(async move { handle_share_list(params, &s).await })
+            }),
+        );
+    }
+
     // share.inbox -- list pending received invites
     {
         let s = state.clone();
@@ -130,7 +142,7 @@ fn valid_secs(params: &serde_json::Value) -> Result<u64, RpcError> {
 ///   - `recipient` (string, required): Recipient node ID
 ///   - `valid_secs` (u64, optional): how long the recipient may use the key
 ///     each time it asks for one (default 24 hours)
-///   - `asset_name` (string, optional): human-readable name for the invite
+///   - `asset_name` (string, optional): what the invite calls it, if not what it was stored as
 async fn handle_share_send(
     params: serde_json::Value,
     state: &DaemonState,
@@ -166,7 +178,8 @@ async fn handle_share_send(
     let desk = state.key_desk();
     desk.allow(asset_id, recipient, valid_secs)
         .map_err(internal)?;
-    let asset_name = params["asset_name"].as_str().unwrap_or(asset_id);
+    let asset_name = params["asset_name"].as_str().or(map.name.as_deref());
+    let asset_name = asset_name.unwrap_or(asset_id);
     let invite = signed_invite(state, &map, recipient, asset_name).map_err(internal)?;
     let wire = serde_json::to_vec(&invite).map_err(internal)?;
 
@@ -229,6 +242,7 @@ fn signed_invite(
 ) -> anyhow::Result<ShareInvite> {
     let identity = state.keys().identity()?;
     let travel_map = ShardMap {
+        name: None,
         key_envelope: None,
         key_owner: (!map.is_cleartext()).then(|| identity.node_id.clone()),
         ..map.clone()
@@ -291,6 +305,39 @@ async fn handle_share_revoke(
         "revoked": revoked,
         "certificates_revoked": certificates,
     }))
+}
+
+/// Handle `share.list` -- who may open which of this node's assets.
+///
+/// Params:
+///   - `asset_id` (string, optional): only who may open this one
+async fn handle_share_list(
+    params: serde_json::Value,
+    state: &DaemonState,
+) -> Result<serde_json::Value, RpcError> {
+    let files = state.shard_files();
+    let only = match &params["asset_id"] {
+        serde_json::Value::Null => None,
+        _ => Some(required(&params, "asset_id")?),
+    };
+    if let Some(asset_id) = only {
+        files.load_map(asset_id).map_err(RpcError::from)?;
+    }
+    let waiting = state.waiting_invites();
+    let mut shares = Vec::new();
+    for grant in state.key_desk().grants(only).map_err(internal)? {
+        let map = files.load_map(&grant.asset_id).ok();
+        let encrypted = map.as_ref().is_some_and(|map| !map.is_cleartext());
+        shares.push(serde_json::json!({
+            "asset_id": grant.asset_id,
+            "asset_name": map.and_then(|map| map.name),
+            "recipient": grant.node,
+            "encrypted": encrypted,
+            "key_valid_secs": encrypted.then_some(grant.valid_secs),
+            "delivered": !waiting.holds(&grant.node, &grant.asset_id),
+        }));
+    }
+    Ok(serde_json::json!({ "count": shares.len(), "shares": shares }))
 }
 
 /// Handle `share.inbox` -- list pending received share invites.
@@ -379,7 +426,8 @@ async fn handle_share_accept(
 
 /// Take the shared asset's key and map into our keeping.
 async fn accept(state: &DaemonState, invite: &ShareInvite) -> anyhow::Result<ShardMap> {
-    let map = shared_map(invite)?;
+    let mut map = shared_map(invite)?;
+    map.name = Some(invite.asset_name.clone()).filter(|name| *name != map.asset_id);
     let files = state.shard_files();
     if files.has_map(&map.asset_id) {
         let held = files.load_map(&map.asset_id)?;

@@ -42,8 +42,10 @@ impl ShardFiles {
         &self,
         processed: &ProcessedAsset,
         envelope: Option<KeyEnvelope>,
+        name: &str,
     ) -> Result<ShardMap> {
-        let map = ShardMap::describe(processed, envelope);
+        let mut map = ShardMap::describe(processed, envelope);
+        map.name = Some(name.to_string());
         for (hash, shard) in map.shard_hashes.iter().zip(&processed.shards) {
             let path = self.shard_path(&map.asset_id, hash)?;
             replace_file(&path, &shard.data)?;
@@ -92,6 +94,21 @@ pub(crate) fn file_name(id: &str) -> Result<&str> {
         bail!("not a valid id: {id:?}");
     }
     Ok(id)
+}
+
+/// The ids that have a file or a folder in `dir`. None if there is no such folder.
+pub(crate) fn ids_in(dir: &Path) -> Result<Vec<String>> {
+    let entries = match std::fs::read_dir(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        entries => entries.with_context(|| format!("read {}", dir.display()))?,
+    };
+    let mut ids = Vec::new();
+    for entry in entries {
+        let name = entry?.file_name().into_string();
+        ids.extend(name.ok().filter(|name| file_name(name).is_ok()));
+    }
+    ids.sort();
+    Ok(ids)
 }
 
 #[cfg(test)]

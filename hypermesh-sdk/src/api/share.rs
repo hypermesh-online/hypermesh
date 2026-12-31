@@ -25,6 +25,21 @@ pub struct Sent {
     pub delivered: bool,
 }
 
+/// A node that may open an asset of this node.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Share {
+    pub asset_id: String,
+    /// What the asset was stored as.
+    pub asset_name: Option<String>,
+    pub recipient: String,
+    /// `false` for a public asset, which has no key.
+    pub encrypted: bool,
+    /// How long each key the recipient gets is good for.
+    pub key_valid_secs: Option<u64>,
+    /// `false` while the invite waits for the recipient to be connected.
+    pub delivered: bool,
+}
+
 /// An invite this node received.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Invite {
@@ -73,10 +88,17 @@ impl ShareApi<'_> {
         Ok(done.revoked)
     }
 
-    /// The invites waiting for an answer.
+    /// Who may open `asset_id`, or with `None` any asset of this node.
+    pub async fn list(self, asset_id: Option<&str>) -> Result<Vec<Share>, SdkError> {
+        let params = json!({ "asset_id": asset_id });
+        self.client.call_list("share.list", params, "shares").await
+    }
+
+    /// All invites waiting for an answer, the newest first.
     pub async fn inbox(self) -> Result<Vec<Invite>, SdkError> {
+        let params = json!({ "limit": u32::MAX });
         self.client
-            .call_list("share.inbox", json!({}), "invites")
+            .call_list("share.inbox", params, "invites")
             .await
     }
 

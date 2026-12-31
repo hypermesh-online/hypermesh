@@ -33,12 +33,14 @@ impl DroppedPeers {
         self.nodes.read(|nodes| nodes.iter().cloned().collect())
     }
 
+    /// It counts at once. An error says that a restart will not know of it.
     pub fn add(&self, node_id: &str) -> Result<()> {
-        self.nodes.change(|nodes| nodes.insert(node_id.to_string()))
+        self.nodes.insist(|nodes| nodes.insert(node_id.to_string()))
     }
 
+    /// The same goes for this.
     pub fn remove(&self, node_id: &str) -> Result<()> {
-        self.nodes.change(|nodes| nodes.remove(node_id))
+        self.nodes.insist(|nodes| nodes.remove(node_id))
     }
 }
 

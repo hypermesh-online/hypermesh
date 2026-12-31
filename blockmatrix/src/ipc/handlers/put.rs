@@ -194,9 +194,9 @@ pub(super) async fn put(state: &DaemonState, asset: NewAsset) -> Result<Stored, 
             return Ok(stored);
         }
     }
-    let category = asset.category.clone();
+    let (category, name) = (asset.category.clone(), asset.name.clone());
     let processed = process(asset, &hash).await.map_err(internal)?;
-    let map = save(state, &processed, controls).map_err(internal)?;
+    let map = save(state, &processed, &name, controls).map_err(internal)?;
     let hash_of = |shard: &Shard| ContentHash(*blake3::hash(&shard.data).as_bytes());
     let hashes: Vec<ContentHash> = processed.shards.iter().map(hash_of).collect();
     let (peers, placements) = place(state, &processed, controls).await;
@@ -265,11 +265,13 @@ fn peers_that_list_no_more(state: &DaemonState) -> Option<String> {
 fn save(
     state: &DaemonState,
     processed: &ProcessedAsset,
+    name: &str,
     controls: Controls,
 ) -> anyhow::Result<ShardMap> {
     let key = &processed.decryption_key;
     let envelope = controls.is_private().then(|| state.keys().seal(key));
-    state.shard_files().save(processed, envelope.transpose()?)
+    let files = state.shard_files();
+    files.save(processed, envelope.transpose()?, name)
 }
 
 /// Where the chain says the asset is.

@@ -14,6 +14,7 @@ fn an_invite_waits_over_a_restart_until_it_is_forgotten() {
     let reopened = WaitingInvites::in_data_dir(dir.path());
     assert_eq!(reopened.assets_for("bob"), ["asset"]);
     assert!(reopened.assets_for("eve").is_empty());
+    assert!(reopened.holds("bob", "asset") && !reopened.holds("eve", "asset"));
     let kept = std::fs::read(reopened.path("bob", "asset").expect("test: path"));
     assert_eq!(kept.expect("test: file"), b"later");
 

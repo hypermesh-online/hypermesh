@@ -7,7 +7,7 @@
 //! Each peer has its own task, so an unreachable one delays neither the node's
 //! startup nor the other peers, and a peer that restarts is dialled again.
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, Result};
 use hypermesh_lib::Why;
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -104,9 +104,8 @@ impl NetworkManager {
             let never = "an Anonymous node accepts connections and makes none";
             return Err(Why::Invalid.says(never));
         }
-        if let Some(node_id) = expected {
-            self.dropped.remove(node_id)?;
-        }
+        // Whether that and the call are in their files is asked at the end.
+        let _ = expected.map(|node_id| self.dropped.remove(node_id));
         let terms = Dial {
             expected,
             asked_for: true,
@@ -115,30 +114,36 @@ impl NetworkManager {
         let dialled = timeout(DIAL_TIMEOUT, dial).await;
         let failure = match dialled.unwrap_or_else(|_| Err(no_answer())) {
             Ok(peer) => {
-                let kept = self.call(addr, Some(&peer));
-                kept.context("linked, but only until this node restarts")?;
+                let noted = self.call(addr, Some(&peer));
+                let noted = noted.and(self.dropped.remove(&peer));
+                noted.map_err(|e| until_a_restart("linked", &e))?;
                 return Ok(peer);
             }
             Err(e) if Why::of(&e) == Some(Why::NotReachable) => e,
             Err(e) => return Err(e),
         };
-        self.call(addr, expected)?;
+        let noted = self.call(addr, expected);
+        noted
+            .map_err(|e| until_a_restart("nobody answers; this node goes on calling there", &e))?;
         Err(failure.context("this node goes on calling there until told to disconnect"))
     }
 
     fn call(self: &Arc<Self>, addr: SocketAddr, node_id: Option<&str>) -> Result<()> {
-        let moved_from = self.called.add(addr, node_id)?;
-        self.kept_links().retain(|it, _| !moved_from.contains(it));
+        let moved_from = self.called.add(addr, node_id);
+        if let Ok(moved_from) = &moved_from {
+            self.kept_links().retain(|it, _| !moved_from.contains(it));
+        }
         self.keep_linked(addr, node_id.map(str::to_string));
-        Ok(())
+        moved_from.map(drop)
     }
 
     /// Disconnect from a peer, and neither dial it nor let it in until
     /// [`link`](Self::link) asks for it again. Returns whether it was connected.
     pub async fn unlink(&self, node_id: &str) -> Result<bool> {
-        let was_connected = self.registry().dismiss(node_id).await?;
-        self.called.remove(|_, called| called == Some(node_id))?;
-        Ok(was_connected)
+        let dismissed = self.registry().dismiss(node_id).await;
+        let forgotten = self.called.remove(|_, called| called == Some(node_id));
+        let done = dismissed.and_then(|was_connected| forgotten.map(|()| was_connected));
+        done.map_err(|e| until_a_restart("disconnected", &e))
     }
 
     /// Give up calling whoever is at `addr`, and [`unlink`](Self::unlink) from the peer there, if
@@ -146,10 +151,11 @@ impl NetworkManager {
     pub async fn unlink_at(&self, addr: SocketAddr) -> Result<(Option<String>, bool)> {
         let called = self.called.list().into_iter();
         let named = called.filter(|(it, _)| *it == addr).find_map(|(_, id)| id);
-        self.called.remove(|it, _| it == addr)?;
+        let forgotten = self.called.remove(|it, _| it == addr);
         self.kept_links().remove(&addr);
         let linked = self.linked_peer(addr, None).await;
         let Some(node_id) = linked.or(named) else {
+            forgotten.map_err(|e| until_a_restart("no longer calling there", &e))?;
             return Ok((None, false));
         };
         let was_connected = self.unlink(&node_id).await?;
@@ -295,6 +301,15 @@ async fn keep_link(network: Arc<NetworkManager>, addr: SocketAddr, mut expected:
         sleep(retry).await;
         retry = (retry * 2).min(MAX_RETRY);
     }
+}
+
+/// `done` is so, but not in the file that a restart reads.
+fn until_a_restart(done: &str, why: &anyhow::Error) -> anyhow::Error {
+    warn!("{done}, but only until this node restarts: {why:#}");
+    anyhow!(
+        "{done}, but only until this node restarts: its disk is full, or cannot be written. Make \
+         room on it, then try again"
+    )
 }
 
 fn no_answer() -> anyhow::Error {

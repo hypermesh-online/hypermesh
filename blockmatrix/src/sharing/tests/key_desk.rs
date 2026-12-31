@@ -26,6 +26,7 @@ fn node() -> Node {
 fn map(key_envelope: Option<super::super::key_wrap::KeyEnvelope>) -> ShardMap {
     ShardMap {
         asset_id: ASSET.into(),
+        name: None,
         shard_hashes: Vec::new(),
         key_envelope,
         key_owner: None,

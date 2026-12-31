@@ -13,7 +13,7 @@ use anyhow::{anyhow, Result};
 use hypermesh_lib::{NetworkId, Why};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 
 use super::connected_peer_routes::{ConnectedPeerRoutes, ConnectedRoute, NetworkNodes};
 use super::dropped_peers::DroppedPeers;
@@ -77,7 +77,9 @@ impl PeerRegistry<'_> {
         if session.asked_for {
             // Counts also if the peer hangs up. Two that disconnected from each other would refuse
             // each other for good if each waited for the other to let it in.
-            self.dropped.remove(&peer_id)?;
+            if let Err(e) = self.dropped.remove(&peer_id) {
+                warn!("After a restart {peer_id} is kept away again: {e:#}");
+            }
         }
         if !connection.is_active() {
             return Err(Why::Refused.says(format!(
@@ -149,9 +151,10 @@ impl PeerRegistry<'_> {
 
     /// End the link with a peer and keep it ended. Returns whether there was
     /// one. An admission that is under way either sees the peer dropped or has
-    /// its connection removed here.
+    /// its connection removed here. An error says that it ends only until a
+    /// restart.
     pub(crate) async fn dismiss(&self, peer_id: &str) -> Result<bool> {
-        self.dropped.add(peer_id)?;
+        let noted = self.dropped.add(peer_id);
         let mut nodes = self.nodes.write().await;
         self.routes.write().await.remove(peer_id);
         self.authenticated.write().await.remove(peer_id);
@@ -160,7 +163,7 @@ impl PeerRegistry<'_> {
             connection.close();
         }
         info!("Disconnected from peer {peer_id} until told to connect again");
-        Ok(connection.is_some())
+        noted.map(|()| connection.is_some())
     }
 
     async fn session_age(&self, peer_id: &str) -> Option<Duration> {

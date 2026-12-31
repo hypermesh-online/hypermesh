@@ -28,6 +28,7 @@ fn names(method: &str) -> Option<&'static [&'static str]> {
 
         "share.send" => &["asset_id", "recipient", "asset_name", "valid_secs"],
         "share.revoke" => &["asset_id", "recipient"],
+        "share.list" => &["asset_id"],
         "share.accept" | "share.reject" => &["invite_id"],
         "share.inbox" | "message.inbox" => &["limit"],
         "message.send" => &["recipient", "body", "content_type", "reply_to"],

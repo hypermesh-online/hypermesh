@@ -147,6 +147,9 @@ pub struct Typed<T> {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct KnownAsset {
     pub asset_id: String,
+    /// What it was stored as, here or by who shared it with this node. The network does not
+    /// learn names.
+    pub name: Option<String>,
     pub content_hash: String,
     /// The node that recorded it.
     pub owner: String,

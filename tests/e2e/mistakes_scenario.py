@@ -1,10 +1,13 @@
 # Copyright 2026 Hypermesh Foundation. All rights reserved.
 # Licensed under the Business Source License 1.1.
 """What people get wrong in their first hour: the node says so, and nothing is lost or given away by it."""
+import errno
 import json
 import socket
+import subprocess
+import time
 
-from harness import check, wait
+from harness import ADDR, PORT, check, wait
 
 INVALID_PARAMS, NOT_FOUND, REFUSED, NOT_REACHABLE = -32602, -32001, -32002, -32003
 
@@ -173,3 +176,30 @@ def full(gate):
     ident_a = a.ok("status")["node_id"]
     first, last = (b.rpc("catalog.get", {"type": f"long-{which}@{ident_a}"}) for which in (0, number))
     check("b knows the first of them and not the last", "result" in first and "error" in last, (str(first)[:200], str(last)[:200]))
+    crammed(gate, a, ident_a)
+
+
+def crammed(gate, a, ident_a):
+    """c's disk is full. Its user can send a away all the same, and hears that a restart will not know of it."""
+    c = gate.node("c", ["none"])
+    subprocess.run(["mount", "-t", "tmpfs", "-o", "size=8m", "small", str(c.home)], check=True)
+    if not check("c starts on a small disk", c.start() and c.ask("peer", "connect", f"[{ADDR['a']}]:{PORT}").get("node_id") == ident_a):
+        return
+    filler = c.home / "filler"
+    with open(filler, "wb", buffering=0) as file:
+        try:
+            while file.write(b"x" * 512):
+                pass
+        except OSError as error:
+            check("its disk gets full", error.errno == errno.ENOSPC, error)
+    said = json.dumps(c.ask("peer", "disconnect", ident_a))
+    check("c disconnects from a, and is told for how long", "disconnected, but only until this node restarts" in said, said)
+    check("a is not let in", {c.peers() for _ in range(8) if not time.sleep(0.5)} == {0}, c.peers())
+    said = json.dumps(c.ask("peer", "connect", f"[{ADDR['a']}]:{PORT}"))
+    check("c connects again, and is told the same", "linked, but only until this node restarts" in said and c.peers() == 1, said)
+    c.ask("peer", "disconnect", ident_a)
+    filler.unlink()
+    said = c.ask("peer", "disconnect", ident_a)
+    check("once there is room it can be made to last", said.get("was_connected") is False, said)
+    left = c.stop() and c.start() and {c.peers() for _ in range(8) if not time.sleep(0.5)}
+    check("and does", left == {0} and c.ask("peer", "list")["dropped"] == [ident_a], (left, c.ask("peer", "list")))

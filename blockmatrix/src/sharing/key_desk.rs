@@ -9,7 +9,7 @@ use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tracing::info;
 
-use super::grants::Grants;
+use super::grants::{Grant, Grants};
 use super::key_custody::KeyCustody;
 use super::key_exchange::{KeyGrant, KeyReply, KeyRequest, PendingKey};
 use super::lent_keys::LentKeys;
@@ -53,6 +53,11 @@ impl KeyDesk {
     /// Stop handing `node` the key. Returns whether it could have it before.
     pub fn revoke(&self, asset_id: &str, node: &str) -> Result<bool> {
         self.grants.revoke(asset_id, node)
+    }
+
+    /// Who may have the key to `asset_id`, or to any of our assets.
+    pub fn grants(&self, asset_id: Option<&str>) -> Result<Vec<Grant>> {
+        self.grants.list(asset_id)
     }
 
     /// Answer `peer`, which proved to hold `peer_pubkey` when it connected.

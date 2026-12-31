@@ -178,6 +178,12 @@ def keys(gate):
     accepted = time.time()
     check("b accepts the invite", "result" in reply, reply.get("error", ""))
     check("b holds a lent key only if the asset is encrypted", lent.exists() == encrypted)
+    called = lambda node: [it["name"] for it in node.ok("asset.list")["assets"] if it["asset_id"] == asset]
+    check("a and b see what the file is called", called(a) == called(b) == ["36000.bin"], (called(a), called(b)))
+    listed = a.ask("share", "list").get("shares")
+    want_listed = [{"asset_id": asset, "asset_name": "36000.bin", "recipient": ident_b, "encrypted": encrypted,
+                    "key_valid_secs": valid if encrypted else None, "delivered": True}]
+    check("a sees who may open it", listed == want_listed, listed)
     check("a leaves", a.stop())
     check("b fetches the asset while its key is valid", *b.fetches(asset, want, "valid"))
     if not encrypted:
@@ -201,9 +207,12 @@ def keys(gate):
     (maps / f"{asset}.json").write_bytes(leaked)  # The map leaks; the key must not.
     ok, detail = c.fetches(asset, want, "unshared")
     check("a refuses the key to c, which it did not share with", not ok and "not shared" in detail, detail)
+    (maps / f"{asset}.json").unlink()
+    check("c knows of the file, and not what it is called", wait(lambda: called(c) == [None], 5), called(c))
 
     text = a.cli("share", "revoke", asset, "--with", ident_b)
     check("a revokes the share", '"revoked": true' in text, text.strip().splitlines()[-1:])
+    check("then nobody may open it", a.ok("share.list") == {"count": 0, "shares": []}, a.ok("share.list"))
     check("b's last key expires", wait(lambda: not lent.exists(), valid + sweep + 2))
     ok, detail = b.fetches(asset, want, "revoked")
     check("a refuses b a new key", not ok and "not shared" in detail, detail)

@@ -306,6 +306,12 @@ Earlier:
   block nobody knows was reported as a success. Now what is not known is an error, and four codes say what a
   program can do about it (`docs/guides/SDK.md`, Errors; `SdkError::why`). A request's `id` may be a text, and
   the command line says why without the name of the call. Scenario `mistakes`
+- `hypermesh share list` and `share.list` show who may open which of your assets. `asset list` shows what
+  a file is called, if it was stored here or shared with this node, and an invite carries that name. The
+  network does not learn names. Scenario `keys`
+- On a full disk `peer disconnect` did nothing. It now counts at once, and says that a restart will not know of
+  it. Scenario `full`
+- The SDK's `share().inbox()` left out all but the newest 50 invites
 - Two nodes that had disconnected from each other never got back together, even if both users asked: each
   refused the other until its own call was let in. Found by the storm, in which peers now part as well.
   Scenario `peers`

@@ -41,7 +41,7 @@ class Storm:
         self.nodes, self.dice, self.end = nodes, random.Random(seed), time.time() + SECONDS
         self.ids = {n.name: n.ok("status")["node_id"] for n in nodes}
         self.kept, self.told, self.opened, self.sent = [], [], [], []  # What nodes have said is done.
-        self.small = None  # A node whose disk is full can change nothing, not even whom it lets in.
+        self.small = None  # On a full disk a change of peers lasts only until a restart.
         self.parted = set()  # Who disconnected from whom, and has not said that they are linked again.
         self.wrong, self.late = [], []
         self.did, self.faults, self.refusals = Counter(), Counter(), Counter()

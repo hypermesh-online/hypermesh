@@ -122,7 +122,7 @@ Registering the name again moves it to the new asset. Another node asks with `fi
 
 The network is controlled with `node.network()`: `peers()`, `connect(address, expected_node_id)`, `disconnect(node_id)` and `disconnect_at(address)`. The node keeps a link you made, also after a restart, and goes on calling whoever does not answer. A dropped peer stays out, also after a restart, until you connect to it again.
 
-Sharing is `node.share()`: `send`, `inbox`, `accept`, `reject`, `revoke`. How the keys are handed over, expire and are renewed is in [Post-Quantum Key Distribution](../PQKD.md).
+Sharing is `node.share()`: `send`, `list` (who may open what), `inbox`, `accept`, `reject`, `revoke`. How the keys are handed over, expire and are renewed is in [Post-Quantum Key Distribution](../PQKD.md).
 
 A node that an asset is shared with can get a TLS certificate for it from the owner: `node.certificate()` has `issue`, `validate`, `revoke` and `held`. Names for assets are `node.dns().register_for(asset, name, address)`; `find(name, owner)` asks the connected nodes too.
 

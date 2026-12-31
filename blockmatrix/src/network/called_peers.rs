@@ -58,14 +58,15 @@ impl CalledPeers {
         })
     }
 
-    /// Call `address`, and `node_id` nowhere else any more. Returns where else it was called.
+    /// Call `address`, and `node_id` nowhere else any more. Returns where else it was called. It
+    /// counts at once; an error says that a restart will not know of it.
     pub(super) fn add(
         &self,
         address: SocketAddr,
         node_id: Option<&str>,
     ) -> Result<Vec<SocketAddr>> {
         let mut elsewhere = Vec::new();
-        self.calls.change(|calls| {
+        self.calls.insist(|calls| {
             let before = calls.clone();
             let mut call = Call {
                 address,
@@ -98,8 +99,9 @@ impl CalledPeers {
         self.list().contains(&(address, None))
     }
 
+    /// The same goes for this.
     pub(super) fn remove(&self, gone: impl Fn(SocketAddr, Option<&str>) -> bool) -> Result<()> {
-        self.calls.change(|calls| {
+        self.calls.insist(|calls| {
             let before = calls.len();
             calls.retain(|call| !self.counts(call) || !gone(call.address, call.node_id.as_deref()));
             calls.len() != before

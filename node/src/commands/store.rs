@@ -40,7 +40,7 @@ pub async fn run_store(
     let asset = Asset {
         id: hex::encode(keys.asset_id(&data, private)?),
         metadata: PipelineInputMetadata {
-            name,
+            name: name.clone(),
             content_type: "application/octet-stream".to_string(),
             size: data.len(),
             created_at: chrono::Utc::now().timestamp(),
@@ -55,7 +55,7 @@ pub async fn run_store(
     let envelope = private
         .then(|| keys.seal(&processed.decryption_key))
         .transpose()?;
-    let map = ShardFiles::in_data_dir(data_dir).save(&processed, envelope)?;
+    let map = ShardFiles::in_data_dir(data_dir).save(&processed, envelope, &name)?;
     // What the daemon answers, less what it takes a network to know.
     let stored = serde_json::json!({
         "asset_id": map.asset_id,

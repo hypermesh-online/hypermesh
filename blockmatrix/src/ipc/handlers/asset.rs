@@ -14,6 +14,7 @@ use crate::blockchain::present::{author, is_shareable};
 use crate::ipc::handler::RequestHandler;
 use crate::ipc::protocol::RpcError;
 use crate::ipc::state::DaemonState;
+use crate::sharing::shard_files::ShardFiles;
 use hypermesh_lib::Why;
 use trustchain::proof_of_state::{StateProof, StateProofOps};
 
@@ -30,7 +31,8 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                 let s = s.clone();
                 Box::pin(async move {
                     let assets = known_entries(&s).await;
-                    let assets: Vec<_> = assets.iter().map(describe).collect();
+                    let files = s.shard_files();
+                    let assets: Vec<_> = assets.iter().map(|it| describe(&files, it)).collect();
                     Ok(serde_json::json!({
                         "count": assets.len(),
                         "assets": assets,
@@ -74,11 +76,11 @@ async fn handle_asset_info(
     let known = known_entries(state).await;
     let matches: Vec<_> = known
         .iter()
-        .map(|entry| describe_with_holders(state, entry))
-        .filter(|found| {
-            let named = |name: &&str| found[*name].as_str().is_some_and(|h| h.contains(asset_id));
-            ["asset_id", "content_hash"].iter().any(named)
+        .filter(|(_, entry)| {
+            let hashes = [entry.asset_hash, entry.registration.content_hash];
+            hashes.iter().any(|h| hex::encode(h).contains(asset_id))
         })
+        .map(|entry| describe_with_holders(state, entry))
         .collect();
     if matches.is_empty() {
         let unknown = format!("asset {asset_id} is not known to this node");
@@ -105,7 +107,14 @@ async fn known_entries(state: &DaemonState) -> Vec<(Option<u64>, BlockAssetEntry
 }
 
 /// An asset in the words `store` and `asset.write` use for it.
-fn describe((block_index, entry): &(Option<u64>, BlockAssetEntry)) -> serde_json::Value {
+fn describe(
+    files: &ShardFiles,
+    (block_index, entry): &(Option<u64>, BlockAssetEntry),
+) -> serde_json::Value {
+    let asset_id = hex::encode(entry.asset_hash);
+    // Known of what was stored here or accepted from its owner: the chain has no names.
+    let map = files.has_map(&asset_id).then(|| files.load_map(&asset_id));
+    let name = map.and_then(|map| map.ok()?.name);
     let registration = &entry.registration;
     let (category, type_name) = match &registration.category {
         AssetCategory::BaseSystem(system) => (format!("{system:?}"), None),
@@ -115,7 +124,8 @@ fn describe((block_index, entry): &(Option<u64>, BlockAssetEntry)) -> serde_json
         || registration.network_scope == NetworkScope::Global;
     let on_network = block_index.is_none() || is_shareable(entry);
     serde_json::json!({
-        "asset_id": hex::encode(entry.asset_hash),
+        "asset_id": asset_id,
+        "name": name,
         "content_hash": hex::encode(registration.content_hash),
         "owner": author(entry),
         "received": block_index.is_none(),
@@ -133,7 +143,7 @@ fn describe_with_holders(
     state: &DaemonState,
     known: &(Option<u64>, BlockAssetEntry),
 ) -> serde_json::Value {
-    let mut described = describe(known);
+    let mut described = describe(&state.shard_files(), known);
     let record = state.shard_holders().load(&hex::encode(known.1.asset_hash));
     if let Ok(Some(holders)) = record {
         let shards = holders.shards.iter();

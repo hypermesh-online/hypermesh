@@ -110,6 +110,7 @@ fn write_owner_map(
     };
     let map = ShardMap {
         asset_id: asset_id.into(),
+        name: None,
         shard_hashes: vec!["0".repeat(64), "1".repeat(64)],
         key_envelope,
         key_owner: None,

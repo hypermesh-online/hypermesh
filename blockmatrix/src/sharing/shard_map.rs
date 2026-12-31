@@ -44,6 +44,9 @@ use crate::sharing::key_wrap::KeyEnvelope;
 pub struct ShardMap {
     /// Content-addressed asset identifier (BLAKE3 hex of the original bytes).
     pub asset_id: String,
+    /// What its owner called it. It stands in the invite to it, and nowhere else outside this node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// BLAKE3 hex of each shard, in order (data shards then parity).
     pub shard_hashes: Vec<String>,
     /// Wrapped decryption key for encrypted (Private) assets.
@@ -71,6 +74,7 @@ impl ShardMap {
         let hash = |shard: &Shard| blake3::hash(&shard.data).to_hex().to_string();
         Self {
             asset_id: processed.asset_id.clone(),
+            name: None,
             shard_hashes: processed.shards.iter().map(hash).collect(),
             key_envelope,
             key_owner: None,
@@ -110,6 +114,7 @@ impl ShardMap {
         Ok(Self {
             shard_metadata: shard_hashes.iter().enumerate().map(metadata).collect(),
             asset_id,
+            name: None,
             shard_hashes,
             key_envelope: None,
             key_owner: None,
@@ -155,6 +160,7 @@ mod tests {
     fn test_cleartext_map_has_no_envelope() {
         let map = ShardMap {
             asset_id: "abc".into(),
+            name: None,
             shard_hashes: vec!["0".repeat(64)],
             key_envelope: None,
             key_owner: None,
@@ -187,6 +193,7 @@ mod tests {
 
         let map = ShardMap {
             asset_id: "def".into(),
+            name: None,
             shard_hashes: vec!["1".repeat(64)],
             key_envelope: Some(envelope),
             key_owner: None,
@@ -236,6 +243,7 @@ mod tests {
         // and the field set mirror the `travel_map` share.rs serializes.
         let travel_map = ShardMap {
             asset_id: "a".repeat(64),
+            name: None,
             shard_hashes: (0..14).map(|i| format!("{i:064x}")).collect(),
             key_envelope: None,
             key_owner: None,

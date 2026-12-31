@@ -61,7 +61,7 @@ hypermesh fetch <asset-id> -o copy.txt
 | `--privacy public` | Everybody | Everything |
 | `--scope device` | Nobody else learns of it, and no pieces leave your machine | Nothing |
 
-`hypermesh asset list` shows ids and no file names. It also has what the node writes about itself: the types it knows, your processor, memory, disk and network card. Those stay on your machine.
+`hypermesh asset list` shows ids, and names where your node knows them: of what you stored and of what was shared with you. The network does not learn names. The list also has what the node writes about itself: the types it knows, your processor, memory, disk and network card. Those stay on your machine.
 
 Without `--privacy` a file is as private as the mode the node runs in: a node started with `connect public` stores in the clear.
 
@@ -88,6 +88,8 @@ Now send it. `hypermesh peer list` shows their node id:
 ```bash
 hypermesh share send <asset-id> --with <node-id>
 ```
+
+It tells them the name of the file too. `hypermesh share list` shows who may open what.
 
 They answer with:
 

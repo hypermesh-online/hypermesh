@@ -168,6 +168,11 @@ pub enum ShareAction {
         #[arg(long)]
         with: String,
     },
+    /// List who may open what you shared, until you revoke it
+    List {
+        /// Only who may open this asset
+        asset_id: Option<String>,
+    },
     /// List received share invites
     Inbox {
         /// Maximum number of invites to show

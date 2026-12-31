@@ -124,6 +124,10 @@ pub(crate) async fn dispatch_share(action: ShareAction, json: bool) -> Result<()
             )
             .await?;
         }
+        ShareAction::List { asset_id } => {
+            let params = serde_json::json!({ "asset_id": asset_id });
+            service_ipc_call("share.list", params, json).await?;
+        }
         ShareAction::Inbox { limit } => {
             service_ipc_call("share.inbox", serde_json::json!({"limit": limit}), json).await?;
         }
