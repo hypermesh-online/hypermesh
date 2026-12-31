@@ -252,6 +252,11 @@ impl DaemonState {
         crate::sharing::shard_files::ShardFiles::in_data_dir(&self.data_dir)
     }
 
+    /// Invites that could not be delivered yet.
+    pub fn waiting_invites(&self) -> crate::sharing::waiting::WaitingInvites {
+        crate::sharing::waiting::WaitingInvites::in_data_dir(&self.data_dir)
+    }
+
     /// Which nodes keep the shards of this node's assets.
     pub fn shard_holders(&self) -> crate::sharing::shard_holders::ShardHolders {
         crate::sharing::shard_holders::ShardHolders::in_data_dir(&self.data_dir)

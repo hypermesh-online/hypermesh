@@ -3,6 +3,7 @@
 
 //! Error types for the HyperMesh SDK.
 
+use hypermesh_lib::Why;
 use std::time::Duration;
 
 /// Errors returned by SDK operations.
@@ -19,7 +20,7 @@ pub enum SdkError {
     /// The node did not do what was asked; the message says why.
     #[error("{message} (code {code})")]
     Rpc {
-        /// JSON-RPC error code.
+        /// What [`SdkError::why`] is read from.
         code: i64,
         /// The node's reason.
         message: String,
@@ -36,4 +37,22 @@ pub enum SdkError {
     /// The node did not reply in time. It may still do what was asked.
     #[error("no reply after {0:?}")]
     Timeout(Duration),
+}
+
+impl SdkError {
+    /// Why the node did not do it, where a program can do something about it.
+    pub fn why(&self) -> Option<Why> {
+        match self {
+            Self::Rpc { code, .. } => Why::from_code(*code),
+            _ => None,
+        }
+    }
+}
+
+/// An answer, or `None` if the node does not know what was asked for.
+pub(crate) fn if_known<T>(answer: Result<T, SdkError>) -> Result<Option<T>, SdkError> {
+    match answer {
+        Err(e) if e.why() == Some(Why::NotFound) => Ok(None),
+        answer => answer.map(Some),
+    }
 }

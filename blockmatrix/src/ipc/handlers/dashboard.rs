@@ -8,6 +8,7 @@
 //! keyed by content hash. List/info query the blockchain — the chain is the
 //! source of truth.
 
+use hypermesh_lib::Why;
 use std::sync::Arc;
 
 use crate::assets::core::{
@@ -245,7 +246,6 @@ fn register_info(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                                     "version": m.dashboard.version,
                                     "domain": m.dashboard.domain,
                                     "description": m.dashboard.description,
-                                    "found": true,
                                     "hash": hex::encode(hash),
                                     "block": block_idx,
                                     "files": file_count,
@@ -259,10 +259,9 @@ fn register_info(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                     }
                 }
 
-                Ok(serde_json::json!({
-                    "name": name,
-                    "found": false,
-                }))
+                Err(Why::NotFound
+                    .says(format!("no dashboard '{name}' on this node"))
+                    .into())
             })
         }),
     );
@@ -357,9 +356,8 @@ mod tests {
 
         let req = RpcRequest::new("dashboard.info", serde_json::json!({"name": "nonexistent"}));
         let resp = handler.dispatch(req).await;
-        assert!(resp.error.is_none());
-        let result = resp.result.expect("test: result");
-        assert_eq!(result["found"], false);
+        let error = resp.error.expect("test: error");
+        assert_eq!(error.code, Why::NotFound.code());
     }
 
     #[tokio::test]
@@ -427,7 +425,6 @@ public = "dist/public/"
         let resp = handler.dispatch(req).await;
         assert!(resp.error.is_none());
         let result = resp.result.expect("test: result");
-        assert_eq!(result["found"], true);
         assert_eq!(result["name"], "my-dash");
         assert_eq!(result["version"], "1.0.0");
         assert_eq!(result["files"], 1);

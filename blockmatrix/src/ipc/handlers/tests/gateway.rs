@@ -225,9 +225,8 @@ async fn test_gateway_status_handler() {
         serde_json::json!({"transfer_id": "gw-tx-1"}),
     );
     let resp = handler.dispatch(req).await;
-    assert!(resp.error.is_none());
-    let result = resp.result.expect("test: result");
-    assert_eq!(result["transfer_id"], "gw-tx-1");
+    let error = resp.error.expect("test: error");
+    assert_eq!(error.code, Why::NotFound.code());
 }
 
 #[tokio::test]

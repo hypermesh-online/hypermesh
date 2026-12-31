@@ -84,7 +84,7 @@ The first ends the link, and refuses the node until you `peer connect` to it aga
 |---|---|
 | 0 peers | IPv6 on both machines, UDP 9292 between them, the same `--network-id`, and an address on at least one of the two. `hypermesh --debug ...` says what fails |
 | A file is stored, but the other node does not list it | `hypermesh peer list` on both. A file stored with `--scope device` is told to nobody |
-| `created_undelivered` after `share send` | The two are not linked at this moment |
+| `waiting` after `share send` | The two are not linked at this moment. The invite goes out by itself once they are |
 
 ## Next
 

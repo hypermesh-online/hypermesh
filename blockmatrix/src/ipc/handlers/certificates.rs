@@ -95,7 +95,7 @@ async fn issue(params: Value, state: Arc<DaemonState>) -> Result<Value, RpcError
         addresses: addresses?,
     };
     let held = enquiry(&state, &owner)?.obtain(&wanted).await;
-    serde_json::to_value(held.map_err(failed)?).map_err(internal)
+    serde_json::to_value(held.map_err(RpcError::from)?).map_err(internal)
 }
 
 /// Who wrote the asset's first entry, or shared it with this node.
@@ -147,7 +147,7 @@ async fn revoke(params: Value, state: Arc<DaemonState>) -> Result<Value, RpcErro
     let serial = text(&params, "serial")?;
     let reason = params["reason"].as_str().unwrap_or("revoked by the owner");
     let revoked = desk(&state)?.authority.revoke(serial, reason);
-    revoked.map_err(failed)?;
+    revoked.map_err(RpcError::from)?;
     Ok(json!({"serial": serial, "revoked": true, "reason": reason}))
 }
 
@@ -156,13 +156,16 @@ async fn revoke(params: Value, state: Arc<DaemonState>) -> Result<Value, RpcErro
 /// Params: `owner` (string): its node ID; this node's if it is not given
 async fn log(params: Value, state: Arc<DaemonState>) -> Result<Value, RpcError> {
     let owner = params["owner"].as_str().unwrap_or(&state.node_id);
-    let log = enquiry(&state, owner)?.log().await.map_err(failed)?;
+    let log = enquiry(&state, owner)?
+        .log()
+        .await
+        .map_err(RpcError::from)?;
     let entries: anyhow::Result<Vec<_>> = log.lines.iter().map(shown).collect();
     Ok(json!({
         "owner": owner,
         "size": log.head.as_ref().map_or(0, |head| head.size),
         "root": log.head.as_ref().map(|head| hex::encode(head.root)),
-        "entries": entries.map_err(failed)?,
+        "entries": entries.map_err(RpcError::from)?,
     }))
 }
 
@@ -207,11 +210,11 @@ async fn public(params: Value, state: Arc<DaemonState>) -> Result<Value, RpcErro
                 "size": page.head.as_ref().map_or(0, |head| head.size),
                 "root": page.head.as_ref().map(|head| hex::encode(head.root)),
                 "signature": page.head.as_ref().map(|head| hex::encode(&head.signature)),
-                "entries": entries.map_err(failed)?,
+                "entries": entries.map_err(RpcError::from)?,
             })
         }
         Answer::Found(found, revoked) => {
-            let facts = CertificateFacts::read(&found.certificate).map_err(failed)?;
+            let facts = CertificateFacts::read(&found.certificate).map_err(RpcError::from)?;
             json!({"found": true, "certificate": facts, "revoked": revoked})
         }
         Answer::Named(Some(named)) => json!({
@@ -233,8 +236,4 @@ pub(super) fn describe(issued: &Issued) -> Value {
         "logged_at": issued.logged_at,
         "revoked": issued.revoked,
     })
-}
-
-fn failed(e: anyhow::Error) -> RpcError {
-    internal(format!("{e:#}"))
 }

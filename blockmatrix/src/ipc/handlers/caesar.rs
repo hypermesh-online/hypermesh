@@ -6,6 +6,7 @@
 //! What is asked for, paid and received is [`crate::payments`]' matter. Nothing is paid but by
 //! `caesar.pay`.
 
+use hypermesh_lib::Why;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -156,5 +157,7 @@ fn valid_for(minutes: &Value) -> Result<Duration, RpcError> {
 
 /// Nothing is wrong with the node: what was asked of it cannot be done.
 fn refused(error: impl Into<anyhow::Error>) -> RpcError {
-    invalid(format!("{:#}", error.into()))
+    let error = error.into();
+    let why = Why::of(&error).unwrap_or(Why::Invalid);
+    why.says(format!("{error:#}")).into()
 }

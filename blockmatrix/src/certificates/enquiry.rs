@@ -13,6 +13,7 @@ use trustchain::ct::log::{check_log, LogLine, Revocation, SignedHead};
 
 use super::{held, Answer, CertificateDesk, HeldCertificate, Named, Question};
 use crate::network::NetworkManager;
+use hypermesh_lib::Why;
 
 /// More entries than any log we would read whole.
 const MAX_LOG: usize = 100_000;
@@ -51,7 +52,9 @@ impl Enquiry<'_> {
             network.ask_for_certificate(self.owner, question).await?
         };
         match answer {
-            Answer::Refused(why) => bail!("{} refused: {why}", self.owner),
+            Answer::Refused(why) => {
+                Err(Why::Refused.says(format!("{} refused: {why}", self.owner)))
+            }
             answer => Ok(answer),
         }
     }
@@ -144,7 +147,7 @@ impl Enquiry<'_> {
             .network
             .context("this node is running without a network")?;
         let key = network.peer_public_key(self.owner).await;
-        key.with_context(|| format!("{} is not connected", self.owner))
+        key.ok_or_else(|| Why::NotReachable.says(format!("{} is not connected", self.owner)))
     }
 }
 

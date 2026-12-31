@@ -10,7 +10,7 @@ use std::time::Duration;
 use anyhow::Result;
 use serde_json::Value;
 
-use blockmatrix::ipc::{self, IpcClient, RequestHandler, RpcRequest};
+use blockmatrix::ipc::{self, protocol::RpcError, IpcClient, RequestHandler, RpcRequest};
 use hypermesh_sdk::{ConnectionMode, HyperMeshClient};
 
 use super::print_json;
@@ -44,7 +44,7 @@ pub(crate) async fn ask_node(method: &str, params: Value, cli: &Cli) -> Result<(
     ipc::register_all(&mut handler, Arc::new(node.state(cli)?));
     let response = handler.dispatch(RpcRequest::new(method, params)).await;
     let answered = match response.error {
-        Some(e) => Err(anyhow::anyhow!("{}", e.message)),
+        Some(e) => Err(e.into()),
         None => Ok(response.result.unwrap_or_default()),
     };
     answer(method, answered, cli.json)
@@ -59,10 +59,11 @@ pub(crate) fn answer(method: &str, answered: Result<Value>, json: bool) -> Resul
         print_json(&serde_json::json!({
             "error": "service_error",
             "method": method,
+            "code": e.downcast_ref().map(|said: &RpcError| said.code),
             "message": format!("{e}"),
         }))?;
     } else {
-        eprintln!("Error calling {method}: {e}");
+        eprintln!("Error: {e}");
     }
     std::process::exit(1);
 }

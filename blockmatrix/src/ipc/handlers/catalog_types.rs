@@ -3,6 +3,7 @@
 
 //! `catalog.publish` and `catalog.get`: writing a type and reading one.
 
+use hypermesh_lib::Why;
 use std::sync::Arc;
 
 use trustchain::proof_of_state::{StateProof, StateProofOps};
@@ -61,7 +62,7 @@ async fn get(
     let found = catalog_of(state)?.describe(reference).await;
     let found = found.map_err(catalog_err)?.ok_or_else(|| {
         let unknown = format!("no type '{reference}' is known to this node");
-        rpc_err(INVALID_PARAMS, unknown)
+        RpcError::from(Why::NotFound.says(unknown))
     })?;
     to_json(&found)
 }

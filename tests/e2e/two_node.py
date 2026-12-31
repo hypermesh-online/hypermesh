@@ -255,6 +255,23 @@ def absent(gate):
     check("c is linked to b again", wait(lambda: b.peers() >= 1 and c.peers() >= 1, 20), f"b={b.peers()} c={c.peers()}")
     check("b still knows the asset", b.knows(asset))
     check("c fetches it from b while a is away", *c.fetches(asset, want, "absent"))
+    later(b, c, gate.store(b, 20_000), gate.store(b, 21_000)[0])
+
+
+def later(b, c, kept, taken_back):
+    """b shares with c while c is away."""
+    ident_c = c.ok("status")["node_id"]
+    check("c stops", c.stop() and wait(lambda: b.peers() == 0, 20))
+    sent = [b.ask("share", "send", asset, "--with", ident_c).get("status") for asset in (kept[0], taken_back)]
+    check("b shares two files with c, which is away: they wait", sent == ["waiting", "waiting"], sent)
+    b.ask("share", "revoke", taken_back, "--with", ident_c)
+    check("b takes one back, and starts anew", b.stop() and b.start())
+    check("c comes back", c.start())
+    invites = wait(lambda: c.ok("share.inbox")["invites"], 30) or []
+    check("and gets the invite to the other", [invite["asset_id"] for invite in invites] == [kept[0]], invites)
+    if invites:
+        c.rpc("share.accept", {"invite_id": invites[0]["invite_id"]})
+        check("which opens it", *c.fetches(*kept, "later"))
 
 
 def restart(gate):

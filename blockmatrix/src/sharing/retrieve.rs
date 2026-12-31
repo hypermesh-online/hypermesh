@@ -12,6 +12,7 @@ use std::future::Future;
 use super::shard_files::ShardFiles;
 use super::shard_map::ShardMap;
 use crate::assets::pipeline::{AssetPipeline, DecryptionKey, Shard, ShardMetadata};
+use hypermesh_lib::Why;
 
 /// Shards asked for at the same time.
 const AT_ONCE: usize = 4;
@@ -114,6 +115,7 @@ where
     if shards.len() < needed {
         let have = shards.len();
         let reason = last_error.unwrap_or_else(|| anyhow!("no peer to ask"));
+        let reason = Why::NotReachable.says(format!("{reason:#}"));
         return Err(reason.context(format!(
             "asset {} needs {needed} shards and only {have} could be found",
             map.asset_id

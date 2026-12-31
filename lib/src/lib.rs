@@ -24,6 +24,7 @@ pub mod period;
 pub mod private_dir;
 pub mod proof;
 pub mod protocol;
+pub mod refusal;
 mod replace_file;
 pub mod runtime;
 pub mod sharding_types;
@@ -57,6 +58,7 @@ pub use proof::{
     Validatable, WireSignedProof, WorkProof,
 };
 pub use protocol::*;
+pub use refusal::Why;
 pub use replace_file::replace_file;
 pub use sharding_types::{Shard, ShardMetadata, ShardingError, ShardingStats};
 pub use shorten::shorten;

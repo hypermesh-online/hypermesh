@@ -8,6 +8,7 @@ use std::sync::Arc;
 use crate::ipc::handler::RequestHandler;
 use crate::ipc::protocol::{RpcError, INVALID_PARAMS};
 use crate::ipc::state::DaemonState;
+use hypermesh_lib::Why;
 
 /// Register blockchain-related IPC methods.
 pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
@@ -50,10 +51,7 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                             "previous_hash": block.previous_hash,
                             "asset_count": block.asset_count(),
                         })),
-                        None => Ok(serde_json::json!({
-                            "index": index,
-                            "error": "block not found",
-                        })),
+                        None => Err(Why::NotFound.says(format!("no block {index}")).into()),
                     }
                 })
             }),

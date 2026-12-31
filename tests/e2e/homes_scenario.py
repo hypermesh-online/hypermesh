@@ -69,14 +69,13 @@ def homes(gate):
     asset = a.ask("store", str(private), "--privacy", "private").get("asset_id", "?")
     ids = {node.name: node.ok("status")["node_id"] for node in (a, b)}
     sent = a.ask("share", "send", asset, "--with", ids["b"])
-    check("a cannot give b something private: they are not linked", sent.get("status") == "created_undelivered", sent)
+    check("a cannot give b something private: they are not linked", sent.get("status") == "waiting", sent)
 
     before = b.host.refused()
     a.ask("peer", "connect", f"[{ADDR['b']}]:{PORT}", "--node-id", ids["b"])
     check("a calls b, and b's router does not let it in", wait(lambda: b.host.refused() > before, 5) and a.peers() == 1)
     b.ask("peer", "connect", f"[{ADDR['a']}]:{PORT}", "--node-id", ids["a"])
     check("once b calls a as well, they are linked", wait(lambda: a.peers() == b.peers() == 2, 25), (a.peers(), b.peers()))
-    sent = a.ask("share", "send", asset, "--with", ids["b"])
-    check("now b gets the invite", sent.get("status") == "delivered", sent)
+    check("now b gets the invite, without a sending it again", wait(lambda: b.ok("share.inbox")["invites"], 10))
     b.ask("share", "accept", sent.get("invite_id", "?"))
     check("and fetches what only it may read", *b.fetches(asset, do("sha256sum", private).split()[0], "private"))

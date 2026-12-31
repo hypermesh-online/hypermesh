@@ -33,3 +33,4 @@ mod installed;
 
 pub use client::{ConnectionMode, HyperMeshClient};
 pub use error::SdkError;
+pub use hypermesh_lib::Why;

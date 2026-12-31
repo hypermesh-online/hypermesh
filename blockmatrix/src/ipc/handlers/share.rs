@@ -15,6 +15,7 @@
 //! writes a local shard map. `share.revoke` ends that. `share.inbox` and
 //! `share.reject` work on the [`InboxStore`](crate::sharing::inbox::InboxStore).
 
+use hypermesh_lib::Why;
 use std::sync::Arc;
 
 use crate::ipc::handler::RequestHandler;
@@ -139,7 +140,7 @@ async fn handle_share_send(
     let map = state
         .shard_files()
         .load_map(asset_id)
-        .map_err(|e| rpc_err(INVALID_PARAMS, format!("{e:#}")))?;
+        .map_err(RpcError::from)?;
 
     if let Some(owner) = &map.key_owner {
         return Err(rpc_err(
@@ -169,7 +170,9 @@ async fn handle_share_send(
     let invite = signed_invite(state, &map, recipient, asset_name).map_err(internal)?;
     let wire = serde_json::to_vec(&invite).map_err(internal)?;
 
-    // An undelivered invite is reported, not failed: it was still created.
+    // Kept first: whatever happens from here on, it arrives.
+    let waiting = state.waiting_invites();
+    waiting.keep(recipient, asset_id, &wire).map_err(internal)?;
     let delivery = match &state.network {
         Some(network) => {
             network
@@ -189,11 +192,14 @@ async fn handle_share_send(
         "signed": true,
         "invite_bytes": wire.len(),
         "delivered": delivery.is_ok(),
-        "status": if delivery.is_ok() { "delivered" } else { "created_undelivered" },
+        "status": if delivery.is_ok() { "delivered" } else { "waiting" },
     });
-    if let Err(e) = delivery {
-        response["delivery_error"] =
-            format!("{e:#}. Send it again once that node is linked to yours").into();
+    match delivery {
+        Ok(()) => waiting.forget(recipient, asset_id).map_err(internal)?,
+        Err(e) => {
+            response["delivery_error"] =
+                format!("{e:#}. It goes out by itself once that node is linked to yours").into();
+        }
     }
     Ok(response)
 }
@@ -264,6 +270,10 @@ async fn handle_share_revoke(
 ) -> Result<serde_json::Value, RpcError> {
     let asset_id = required(&params, "asset_id")?;
     let recipient = super::a_node(&params, "recipient")?;
+    state
+        .waiting_invites()
+        .forget(recipient, asset_id)
+        .map_err(internal)?;
     let revoked = state
         .key_desk()
         .revoke(asset_id, recipient)
@@ -353,9 +363,9 @@ async fn handle_share_accept(
     let invite = inbox
         .get(invite_id)
         .await
-        .ok_or_else(|| rpc_err(INVALID_PARAMS, format!("invite {invite_id} not found")))?;
+        .ok_or_else(|| Why::NotFound.says(format!("invite {invite_id} not found")))?;
 
-    let map = accept(state, &invite).await.map_err(internal)?;
+    let map = accept(state, &invite).await?;
     inbox.remove(invite_id).await;
 
     Ok(serde_json::json!({

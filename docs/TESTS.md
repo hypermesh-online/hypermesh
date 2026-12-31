@@ -16,16 +16,16 @@ HyperMesh 0.2.0-beta.1, 31 December 2026. **There is no release yet.** The build
 
 ## Completeness
 
-Eight rules say what HyperMesh is; the [README](../README.md#what-it-is) shows them. A rule holds only if programs that do what a user does show it, on every change. [`tests/e2e/run.sh`](../tests/e2e/run.sh) starts real nodes as separate programs, in 45 scenarios, in a private and in a public network: 1,731 of 1,731 checks. An unoptimised build passes them on two processor cores as well, and on GitHub on every change.
+Eight rules say what HyperMesh is; the [README](../README.md#what-it-is) shows them. A rule holds only if programs that do what a user does show it, on every change. [`tests/e2e/run.sh`](../tests/e2e/run.sh) starts real nodes as separate programs, in 45 scenarios, in a private and in a public network: 1,761 of 1,761 checks. An unoptimised build passes them on two processor cores as well, and on GitHub on every change.
 
 | Checks | About |
 |---|---|
 | 563 | Files, names, types, messages, packages, payments, the SDK, the C library |
 | 354 | Who may read, write and store; a node that changes its key |
-| 300 | Nodes that crash, leave, or come back; a very slow line, and one that loses packets |
+| 320 | Nodes that crash, leave, or come back; a very slow line, and one that loses packets |
 | 204 | Joining: the gateway, browsers, homes behind a router, crowds, a node linked only to a public one |
 | 238 | Strangers who send nonsense, too much, or nothing, or stop halfway; damaged and odd input, different on every run |
-| 72 | What people get wrong, and a node that has no more room |
+| 82 | What people get wrong, the codes of the refusals, and a node that has no more room |
 
 Rules 7 and 8 do not hold: a network has no first block that a joining node adopts, and the kernel does not check traffic.
 

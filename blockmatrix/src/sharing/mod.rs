@@ -23,3 +23,4 @@ pub mod retrieve;
 pub mod shard_files;
 pub mod shard_holders;
 pub mod shard_map;
+pub mod waiting;

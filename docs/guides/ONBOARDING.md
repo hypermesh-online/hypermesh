@@ -154,7 +154,7 @@ Everything is in the data folder, and other users of the machine cannot open it.
 | `gateway ... did not let this node in` | The reason follows. `https://trust.hypermesh.online` shows whether nodes can join just now |
 | `the server refused to accept a new connection` | That node is full: it takes 1,000 others, and 100 from one home. Yours keeps trying |
 | 0 peers | Outgoing UDP to port 9292 has to be allowed. `hypermesh --debug connect ...` says what fails |
-| `created_undelivered` after `share send` | The other node is not linked to yours: see [step 4](#4-give-it-to-somebody). Once it is, send it again |
+| `waiting` after `share send` | The other node is not linked to yours: see [step 4](#4-give-it-to-somebody). Once it is, the invite goes out by itself |
 | `answers only its own user and root` | The node runs [as a service](INSTALL.md#as-a-service): put `sudo` before the command |
 | `keeps no more for you` or `lends no more storage to you` | One person gets an eighth of what a node keeps for others: about 1,200 files it knows of, 8 MB of messages (some 2,500 short ones, which cannot be deleted yet), 8 MB of invites. Other nodes are not concerned. `hypermesh status` shows under `not_listed_by` who no longer lists your files |
 | `a message has up to 65536 bytes` | Store the text as a file and share that |

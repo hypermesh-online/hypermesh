@@ -6,15 +6,15 @@
 
 use std::sync::Arc;
 
-use anyhow::{anyhow, Context};
 use base64::Engine;
 
 use super::shard::ShardSources;
 use crate::ipc::handler::RequestHandler;
-use crate::ipc::protocol::{RpcError, INTERNAL_ERROR, INVALID_PARAMS};
+use crate::ipc::protocol::{RpcError, INVALID_PARAMS};
 use crate::ipc::state::DaemonState;
 use crate::sharing::retrieve::{retrieve, Retrieved};
 use crate::sharing::shard_map::ShardMap;
+use hypermesh_lib::Why;
 
 /// The largest asset that is returned in the reply itself.
 const MAX_INLINE: usize = 1024 * 1024;
@@ -45,9 +45,7 @@ async fn handle_fetch(
         .ok_or_else(|| invalid("missing 'asset_id' parameter"))?;
     let raw = params["raw"].as_bool().unwrap_or_default();
 
-    let asset = fetch_asset(state, asset_id)
-        .await
-        .map_err(|e| rpc_err(INTERNAL_ERROR, format!("{e:#}")))?;
+    let asset = fetch_asset(state, asset_id).await.map_err(RpcError::from)?;
     let size = asset.data.len();
     if !raw && size > MAX_INLINE {
         let message = format!("the asset has {size} bytes: ask for them with 'raw'");
@@ -89,21 +87,20 @@ async fn invited(state: &DaemonState, asset_id: &str) -> Option<anyhow::Error> {
     let invites = state.inbox_store.as_ref()?.list().await;
     let invite = invites.into_iter().find(|it| it.asset_id == asset_id)?;
     let accept = format!("hypermesh share accept {}", invite.invite_id);
-    Some(anyhow!(
+    Some(Why::Refused.says(format!(
         "it was shared with you and waits to be accepted: `{accept}`"
-    ))
+    )))
 }
 
 /// The map of an asset known only from the chain a peer presented.
 async fn map_from_chain(state: &DaemonState, asset_id: &str) -> anyhow::Result<ShardMap> {
     let mut hash = [0u8; 32];
     hex::decode_to_slice(asset_id, &mut hash)
-        .with_context(|| format!("{asset_id:?} is not an asset id"))?;
+        .map_err(|_| Why::Invalid.says(format!("{asset_id:?} is not an asset id")))?;
     let known = state.blockchain.asset_lineage(&hash).await;
     let newest = known.entries.last();
-    ShardMap::from_chain(
-        newest.ok_or_else(|| anyhow!("asset {asset_id} is not known to this node"))?,
-    )
+    let unknown = || Why::NotFound.says(format!("asset {asset_id} is not known to this node"));
+    ShardMap::from_chain(newest.ok_or_else(unknown)?)
 }
 
 fn rpc_err(code: i64, message: String) -> RpcError {

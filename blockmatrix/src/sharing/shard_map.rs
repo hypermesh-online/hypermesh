@@ -33,6 +33,7 @@ use crate::assets::pipeline::{ProcessedAsset, Shard, ShardMetadata};
 use crate::blockchain::block::{BlockAssetEntry, StoragePointer};
 use crate::blockchain::present::author;
 use crate::sharing::key_wrap::KeyEnvelope;
+use hypermesh_lib::Why;
 
 /// The persisted shard map for a stored asset.
 ///
@@ -93,7 +94,9 @@ impl ShardMap {
         };
         if entry.registration.network_scope != NetworkScope::Global {
             let owner = author(entry);
-            bail!("asset {asset_id} is private: its owner, node {owner}, has to share it first");
+            return Err(Why::Refused.says(format!(
+                "asset {asset_id} is private: its owner, node {owner}, has to share it first"
+            )));
         }
         let total = shard_hashes.len();
         let params = ErasureCodingParams::for_total_shards(total)

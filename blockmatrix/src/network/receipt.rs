@@ -3,7 +3,7 @@
 
 //! The answer to an invite, a message, an asset chain or a shard, on the stream it came on.
 
-use anyhow::{anyhow, bail, Error, Result};
+use anyhow::{anyhow, Error, Result};
 use serde::{Deserialize, Serialize};
 use std::io::{self, ErrorKind};
 use std::time::Duration;
@@ -11,6 +11,7 @@ use tokio::time::timeout;
 use tracing::{debug, warn};
 
 use crate::fair_share::NoRoom;
+use hypermesh_lib::Why;
 
 const RECEIPT_TIMEOUT: Duration = Duration::from_secs(10);
 /// The longest that a message may take beside others, without counting its own length.
@@ -65,7 +66,9 @@ impl Receipt {
     pub(crate) fn accepted(self) -> Result<()> {
         match self {
             Self::Accepted => Ok(()),
-            Self::Refused(reason) => bail!("the peer refused the message: {reason}"),
+            Self::Refused(reason) => {
+                Err(Why::Refused.says(format!("the peer refused the message: {reason}")))
+            }
         }
     }
 

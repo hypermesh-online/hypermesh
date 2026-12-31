@@ -17,6 +17,7 @@ use crate::network::shard_store::ShardStore;
 use crate::network::stoq_integration::{MatrixNodeInfo, MatrixStoqIntegration};
 use anyhow::{anyhow, Result};
 use hypermesh_lib::BlockchainScope;
+use hypermesh_lib::Why;
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -249,13 +250,15 @@ impl NetworkManager {
     ) -> Result<stoq::Stream> {
         let connection = {
             let nodes = self.nodes.read().await;
-            let node = nodes
-                .get(node_id)
-                .ok_or_else(|| anyhow!("peer {node_id} is not connected"))?;
+            let node = nodes.get(node_id).ok_or_else(|| {
+                Why::NotReachable.says(format!("peer {node_id} is not connected"))
+            })?;
             node.connection
                 .clone()
                 .filter(|connection| connection.is_active())
-                .ok_or_else(|| anyhow!("no live connection for peer {node_id}"))?
+                .ok_or_else(|| {
+                    Why::NotReachable.says(format!("no live connection for peer {node_id}"))
+                })?
         };
         send_tagged(&connection, tag, payload)
             .await

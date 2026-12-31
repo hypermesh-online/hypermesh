@@ -12,6 +12,8 @@ use crate::ipc::protocol::{RpcError, INTERNAL_ERROR, INVALID_PARAMS};
 use crate::ipc::state::DaemonState;
 use crate::messaging::message::{DirectMessage, LONGEST_BODY};
 use crate::network::message_handlers::TAG_DIRECT_MESSAGE;
+use anyhow::Context;
+use hypermesh_lib::Why;
 
 /// Register message-related IPC methods.
 pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
@@ -93,7 +95,7 @@ async fn handle_message_send(
     let message_id = draft.message_id.clone();
     deliver(state, draft, body.as_bytes())
         .await
-        .map_err(|e| failed(format!("message not delivered: {e:#}")))?;
+        .context("message not delivered")?;
 
     Ok(serde_json::json!({
         "message_id": message_id,
@@ -117,7 +119,7 @@ async fn deliver(state: &DaemonState, mut msg: DirectMessage, body: &[u8]) -> an
     let recipient_key = network
         .peer_encryption_key(&recipient)
         .await
-        .ok_or_else(|| anyhow::anyhow!("peer {recipient} is not connected"))?;
+        .ok_or_else(|| Why::NotReachable.says(format!("peer {recipient} is not connected")))?;
 
     msg.encrypt_body(body, &recipient_key)?;
     msg.sign(&identity)?;
@@ -190,7 +192,8 @@ async fn handle_message_read(
         None => None,
     };
     let Some(message) = message else {
-        return Ok(serde_json::json!({ "message_id": message_id, "status": "not_found" }));
+        let unknown = format!("no message {message_id} on this node");
+        return Err(Why::NotFound.says(unknown).into());
     };
     let mut opened = open_all(state, std::iter::once(&message))?;
     Ok(opened.remove(0))
@@ -332,15 +335,14 @@ mod tests {
         let mut handler = RequestHandler::new();
         register(&mut handler, &state);
 
-        // Success
+        // One that this node does not have
         let req = RpcRequest::new(
             "message.read",
             serde_json::json!({"message_id": "msg-abc123"}),
         );
         let resp = handler.dispatch(req).await;
-        assert!(resp.error.is_none());
-        let result = resp.result.expect("test: result");
-        assert_eq!(result["message_id"], "msg-abc123");
+        let error = resp.error.expect("test: error");
+        assert_eq!(error.code, Why::NotFound.code());
 
         // Missing message_id
         let req = RpcRequest::new("message.read", serde_json::json!({}));

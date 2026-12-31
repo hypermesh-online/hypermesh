@@ -6,6 +6,7 @@
 //! What is stored is the value together with its type, so whoever can read the
 //! asset can hold it to that type, and nobody can pass it off as another one.
 
+use hypermesh_lib::Why;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -68,8 +69,8 @@ async fn write(
 
     let catalog = catalog_of(state)?;
     let found = catalog.describe(reference).await.map_err(catalog_err)?;
-    let found =
-        found.ok_or_else(|| invalid(format!("no type '{reference}' is known to this node")))?;
+    let unknown = || Why::NotFound.says(format!("no type '{reference}' is known to this node"));
+    let found = found.ok_or_else(unknown)?;
     // The node records its own hardware, names and messages, as it finds them.
     let publisher = found.publisher.as_ref().ok_or_else(|| {
         let name = &found.name;
@@ -123,7 +124,7 @@ async fn read(
 ) -> Result<serde_json::Value, RpcError> {
     let asset_id = params["asset_id"].as_str();
     let asset_id = asset_id.ok_or_else(|| invalid("missing 'asset_id' parameter"))?;
-    let fetched = fetch_asset(state, asset_id).await.map_err(internal)?;
+    let fetched = fetch_asset(state, asset_id).await?;
     let asset: WrittenAsset = serde_json::from_slice(&fetched.data).map_err(|_| {
         invalid(format!(
             "asset {asset_id} is not a typed value; use 'fetch' for its bytes"

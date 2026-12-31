@@ -115,14 +115,8 @@ async fn test_catalog_dependencies_unknown_type_name() {
         serde_json::json!({"type_name": "Nonexistent"}),
     );
     let resp = handler.dispatch(req).await;
-    assert!(resp.error.is_none(), "unexpected error: {:?}", resp.error);
-    let result = resp.result.expect("test: result present");
-    assert_eq!(result["status"], "ok");
-    assert!(result["note"]
-        .as_str()
-        .expect("test: note str")
-        .contains("type not found"));
-    assert_eq!(result["total"], 0);
+    let error = resp.error.expect("test: error");
+    assert_eq!(error.code, Why::NotFound.code());
 }
 
 #[tokio::test]

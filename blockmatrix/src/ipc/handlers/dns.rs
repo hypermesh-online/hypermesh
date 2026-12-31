@@ -13,6 +13,7 @@ use crate::ipc::handler::RequestHandler;
 use crate::ipc::protocol::{RpcError, INTERNAL_ERROR, INVALID_PARAMS};
 use crate::ipc::state::DaemonState;
 use hypermesh_lib::NodeSigner;
+use hypermesh_lib::Why;
 use trustchain::proof_of_state::{StateProof, StateProofOps};
 
 /// Register DNS-related IPC methods.
@@ -251,15 +252,14 @@ async fn handle_resolve(
             "several nodes have a {name}: say which of {nodes}"
         )));
     }
-    Ok(match found.pop() {
-        Some((node, named)) => serde_json::json!({
-            "name": name,
-            "address": named.address,
-            "asset": named.asset,
-            "owner": node,
-        }),
-        None => serde_json::json!({"name": name, "address": null, "error": "not found"}),
-    })
+    let unknown = || Why::NotFound.says(format!("neither this node nor a linked one has {name:?}"));
+    let (node, named) = found.pop().ok_or_else(unknown)?;
+    Ok(serde_json::json!({
+        "name": name,
+        "address": named.address,
+        "asset": named.asset,
+        "owner": node,
+    }))
 }
 
 fn invalid(message: String) -> RpcError {
@@ -383,9 +383,8 @@ mod tests {
 
         let req = RpcRequest::new("dns.resolve", serde_json::json!({"name": "nonexistent"}));
         let resp = handler.dispatch(req).await;
-        assert!(resp.error.is_none());
-        let result = resp.result.expect("test: result");
-        assert!(result["address"].is_null());
+        let error = resp.error.expect("test: error");
+        assert_eq!(error.code, Why::NotFound.code());
     }
 
     #[tokio::test]

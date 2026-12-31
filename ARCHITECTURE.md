@@ -6,7 +6,7 @@ HyperMesh is a sovereign distributed computing platform. Each node runs as a sys
 
 The workspace holds 14 Rust crates, layered bottom-up across 9 layers. A React dashboard (`ui/`), a Tauri desktop shell (`desktop/`) and a React Native mobile shell (`mobile/`) sit outside the workspace.
 
-**14 workspace members** | **1,181 Rust source files** | **299,935 lines** | **4,338 test functions** (counted in the tree, not a pass result) | **268 of 824 tracked features working** (the `crate-status.toml` files, 2026-12-31)
+**14 workspace members** | **1,185 Rust source files** | **300,200 lines** | **4,342 test functions** (counted in the tree, not a pass result) | **269 of 825 tracked features working** (the `crate-status.toml` files, 2026-12-31)
 
 ## Design Philosophy
 
@@ -47,7 +47,7 @@ A minimal node runs layers 1-4. The gateway is a separate program.
 
 ## Layer 1 -- hypermesh-lib (Foundation)
 
-**Crate**: `lib/` | **9,164 lines** | **204 test functions** | **Status**: beta, 18 of 42 tracked features working
+**Crate**: `lib/` | **9,252 lines** | **206 test functions** | **Status**: beta, 18 of 42 tracked features working
 
 The single source of truth for canonical types shared across its 12 dependent crates:
 
@@ -115,7 +115,7 @@ Manages decentralized identity through a Certificate Authority. X.509 certificat
 
 ## Layer 4 -- BlockMatrix (Matrix)
 
-**Crate**: `blockmatrix/` | **137,368 lines** | **2,025 test functions** | **Status**: beta, 116 of 227 tracked features working
+**Crate**: `blockmatrix/` | **137,541 lines** | **2,027 test functions** | **Status**: beta, 117 of 228 tracked features working
 
 The largest crate. Assigns every node a position in a 3D coordinate space (the Block-MATRIX) and manages the entire asset lifecycle.
 

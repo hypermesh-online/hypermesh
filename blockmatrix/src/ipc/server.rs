@@ -8,8 +8,8 @@
 
 use crate::ipc::handler::RequestHandler;
 use crate::ipc::protocol::{
-    self, protocol_versions_compatible, RpcRequest, RpcResponse, INTERNAL_ERROR, INVALID_PARAMS,
-    IPC_PROTOCOL_VERSION, PROTOCOL_VERSION_MISMATCH,
+    self, protocol_versions_compatible, RpcRequest, RpcResponse, INVALID_PARAMS, INVALID_REQUEST,
+    IPC_PROTOCOL_VERSION, PARSE_ERROR, PROTOCOL_VERSION_MISMATCH,
 };
 use anyhow::{Context, Result};
 use nix::sys::stat::{umask, Mode};
@@ -206,8 +206,14 @@ async fn handle_connection(
                 }
             },
             Err(e) => {
-                let said = format!("parse error: {e}");
-                (RpcResponse::error(0, INTERNAL_ERROR, said), Vec::new())
+                let code = if e.is_data() {
+                    INVALID_REQUEST
+                } else {
+                    PARSE_ERROR
+                };
+                let nobodys = serde_json::Value::Null;
+                let said = format!("not a request: {e}");
+                (RpcResponse::error(nobodys, code, said), Vec::new())
             }
         };
         write(&mut writer, &response, &file).await?;
@@ -228,11 +234,11 @@ fn refused(request: &RpcRequest, handler: &RequestHandler) -> Option<RpcResponse
              (major versions differ; run `hypermesh update` to upgrade the client)"
         );
         let code = PROTOCOL_VERSION_MISMATCH;
-        return Some(RpcResponse::error(request.id, code, said));
+        return Some(RpcResponse::error(request.id.clone(), code, said));
     }
     if request.bytes.is_some() && !handler.takes_bytes(&request.method) {
         let said = format!("{} takes no file", request.method);
-        return Some(RpcResponse::error(request.id, INVALID_PARAMS, said));
+        return Some(RpcResponse::error(request.id.clone(), INVALID_PARAMS, said));
     }
     None
 }

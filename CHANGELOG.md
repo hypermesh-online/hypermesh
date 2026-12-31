@@ -302,6 +302,13 @@ Earlier:
   each lost packet for a full line. It holds now, and its default is `Sparing`, CUBIC that lets up to
   two lost packets in a hundred pass while nothing queues. 10 MB over 20 Mbit/s with one packet in a
   hundred lost: 3 s to fetch, not 27. `CongestionControl::Bbr2` is gone; it never was BBR. Scenario `lossy`
+- A program could not tell why a node refused: nearly everything had the code -32603, and a name, an asset or a
+  block nobody knows was reported as a success. Now what is not known is an error, and four codes say what a
+  program can do about it (`docs/guides/SDK.md`, Errors; `SdkError::why`). A request's `id` may be a text, and
+  the command line says why without the name of the call. Scenario `mistakes`
+- Something shared with a node that is not linked at that moment had to be sent again by hand. Now the invite
+  waits, over a restart too, and goes out once the two are linked; `share send` answers `waiting`, and
+  `share revoke` takes it back. Scenarios `absent` and `homes`
 - A folder that a node made at the very moment it opened its public socket could never be entered again, not
   even by the node: the file mask of the whole process took that right away for that moment
 - A node does not start while its machine's clock is not set (before 2024 or after 2034), and says so. It ran

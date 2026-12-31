@@ -23,6 +23,7 @@ use blockmatrix::network::received_files::ReceivedChainFiles;
 use blockmatrix::network::shard_store::ShardStore;
 use blockmatrix::network::shard_transport::StoqShardTransport;
 use blockmatrix::network::NetworkManager;
+use blockmatrix::sharing::waiting::WaitingInvites;
 
 use super::node_transport::{
     bootstrap_nodes, create_network, create_transport, initialize_block_sync,
@@ -187,6 +188,7 @@ async fn start_services(
     spawn_base_loops(input.cli, network, blocks, shards, core, ctx).await;
     spawn_asset_presenter(input, network, ctx);
     spawn_shard_keeper(input, network, shards, ctx)?;
+    tokio::spawn(WaitingInvites::in_data_dir(input.data_dir).run(network.clone()));
     if let Some(desk) = &input.payments {
         tokio::spawn(desk.clone().run_errands(network.clone()));
     }

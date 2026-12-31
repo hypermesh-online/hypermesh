@@ -30,9 +30,8 @@ async fn test_asset_info_not_found() {
         serde_json::json!({"asset_id": "nonexistent-id"}),
     );
     let resp = handler.dispatch(req).await;
-    assert!(resp.error.is_none());
-    let result = resp.result.expect("test: result");
-    assert_eq!(result["found"], false);
+    let error = resp.error.expect("test: error");
+    assert_eq!(error.code, Why::NotFound.code());
 }
 
 #[tokio::test]

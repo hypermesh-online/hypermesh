@@ -21,7 +21,7 @@ pub struct Sent {
     pub encrypted: bool,
     /// How long the recipient's key is good for before it has to be renewed.
     pub key_valid_secs: Option<u64>,
-    /// `false` if the recipient is not connected.
+    /// `false` if the recipient is not connected: the invite then goes out once it is.
     pub delivered: bool,
 }
 

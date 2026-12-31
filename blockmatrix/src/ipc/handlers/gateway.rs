@@ -5,6 +5,7 @@
 //!
 //! Exposes cross-scope asset transfer operations over JSON-RPC 2.0.
 
+use hypermesh_lib::Why;
 use std::sync::Arc;
 
 use hypermesh_lib::BlockchainScope;
@@ -105,18 +106,9 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                             data: None,
                         })?;
 
-                    // With a per-request GatewayManager we cannot look up
-                    // transfers initiated by a previous request. Return a
-                    // structured "not found" response rather than an RPC
-                    // error so the caller can distinguish missing from broken.
-                    //
-                    // When GatewayManager is promoted to DaemonState this
-                    // will return real transfer data.
-                    Ok(serde_json::json!({
-                        "transfer_id": transfer_id,
-                        "status": "not_found",
-                        "message": "transfer not found (gateway state is ephemeral in alpha)",
-                    }))
+                    // No transfer outlives the request that made it, so far.
+                    let unknown = format!("no transfer {transfer_id} on this node");
+                    Err(Why::NotFound.says(unknown).into())
                 })
             }),
         );

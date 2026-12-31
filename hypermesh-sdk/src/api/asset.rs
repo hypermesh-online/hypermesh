@@ -12,7 +12,7 @@ use tokio::io::AsyncWrite;
 
 use super::topology::Coordinate;
 use crate::client::{parse, to_json, HyperMeshClient};
-use crate::error::SdkError;
+use crate::error::{if_known, SdkError};
 
 /// Who can read an asset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -249,11 +249,10 @@ impl AssetApi<'_> {
     pub async fn find(self, asset_id: &str) -> Result<Vec<KnownAsset>, SdkError> {
         #[derive(Deserialize)]
         struct Found {
-            #[serde(default)]
             entries: Vec<KnownAsset>,
         }
         let params = json!({ "asset_id": asset_id });
-        let found: Found = self.client.call("asset.info", params).await?;
-        Ok(found.entries)
+        let found = if_known(self.client.call::<Found>("asset.info", params).await)?;
+        Ok(found.map(|found| found.entries).unwrap_or_default())
     }
 }

@@ -2,10 +2,11 @@
 # Licensed under the Business Source License 1.1.
 """What people get wrong in their first hour: the node says so, and nothing is lost or given away by it."""
 import json
+import socket
 
 from harness import check, wait
 
-INVALID_PARAMS = -32602
+INVALID_PARAMS, NOT_FOUND, REFUSED, NOT_REACHABLE = -32602, -32001, -32002, -32003
 
 
 def said_by(node, *command):
@@ -23,6 +24,46 @@ def misspelt(node, note):
         named = error.get("code") == INVALID_PARAMS and f"'{wrong}' is not a parameter" in error.get("message", "")
         check(f"{method} refuses '{wrong}', which it does not know", named, error)
     check("and nothing was stored", node.height() == height)
+
+
+def code_of(answer):
+    return (answer.get("error") or {}).get("code")
+
+
+def reasons(a, b, note):
+    """Every refusal has a code that says what a program can do about it (docs/guides/SDK.md, Errors)."""
+    unknown = (("asset.info", {"asset_id": "0" * 64}), ("fetch", {"asset_id": "0" * 64}), ("asset.read", {"asset_id": "0" * 64}),
+               ("dns.resolve", {"name": "nobody-has-this"}), ("blockchain.block", {"index": 10**9}), ("catalog.get", {"type": "Nothing"}),
+               ("asset.write", {"type": "Nothing", "payload": {}}), ("package.info", {"package": "nothing"}),
+               ("message.read", {"message_id": "msg-0"}), ("share.accept", {"invite_id": "inv-0"}), ("dashboard.info", {"name": "nothing"}),
+               ("caesar.show", {"id": "0" * 64}), ("config.get", {"key": "no.such"}))
+    said = {method: a.rpc(method, params) for method, params in unknown}
+    wrong = {method: answer for method, answer in said.items() if code_of(answer) != NOT_FOUND}
+    check("what a node does not know is an error with a code of its own", not wrong, wrong)
+    asset = a.ask("store", str(note), "--privacy", "private").get("asset_id", "")
+    wait(lambda: "entries" in b.ok("asset.info", {"asset_id": asset}), 10)
+    said = b.rpc("fetch", {"asset_id": asset})
+    check("what its owner has to share first has another", code_of(said) == REFUSED, said)
+    said = {"message.send": a.rpc("message.send", {"recipient": "ab" * 32, "body": "hello"}),
+            "network.connect": a.rpc("network.connect", {"address": "[::1]:9"})}
+    wrong = {method: answer for method, answer in said.items() if code_of(answer) != NOT_REACHABLE}
+    check("and whoever is not there a third", not wrong, wrong)
+
+
+def spoken(node, line):
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(10)
+        s.connect(str(node.sock))
+        s.sendall(line.encode() + b"\n")
+        return json.loads(s.makefile("rb").readline())
+
+
+def requests(a):
+    """What JSON-RPC 2.0 says of ids, and of lines that are no request."""
+    said = spoken(a, '{"jsonrpc": "2.0", "method": "status", "id": "a-7"}')
+    check("a request may have a text as its id, and no params", said["id"] == "a-7" and "node_id" in said.get("result", {}), said)
+    said = [spoken(a, line) for line in ("{", '{"jsonrpc": "2.0", "id": 5}')]
+    check("what is no JSON, and what is no request, have codes of their own", [code_of(it) for it in said] == [-32700, -32600], said)
 
 
 def changed(a, b):
@@ -77,6 +118,8 @@ def mistakes(gate):
     if not check("a and b start and are linked", a.start() and b.start() and wait(lambda: a.peers() and b.peers(), 10)):
         return
     misspelt(a, note)
+    reasons(a, b, note)
+    requests(a)
 
     asset = a.ask("store", str(note), "--privacy", "private").get("asset_id", "")
     for command in (("share", "send", asset, "--with", "robin"), ("message", "send", "--to", "robin", "hello")):
@@ -87,7 +130,7 @@ def mistakes(gate):
     code, said = said_by(b, "fetch", asset)
     check("b opens it before accepting, and is told how to", code and "hypermesh share accept inv-" in said, said)
     waiting = a.rpc("share.send", {"asset_id": asset, "recipient": "ab" * 32})["result"]
-    check("one that did not arrive says to send it again", waiting["delivered"] is False and "Send it again" in waiting["delivery_error"], waiting)
+    check("one that did not arrive says that it goes out by itself", waiting["delivered"] is False and "goes out by itself" in waiting["delivery_error"], waiting)
 
     settings = a.home / "settings.toml"
     first = said_by(a, "--config", str(settings), "config", "init")

@@ -14,6 +14,7 @@ use crate::blockchain::present::{author, is_shareable};
 use crate::ipc::handler::RequestHandler;
 use crate::ipc::protocol::RpcError;
 use crate::ipc::state::DaemonState;
+use hypermesh_lib::Why;
 use trustchain::proof_of_state::{StateProof, StateProofOps};
 
 use super::put::{internal, invalid};
@@ -80,9 +81,10 @@ async fn handle_asset_info(
         })
         .collect();
     if matches.is_empty() {
-        return Ok(serde_json::json!({ "asset_id": asset_id, "found": false }));
+        let unknown = format!("asset {asset_id} is not known to this node");
+        return Err(Why::NotFound.says(unknown).into());
     }
-    Ok(serde_json::json!({ "asset_id": asset_id, "found": true, "entries": matches }))
+    Ok(serde_json::json!({ "asset_id": asset_id, "entries": matches }))
 }
 
 /// Every asset entry this node holds: those in its own blocks, with the block's

@@ -4,6 +4,7 @@
 //! `identity.pubkey` and `peer.pubkey`: the public keys of this node and of
 //! the peers that proved theirs.
 
+use hypermesh_lib::Why;
 use std::sync::Arc;
 
 use crate::ipc::handler::RequestHandler;
@@ -86,11 +87,9 @@ async fn handle_peer_pubkey(
                 });
             }
             None => {
-                return Err(RpcError {
-                    code: INVALID_PARAMS,
-                    message: format!("DNS name '{}' not found", name),
-                    data: None,
-                });
+                return Err(Why::NotFound
+                    .says(format!("DNS name '{name}' not found"))
+                    .into());
             }
         }
     } else {
@@ -125,11 +124,9 @@ async fn handle_peer_pubkey(
         })),
         None => {
             let short = hypermesh_lib::shorten(&target_node_id, 8);
-            Err(RpcError {
-                code: INVALID_PARAMS,
-                message: format!("peer '{}...' not found in authenticated peers", short),
-                data: None,
-            })
+            Err(Why::NotReachable
+                .says(format!("peer {short}... is not connected"))
+                .into())
         }
     }
 }

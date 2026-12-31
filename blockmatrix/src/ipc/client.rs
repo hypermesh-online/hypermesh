@@ -107,7 +107,7 @@ impl IpcClient {
     }
 
     /// Send an RPC request and extract the result value, returning an error
-    /// if the response contains an RPC error.
+    /// if the response contains an RPC error: that [`RpcError`](super::protocol::RpcError).
     pub async fn call_ok(
         &self,
         method: &str,
@@ -115,7 +115,7 @@ impl IpcClient {
     ) -> Result<serde_json::Value> {
         let response = self.call(method, params).await?;
         if let Some(err) = response.error {
-            anyhow::bail!("RPC error {}: {} (code {})", method, err.message, err.code);
+            return Err(err.into());
         }
         response
             .result

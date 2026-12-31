@@ -6,6 +6,7 @@
 //! The daemon holds the registry as `Arc<dyn CatalogProvider>`; the `node`
 //! binary puts it there. Without one, the answers say so.
 
+use hypermesh_lib::Why;
 use std::sync::Arc;
 
 use crate::catalog::{CatalogDependencyNode, CatalogPeerClient, CatalogProvider, CatalogTypeInfo};
@@ -116,10 +117,8 @@ async fn handle_dependencies(
     let type_hash = match resolve_type_hash(&params, registry.as_ref()).await? {
         ResolvedHash::Hash(h) => h,
         ResolvedHash::NameNotFound(name) => {
-            return Ok(empty_response(
-                "ok",
-                Some(format!("type not found: {name}")),
-            ));
+            let unknown = format!("no type '{name}' is known to this node");
+            return Err(Why::NotFound.says(unknown).into());
         }
     };
 

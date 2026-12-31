@@ -8,6 +8,7 @@
 //! like any public asset. Who asks reads the folder, and fetches the files and puts them in their
 //! place (`hypermesh-sdk`): the node sees nobody's folders.
 
+use hypermesh_lib::Why;
 use std::sync::Arc;
 
 use serde_json::{json, Value};
@@ -121,7 +122,7 @@ async fn info(params: Value, state: &DaemonState) -> Result<Value, RpcError> {
     packages.retain(|package: &CatalogPackage| package.reference() == reference);
     if packages.is_empty() {
         let unknown = format!("no package '{reference}' is known to this node");
-        return Err(invalid(unknown));
+        return Err(Why::NotFound.says(unknown).into());
     }
     Ok(json!({ "package": reference, "versions": packages }))
 }

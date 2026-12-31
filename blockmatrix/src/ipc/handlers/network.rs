@@ -3,6 +3,7 @@
 
 //! `network.peers`, `network.connect` and `network.disconnect`.
 
+use hypermesh_lib::Why;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -83,7 +84,10 @@ async fn connect(
         .and_then(|text| text.parse().ok())
         .ok_or_else(|| invalid("'address' must be an address and port, such as [fd00::1]:9292"))?;
     let peer = network.link(address, params["node_id"].as_str()).await;
-    let peer = peer.map_err(|e| internal(format!("not connected to {address}: {e:#}")))?;
+    let peer = peer.map_err(|e| {
+        let why = Why::of(&e).unwrap_or(Why::NotReachable);
+        why.says(format!("not connected to {address}: {e:#}"))
+    })?;
     Ok(serde_json::json!({ "node_id": peer, "address": address.to_string() }))
 }
 

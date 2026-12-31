@@ -15,6 +15,7 @@ mod ledger;
 mod till;
 mod view;
 
+use hypermesh_lib::Why;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -419,7 +420,7 @@ impl Exchanges {
         let mut found = self.by_id.range_mut(id.to_string()..);
         let begins = |entry: &(&String, &mut Kept)| entry.0.starts_with(id);
         let Some((_, kept)) = found.next().filter(begins) else {
-            bail!("this node knows no exchange {id}");
+            return Err(Why::NotFound.says(format!("this node knows no exchange {id}")));
         };
         ensure!(
             !found.next().as_ref().is_some_and(begins),

@@ -15,6 +15,7 @@ use super::key_wrap::KeyEnvelope;
 use super::shard_map::ShardMap;
 use crate::assets::pipeline::ProcessedAsset;
 use crate::persistence::replace_file;
+use hypermesh_lib::Why;
 
 /// The shard maps and shards of one data directory.
 #[derive(Debug, Clone)]
@@ -61,7 +62,8 @@ impl ShardFiles {
     pub fn load_map(&self, asset_id: &str) -> Result<ShardMap> {
         let path = self.map_path(asset_id)?;
         if !path.exists() {
-            bail!("no shard map for asset {asset_id} on this node");
+            let missing = format!("no shard map for asset {asset_id} on this node");
+            return Err(Why::NotFound.says(missing));
         }
         let json = std::fs::read(&path).with_context(|| format!("read {}", path.display()))?;
         serde_json::from_slice(&json).with_context(|| format!("parse {}", path.display()))

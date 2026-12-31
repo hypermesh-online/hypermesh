@@ -13,6 +13,7 @@ use tracing::debug;
 use super::{NetworkManager, PeerContext};
 use crate::sharing::key_desk::Answer;
 use crate::sharing::key_exchange::{KeyReply, KeyRequest};
+use hypermesh_lib::Why;
 
 /// `[TAG_KEY_REQUEST][KeyRequest]`, answered with a `KeyReply`. Both are mostly
 /// key material, which bincode keeps within one stream message; JSON does not.
@@ -28,7 +29,7 @@ impl NetworkManager {
             let owner = peers.get(&request.owner);
             owner
                 .map(|peer| peer.pubkey.clone())
-                .ok_or_else(|| anyhow!("it is not connected"))?
+                .ok_or_else(|| Why::NotReachable.says("it is not connected"))?
         };
         let mut stream = self
             .send_to_peer(
@@ -39,7 +40,7 @@ impl NetworkManager {
             .await?;
         let reply = timeout(REPLY_TIMEOUT, stream.receive())
             .await
-            .map_err(|_| anyhow!("it did not answer in time"))??;
+            .map_err(|_| Why::NotReachable.says("it did not answer in time"))??;
         Ok(Answer {
             reply: bincode::deserialize(&reply)
                 .map_err(|e| anyhow!("its answer is unreadable: {e}"))?,

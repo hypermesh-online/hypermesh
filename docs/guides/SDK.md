@@ -136,6 +136,18 @@ With `node.caesar()` a node asks another for money (`request`), pays (`pay`), an
 
 Every call returns `SdkError`. `Rpc` is the node's own refusal, with its reason in words. `Connection` means that no node is listening at the socket. `Timeout` means no answer in time, 30 seconds unless set with `with_timeout`.
 
+The words are for people. A program asks the error with `why()`, or reads the code if it talks to the socket itself:
+
+| `why()` | Code | What it means | What to do |
+|---|---|---|---|
+| `Invalid` | -32602 | It was asked wrongly | Ask otherwise |
+| `NotFound` | -32001 | This node does not know of it | Nothing, or wait until a peer tells of it |
+| `Refused` | -32002 | Somebody has to allow it first, or did not want it | Ask them |
+| `NotReachable` | -32003 | Who is needed for it is not there | Try again later |
+| none | -32603 | Something is wrong with the node itself | See its log |
+
+`find`, `resolve` and `block` return `None`, or an empty list, for what is not known. The socket speaks JSON-RPC 2.0, one request per line; an `id` may be a number or a text.
+
 A command this SDK has no typed call for can be sent with `raw_call(method, params)`.
 
 ## Not there yet

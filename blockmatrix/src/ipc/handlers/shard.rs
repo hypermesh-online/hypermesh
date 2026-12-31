@@ -3,6 +3,7 @@
 
 //! Shard IPC handlers — local lookup and network fetch fallback.
 
+use hypermesh_lib::Why;
 use std::sync::Arc;
 
 use anyhow::Context;
@@ -59,7 +60,7 @@ async fn handle_shard_fetch(
 
     let shard = ContentHash(shard_id_bytes);
     let shard = ShardSources::of(state, vec![shard]).obtain(shard).await;
-    let shard = shard.map_err(|e| rpc_err(-32001, format!("{e:#}")))?;
+    let shard = shard.map_err(|e| Why::NotFound.says(format!("{e:#}")))?;
     let mut reply = serde_json::json!({
         "source": if shard.peer.is_some() { "network" } else { "local" },
         "data": hex::encode(&shard.data),

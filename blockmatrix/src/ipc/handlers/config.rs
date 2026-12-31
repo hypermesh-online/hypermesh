@@ -4,6 +4,7 @@
 //! IPC handlers that show the configuration. Only its owner changes it, with `hypermesh config set`:
 //! it says which program pays, and a node that somebody broke into must not choose that.
 
+use hypermesh_lib::Why;
 use std::sync::Arc;
 
 use crate::ipc::config::{get_dotpath, HypermeshConfig};
@@ -63,11 +64,7 @@ pub fn register(handler: &mut RequestHandler) {
 
                 match get_dotpath(&value, key) {
                     Some(v) => Ok(v.clone()),
-                    None => Err(crate::ipc::protocol::RpcError {
-                        code: INVALID_PARAMS,
-                        message: format!("key not found: {key}"),
-                        data: None,
-                    }),
+                    None => Err(Why::NotFound.says(format!("key not found: {key}")).into()),
                 }
             })
         }),

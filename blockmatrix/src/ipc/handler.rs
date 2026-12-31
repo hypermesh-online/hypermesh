@@ -209,7 +209,7 @@ impl RequestHandler {
     /// When capability enforcement is enabled, the request's
     /// `capability_token` is validated *before* the handler is invoked.
     pub async fn carry(&self, request: RpcRequest, bytes: Vec<u8>) -> (RpcResponse, Vec<u8>) {
-        let id = request.id;
+        let id = request.id.clone();
         match self.answer(request, bytes).await {
             Ok((result, bytes)) => {
                 let mut response = RpcResponse::success(id, result);

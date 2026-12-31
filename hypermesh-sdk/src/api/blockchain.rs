@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::client::HyperMeshClient;
-use crate::error::SdkError;
+use crate::error::{if_known, SdkError};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Block {
@@ -36,18 +36,8 @@ impl BlockchainApi<'_> {
 
     /// `None` if the chain has no such block.
     pub async fn block(self, index: u64) -> Result<Option<Block>, SdkError> {
-        #[derive(Deserialize)]
-        #[serde(untagged)]
-        enum Reply {
-            Found(Block),
-            Missing {},
-        }
         let params = json!({ "index": index });
-        let reply = self.client.call("blockchain.block", params).await?;
-        Ok(match reply {
-            Reply::Found(block) => Some(block),
-            Reply::Missing {} => None,
-        })
+        if_known(self.client.call("blockchain.block", params).await)
     }
 
     /// Check every block against the one before it.

@@ -17,6 +17,7 @@ use super::shard_files::ShardFiles;
 use super::shard_map::ShardMap;
 use crate::assets::pipeline::DecryptionKey;
 use crate::network::receipt::for_others;
+use hypermesh_lib::Why;
 
 /// How often expired keys are looked for.
 const EXPIRY_INTERVAL: Duration = Duration::from_secs(5);
@@ -127,7 +128,8 @@ impl KeyDesk {
         let grant = match answer.reply {
             KeyReply::Granted(grant) => grant,
             KeyReply::Refused(why) => {
-                bail!("{owner} refused the key to asset {asset_id}: {why}")
+                let said = format!("{owner} refused the key to asset {asset_id}: {why}");
+                return Err(Why::Refused.says(said));
             }
         };
         let key = pending.open(&grant, &answer.owner_pubkey)?;

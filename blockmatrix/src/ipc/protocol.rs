@@ -7,12 +7,15 @@
 //! brings a file and an answer that has one say so in `bytes`; that many follow the line as they
 //! are. The node opens no file that somebody names: whoever asks has opened it.
 
+use hypermesh_lib::Why;
 use serde::{Deserialize, Serialize};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 // JSON-RPC 2.0 standard error codes
+pub const PARSE_ERROR: i64 = -32700;
+pub const INVALID_REQUEST: i64 = -32600;
 pub const METHOD_NOT_FOUND: i64 = -32601;
 pub const INVALID_PARAMS: i64 = -32602;
 pub const INTERNAL_ERROR: i64 = -32603;
@@ -64,8 +67,11 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 pub struct RpcRequest {
     pub jsonrpc: String,
     pub method: String,
+    #[serde(default)]
     pub params: serde_json::Value,
-    pub id: u64,
+    /// A number or a text; the answer carries the same.
+    #[serde(default)]
+    pub id: serde_json::Value,
     /// Caller's IPC protocol version (semver).  Optional for
     /// backwards-compat with pre-J.1 clients.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -93,7 +99,7 @@ impl RpcRequest {
             jsonrpc: JSONRPC_VERSION.to_string(),
             method: method.to_string(),
             params,
-            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed).into(),
             protocol_version: Some(IPC_PROTOCOL_VERSION.to_string()),
             capability_token: None,
             bytes: None,
@@ -112,7 +118,7 @@ impl RpcRequest {
             jsonrpc: JSONRPC_VERSION.to_string(),
             method: method.to_string(),
             params,
-            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed).into(),
             protocol_version: Some(IPC_PROTOCOL_VERSION.to_string()),
             capability_token: Some(capability_token),
             bytes: None,
@@ -128,7 +134,7 @@ impl RpcRequest {
             jsonrpc: JSONRPC_VERSION.to_string(),
             method: method.to_string(),
             params,
-            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed).into(),
             protocol_version: None,
             capability_token: None,
             bytes: None,
@@ -148,7 +154,7 @@ pub struct RpcResponse {
     pub result: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<RpcError>,
-    pub id: u64,
+    pub id: serde_json::Value,
     /// Daemon's IPC protocol version (semver). Always populated by
     /// the daemon; old daemons that don't set it appear as `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -160,19 +166,19 @@ pub struct RpcResponse {
 
 impl RpcResponse {
     /// Construct a success response.
-    pub fn success(id: u64, result: serde_json::Value) -> Self {
+    pub fn success(id: impl Into<serde_json::Value>, result: serde_json::Value) -> Self {
         Self {
             jsonrpc: JSONRPC_VERSION.to_string(),
             result: Some(result),
             error: None,
-            id,
+            id: id.into(),
             protocol_version: Some(IPC_PROTOCOL_VERSION.to_string()),
             bytes: None,
         }
     }
 
     /// Construct an error response.
-    pub fn error(id: u64, code: i64, message: impl Into<String>) -> Self {
+    pub fn error(id: impl Into<serde_json::Value>, code: i64, message: impl Into<String>) -> Self {
         let error = RpcError {
             code,
             message: message.into(),
@@ -182,12 +188,12 @@ impl RpcResponse {
     }
 
     /// The same for an error that a handler returned.
-    pub fn refusal(id: u64, error: RpcError) -> Self {
+    pub fn refusal(id: impl Into<serde_json::Value>, error: RpcError) -> Self {
         Self {
             jsonrpc: JSONRPC_VERSION.to_string(),
             result: None,
             error: Some(error),
-            id,
+            id: id.into(),
             protocol_version: Some(IPC_PROTOCOL_VERSION.to_string()),
             bytes: None,
         }
@@ -195,12 +201,23 @@ impl RpcResponse {
 }
 
 /// JSON-RPC 2.0 error object.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, thiserror::Error)]
+#[error("{message}")]
 pub struct RpcError {
     pub code: i64,
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data: Option<serde_json::Value>,
+}
+
+impl From<anyhow::Error> for RpcError {
+    fn from(error: anyhow::Error) -> Self {
+        Self {
+            code: Why::of(&error).map_or(INTERNAL_ERROR, Why::code),
+            message: format!("{error:#}"),
+            data: None,
+        }
+    }
 }
 
 /// Resolve the Unix socket path for the daemon control channel.

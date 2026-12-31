@@ -9,8 +9,8 @@ use std::net::Ipv6Addr;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::client::{parse, HyperMeshClient};
-use crate::error::SdkError;
+use crate::client::HyperMeshClient;
+use crate::error::{if_known, SdkError};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Name {
@@ -40,23 +40,14 @@ impl DnsApi<'_> {
     /// two peers with the name are an error.
     pub async fn find(self, name: &str, owner: Option<&str>) -> Result<Option<Found>, SdkError> {
         let params = json!({ "name": name, "owner": owner });
-        let found = self.client.raw_call("dns.resolve", params).await?;
-        if found["address"].is_null() {
-            return Ok(None);
-        }
-        parse(found).map(Some)
+        if_known(self.client.call("dns.resolve", params).await)
     }
 
     /// The address of a name; `None` if neither this node nor a connected one
     /// has it.
     pub async fn resolve(self, name: &str) -> Result<Option<String>, SdkError> {
-        #[derive(Deserialize)]
-        struct Resolved {
-            address: Option<String>,
-        }
-        let params = json!({ "name": name });
-        let resolved: Resolved = self.client.call("dns.resolve", params).await?;
-        Ok(resolved.address)
+        let found = self.find(name, None).await?;
+        Ok(found.map(|found| found.address))
     }
 
     /// Record a name for an asset of this node. Whoever may know of the asset
