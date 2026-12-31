@@ -9,7 +9,7 @@ const OWN: [u8; 32] = [9; 32];
 
 /// What the wish `Which` gets, one answer for each shard.
 async fn asked(node: &PassingOn, shards: Vec<[u8; 32]>, further: u8) -> Result<Vec<bool>> {
-    let answer = node.grant(Wish::Which { shards, further }, "r").await?;
+    let (answer, _) = node.grant(Wish::Which { shards, further }, "r").await?;
     Ok(bincode::deserialize(&answer)?)
 }
 

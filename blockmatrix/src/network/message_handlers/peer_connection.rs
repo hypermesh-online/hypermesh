@@ -13,7 +13,7 @@ use tracing::{debug, info, warn};
 use crate::bootstrap::PrivacyMode;
 use crate::matrix::coordinate::MatrixCoordinate;
 
-use super::super::passing_on::FOR_ONE_PEER;
+use super::super::passing_on::{FOR_ONE_PEER, SILENCE};
 use super::super::peer_auth::{self, AuthenticatedPeers};
 use super::super::{NetworkNode, PeerContext, CONN_TYPE_HANDSHAKE, MAX_PEER_MESSAGE_BYTES};
 
@@ -74,8 +74,13 @@ pub(crate) async fn run_peer_message_loop(
             // This waits for other peers, and must not hold up what else this one says.
             let turn = passing_on.clone().acquire_owned().await;
             let (peer, id, ctx) = (peer_node_id.clone(), connection_id.clone(), ctx.clone());
+            let connection = connection.clone();
             tokio::spawn(async move {
-                dispatch_message(&data, &mut stream, &peer, &id, &peer_coord, &ctx).await;
+                tokio::select! {
+                    () = dispatch_message(&data, &mut stream, &peer, &id, &peer_coord, &ctx) => {}
+                    // What was got for it makes room for others.
+                    () = connection.falls_silent(SILENCE) => {}
+                }
                 drop(turn);
             });
             continue;
