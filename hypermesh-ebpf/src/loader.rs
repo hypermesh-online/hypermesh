@@ -92,6 +92,11 @@ impl EbpfLoader {
         }
     }
 
+    #[cfg(any(feature = "ebpf-loader", test))]
+    fn is_c_source_file(path: &Path) -> bool {
+        path.extension().is_some_and(|ext| ext == "c")
+    }
+
     /// Compile all eBPF programs from source.
     ///
     /// Requires `clang` to be installed on the system. Compiles each
@@ -116,7 +121,7 @@ impl EbpfLoader {
         for entry in std::fs::read_dir(source_dir)? {
             let entry = entry?;
             let path = entry.path();
-            if path.extension().map_or(false, |ext| ext == "c") {
+            if Self::is_c_source_file(&path) {
                 let stem = path
                     .file_stem()
                     .ok_or_else(|| anyhow!("No file stem for {:?}", path))?;
@@ -329,5 +334,12 @@ mod tests {
         let loader = EbpfLoader::new();
         let result = loader.verify(Path::new("/nonexistent/program.o"));
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_is_c_source_file() {
+        assert!(EbpfLoader::is_c_source_file(Path::new("hypermesh_xdp.c")));
+        assert!(!EbpfLoader::is_c_source_file(Path::new("hypermesh_xdp.o")));
+        assert!(!EbpfLoader::is_c_source_file(Path::new("Makefile")));
     }
 }

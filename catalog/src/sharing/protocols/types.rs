@@ -5,12 +5,13 @@
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, SystemTime};
 
-use crate::{PackageSpecMetadata, AssetPackage, AssetRegistration};
+use crate::{AssetPackage, AssetRegistration, PackageSpecMetadata};
 
 /// Share permission levels
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub enum SharePermission {
     /// Publicly accessible to all
+    #[default]
     Public,
     /// Private - owner only
     Private,
@@ -22,12 +23,6 @@ pub enum SharePermission {
     Anonymous,
     /// Verified nodes only (with Proof of State proofs)
     Verified,
-}
-
-impl Default for SharePermission {
-    fn default() -> Self {
-        Self::Public
-    }
 }
 
 /// Bandwidth allocation configuration

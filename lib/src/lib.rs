@@ -10,16 +10,26 @@
 pub mod asset;
 pub mod attestation;
 pub mod authz;
-pub mod crypto;
+pub mod bundle;
+pub mod bytes_in_text;
+pub mod contextual_state;
 pub mod economic;
 pub mod encoding;
 pub mod error;
+pub mod gateway_entry;
 pub mod http;
+pub mod ids;
+pub mod package;
+pub mod period;
+pub mod private_dir;
 pub mod proof;
 pub mod protocol;
+pub mod refusal;
+mod replace_file;
 pub mod runtime;
 pub mod sharding_types;
-pub mod sdk;
+pub mod shorten;
+pub mod sign;
 pub mod types;
 pub mod validation;
 
@@ -36,13 +46,20 @@ pub use authz::{
     AuthDecision, AuthorizationSet, CapacityDimension, CapacityProfile, Grant, GrantScope,
     GrantSig, Owner,
 };
+pub use contextual_state::*;
 pub use economic::*;
 pub use encoding::{decode, encode, encode_bounded, EncodingError};
 pub use error::HypermeshError;
+pub use gateway_entry::GatewayEntry;
+pub use period::Period;
+pub use private_dir::private_dir;
 pub use proof::{
     ProofValidationResult, SpaceProof, StakeProof, StateProof, StateRequirements, TimeProof,
     Validatable, WireSignedProof, WorkProof,
 };
 pub use protocol::*;
+pub use refusal::Why;
+pub use replace_file::replace_file;
 pub use sharding_types::{Shard, ShardMetadata, ShardingError, ShardingStats};
+pub use shorten::shorten;
 pub use types::*;

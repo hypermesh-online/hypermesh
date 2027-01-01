@@ -1,19 +1,18 @@
 # Install HyperMesh node from GitHub Releases (Windows / PowerShell).
 # Usage:
-#   iwr -useb https://raw.githubusercontent.com/hypermesh-online/core/main/scripts/install.ps1 | iex
+#   iwr -useb https://raw.githubusercontent.com/hypermesh-online/hypermesh/main/scripts/install.ps1 | iex
 #
 # Or with arguments (download first, then run):
 #   .\install.ps1 -Version v0.2.0 -Prefix "$env:LOCALAPPDATA\HyperMesh"
 #
 # Parameters:
-#   -Version <tag>    Install specific version (default: latest)
+#   -Version <tag>    Install specific version (default: the newest release, betas included)
 #   -Prefix <dir>     Install prefix (default: %ProgramFiles%\HyperMesh, fallback to %LOCALAPPDATA%\HyperMesh)
 #   -NoVerify         Skip SHA-256 verification against release-manifest.json
 #   -Target <triple>  Force a specific Rust target triple (default: auto-detected)
 #
-# After install, use `hypermesh update` (Phase J release_feed_subscriber) to
-# upgrade — install.ps1 is bootstrap-only. Subsequent updates flow through the
-# foundation-signed release feed.
+# To update, run it again. `hypermesh update` needs the foundation's signed
+# release feed, which no node follows yet.
 
 [CmdletBinding()]
 param(
@@ -84,8 +83,9 @@ New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
 if (-not $Version) {
     Write-Host "Fetching latest release..."
     try {
-        $latest = Invoke-RestMethod "https://api.github.com/repos/$GitHubOrg/$GitHubRepo/releases/latest"
-        $Version = $latest.tag_name
+        # Not releases/latest: that one leaves out betas.
+        $newest = Invoke-RestMethod "https://api.github.com/repos/$GitHubOrg/$GitHubRepo/releases?per_page=1"
+        $Version = @($newest)[0].tag_name
     } catch {
         Write-Error "Could not determine latest version. Use -Version to specify."
         exit 1
@@ -148,33 +148,27 @@ try {
         try {
             Invoke-WebRequest -Uri $ManifestUrl -OutFile $manifestPath -UseBasicParsing
             $manifest = Get-Content $manifestPath -Raw | ConvertFrom-Json
-
-            $expected = $null
-            if ($manifest.binary_hashes -and $manifest.binary_hashes.PSObject.Properties[$Target]) {
-                $expected = $manifest.binary_hashes.$Target
-            }
-
-            if (-not $expected) {
-                Write-Warning "No hash entry for $Target in release-manifest.json — skipping verification."
-            } else {
-                $actual = (Get-FileHash -Algorithm SHA256 -Path $binPath).Hash.ToLower()
-                if ($actual -ne $expected.ToLower()) {
-                    Write-Error "SHA-256 mismatch for hypermesh.exe ($Target):`n  expected: $expected`n  actual:   $actual"
-                    exit 1
-                }
-                Write-Host "  OK ($actual)"
-            }
-
-            # Foundation signature check is not done by install.ps1. The
-            # release_feed subscriber inside the running daemon validates
-            # FALCON-1024 signatures against the configured foundation pubkey.
-            if ($manifest.signature -eq "") {
-                Write-Host "  NOTE: release-manifest.json is not yet foundation-signed."
-                Write-Host "        Daemon FALCON-1024 verification will run on first feed poll."
-            }
         } catch {
-            Write-Warning "release-manifest.json not found in release — skipping verification."
+            Write-Error "Release $Version has no readable release-manifest.json. Use -NoVerify to install all the same."
+            exit 1
         }
+
+        # Outside the `try`: Write-Error ends the script there, and `catch` would have taken it for
+        # a missing manifest.
+        $expected = $null
+        if ($manifest.binary_hashes -and $manifest.binary_hashes.PSObject.Properties[$Target]) {
+            $expected = $manifest.binary_hashes.$Target
+        }
+        if (-not $expected) {
+            Write-Error "release-manifest.json has no hash for $Target. Use -NoVerify to install all the same."
+            exit 1
+        }
+        $actual = (Get-FileHash -Algorithm SHA256 -Path $binPath).Hash.ToLower()
+        if ($actual -ne $expected.ToLower()) {
+            Write-Error "SHA-256 mismatch for hypermesh.exe ($Target):`n  expected: $expected`n  actual:   $actual"
+            exit 1
+        }
+        Write-Host "  OK ($actual)"
     }
 
     # ---------------------------------------------------------------------------
@@ -213,4 +207,4 @@ Write-Host ""
 Write-Host "=== HyperMesh $Version installed for $Target ==="
 Write-Host "Binary:   $BinDir\hypermesh.exe"
 Write-Host ""
-Write-Host "Future updates: use ``hypermesh update`` (foundation release feed)."
+Write-Host "To update, run this installer again."

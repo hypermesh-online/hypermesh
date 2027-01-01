@@ -212,40 +212,48 @@ std::string FfiClient::config_get(const std::string& key) {
 }
 
 // ---------------------------------------------------------------------------
-// Caesar EVP
+// Caesar
 // ---------------------------------------------------------------------------
 
-std::string FfiClient::caesar_wallet() {
+std::string FfiClient::caesar_overview() {
     require_connected();
-    return take_result(hypermesh_caesar_wallet(client_));
+    return take_result(hypermesh_caesar_overview(client_));
 }
 
-std::string FfiClient::caesar_balance() {
+std::string FfiClient::caesar_request(const std::string& from,
+                                      const std::string& asset,
+                                      const std::string& quantity,
+                                      const std::string& amount,
+                                      bool publish) {
     require_connected();
-    return take_result(hypermesh_caesar_balance(client_));
+    return take_result(hypermesh_caesar_request(client_, from.c_str(),
+                                                asset.c_str(), quantity.c_str(),
+                                                amount.c_str(), publish));
 }
 
-std::string FfiClient::caesar_transactions(uint32_t limit) {
+std::string FfiClient::caesar_pay(const std::string& id) {
     require_connected();
-    return take_result(hypermesh_caesar_transactions(client_, limit));
+    return take_result(hypermesh_caesar_pay(client_, id.c_str()));
 }
 
-std::string FfiClient::caesar_rewards() {
+std::string FfiClient::caesar_cancel(const std::string& id) {
     require_connected();
-    return take_result(hypermesh_caesar_rewards(client_));
+    return take_result(hypermesh_caesar_cancel(client_, id.c_str()));
 }
 
-std::string FfiClient::caesar_route_packet(const std::string& destination,
-                                           double amount_grams) {
+std::string FfiClient::caesar_list() {
     require_connected();
-    return take_result(
-        hypermesh_caesar_route_packet(client_, destination.c_str(),
-                                     amount_grams));
+    return take_result(hypermesh_caesar_list(client_));
 }
 
-std::string FfiClient::caesar_governor_params() {
+std::string FfiClient::caesar_show(const std::string& id) {
     require_connected();
-    return take_result(hypermesh_caesar_governor_params(client_));
+    return take_result(hypermesh_caesar_show(client_, id.c_str()));
+}
+
+std::string FfiClient::caesar_prices(const std::string& asset, uint32_t limit) {
+    require_connected();
+    return take_result(hypermesh_caesar_prices(client_, asset.c_str(), limit));
 }
 
 // ---------------------------------------------------------------------------

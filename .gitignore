@@ -3,6 +3,9 @@ target/
 node_modules/
 logs/
 *.lock
+# Releases are built from the pinned versions (release.yml uses --locked)
+!/Cargo.lock
+__pycache__/
 *.log
 .DS_Store
 
@@ -67,3 +70,11 @@ mobile/assets/
 # trustchain suite (default data dir `trustchain-data/`). It is runtime state,
 # not source — running tests must not dirty the worktree.
 trustchain/trustchain-data/
+.context/
+.pdl/
+.omni/
+.sessions/
+
+# What dotnet builds
+sdk/csharp/bin/
+sdk/csharp/obj/

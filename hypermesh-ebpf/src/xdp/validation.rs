@@ -326,66 +326,52 @@ pub(crate) fn pos_validation_to_bytes(
     buf
 }
 
-#[cfg(test)]
-mod map_serializer_tests {
-    use super::*;
-    use crate::policy_maps::ValidationPolicy;
-
-    // These byte-level tests verify the userspace map-population wire
-    // format matches the C structs in `hypermesh_xdp.c` EXACTLY. They do
-    // not require a running kernel — the kernel DROP == allowlist-reject
-    // behaviour is verified separately on the remote (P8).
-
-    #[test]
-    fn asset_hash_entry_layout_matches_c_struct() {
-        // C: __u8 expected_hash[32]; __u32 shard_count; __u8 registered;
-        // padded to 40 bytes.
-        let hash = [0x11u8; 32];
-        let bytes = asset_hash_entry_to_bytes(&hash, 14, true);
-        assert_eq!(bytes.len(), 40);
-        assert_eq!(&bytes[0..32], &hash);
-        assert_eq!(u32::from_le_bytes([bytes[32], bytes[33], bytes[34], bytes[35]]), 14);
-        assert_eq!(bytes[36], 1); // registered
-        assert_eq!(&bytes[37..40], &[0u8; 3]); // padding
-    }
-
-    #[test]
-    fn asset_hash_entry_unregistered() {
-        let bytes = asset_hash_entry_to_bytes(&[0u8; 32], 0, false);
-        assert_eq!(bytes[36], 0);
-    }
-
-    #[test]
-    fn pos_validation_layout_matches_c_struct() {
-        // C: __u8 algorithm; __u32 reserved; __u8 validated;
-        // __u64 last_validated; (natural alignment -> 24 bytes)
-        let bytes = pos_validation_to_bytes(0x01, true, 0xDEAD_BEEF_u64);
-        assert_eq!(bytes.len(), 24);
-        assert_eq!(bytes[0], 0x01); // algorithm = FALCON
-        // `reserved` @4..8 is always zero — no difficulty is carried.
-        assert_eq!(u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), 0);
-        assert_eq!(bytes[8], 1); // validated
-        let ts = u64::from_le_bytes([
-            bytes[16], bytes[17], bytes[18], bytes[19],
-            bytes[20], bytes[21], bytes[22], bytes[23],
-        ]);
-        assert_eq!(ts, 0xDEAD_BEEF);
-    }
-
-    #[test]
-    fn pos_validation_not_validated() {
-        let bytes = pos_validation_to_bytes(0x01, false, 0);
-        assert_eq!(bytes[8], 0);
-    }
-
-    #[test]
-    fn policy_value_is_16_bytes_four_u32() {
-        // Mirrors the kernel `struct policy_value` (4x u32).
-        let strict = policy_to_bytes(&ValidationPolicy::strict());
-        assert_eq!(strict.len(), 16);
-        // strict => requires_pos=1, validate_asset_hash=1,
-        // check_matrix_routing=1, privacy_tier=2.
-        assert_eq!(u32::from_le_bytes([strict[0], strict[1], strict[2], strict[3]]), 1);
-        assert_eq!(u32::from_le_bytes([strict[12], strict[13], strict[14], strict[15]]), 2);
+impl BindingKey {
+    /// `struct hm_binding_key`, host order. The direction type admits only codes 1 and 2 and
+    /// `reserved` is always zero, so no key the gate cannot reach is ever written.
+    pub fn to_map_bytes(&self) -> [u8; HM_KEY_LEN] {
+        let mut buf = [0u8; HM_KEY_LEN];
+        buf[..32].copy_from_slice(&self.session_id);
+        buf[32..64].copy_from_slice(&self.commitment);
+        buf[64..68].copy_from_slice(&u32::from(self.direction.code()).to_ne_bytes());
+        buf
     }
 }
+
+impl BindingState {
+    /// `struct hm_binding_value`, host order: authorizes while CLOCK_MONOTONIC < `deadline_ns`.
+    pub fn to_map_bytes(&self, deadline_ns: u64) -> [u8; HM_VALUE_LEN] {
+        let mut buf = [0u8; HM_VALUE_LEN];
+        buf[..8].copy_from_slice(&self.epoch.to_ne_bytes());
+        buf[8..12].copy_from_slice(&self.re.to_ne_bytes());
+        buf[12..16].copy_from_slice(&self.im.to_ne_bytes());
+        buf[16..].copy_from_slice(&deadline_ns.to_ne_bytes());
+        buf
+    }
+
+    /// This point claimed on `key`: magic 0x484D, type, length 88, then
+    /// `struct hm_binding_claim` in network order with sigma = sign(im).
+    pub fn to_claim(&self, key: &BindingKey) -> [u8; 4 + HM_CLAIM_LEN] {
+        let mut buf = [0u8; 4 + HM_CLAIM_LEN];
+        buf[..4].copy_from_slice(&[0x48, 0x4D, HMESH_HDR_BINDING, HM_CLAIM_LEN as u8]);
+        buf[4..68].copy_from_slice(&key.to_map_bytes()[..64]);
+        buf[68..76].copy_from_slice(&self.epoch.to_be_bytes());
+        buf[76..80].copy_from_slice(&self.re.to_be_bytes());
+        buf[80..84].copy_from_slice(&self.im.to_be_bytes());
+        buf[84..86].copy_from_slice(&[key.direction.code(), self.im.signum() as u8]);
+        buf
+    }
+}
+
+/// `struct hm_bootstrap` {budget, spent}, host order.
+#[cfg(feature = "kernel-attach")]
+pub(crate) fn bootstrap_to_bytes(budget: u64, spent: u64) -> [u8; HM_BOOTSTRAP_LEN] {
+    let mut buf = [0u8; HM_BOOTSTRAP_LEN];
+    buf[..8].copy_from_slice(&budget.to_ne_bytes());
+    buf[8..].copy_from_slice(&spent.to_ne_bytes());
+    buf
+}
+
+#[cfg(test)]
+#[path = "tests/validation.rs"]
+mod map_serializer_tests;

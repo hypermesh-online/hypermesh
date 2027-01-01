@@ -8,17 +8,44 @@ use anyhow::Result;
 use std::net::Ipv6Addr;
 use stoq::transport::{Endpoint, StoqTransport, TransportConfig};
 
+fn isolated_config(enable_kernel_acceleration: bool) -> TransportConfig {
+    TransportConfig {
+        bind_address: Ipv6Addr::LOCALHOST,
+        port: 0,
+        enable_kernel_acceleration,
+        ..Default::default()
+    }
+}
+
+async fn verify_transfer(t: &StoqTransport, payload: &[u8]) -> Result<()> {
+    let addr = t.local_addr()?;
+    assert!(addr.ip() == Ipv6Addr::LOCALHOST && addr.port() != 0);
+    let ep = Endpoint::new(Ipv6Addr::LOCALHOST, addr.port());
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        let (c, s) = tokio::try_join!(t.connect(&ep), t.accept())?;
+        let mut cs = c.open_stream().await?;
+        cs.send(payload).await?;
+        let mut ss = s.accept_stream().await?;
+        let got = ss.receive().await?;
+        ss.send(&got).await?;
+        assert_eq!(cs.receive().await?.as_ref(), payload);
+        println!("Verified transfer on {addr} ({} bytes)", payload.len());
+        Ok(())
+    })
+    .await?
+}
+
 #[tokio::test]
 async fn test_ebpf_capability_detection() -> Result<()> {
     // Initialize crypto provider
-    if rustls::crypto::ring::default_provider()
+    if rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .is_err()
     {
         // Already installed, ignore
     }
 
-    let config = TransportConfig::default();
+    let config = isolated_config(true);
     let transport = StoqTransport::new(config).await?;
 
     // Check eBPF status
@@ -32,9 +59,7 @@ async fn test_ebpf_capability_detection() -> Result<()> {
             println!("  CAP_NET_ADMIN: {}", status.has_cap_net_admin);
             println!("  BPF FS mounted: {}", status.bpf_fs_mounted);
 
-            if !status.has_cap_net_admin {
-                println!("Note: Run with CAP_NET_ADMIN for full eBPF features");
-            }
+            assert!(status.has_cap_net_admin && status.bpf_fs_mounted);
         } else {
             println!("eBPF not available on this system");
         }
@@ -43,23 +68,23 @@ async fn test_ebpf_capability_detection() -> Result<()> {
     #[cfg(not(feature = "ebpf"))]
     {
         println!("eBPF feature not compiled - build with --features ebpf");
-        assert!(transport.get_ebpf_status().is_none());
     }
 
+    assert!(transport.get_ebpf_status().is_some() == transport.get_ebpf_metrics().is_some());
     Ok(())
 }
 
 #[tokio::test]
 async fn test_ebpf_metrics_collection() -> Result<()> {
     // Initialize crypto provider
-    if rustls::crypto::ring::default_provider()
+    if rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .is_err()
     {
         // Already installed, ignore
     }
 
-    let config = TransportConfig::default();
+    let config = isolated_config(true);
     let transport = StoqTransport::new(config).await?;
 
     // Try to get eBPF metrics
@@ -82,9 +107,10 @@ async fn test_ebpf_metrics_collection() -> Result<()> {
 
     #[cfg(not(feature = "ebpf"))]
     {
-        assert!(transport.get_ebpf_metrics().is_none());
+        println!("eBPF feature not compiled - runtime status checked below");
     }
 
+    assert!(transport.get_ebpf_metrics().is_some() == transport.get_ebpf_status().is_some());
     Ok(())
 }
 
@@ -92,7 +118,7 @@ async fn test_ebpf_metrics_collection() -> Result<()> {
 #[ignore] // Requires root or CAP_NET_ADMIN
 async fn test_xdp_attachment() -> Result<()> {
     // Initialize crypto provider
-    if rustls::crypto::ring::default_provider()
+    if rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .is_err()
     {
@@ -118,7 +144,7 @@ async fn test_xdp_attachment() -> Result<()> {
 #[ignore] // Requires root or CAP_NET_ADMIN
 async fn test_af_xdp_socket_creation() -> Result<()> {
     // Initialize crypto provider
-    if rustls::crypto::ring::default_provider()
+    if rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .is_err()
     {
@@ -146,7 +172,7 @@ async fn test_af_xdp_socket_creation() -> Result<()> {
 #[tokio::test]
 async fn test_fallback_without_ebpf() -> Result<()> {
     // Initialize crypto provider
-    if rustls::crypto::ring::default_provider()
+    if rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .is_err()
     {
@@ -154,42 +180,13 @@ async fn test_fallback_without_ebpf() -> Result<()> {
     }
 
     // Test that STOQ works without eBPF
-    let config = TransportConfig::default();
+    let config = isolated_config(false);
     let transport = StoqTransport::new(config).await?;
 
-    // Create endpoint
-    let endpoint = Endpoint::new(Ipv6Addr::LOCALHOST, 9292);
-
-    // Start accepting connections in background
-    let transport_clone = transport.clone();
-    let accept_task = tokio::spawn(async move {
-        match transport_clone.accept().await {
-            Ok(conn) => println!("Accepted connection: {}", conn.id()),
-            Err(e) => println!("Accept error (expected in test): {e}"),
-        }
-    });
-
-    // Give server time to start
-    tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
-
-    // Try to connect (may fail in test environment, that's ok)
-    match transport.connect(&endpoint).await {
-        Ok(conn) => {
-            println!("Connected successfully: {}", conn.id());
-
-            // Try to send some data
-            let data = b"Hello, eBPF!";
-            if let Err(e) = transport.send(&conn, data).await {
-                println!("Send error (expected in test): {e}");
-            }
-        }
-        Err(e) => {
-            println!("Connection failed (expected in test environment): {e}");
-        }
-    }
+    assert!(transport.get_ebpf_status().is_none() && transport.get_ebpf_metrics().is_none());
+    verify_transfer(&transport, b"Hello, STOQ fallback!").await?;
 
     // Clean up
-    accept_task.abort();
     transport.shutdown().await;
 
     Ok(())
@@ -198,7 +195,7 @@ async fn test_fallback_without_ebpf() -> Result<()> {
 #[tokio::test]
 async fn test_performance_with_ebpf() -> Result<()> {
     // Initialize crypto provider
-    if rustls::crypto::ring::default_provider()
+    if rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .is_err()
     {
@@ -209,10 +206,11 @@ async fn test_performance_with_ebpf() -> Result<()> {
         enable_zero_copy: true,
         enable_memory_pool: true,
         frame_batch_size: 64,
-        ..Default::default()
+        ..isolated_config(true)
     };
 
     let transport = StoqTransport::new(config).await?;
+    verify_transfer(&transport, b"Hello, STOQ perf!").await?;
 
     // Get performance stats
     let (peak_gbps, zero_copy_ops, pool_hits, frame_batches) = transport.performance_stats();
@@ -231,5 +229,6 @@ async fn test_performance_with_ebpf() -> Result<()> {
         }
     }
 
+    transport.shutdown().await;
     Ok(())
 }

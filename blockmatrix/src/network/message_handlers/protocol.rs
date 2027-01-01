@@ -6,16 +6,23 @@
 
 // ── Wire-protocol tag bytes ──────────────────────────────────────────
 
+/// How long a message with this tag may be. Only shards and asset chains are large; what is said
+/// about them is not, and is kept or made into something larger.
+pub(crate) fn largest_message(tag: u8) -> usize {
+    match tag {
+        TAG_SHARD_SEND | TAG_ASSET_CHAIN => crate::network::MAX_PEER_MESSAGE_BYTES,
+        _ => 1024 * 1024,
+    }
+}
+
 /// Shard send (store a shard on this node).
 pub(crate) const TAG_SHARD_SEND: u8 = 0x01;
 /// Shard fetch (retrieve a shard from this node).
 pub(crate) const TAG_SHARD_FETCH: u8 = 0x02;
-/// Block announcement.
-pub(crate) const TAG_BLOCK_ANNOUNCE: u8 = 0x03;
+// 0x03 announced whole blocks and 0x11 asked for them. Nodes no longer send or
+// accept either; the values stay unused so that an older node is not misread.
 /// Sync / reflector message.
 pub(crate) const TAG_SYNC_MESSAGE: u8 = 0x10;
-/// Block fetch request (pull specific blocks by hash).
-pub(crate) const TAG_BLOCK_FETCH_REQUEST: u8 = 0x11;
 /// Shard availability announcement (consumer-becomes-provider, R12).
 pub(crate) const TAG_SHARD_ANNOUNCE: u8 = 0x04;
 /// Share invite (P2P file sharing).
@@ -25,7 +32,9 @@ pub(crate) const TAG_DIRECT_MESSAGE: u8 = 0x06;
 /// Cross-network asset transfer request/response.
 pub(crate) const TAG_TRANSFER: u8 = 0x07;
 /// Gossip protocol message.
-pub(crate) const TAG_GOSSIP: u8 = 0x20;
+pub const TAG_GOSSIP: u8 = 0x20;
+/// ngauge metrics frame (JSON), pushed to linked peers.
+pub const TAG_METRICS: u8 = 0x21;
 /// CA key share distribution (distributed CA).
 pub(crate) const TAG_CA_KEY_SHARE: u8 = 0x30;
 /// Threshold signing request (distributed CA).
@@ -36,17 +45,13 @@ pub(crate) const TAG_CA_SIGN_RESPONSE: u8 = 0x32;
 pub(crate) const TAG_CRL_REQUEST: u8 = 0x33;
 /// CRL fetch response (federated revocation lookup, Phase F.2).
 pub(crate) const TAG_CRL_RESPONSE: u8 = 0x34;
-/// Key rotation announcement (informational, not auth-gated).
-pub(crate) const TAG_KEY_ROTATION: u8 = 0x08;
-/// DNS resolution request (network fallback when local DNS misses).
-pub(crate) const TAG_DNS_RESOLVE: u8 = 0x09;
-/// DNS resolution response (reply with address or empty).
-pub(crate) const TAG_DNS_RESOLVE_RESPONSE: u8 = 0x0A;
+
+// 0x08 announced a change of a node's key; the public key itself shows it now. 0x09, 0x0A, 0x50 and 0x51 asked for names; `TAG_CERTIFICATE` does that now.
 
 // ── Phase G.1: cross-network transfer choreography ───────────────────
 //
 // The plan reserved 0x10-0x14, but 0x10 (TAG_SYNC_MESSAGE) and 0x11
-// (TAG_BLOCK_FETCH_REQUEST) are already in use. Phase G.1 instead uses
+// (formerly block requests) are already in use. Phase G.1 instead uses
 // the next free contiguous range, 0x40-0x44, for the five transfer
 // wire tags. Slots 0x40-0x44 are documented in
 // `gateway::transfer_protocol` and routed in `peer_connection.rs`.
@@ -66,26 +71,6 @@ pub(crate) const TAG_TRANSFER_RELEASE: u8 = 0x43;
 /// Cross-network transfer: rollback notification (timeout or rejection)
 /// — both sides should restore pre-transfer state.
 pub(crate) const TAG_TRANSFER_ROLLBACK: u8 = 0x44;
-
-// ── Phase H.1: distributed DNS query/response ─────────────────────────
-//
-// The legacy `TAG_DNS_RESOLVE` (0x09) / `TAG_DNS_RESOLVE_RESPONSE`
-// (0x0A) carry only `name → IPv6 string`, which is enough for the
-// flat bootstrap resolver but NOT enough for cross-node conflict
-// resolution. Phase H.1 adds richer query/response types in the
-// 0x50/0x51 slot — slots 0x45-0x4F are reserved for any further
-// transfer-protocol extensions, keeping H.1 cleanly separated.
-//
-// Wire payloads are JSON-serialized [`DistributedDnsQuery`] and
-// [`DistributedDnsResponse`] from `dns_protocol.rs`.
-
-/// DNS query (rich): correlation ID + domain name. Carries enough
-/// metadata in the matching response for canonical-winner selection
-/// across multiple peers.
-pub(crate) const TAG_DNS_QUERY: u8 = 0x50;
-/// DNS response (rich): records + chain metadata + foundation-grant
-/// flag for cross-node conflict resolution.
-pub(crate) const TAG_DNS_RESPONSE: u8 = 0x51;
 
 // ── Phase A2: shard-locate (upstream tracker fallback) ────────────────
 //
@@ -130,8 +115,7 @@ pub(crate) const TAG_SHARD_LOCATE_RESPONSE: u8 = 0x53;
 
 /// Mirror attestation submission:
 /// `[TAG_MIRROR_ATTEST][len(4 LE)][MirrorAttestation JSON]`.
-pub(crate) const TAG_MIRROR_ATTEST: u8 =
-    crate::network::attestation_wire::MIRROR_ATTEST_TAG;
+pub(crate) const TAG_MIRROR_ATTEST: u8 = crate::network::attestation_wire::MIRROR_ATTEST_TAG;
 
 // ── D3: presented asset-chain submission ─────────────────────────────
 //
@@ -151,5 +135,12 @@ pub(crate) const TAG_MIRROR_ATTEST: u8 =
 
 /// Presented asset-chain submission:
 /// `[TAG_ASSET_CHAIN][len(4 LE)][PresentedAssetChain JSON]`.
-pub(crate) const TAG_ASSET_CHAIN: u8 =
-    crate::network::asset_chain_wire::ASSET_CHAIN_TAG;
+pub(crate) const TAG_ASSET_CHAIN: u8 = crate::network::asset_chain_wire::ASSET_CHAIN_TAG;
+
+/// A request for the key of a shared asset, answered on the same stream.
+pub(crate) const TAG_KEY_REQUEST: u8 = crate::network::asset_keys::KEY_REQUEST_TAG;
+pub(crate) const TAG_CERTIFICATE: u8 = crate::network::certificates::CERTIFICATE_TAG;
+pub(crate) const TAG_PAYMENT: u8 = crate::network::payments::PAYMENT_TAG;
+pub(crate) const TAG_SHARD_QUESTION: u8 = crate::network::keeping::SHARD_QUESTION_TAG;
+pub(crate) const TAG_CHAIN_QUESTION: u8 = crate::network::chain_question::CHAIN_QUESTION_TAG;
+pub(crate) const TAG_PASSING_ON: u8 = crate::network::passing_on::PASSING_ON_TAG;

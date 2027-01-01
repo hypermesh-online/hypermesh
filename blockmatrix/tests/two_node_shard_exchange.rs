@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use blockmatrix::network::shard_store::ShardStore;
 use blockmatrix::network::shard_transport::{
-    handle_incoming_shard_stream, ShardTransport, StoqShardTransport,
+    handle_shard_message, parse_shard_response, ShardTransport, StoqShardTransport,
 };
 use hypermesh_lib::{ContentHash, NodeId};
 
@@ -59,8 +59,11 @@ fn spawn_shard_acceptor(
             match connection.accept_stream().await {
                 Ok(mut stream) => {
                     let s = store.clone();
-                    if let Err(e) = handle_incoming_shard_stream(&mut stream, &s).await {
-                        eprintln!("Acceptor: stream {i} handler error: {e}");
+                    let message = stream.receive().await.expect("test: message");
+                    let answer = handle_shard_message(&message, "sender", &s, None).await;
+                    let answer = answer.expect("test: a shard message");
+                    if let Err(e) = stream.send(&answer).await {
+                        eprintln!("Acceptor: stream {i} answer not sent: {e}");
                     }
                 }
                 Err(e) => {
@@ -75,7 +78,7 @@ fn spawn_shard_acceptor(
 #[tokio::test]
 async fn two_node_send_shard() {
     // Ensure crypto provider is installed (idempotent)
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
     // Create two STOQ transports (skip if unavailable)
     let transport_a = match try_create_transport().await {
@@ -117,7 +120,7 @@ async fn two_node_send_shard() {
     // Prepare test shard.
     //
     // The shard_id MUST be the content hash of the shard data: the receive
-    // path (`handle_incoming_shard_stream`) enforces the content-validity
+    // path (`handle_shard_message`) enforces the content-validity
     // invariant (`BLAKE3(shard_data) == shard_id`) and rejects any shard whose
     // claimed id does not match its bytes. Sending a content-valid shard is
     // exactly what this test now validates.
@@ -157,7 +160,7 @@ async fn two_node_send_shard() {
 #[tokio::test]
 async fn two_node_fetch_shard() {
     // Ensure crypto provider is installed
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
     // Create two STOQ transports
     let transport_a = match try_create_transport().await {
@@ -184,8 +187,8 @@ async fn two_node_fetch_shard() {
         .await;
 
     // Pre-populate B's store with a shard that A will fetch
-    let shard_id = ContentHash([0x77; 32]);
     let shard_data: Vec<u8> = vec![0xDE, 0xAD, 0xBE, 0xEF, 0xCA, 0xFE];
+    let shard_id = ContentHash(*blake3::hash(&shard_data).as_bytes());
     store_b.store(shard_id, shard_data.clone()).await;
 
     // Spawn acceptor on B: handle 1 stream for the SHARD_FETCH request
@@ -199,10 +202,12 @@ async fn two_node_fetch_shard() {
         .await
         .expect("test: fetch_shard from B should succeed");
 
+    let (fetched, registration) = parse_shard_response(&fetched, &shard_id);
     assert_eq!(
         fetched, shard_data,
         "Fetched shard data should match what B had"
     );
+    assert!(registration.is_none(), "B has it on no chain");
 
     // Clean up acceptor
     let timeout = tokio::time::Duration::from_secs(5);

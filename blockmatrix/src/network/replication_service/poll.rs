@@ -2,285 +2,198 @@
 // Licensed under the Business Source License 1.1.
 // See the LICENSE file in the repository root for full license text.
 
-//! Phase E.2: replication-poll loop (30s) + dispersion-aware source selection.
+//! The replication poll: copies of the shards that are asked for most.
 //!
 //! Every 30 seconds, ask ngauge which shards need more replicas and proactively
 //! fetch additional copies from known providers via `TAG_SHARD_FETCH`, closing
-//! the consumer-becomes-provider loop. Flat per-network replication: the loop
-//! fetches the nearest provider by dispersion, registers this node as a new
-//! provider, and updates the replica count — all keyed by
-//! [`DEFAULT_NETWORK`](hypermesh_lib::DEFAULT_NETWORK).
+//! the consumer-becomes-provider loop. Each network the node has joined is
+//! looked at by itself.
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use hypermesh_lib::{MatrixPosition, NetworkId};
+use ngauge::{
+    DmsDriver, MirrorExecutor, ReflectExecutor, ReplicaCandidate, ReplicationConfig,
+    ReplicationSignal, ReplicationTrigger, ShardCandidates, SwarmAnalytics,
+};
 use tracing::{debug, info};
 
-use super::ReplicationService;
+use super::{ReplicationService, StoqDmsExecutor};
+use crate::blockchain::sync_manager::SyncManager;
+use crate::network::shard_store::ShardStore;
+use crate::network::swarm_provider::ShardLocationIndex;
+use crate::network::NetworkManager;
 
-/// Spawn the E.2 replication-poll loop.
-///
-/// `async` + fallible to match the `spawn` seam of the sibling loops; the loop
-/// body itself is a fire-and-forget `tokio::spawn`.
-pub(super) async fn spawn(svc: &ReplicationService) -> anyhow::Result<()> {
-    let rp_analytics = svc.ngauge_analytics.clone();
-    let rp_index = svc.shard_location_index.clone();
-    let rp_transport = svc.shard_transport.clone();
-    let rp_network = svc.network.clone();
-    let rp_local_node_id = svc.node_id.clone();
+const INTERVAL: Duration = Duration::from_secs(30);
 
+/// Less urgent shards wait.
+const URGENT: f32 = 0.5;
+
+/// Start the poll. It ends with the node.
+pub(super) fn spawn(svc: &ReplicationService) {
+    let poll = Poll::new(svc);
     tokio::spawn(async move {
-        let mut interval =
-            tokio::time::interval(tokio::time::Duration::from_secs(30));
-        // Skip the immediate tick so the first fetch happens after
-        // the network has had time to come up.
+        let mut interval = tokio::time::interval(INTERVAL);
+        // The first tick comes at once; the network needs time to come up.
         interval.tick().await;
         loop {
             interval.tick().await;
-
-            // P6: reclaim stale provider hints on the same cadence the
-            // DNS cache is swept, so the location index does not keep
-            // handing out peers that have gone offline.
-            let reclaimed = rp_index.cleanup_expired().await;
-            if reclaimed > 0 {
-                debug!(
-                    "replication-poll: reclaimed {reclaimed} expired provider hint(s)"
-                );
-            }
-
-            let signals = match rp_analytics.lock() {
-                Ok(guard) => ngauge::ReplicationTrigger::new(
-                    ngauge::ReplicationConfig::default(),
-                )
-                // check the single implicit network.
-                .check_in_network(&guard, hypermesh_lib::DEFAULT_NETWORK),
-                Err(e) => {
-                    debug!(
-                        "replication-poll: analytics lock poisoned: {e}"
-                    );
-                    continue;
-                }
-            };
-            if signals.is_empty() {
-                continue;
-            }
-
-            // Snapshot connected-peer coordinates once per cycle so the
-            // DispersionAdvisor can rank fetch sources by matrix
-            // topology instead of taking candidates[0] blindly.
-            //
-            // P3: rank by PROXIMITY, not by the random identity cell.
-            // Each peer's coordinate comes from its measured QUIC RTT
-            // (proximity-real); only when a peer has no live measurement
-            // do we fall back to its `derive_cell` coordinate, so the
-            // ranking degrades deterministically rather than reverting to
-            // meaningless hash distance (VISION §5.5).
-            let connected = rp_network.get_connected_nodes().await;
-            let locality =
-                crate::network::locality::provider_from_nodes(&connected);
-            let peer_coords: std::collections::HashMap<
-                String,
-                hypermesh_lib::MatrixPosition,
-            > = connected
-                .into_iter()
-                .map(|n| {
-                    let pos = locality.coordinate_for(&n.node_id).unwrap_or(
-                        hypermesh_lib::MatrixPosition {
-                            x: n.coordinate.x as f64,
-                            y: n.coordinate.y as f64,
-                            z: n.coordinate.z as f64,
-                        },
-                    );
-                    (n.node_id, pos)
-                })
-                .collect();
-
-            for signal in signals.iter().filter(|s| s.urgency > 0.5) {
-                // Find peers known to provide this shard in the default network.
-                let providers = rp_index
-                    .get_providers_in_network(
-                        hypermesh_lib::DEFAULT_NETWORK,
-                        &signal.shard_id,
-                    )
-                    .await;
-                // Skip if we are the only known provider (cannot
-                // self-replicate) or no providers at all.
-                let candidates: Vec<String> = providers
-                    .iter()
-                    .filter(|id| id.as_str() != rp_local_node_id.as_str())
-                    .cloned()
-                    .collect();
-                if candidates.is_empty() {
-                    debug!(
-                        "replication-poll: no remote providers for shard {} yet",
-                        hex::encode(&signal.shard_id.0[..4])
-                    );
-                    continue;
-                }
-
-                // P6 (step 3): dispersion-aware source selection.
-                // Ask the DispersionAdvisor where the swarm WANTS new
-                // replicas (k-means over consumer demand, anti-affinity
-                // to existing provider positions), then pick the
-                // candidate provider nearest a recommended placement.
-                // This spreads fetches toward under-served demand
-                // clusters instead of always hammering candidates[0].
-                let target_node_id = select_dispersion_source(
-                    &rp_analytics,
-                    &signal.shard_id,
-                    &candidates,
-                    &peer_coords,
-                );
-                let target_id = hypermesh_lib::NodeId::from_public_key(
-                    target_node_id.as_bytes(),
-                );
-
-                use crate::network::shard_transport::ShardTransport;
-                match rp_transport
-                    .fetch_shard(&target_id, &signal.shard_id)
-                    .await
-                {
-                    Ok(_data) => {
-                        // P6 (step 2): CLOSE THE FEEDBACK LOOP. The
-                        // local node just became a provider of this
-                        // shard — register it in the shared index so
-                        // the provider count grows, then report that
-                        // count back to SwarmAnalytics via
-                        // set_replica_count. Next cycle
-                        // ReplicationTrigger::check sees
-                        // needed <= replicas and STOPS → convergence.
-                        // Without this hook the replica count stayed 0
-                        // forever and the loop never converged.
-                        rp_index
-                            .register_provider_in_network(
-                                hypermesh_lib::DEFAULT_NETWORK,
-                                &rp_local_node_id,
-                                &[signal.shard_id],
-                            )
-                            .await;
-                        let replica_count = rp_index
-                            .get_providers_in_network(
-                                hypermesh_lib::DEFAULT_NETWORK,
-                                &signal.shard_id,
-                            )
-                            .await
-                            .len()
-                            as u32;
-                        if let Ok(mut guard) = rp_analytics.lock() {
-                            guard.set_replica_count_in_network(
-                                hypermesh_lib::DEFAULT_NETWORK,
-                                signal.shard_id,
-                                replica_count,
-                            );
-                        }
-                        info!(
-                            "replication-poll: fetched extra replica of {} from {} (urgency {:.2}, replicas now {})",
-                            hex::encode(&signal.shard_id.0[..4]),
-                            &target_node_id[..8.min(target_node_id.len())],
-                            signal.urgency,
-                            replica_count,
-                        );
-                    }
-                    Err(e) => {
-                        debug!(
-                            "replication-poll: fetch from {} failed: {}",
-                            &target_node_id[..8.min(target_node_id.len())],
-                            e,
-                        );
-                    }
-                }
-            }
+            poll.round().await;
         }
     });
-    info!("Phase E.2 replication-poll loop started (interval=30s)");
-    Ok(())
+    info!("Replication poll started (every {} s)", INTERVAL.as_secs());
 }
 
-/// P6 (step 3): pick which provider to fetch a replica from using the
-/// ngauge [`DispersionAdvisor`] instead of always taking `candidates[0]`.
-///
-/// The advisor runs k-means over the shard's consumer demand map (with
-/// anti-affinity to positions already holding replicas) and returns the
-/// matrix positions where the swarm most wants NEW replicas. We then select
-/// the candidate provider whose coordinate is closest to a recommended
-/// placement — pulling the copy toward under-served demand. When we lack
-/// coordinates or demand data (advisor returns nothing), we fall back to a
-/// stable deterministic pick (lexicographically smallest node id) so behavior
-/// is reproducible rather than arbitrary hash ordering.
-///
-/// [`DispersionAdvisor`]: ngauge::DispersionAdvisor
-fn select_dispersion_source(
-    analytics: &std::sync::Mutex<ngauge::SwarmAnalytics>,
-    shard_id: &hypermesh_lib::ContentHash,
-    candidates: &[String],
-    peer_coords: &std::collections::HashMap<String, hypermesh_lib::MatrixPosition>,
-) -> String {
-    debug_assert!(!candidates.is_empty(), "caller guarantees non-empty candidates");
+struct Poll {
+    analytics: Arc<Mutex<SwarmAnalytics>>,
+    index: Arc<ShardLocationIndex>,
+    held: Arc<ShardStore>,
+    network: Arc<NetworkManager>,
+    sync_manager: Arc<tokio::sync::Mutex<SyncManager>>,
+    node_id: String,
+    /// ngauge decides; this fetches, registers the provider and counts the copies.
+    executor: StoqDmsExecutor,
+}
 
-    // Recommend placements from live analytics (k-means over demand).
-    let recommendations = match analytics.lock() {
-        Ok(guard) => {
-            let advisor = ngauge::DispersionAdvisor::new();
-            // recommend within the single implicit network.
-            advisor.recommend_placement_in_network(
-                hypermesh_lib::DEFAULT_NETWORK,
-                shard_id,
-                &guard,
-                candidates.len().max(1),
-            )
+impl Poll {
+    fn new(svc: &ReplicationService) -> Self {
+        Self {
+            analytics: svc.ngauge_analytics.clone(),
+            index: svc.shard_location_index.clone(),
+            held: svc.shard_store.clone(),
+            network: svc.network.clone(),
+            sync_manager: svc.sync_manager.clone(),
+            node_id: svc.node_id.clone(),
+            executor: StoqDmsExecutor::new(
+                svc.shard_transport.clone(),
+                svc.shard_store.clone(),
+                svc.shard_location_index.clone(),
+                svc.node_id.clone(),
+                svc.ngauge_analytics.clone(),
+            ),
         }
-        Err(_) => Vec::new(),
-    };
+    }
 
-    // If we have both recommended placements and candidate coordinates, pick
-    // the candidate nearest to any recommended placement.
-    if !recommendations.is_empty() {
-        let mut best: Option<(String, f64)> = None;
-        for cand in candidates {
-            let Some(pos) = peer_coords.get(cand) else { continue };
-            let nearest = recommendations
-                .iter()
-                .map(|r| {
-                    let dx = r.x - pos.x;
-                    let dy = r.y - pos.y;
-                    let dz = r.z - pos.z;
-                    (dx * dx + dy * dy + dz * dz).sqrt()
-                })
-                .fold(f64::INFINITY, f64::min);
-            match &best {
-                Some((_, d)) if *d <= nearest => {}
-                _ => best = Some((cand.clone(), nearest)),
+    async fn round(&self) {
+        // Peers that have gone are no longer handed out as providers.
+        let reclaimed = self.index.cleanup_expired().await;
+        if reclaimed > 0 {
+            debug!("replication-poll: reclaimed {reclaimed} expired provider hint(s)");
+        }
+        let networks = super::joined_networks(&self.sync_manager).await;
+        if networks.is_empty() {
+            return;
+        }
+        let positions = self.peer_positions().await;
+        for network in networks {
+            self.replicate(network, &positions).await;
+        }
+    }
+
+    /// Where the connected peers are: by the measured round-trip time, or by the peer's matrix
+    /// cell while there is no measurement.
+    async fn peer_positions(&self) -> HashMap<String, MatrixPosition> {
+        let connected = self.network.get_connected_nodes().await;
+        let locality = crate::network::locality::provider_from_nodes(&connected);
+        connected
+            .into_iter()
+            .map(|node| {
+                let cell = MatrixPosition {
+                    x: node.coordinate.x as f64,
+                    y: node.coordinate.y as f64,
+                    z: node.coordinate.z as f64,
+                };
+                let position = locality.coordinate_for(&node.node_id).unwrap_or(cell);
+                (node.node_id, position)
+            })
+            .collect()
+    }
+
+    async fn replicate(&self, network: NetworkId, positions: &HashMap<String, MatrixPosition>) {
+        let trigger = ReplicationTrigger::new(ReplicationConfig::default());
+        let Some(signals) = self.ask(|swarm| trigger.check_in_network(swarm, network)) else {
+            return;
+        };
+        let mut candidates = Vec::new();
+        for signal in signals
+            .iter()
+            .filter(|signal| signal.urgency > URGENT.into())
+        {
+            candidates.extend(self.candidates(network, signal, positions).await);
+        }
+        if candidates.is_empty() {
+            return;
+        }
+        let plan = self.ask(|swarm| DmsDriver::plan(swarm, network, &candidates, URGENT));
+        if let Some(plan) = plan {
+            self.carry_out(plan).await;
+        }
+    }
+
+    /// Ask ngauge. Its lock is never held while something is awaited.
+    fn ask<T>(&self, question: impl FnOnce(&SwarmAnalytics) -> T) -> Option<T> {
+        match self.analytics.lock() {
+            Ok(swarm) => Some(question(&swarm)),
+            Err(e) => {
+                debug!("replication-poll: analytics lock poisoned: {e}");
+                None
             }
         }
-        if let Some((node_id, _)) = best {
-            return node_id;
+    }
+
+    /// Who can give the shard a signal is about. None if this node has it: another copy here
+    /// would add none to the network.
+    async fn candidates(
+        &self,
+        network: NetworkId,
+        signal: &ReplicationSignal,
+        positions: &HashMap<String, MatrixPosition>,
+    ) -> Option<ShardCandidates> {
+        let shard_id = signal.shard_id;
+        if self.held.has(&shard_id).await {
+            return None;
+        }
+        let mut all_ids = self
+            .index
+            .get_providers_in_network(network, &shard_id)
+            .await;
+        all_ids.retain(|id| *id != self.node_id);
+        if all_ids.is_empty() {
+            let shard = hex::encode(&shard_id.0[..4]);
+            debug!("replication-poll: no remote providers for shard {shard} yet");
+            return None;
+        }
+        // The best placed is taken; those without a position are the last resort.
+        let candidate = |id: &String| {
+            let position = positions.get(id)?;
+            Some(ReplicaCandidate::new(id.clone(), *position, 1.0))
+        };
+        Some(ShardCandidates {
+            shard_id,
+            positioned: all_ids.iter().filter_map(candidate).collect(),
+            all_ids,
+        })
+    }
+
+    async fn carry_out(&self, plan: ngauge::DmsPlan) {
+        for action in &plan.mirror {
+            match self.executor.fetch_and_register(action).await {
+                Ok(replicas) => info!(
+                    "replication-poll: fetched extra replica of {} from {} (urgency {:.2}, replicas now {replicas})",
+                    hex::encode(&action.shard_id.0[..4]),
+                    hypermesh_lib::shorten(&action.source.to_hex(), 8),
+                    action.urgency,
+                ),
+                Err(e) => debug!("replication-poll: mirror fetch failed: {e}"),
+            }
+        }
+        // Dormant until the chain-head observer plans any.
+        for action in &plan.reflect {
+            if let Err(e) = self.executor.announce(action).await {
+                debug!("replication-poll: reflect announce failed: {e}");
+            }
         }
     }
-
-    // Fallback: no demand recommendation. Prefer the geometrically central
-    // provider of the shard's demand chunk (VISION §5.5) — the candidate whose
-    // proximity cell (P3) sits nearest the chunk centroid — over an arbitrary
-    // lexical pick. Candidates without a live coordinate are simply absent from
-    // the chunk.
-    let candidate_cells: Vec<(String, crate::matrix::MatrixCoordinate)> = candidates
-        .iter()
-        .filter_map(|id| {
-            peer_coords.get(id).map(|p| {
-                let cell = crate::matrix::MatrixCoordinate::new(
-                    p.x.round() as i64,
-                    p.y.round() as i64,
-                    p.z.round() as i64,
-                )
-                .unwrap_or_else(|_| crate::matrix::MatrixCoordinate::origin());
-                (id.clone(), cell)
-            })
-        })
-        .collect();
-    if let Some(central) = crate::network::chunk::most_central(&candidate_cells) {
-        return central.clone();
-    }
-
-    // Deterministic last resort (no coordinates at all): smallest node id.
-    candidates
-        .iter()
-        .min()
-        .cloned()
-        .unwrap_or_else(|| candidates[0].clone())
 }

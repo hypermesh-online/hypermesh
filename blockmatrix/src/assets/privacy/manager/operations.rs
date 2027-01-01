@@ -11,32 +11,21 @@ use tokio::sync::RwLock;
 use uuid::Uuid;
 
 use super::super::{
-    allocation_types::PrivacyAllocationType, StateProofRequirementConfig, PrivacyAllocationResult,
-    ProxyConfiguration, ResourceAllocationConfig,
+    allocation_types::PrivacyAllocationType, PrivacyAllocationResult, ProxyConfiguration,
+    ResourceAllocationConfig, StateProofRequirementConfig,
 };
 use crate::assets::core::{AssetError, AssetRegistration, AssetResult, PrivacyMode};
-use crate::assets::proxy::RemoteProxyManager;
 use crate::proof_of_state::proof::StateProof;
 
 use super::types::*;
 
 impl PrivacyManager {
     /// Create new privacy manager
-    pub async fn new(
-        config: PrivacyManagerConfig,
-        proxy_manager: Option<Arc<RemoteProxyManager>>,
-    ) -> AssetResult<Self> {
-        let enforcer = Arc::new(super::super::PrivacyEnforcer::new(&config).await?);
-        let reward_calculator =
-            Arc::new(super::super::CaesarRewardCalculator::new(&config.base_reward_config).await?);
-
+    pub async fn new(config: PrivacyManagerConfig) -> AssetResult<Self> {
         Ok(Self {
             config,
             user_configs: Arc::new(RwLock::new(HashMap::new())),
             active_allocations: Arc::new(RwLock::new(HashMap::new())),
-            _proxy_manager: proxy_manager,
-            enforcer,
-            reward_calculator,
             audit_logger: Arc::new(RwLock::new(Vec::new())),
         })
     }
@@ -108,16 +97,6 @@ impl PrivacyManager {
             .merge_state_requirements(&user_config.state_requirements, &privacy_level)
             .await?;
 
-        // Calculate CAESAR rewards
-        let reward_config = self
-            .reward_calculator
-            .calculate_reward_config(
-                &privacy_level,
-                &resource_config,
-                &user_config.reward_preferences,
-            )
-            .await?;
-
         // Configure proxy settings if enabled
         let proxy_config = if user_config.proxy_preferences.enabled {
             self.create_proxy_config(&user_config.proxy_preferences, &privacy_level, asset_id)
@@ -136,7 +115,6 @@ impl PrivacyManager {
             privacy_level,
             resource_config,
             state_requirements,
-            reward_config,
             proxy_config,
             allocated_at: SystemTime::now(),
             expires_at: Some(SystemTime::now() + Duration::from_secs(3600)), // 1 hour default
@@ -163,75 +141,6 @@ impl PrivacyManager {
         .await?;
 
         Ok(allocation_result)
-    }
-
-    /// Validate access to privacy-controlled resource
-    pub async fn validate_access(
-        &self,
-        allocation_id: &str,
-        requester_id: &str,
-        access_type: &str,
-    ) -> AssetResult<bool> {
-        // Get allocation
-        let allocation = {
-            let allocations = self.active_allocations.read().await;
-            allocations
-                .get(allocation_id)
-                .ok_or_else(|| AssetError::AdapterError {
-                    message: format!("Allocation not found: {allocation_id}"),
-                })?
-                .clone()
-        };
-
-        // Check expiry
-        if let Some(expires_at) = allocation.expires_at {
-            if SystemTime::now() >= expires_at {
-                self.log_privacy_event(
-                    PrivacyEventType::AccessDenied,
-                    Some(requester_id.to_string()),
-                    Some(allocation_id.to_string()),
-                    HashMap::from([("reason".to_string(), "allocation_expired".to_string())]),
-                    LogLevel::Warn,
-                )
-                .await?;
-
-                return Ok(false);
-            }
-        }
-
-        // Validate with enforcer
-        let validation_result = self
-            .enforcer
-            .validate_access(&allocation, requester_id, access_type)
-            .await?;
-
-        if validation_result.allowed {
-            self.log_privacy_event(
-                PrivacyEventType::AccessGranted,
-                Some(requester_id.to_string()),
-                Some(allocation_id.to_string()),
-                HashMap::from([("access_type".to_string(), access_type.to_string())]),
-                LogLevel::Info,
-            )
-            .await?;
-        } else {
-            self.log_privacy_event(
-                PrivacyEventType::AccessDenied,
-                Some(requester_id.to_string()),
-                Some(allocation_id.to_string()),
-                HashMap::from([
-                    ("access_type".to_string(), access_type.to_string()),
-                    (
-                        "reason".to_string(),
-                        validation_result.reason.unwrap_or_default(),
-                    ),
-                ]),
-                LogLevel::Warn,
-            )
-            .await?;
-        }
-
-        Ok(validation_result.allowed)
     }
 
     // Helper methods (implementation details)

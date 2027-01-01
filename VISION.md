@@ -304,5 +304,15 @@ Recorded so the gap is explicit. Verify before acting on any of it.
   sharing, and DNS. It should be the *distributed storage substrate*. The rest is misplaced and
   needs re-homing.
 - **NGauge carries analytics beyond dispatch.** Dispatch is the entire mandate.
-- **Proof-of-State types are scattered across four crates.** They consolidate into **`lib`**.
+- **Proof-of-State types were scattered across four crates.** Resolved by S1: the canonical type
+  set now lives in **`lib`** (`lib/src/proof.rs`, `lib/src/authz.rs`); TrustChain keeps
+  generation and crypto behind the `StateProofOps` extension trait.
 - **TrustChain is due a facelift** to take up its role as decentralized DNS + session CA.
+- **eBPF is optional at runtime.** When eBPF or the XDP attach is unavailable, STOQ and the node
+  log a warning and continue on the standard transport, and kernel acceleration is off on a
+  loopback bind (`stoq/src/transport/manager/kernel_acceleration.rs:69-99`,
+  `node/src/commands/node_transport.rs:294`). §6 and §7.4 require
+  verified-or-dropped.
+- **Worlds (§5.5) have no runtime form.** The de-worlds change (`349b7f0f`) removed world
+  formation, split and merge, and kept network-scoped placement with nested networks. Nothing
+  in the code moves a network boundary as activation shifts.

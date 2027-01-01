@@ -117,15 +117,16 @@ export function buildFfiSpec(): Record<string, [string, string[]]> {
     hypermesh_config_get: ["pointer", ["pointer", "string"]],
 
     // Caesar
-    hypermesh_caesar_wallet: ["pointer", ["pointer"]],
-    hypermesh_caesar_balance: ["pointer", ["pointer"]],
-    hypermesh_caesar_transactions: ["pointer", ["pointer", "uint32"]],
-    hypermesh_caesar_rewards: ["pointer", ["pointer"]],
-    hypermesh_caesar_route_packet: [
+    hypermesh_caesar_overview: ["pointer", ["pointer"]],
+    hypermesh_caesar_request: [
       "pointer",
-      ["pointer", "string", "double"],
+      ["pointer", "string", "string", "string", "string", "bool"],
     ],
-    hypermesh_caesar_governor_params: ["pointer", ["pointer"]],
+    hypermesh_caesar_pay: ["pointer", ["pointer", "string"]],
+    hypermesh_caesar_cancel: ["pointer", ["pointer", "string"]],
+    hypermesh_caesar_list: ["pointer", ["pointer"]],
+    hypermesh_caesar_show: ["pointer", ["pointer", "string"]],
+    hypermesh_caesar_prices: ["pointer", ["pointer", "string", "uint32"]],
 
     // TrustChain
     hypermesh_trustchain_certificates: ["pointer", ["pointer"]],

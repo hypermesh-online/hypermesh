@@ -1,13 +1,12 @@
 [Unit]
 Description=HyperMesh Block-MATRIX Node
-Documentation=https://github.com/hypermesh-online/core
-After=network-online.target trustchain-stoq.service
+Documentation=https://github.com/hypermesh-online/hypermesh
+After=network-online.target
 Wants=network-online.target
-Requires=trustchain-stoq.service
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/hypermesh --privacy public --reflector --stoq-port 9292 --network-id trustnet-test --data-dir /var/lib/hypermesh/blockmatrix connect public --foreground
+ExecStart=/usr/local/bin/hypermesh --privacy public --reflector --stoq-port 9292 --network-id mesh --data-dir /var/lib/hypermesh/blockmatrix connect public --foreground
 WorkingDirectory=/var/lib/hypermesh/blockmatrix
 Restart=on-failure
 RestartSec=5
@@ -15,21 +14,42 @@ User=hypermesh
 Group=hypermesh
 LimitNOFILE=65536
 Environment=RUST_LOG=info
+# Settings of this machine that an update leaves alone, such as the gateway to join through:
+# HYPERMESH_GATEWAY=trust.hypermesh.online:8443
+EnvironmentFile=-/etc/hypermesh/node.env
+RuntimeDirectory=hypermesh
+# For the commands of root and of the node's own user.
+Environment=HYPERMESH_SOCK=/run/hypermesh/ctl.sock
+# For the gateway, which is another user: what this node tells anybody, and nothing else.
+Environment=HYPERMESH_PUBLIC_SOCK=/run/hypermesh/public.sock
 
-# eBPF kernel gate (default security feature): the node loads/attaches its XDP
-# program (hypermesh_xdp.o) so the kernel DROP mirrors the userspace PoS reject.
-# XDP attach needs CAP_BPF + CAP_NET_ADMIN; granted as ambient caps to the
-# otherwise-unprivileged hypermesh user (NOT full root). If the kernel/NIC does
-# not support attach, the loader degrades gracefully to the userspace-only gate.
-AmbientCapabilities=CAP_BPF CAP_NET_ADMIN
-CapabilityBoundingSet=CAP_BPF CAP_NET_ADMIN
+# No kernel capabilities: the packet filter is off unless the node is started with
+# --kernel-filter, which needs CAP_BPF, CAP_PERFMON and CAP_NET_ADMIN.
+CapabilityBoundingSet=
 
 # Security hardening
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/hypermesh/blockmatrix /var/log/hypermesh /sys/fs/bpf
+ReadWritePaths=/var/lib/hypermesh/blockmatrix /var/log/hypermesh
 PrivateTmp=true
 NoNewPrivileges=true
+ProtectProc=invisible
+ProtectHostname=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RemoveIPC=true
+SystemCallArchitectures=native
+# The node gives up more by itself once it runs, which takes the second group.
+SystemCallFilter=@system-service @sandbox
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target

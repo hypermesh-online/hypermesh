@@ -16,23 +16,15 @@ use blockmatrix::extensions::{
 
 use blockmatrix::assets::core::AssetType;
 
-use crate::{
-    hypermesh_bridge::HyperMeshAssetRegistry,
-    library::{AssetLibrary, LibraryConfig},
-    sharing::SharingManager,
-    Catalog,
-};
+use crate::{hypermesh_bridge::HyperMeshAssetRegistry, sharing::SharingManager, Catalog};
 
-use super::super::asset_handlers::{
-    DatasetHandler, LibraryHandler, TemplateHandler, VirtualMachineHandler,
-};
+use super::super::asset_handlers::{DatasetHandler, LibraryHandler, TemplateHandler};
 use super::super::config::CatalogExtensionConfig;
 
 /// CatalogExtension - HyperMesh plugin for asset library management
 pub struct CatalogExtension {
     pub(crate) metadata: ExtensionMetadata,
     pub(crate) catalog: Option<Arc<Catalog>>,
-    pub(crate) library_manager: Arc<RwLock<AssetLibrary>>,
     pub(crate) _asset_registry: Option<Arc<HyperMeshAssetRegistry>>,
     pub(crate) sharing_manager: Option<Arc<SharingManager>>,
     pub(crate) _asset_handlers: HashMap<AssetType, Box<dyn AssetExtensionHandler>>,
@@ -72,12 +64,7 @@ impl CatalogExtension {
                 ExtensionCapability::VMExecution,
                 ExtensionCapability::FileSystemAccess,
             ]),
-            provided_assets: vec![
-                AssetType::Blockchain,
-                AssetType::Dns,
-                AssetType::Dns,
-                AssetType::Container,
-            ],
+            provided_assets: vec![AssetType::Dns, AssetType::Dns, AssetType::Container],
             certificate_fingerprint: config.certificate_fingerprint.clone(),
             config_schema: Some(serde_json::json!({
                 "type": "object",
@@ -91,33 +78,9 @@ impl CatalogExtension {
             })),
         };
 
-        // Convert byte-based cache_size to entry count for L2 cache.
-        // Estimated ~10KB per cached package entry (metadata + content refs + overhead).
-        // Cap at 10_000 entries to prevent OOM from HashMap pre-allocation.
-        const ESTIMATED_ENTRY_SIZE_BYTES: u64 = 10 * 1024;
-        const MAX_L2_ENTRIES: usize = 10_000;
-        let l2_entry_count = (config.cache_size / ESTIMATED_ENTRY_SIZE_BYTES) as usize;
-        let l2_cache_size = l2_entry_count.min(MAX_L2_ENTRIES).max(100);
-
-        let library_config = LibraryConfig {
-            enable_cache: true,
-            l1_cache_size: 100,
-            l2_cache_size,
-            l3_cache_path: Some(config.library_path.to_string_lossy().to_string()),
-            enable_zero_copy: true,
-            max_concurrent_ops: 100,
-            enable_metrics: true,
-        };
-
-        let library_manager = Arc::new(RwLock::new(AssetLibrary::with_config(library_config)));
-
         let asset_registry = None;
 
         let mut asset_handlers = HashMap::new();
-        asset_handlers.insert(
-            AssetType::Blockchain,
-            Box::new(VirtualMachineHandler::new()) as Box<dyn AssetExtensionHandler>,
-        );
         asset_handlers.insert(
             AssetType::Dns,
             Box::new(LibraryHandler::new()) as Box<dyn AssetExtensionHandler>,
@@ -134,7 +97,6 @@ impl CatalogExtension {
         Self {
             metadata: metadata.clone(),
             catalog: None,
-            library_manager,
             _asset_registry: asset_registry,
             sharing_manager: None,
             _asset_handlers: asset_handlers,
@@ -189,14 +151,5 @@ impl CatalogExtension {
         if *ops > 0 {
             *ops -= 1;
         }
-    }
-
-    /// Update resource usage metrics
-    pub(crate) async fn update_resource_usage(&self, delta: ResourceUsageReport) {
-        let mut usage = self.resource_usage.write().await;
-        usage.cpu_usage += delta.cpu_usage;
-        usage.memory_usage += delta.memory_usage;
-        usage.network_bytes += delta.network_bytes;
-        usage.storage_bytes += delta.storage_bytes;
     }
 }

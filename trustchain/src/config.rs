@@ -11,7 +11,7 @@ use crate::ca::CAConfig;
 use crate::proof_of_state::StateRequirements;
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
-use std::net::Ipv6Addr;
+use std::net::{Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
 /// Main TrustChain configuration
@@ -130,10 +130,7 @@ impl Default for DnsConfig {
             quic_port: 8853, // DNS-over-QUIC port (use testing() method for port 0)
             port: 53, // Traditional DNS port for compatibility (use testing() method for port 0)
             dns_port: None, // IPv6-only, no traditional DNS
-            upstream_resolvers: vec![
-                Ipv6Addr::new(0x2001, 0x4860, 0x4860, 0, 0, 0, 0, 0x8888), // Google IPv6
-                Ipv6Addr::new(0x2606, 0x4700, 0x4700, 0, 0, 0, 0, 0x1111), // Cloudflare IPv6
-            ],
+            upstream_resolvers: Vec::new(),
             cache_ttl: Duration::from_secs(300),
             enable_cert_validation: true,
             trustchain_domains: vec![
@@ -158,10 +155,7 @@ impl DnsConfig {
             quic_port: 0, // OS-assigned random port to avoid conflicts
             port: 0,      // OS-assigned random port to avoid conflicts
             dns_port: None,
-            upstream_resolvers: vec![
-                Ipv6Addr::new(0x2001, 0x4860, 0x4860, 0, 0, 0, 0, 0x8888), // Google IPv6
-                Ipv6Addr::new(0x2606, 0x4700, 0x4700, 0, 0, 0, 0, 0x1111), // Cloudflare IPv6
-            ],
+            upstream_resolvers: Vec::new(),
             cache_ttl: Duration::from_secs(300),
             enable_cert_validation: false, // Disabled for testing
             trustchain_domains: vec![
@@ -184,10 +178,7 @@ impl DnsConfig {
             quic_port: 8853,
             port: 53,
             dns_port: None,
-            upstream_resolvers: vec![
-                Ipv6Addr::new(0x2001, 0x4860, 0x4860, 0, 0, 0, 0, 0x8888), // Google IPv6
-                Ipv6Addr::new(0x2606, 0x4700, 0x4700, 0, 0, 0, 0, 0x1111), // Cloudflare IPv6
-            ],
+            upstream_resolvers: Vec::new(),
             cache_ttl: Duration::from_secs(600),
             enable_cert_validation: true,
             trustchain_domains: vec![
@@ -240,6 +231,19 @@ impl Default for ApiConfig {
 }
 
 impl ApiConfig {
+    /// Where the HTTP/3 server listens: on this machine only. It authenticates nobody, and whoever
+    /// reaches it can issue and revoke certificates; the gateway passes on lookups from outside.
+    pub fn listen_address(&self) -> Result<SocketAddr> {
+        anyhow::ensure!(
+            self.bind_address.is_loopback(),
+            "[api] bind_address is {}, but this server authenticates nobody and can issue and \
+             revoke certificates, so it listens on ::1 only; use the gateway for lookups from outside",
+            self.bind_address
+        );
+        let port = if self.port == 0 { 50053 } else { self.port };
+        Ok(SocketAddr::from((self.bind_address, port)))
+    }
+
     /// Testing API configuration with OS-assigned random port
     pub fn testing() -> Self {
         Self {
@@ -258,7 +262,7 @@ impl ApiConfig {
     pub fn production() -> Self {
         Self {
             server_id: "trustchain-api-production".to_string(),
-            bind_address: Ipv6Addr::UNSPECIFIED,
+            bind_address: Ipv6Addr::LOCALHOST,
             port: 8080,
             enable_tls: true,
             rate_limit_per_minute: 300,
@@ -540,8 +544,7 @@ impl TrustChainConfig {
         // Validate state proof requirements consistency. Proofs carry no
         // magnitude, so consistency is checked on the WHEN-freshness bound
         // (`max_time_offset`) shared across services.
-        if self.ca.state_requirements.max_time_offset
-            != self.ct.state_requirements.max_time_offset
+        if self.ca.state_requirements.max_time_offset != self.ct.state_requirements.max_time_offset
         {
             return Err(anyhow!(
                 "State proof requirements must be consistent across services"
@@ -580,7 +583,8 @@ mod tests {
     fn test_config_serialization() {
         let config = TrustChainConfig::localhost_testing();
         let toml_str = toml::to_string(&config).expect("test: expected success");
-        let deserialized: TrustChainConfig = toml::from_str(&toml_str).expect("test: expected success");
+        let deserialized: TrustChainConfig =
+            toml::from_str(&toml_str).expect("test: expected success");
 
         assert_eq!(config.ca.ca_id, deserialized.ca.ca_id);
     }
@@ -590,10 +594,16 @@ mod tests {
         let config = TrustChainConfig::localhost_testing();
 
         // Test TOML (use Builder to add .toml suffix)
-        let toml_file = tempfile::Builder::new().suffix(".toml").tempfile().expect("test: creation");
-        config.to_file(toml_file.path().to_str().expect("test: expected success")).expect("test: expected success");
+        let toml_file = tempfile::Builder::new()
+            .suffix(".toml")
+            .tempfile()
+            .expect("test: creation");
+        config
+            .to_file(toml_file.path().to_str().expect("test: expected success"))
+            .expect("test: expected success");
         let loaded_config =
-            TrustChainConfig::from_file(toml_file.path().to_str().expect("test: expected success")).expect("test: expected success");
+            TrustChainConfig::from_file(toml_file.path().to_str().expect("test: expected success"))
+                .expect("test: expected success");
         assert_eq!(config.ca.ca_id, loaded_config.ca.ca_id);
     }
 

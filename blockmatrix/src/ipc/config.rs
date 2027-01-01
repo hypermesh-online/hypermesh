@@ -4,8 +4,14 @@
 //! TOML-based configuration for HyperMesh nodes.
 //!
 //! Config file lives at `~/.hypermesh/config.toml` by default. Every field
-//! has a sensible default so the file can be absent or partial.
+//! has a sensible default so the file can be absent or partial. A file that
+//! cannot be read, or names a setting that does not exist, is an error: taking
+//! the defaults instead would start another node than the one asked for.
 
+use crate::catalog::PackagesConfig;
+use crate::network::lending::LendConfig;
+use crate::payments::PaymentConfig;
+use hypermesh_lib::Period;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -20,6 +26,9 @@ fn default_privacy() -> String {
 }
 fn default_log_level() -> String {
     "info".to_string()
+}
+fn default_gone_after() -> Period {
+    Period::hours(24)
 }
 fn default_mode() -> String {
     "auto".to_string()
@@ -43,7 +52,7 @@ pub enum ConnectionMode {
 
 impl ConnectionMode {
     /// Parse a connection mode from a string. Unknown values default to `Auto`.
-    pub fn from_str(s: &str) -> Self {
+    pub fn named(s: &str) -> Self {
         match s.to_lowercase().as_str() {
             "ffi" => Self::Ffi,
             "ipc" => Self::Ipc,
@@ -57,6 +66,7 @@ impl ConnectionMode {
 
 /// Service endpoint and connection configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ServicesConfig {
     /// Connection mode: "auto" | "ffi" | "ipc" | "stoq".
     /// auto = try FFI -> IPC -> STOQ in order.
@@ -80,17 +90,25 @@ impl Default for ServicesConfig {
 impl ServicesConfig {
     /// Parse the `mode` field into a [`ConnectionMode`] enum.
     pub fn connection_mode(&self) -> ConnectionMode {
-        ConnectionMode::from_str(&self.mode)
+        ConnectionMode::named(&self.mode)
     }
 }
 
 /// Top-level HyperMesh configuration.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct HypermeshConfig {
     #[serde(default)]
     pub node: NodeConfig,
     #[serde(default)]
     pub network: NetworkConfig,
+    #[serde(default)]
+    pub lend: LendConfig,
+    #[serde(default)]
+    pub packages: PackagesConfig,
+    /// Through whom this node's owner pays and is paid.
+    #[serde(default)]
+    pub payments: PaymentConfig,
     #[serde(default)]
     pub logging: LoggingConfig,
     #[serde(default)]
@@ -99,6 +117,7 @@ pub struct HypermeshConfig {
 
 /// Node identity and data directory settings.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct NodeConfig {
     #[serde(default)]
     pub coord_x: i64,
@@ -112,6 +131,7 @@ pub struct NodeConfig {
 
 /// Network and STOQ transport settings.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct NetworkConfig {
     #[serde(default = "default_stoq_port")]
     pub stoq_port: u16,
@@ -121,24 +141,18 @@ pub struct NetworkConfig {
     pub privacy: String,
     #[serde(default)]
     pub reflector: bool,
+    /// After so long without an answer a peer counts as gone, and what it kept of this node's
+    /// assets is given to others. Only time in which other peers answer is counted.
+    #[serde(default = "default_gone_after")]
+    pub gone_after: Period,
 }
 
 /// Logging settings.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct LoggingConfig {
     #[serde(default = "default_log_level")]
     pub level: String,
-}
-
-impl Default for HypermeshConfig {
-    fn default() -> Self {
-        Self {
-            node: NodeConfig::default(),
-            network: NetworkConfig::default(),
-            logging: LoggingConfig::default(),
-            services: ServicesConfig::default(),
-        }
-    }
 }
 
 impl Default for NodeConfig {
@@ -159,6 +173,7 @@ impl Default for NetworkConfig {
             bootstrap_nodes: Vec::new(),
             privacy: default_privacy(),
             reflector: false,
+            gone_after: default_gone_after(),
         }
     }
 }
@@ -180,19 +195,30 @@ impl HypermeshConfig {
             .join("config.toml")
     }
 
-    /// Load config from the default path. Returns defaults if the file is
-    /// missing or unreadable.
-    pub fn load() -> Self {
+    /// Load config from the default path, or the defaults if there is no file.
+    pub fn load() -> Result<Self, String> {
         Self::load_from(&Self::default_path())
     }
 
-    /// Load config from a specific path. Returns defaults if the file is
-    /// missing or unreadable.
-    pub fn load_from(path: &Path) -> Self {
-        match std::fs::read_to_string(path) {
-            Ok(contents) => toml::from_str(&contents).unwrap_or_default(),
-            Err(_) => Self::default(),
+    /// Load config from a specific path, or the defaults if there is no file.
+    pub fn load_from(path: &Path) -> Result<Self, String> {
+        let contents = match std::fs::read_to_string(path) {
+            Ok(contents) => contents,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
+        };
+        toml::from_str(&contents).map_err(|e| format!("{} is not valid: {e}", path.display()))
+    }
+
+    /// This config with the setting `key` (`section.name`) changed to `value`.
+    pub fn with(&self, key: &str, value: serde_json::Value) -> Result<Self, String> {
+        let mut changed =
+            serde_json::to_value(self).map_err(|e| format!("failed to serialize config: {e}"))?;
+        if get_dotpath(&changed, key).is_none() {
+            return Err(format!("there is no setting '{key}'"));
         }
+        set_dotpath(&mut changed, key, value)?;
+        serde_json::from_value(changed).map_err(|e| format!("'{key}' cannot take that value: {e}"))
     }
 
     /// Save config to the default path, creating parent directories as needed.
@@ -208,8 +234,7 @@ impl HypermeshConfig {
         }
         let contents =
             toml::to_string_pretty(self).map_err(|e| format!("failed to serialize config: {e}"))?;
-        std::fs::write(path, contents)
-            .map_err(|e| format!("failed to write config file: {e}"))?;
+        std::fs::write(path, contents).map_err(|e| format!("failed to write config file: {e}"))?;
         Ok(())
     }
 }
@@ -258,190 +283,5 @@ pub fn set_dotpath(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_defaults() {
-        let config = HypermeshConfig::default();
-        assert_eq!(config.node.coord_x, 0);
-        assert_eq!(config.node.data_dir, "~/.blockmatrix");
-        assert_eq!(config.network.stoq_port, 9292);
-        assert_eq!(config.network.privacy, "public");
-        assert!(!config.network.reflector);
-        assert_eq!(config.logging.level, "info");
-        assert_eq!(config.services.mode, "auto");
-        assert_eq!(config.services.gateway_url, "stoq://trust.hypermesh.online");
-        assert_eq!(config.services.connection_mode(), ConnectionMode::Auto);
-    }
-
-    #[test]
-    fn test_load_missing_file_returns_defaults() {
-        let config = HypermeshConfig::load_from(Path::new("/tmp/nonexistent_hypermesh_config.toml"));
-        assert_eq!(config.network.stoq_port, 9292);
-        assert_eq!(config.node.data_dir, "~/.blockmatrix");
-    }
-
-    #[test]
-    fn test_save_reload_roundtrip() {
-        let dir = std::env::temp_dir().join("hypermesh_config_test");
-        let path = dir.join("config.toml");
-
-        let mut config = HypermeshConfig::default();
-        config.node.coord_x = 42;
-        config.network.stoq_port = 9999;
-        config.network.bootstrap_nodes = vec!["[::1]:9292".to_string()];
-        config.save_to(&path).expect("test: save config");
-
-        let loaded = HypermeshConfig::load_from(&path);
-        assert_eq!(loaded.node.coord_x, 42);
-        assert_eq!(loaded.network.stoq_port, 9999);
-        assert_eq!(loaded.network.bootstrap_nodes, vec!["[::1]:9292"]);
-        // Unset fields get defaults
-        assert_eq!(loaded.logging.level, "info");
-
-        // Cleanup
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn test_parse_partial_toml() {
-        let toml_str = r#"
-[node]
-coord_x = 10
-
-[network]
-reflector = true
-"#;
-        let config: HypermeshConfig =
-            toml::from_str(toml_str).expect("test: parse partial toml");
-        assert_eq!(config.node.coord_x, 10);
-        assert_eq!(config.node.coord_y, 0); // default
-        assert_eq!(config.node.data_dir, "~/.blockmatrix"); // default
-        assert!(config.network.reflector);
-        assert_eq!(config.network.stoq_port, 9292); // default
-    }
-
-    #[test]
-    fn test_dotpath_navigation() {
-        let config = HypermeshConfig::default();
-        let value = serde_json::to_value(&config).expect("test: serialize");
-
-        assert_eq!(
-            get_dotpath(&value, "network.stoq_port"),
-            Some(&serde_json::json!(9292)),
-        );
-        assert_eq!(
-            get_dotpath(&value, "node.data_dir"),
-            Some(&serde_json::json!("~/.blockmatrix")),
-        );
-        assert!(get_dotpath(&value, "nonexistent.key").is_none());
-    }
-
-    #[test]
-    fn test_set_dotpath() {
-        let mut value = serde_json::json!({"node": {"coord_x": 0}});
-        set_dotpath(&mut value, "node.coord_x", serde_json::json!(99))
-            .expect("test: set dotpath");
-        assert_eq!(value["node"]["coord_x"], 99);
-    }
-
-    #[test]
-    fn test_connection_mode_parsing() {
-        assert_eq!(ConnectionMode::from_str("ffi"), ConnectionMode::Ffi);
-        assert_eq!(ConnectionMode::from_str("FFI"), ConnectionMode::Ffi);
-        assert_eq!(ConnectionMode::from_str("ipc"), ConnectionMode::Ipc);
-        assert_eq!(ConnectionMode::from_str("IPC"), ConnectionMode::Ipc);
-        assert_eq!(ConnectionMode::from_str("stoq"), ConnectionMode::Stoq);
-        assert_eq!(ConnectionMode::from_str("STOQ"), ConnectionMode::Stoq);
-        // Legacy: "http" maps to Stoq
-        assert_eq!(ConnectionMode::from_str("http"), ConnectionMode::Stoq);
-        assert_eq!(ConnectionMode::from_str("auto"), ConnectionMode::Auto);
-        assert_eq!(ConnectionMode::from_str("unknown"), ConnectionMode::Auto);
-        assert_eq!(ConnectionMode::from_str(""), ConnectionMode::Auto);
-    }
-
-    #[test]
-    fn test_services_config_connection_mode() {
-        let mut svc = ServicesConfig::default();
-        assert_eq!(svc.connection_mode(), ConnectionMode::Auto);
-
-        svc.mode = "ffi".to_string();
-        assert_eq!(svc.connection_mode(), ConnectionMode::Ffi);
-
-        svc.mode = "ipc".to_string();
-        assert_eq!(svc.connection_mode(), ConnectionMode::Ipc);
-
-        svc.mode = "stoq".to_string();
-        assert_eq!(svc.connection_mode(), ConnectionMode::Stoq);
-    }
-
-    #[test]
-    fn test_parse_services_toml() {
-        let toml_str = r#"
-[services]
-mode = "stoq"
-gateway_url = "stoq://my-gateway.local"
-"#;
-        let config: HypermeshConfig =
-            toml::from_str(toml_str).expect("test: parse services toml");
-        assert_eq!(config.services.mode, "stoq");
-        assert_eq!(config.services.gateway_url, "stoq://my-gateway.local");
-        assert_eq!(config.services.connection_mode(), ConnectionMode::Stoq);
-    }
-
-    #[test]
-    fn test_dotpath_services() {
-        let config = HypermeshConfig::default();
-        let value = serde_json::to_value(&config).expect("test: serialize");
-
-        assert_eq!(
-            get_dotpath(&value, "services.mode"),
-            Some(&serde_json::json!("auto")),
-        );
-        assert_eq!(
-            get_dotpath(&value, "services.gateway_url"),
-            Some(&serde_json::json!("stoq://trust.hypermesh.online")),
-        );
-    }
-
-    #[test]
-    fn test_set_dotpath_services() {
-        let config = HypermeshConfig::default();
-        let mut value = serde_json::to_value(&config).expect("test: serialize");
-
-        set_dotpath(
-            &mut value,
-            "services.mode",
-            serde_json::json!("ipc"),
-        )
-        .expect("test: set services.mode");
-        assert_eq!(value["services"]["mode"], "ipc");
-
-        set_dotpath(
-            &mut value,
-            "services.gateway_url",
-            serde_json::json!("stoq://remote:9292"),
-        )
-        .expect("test: set services.gateway_url");
-        assert_eq!(value["services"]["gateway_url"], "stoq://remote:9292");
-    }
-
-    #[test]
-    fn test_services_roundtrip() {
-        let dir = std::env::temp_dir().join("hypermesh_config_svc_test");
-        let path = dir.join("config.toml");
-
-        let mut config = HypermeshConfig::default();
-        config.services.mode = "ipc".to_string();
-        config.services.gateway_url = "stoq://my-gateway.local".to_string();
-        config.save_to(&path).expect("test: save config");
-
-        let loaded = HypermeshConfig::load_from(&path);
-        assert_eq!(loaded.services.mode, "ipc");
-        assert_eq!(loaded.services.gateway_url, "stoq://my-gateway.local");
-        assert_eq!(loaded.services.connection_mode(), ConnectionMode::Ipc);
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}
+#[path = "tests/config.rs"]
+mod tests;

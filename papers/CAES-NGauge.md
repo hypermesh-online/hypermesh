@@ -8,7 +8,7 @@ Here is the technical specification to build **Layer 5 (Caesar)** and **Layer 6 
 
 **Target Architecture:** Rust (No-std compatible), utilizing HyperMesh `hypermesh-lib` for types.
 **Dependency:** Runs on top of Layer 4 (Catalog).
-**Consensus Model:** Bilateral Proof of State (1:1 verification).
+**State Model:** Bilateral Proof of State (1:1 verification).
 
 ---
 
@@ -295,17 +295,17 @@ We map the network state into four scenarios. The `hypermesh-caesar` crate imple
 *   **State:** CAES < 0.8g Gold. Panic selling.
 *   **Risk:** Liquidity collapse.
 *   **Algorithm Response:** **"Emergency Brake"**
-    *   **Demurrage:** **PAUSED (0%).** (Stop the bleeding. Signal to users: "It is safe to hold. Your money is not rotting.")
-    *   **Exit Fees (CAES -> Fiat):** **Spiked (+10%).** (Impose a heavy "Exit Tax" on leaving the mesh to discourage dumping).
+    *   **Demurrage:** **PAUSED (0%).** (Stop the decay. Signal to participants: "It is safe to route without in-flight attrition.")
+    *   **Exit Fees (CAES -> Fiat):** **Spiked (+10%).** (Impose a heavy "Exit Surcharge" on leaving the mesh to discourage panic dumping).
     *   **Minting:** **Standard Fees.**
-    *   **Transit Rewards:** **Increased.** (Heavily incentivize nodes that process **Buy** orders or **Stake** orders).
+    *   **Transit Rewards:** **Increased.** (Heavily incentivize nodes that clear high-priority ingress/egress clearing routes).
 
 ### Scenario C: The "Stagnation" (Low Price, Low Velocity)
-*   **State:** Price drifting lower. No one is doing business.
+*   **State:** Price drifting lower. No one is routing value.
 *   **Risk:** Slow death of the network.
 *   **Algorithm Response:** **"Stimulus"**
-    *   **Demurrage:** **Low.** (Gentle nudge).
-    *   **NGauge Rewards:** **Boosted.** (The protocol effectively "prints" money to pay content hosts, hoping to jumpstart economic activity).
+    *   **Demurrage:** **Low.** (Gentle nudge to maintain velocity).
+    *   **NGauge Routing Weight:** **Boosted.** (The protocol allocates a higher transit fee proportion from packet budgets to nodes providing verified NGauge useful work, jumpstarting economic activity while maintaining strict 0% inflation conservation).
     *   **Minting:** **Discounted.**
 
 ### Scenario D: The "Golden Era" (Pegged, Stable Velocity)
@@ -322,7 +322,7 @@ We map the network state into four scenarios. The `hypermesh-caesar` crate imple
 In `hypermesh-caesar`, the logic flow for a Gateway Node (acting as the bridge) looks like this:
 
 ```rust
-// The "Governor" determines the physics of the economy for the current block
+// The "Governor" determines the physics of the economy for the current epoch
 fn calculate_governance_params(
     oracle_price: f64, // Real-time Gold Price
     local_price: f64,  // Current CAES trade price
@@ -335,10 +335,8 @@ fn calculate_governance_params(
     if peg_ratio > 1.20 {
         return GovernanceState {
             mint_fee_modifier: 0.0,       // Make it free to enter (Dilute supply)
-            burn_fee_modifier: 2.0,       // Expensive to exit (Keep value trapped?) No, actually:
-                                          // If price is high, we want people to Sell to Fiat to drop price.
-                                          // So Burn Fee should also be LOW.
-            transit_reward_multiplier: 0.5, // Reduce farming rewards
+            burn_fee_modifier: 2.0,       // Adjust egress clearance
+            transit_reward_multiplier: 0.5, // Reduce routing reward multipliers
             rate_limit_ms: 1000 * (peg_ratio - 1.2) as u64, // Add lag
             demurrage_rate: HIGH_RATE,    // Hot potato mode
         };
@@ -347,11 +345,11 @@ fn calculate_governance_params(
     // 2. Check for UNDER-PEG (Deflationary Crash) - Price is too Low
     if peg_ratio < 0.80 {
         return GovernanceState {
-            mint_fee_modifier: 1.5,       // Harder to create new tokens (Restrict supply)
-            burn_fee_modifier: 5.0,       // "Exit Tax" - expensive to dump to Fiat
-            transit_reward_multiplier: 2.0, // Pay nodes well to keep lights on
+            mint_fee_modifier: 1.5,       // Restrict ingress pressure (protect reserves)
+            burn_fee_modifier: 5.0,       // "Exit Surcharge" - expensive to dump to Fiat
+            transit_reward_multiplier: 2.0, // Pay routing nodes well to keep lines open
             rate_limit_ms: 0,             // No friction, we need liquidity
-            demurrage_rate: 0.0,          // PAUSE DECAY. Safe to hold.
+            demurrage_rate: 0.0,          // PAUSE DECAY. Safe to route.
         };
     }
 
@@ -361,9 +359,9 @@ fn calculate_governance_params(
 ```
 
 ### The "Rate Limiting" Logic (The Dam)
-You mentioned: *"Rate limiting if it hits too high or low to keep the token price mostly stable."*
+You mentioned: *"Rate limiting if it hits too high or low to keep the carrier exchange rate mostly stable."*
 
-Since HyperMesh is asynchronous, we can't just "pause the blockchain." Instead, we use **Proof-of-Work Difficulty Adjustment**.
+Since HyperMesh is asynchronous, we can't just "pause a central chain." Instead, we use **Proof-of-Work Difficulty Adjustment**.
 
 *   **Standard Operation:** To send a transaction, you solve a trivial BLAKE3 puzzle.
 *   **High Volatility Mode:** The Protocol raises the puzzle difficulty.

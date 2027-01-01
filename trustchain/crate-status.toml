@@ -2,99 +2,91 @@
 name = "TrustChain"
 id = "trustchain"
 description = "Certificate Authority with Proof of State validation — currently single-node, target: decentralized"
-phase = "alpha"
+phase = "beta"
 
 [features.working]
 items = [
-    # Certificate generation (real X.509, but NOT post-quantum yet)
-    "X.509 certificate issuance via rcgen (real CA-signed leaf certs, proper hierarchy)",
-    "Certificate PEM encoding (rcgen .pem() output, proper base64)",
-    "KeyUsage/EKU enforcement in issued certs (digital signature, key encipherment, server/client auth)",
-    "Certificate Transparency (Merkle tree with consistency checker, inclusion proofs)",
-    "Certificate rotation (CertificateRotationManager scans store, rotates expiring certs)",
-    "Persistent revocation storage (JSON on disk, survives restart)",
-    "OCSP responder structure",
-    "CRL generator and distributor structure",
-    # Identity types (real type system)
-    "Workload identity types (NodeIdentity, ServiceIdentity, AgentIdentity)",
-    "Identity-typed certificates (CertificateSubjectType: Node/Service/Agent)",
-    "Cross-crate identity integration (AuthenticatedNode wraps lib::NodeId)",
-    "TrustAssetKind includes Transmission variant (R10)",
-    "StateAuthenticator (binary PoS authentication interface)",
-    "FALCON-1024 node identity (FalconIdentity implements NodeSigner trait, keypair gen, persistence, BLAKE3 node ID — canonical implementation used by blockmatrix)",
-    "Key rotation entries — KeyRotationEntry with FALCON-signed transition proof, old key signs new key authorization, rotation chain verification (genesis → current)",
-    "Recovery passphrase commitment — HKDF-SHA512 + BLAKE3 deterministic commitment stored in genesis Identity asset, passphrase never persisted",
-    "TrustChainProofProvider — implements StateProofProvider with FALCON-1024 signed WireSignedProof envelope (BLAKE3+FALCON signing/verification, replay-prevention nonce)",
-    "PoS types consolidated into lib (S1) — trustchain no longer defines its own proof structs; proof_of_state re-exports hypermesh_lib's canonical set and attaches generation/crypto via the StateProofOps extension trait",
-    "Stake-magnitude removed (S1) — no stake_amount, no minimum_stake/threshold, no PoW difficulty or nonce; PoStake is an identity binding (WHO) and PoWork is a work_hash (WHAT)",
-    "FALCON-1024 identity signing — bilateral handshake proofs are FALCON-signed end-to-end (generate→sign→wire→verify), StakeProof covered by WireSignedProof envelope",
-    "FALCON IS authentication — QUIC/TLS provides transport encryption only (AcceptAllVerifier bypasses cert verification), PoS bilateral handshake with FALCON-signed proofs is the sole authentication mechanism",
-    "BLAKE3 content hashing",
-    "Canonical ProofType from hypermesh-lib",
-    "Production binary hardening (config file loading from TRUSTCHAIN_CONFIG env / ~/.hypermesh/trustchain.toml, graceful shutdown on SIGTERM/SIGINT, health endpoint, signal handling)",
-    # DNS zones (config entries, not propagated)
-    "Production DNS zone config for catalog.hypermesh.online and ngauge.hypermesh.online",
-    # Metrics
-    "Real certificate operation metrics (CAMetrics atomic counters: issued, revoked, latency)",
-    "Real PoS bilateral verification on peer connections",
-    "PoS-gated CA certificate issuance",
-    "CA federation with PoS-validated peers",
-    "FALCON-1024 certificate signing in STOQ",
-    # Threshold CA (L2) + Distributed CA (L3)
-    "Threshold CA activation — split_ca_key() + sign_with_threshold() wire Shamir SSS into TrustChainCA",
-    "FederationManager key share storage — store/get/remove/list KeyShares with fingerprint validation",
-    "CRL propagation to federation — CrlDistributor.propagate_to_federation() pushes revocations to Full+Conditional peers; with FederationOcspTransport attached, actually delivers over wire",
-    "OCSP federated check — federated_check() queries local store first; with FederationOcspTransport attached, polls Full/Conditional peers and returns Revoked on first hit, Unknown when all peers Unknown",
-    # Phase F.1 — CA Federation Activation (2026-05-07)
-    "ThresholdSignCoordinator — broadcasts share-request via FederationTransport, awaits t-of-n responses with deadline, calls reconstruct_and_sign for FALCON-1024 signature",
-    "TrustSignalProvider trait — pluggable ngauge-driven trust gating in FederationManager.add_peer_with_proof",
-    "ngauge-gated TrustLevel demotion — peers with low ActivityScore/CapacityMetrics demoted to Conditional; ByzantineDetector flag forces Untrusted",
-    "trustchain.request_cert IPC handler — routes through ThresholdSignCoordinator if federation in threshold mode, else local FALCON-1024 self-sign fallback",
-    # Phase F.2 — OCSP + CRL Federation (2026-05-07)
-    "OCSP HTTP/3 endpoint with federation fallback — POST /api/v1/trustchain/ocsp serves real OcspResponder; on local Unknown, falls back to FederationOcspTransport peer queries when attached",
-    "CRL revocation auto-propagates to federation — CertificateStore.revoke_certificate calls CrlDistributor.propagate_to_federation when set_federation() context attached, alpha-default unchanged otherwise",
-    "Cross-CA cert validation — FederationManager.is_federation_signed verifies FALCON-1024 cert blob against any Full/Conditional peer's public key, rejects unknown signers and Untrusted peers",
-    "STOQ TAG_CRL_REQUEST/RESPONSE wire constants (0x33/0x34) and trustchain/crl/lookup STOQ API path — CrlLookupHandler exposes is_revoked + reason for federation peers",
-    # Phase F2 — handshake signer binding (zero-trust hardening)
-    "Unsigned-proof fallback REMOVED — TrustChainProofProvider::validate_proof default-rejects any proof that is not a FALCON-signed WireSignedProof (the legacy raw-StateProof downgrade path is deleted, no structural-only accept)",
-    "Signer↔identity binding — WireSignedProof::signer_matches / signer_pubkey_bytes let the bilateral handshake enforce that the proof signer is the same FALCON key that authenticated the peer identity (BLAKE3(pubkey)==node_id), closing the self-signed-proof Sybil vector",
-    # Phase F3 — test proofs excluded from release
-    "localhost-testing removed from default features — release builds cannot enter StateProof::new_for_testing into real blocks; the feature is dev/test-only via resolver-2 dev-dependency scoping",
-    "trustchain_ca gated behind required-features=[\"localhost-testing\"] — the self-signed auto-issue dev CA is excluded from release builds",
-    # Phase F9 — dual-CA production split (deployed + verified live on trust.hypermesh.online)
-    "Dual-CA production split — trustchain-http3-server ([::1]:8444, gateway/clearnet CA) + trustchain-stoq-server ([::1]:8445, node-to-node CA), two production-clean binaries (zero new_for_testing), each loading a production State-bar [api] config; the production CA no longer runs the test-proof binary",
-    # Phase P2 — device-authentication invariant
-    "Device fingerprint folded into all four genesis proofs — DeviceFingerprint (machine-id/DMI/disk-serial/MAC via OsAbstraction) contributes to PoSpace/PoStake/PoWork/PoTime; three node-ids collapsed to one (BLAKE3(falcon_pubkey))",
-    "Real PoTime clock witness — perform_ntp_sync returns a genuine wall-vs-monotonic drift reading with an epoch-window sanity check, not a hardcoded constant",
+    "[component] TrustChainCA::issue_certificate_local issues X.509 leaf certificates through rcgen, signed ECDSA P-256 by a root created in memory at each start; the node enrollment caller pairs the result with an unrelated private key, so it cannot serve as the node TLS identity",
+    "[component] Revocation list persists as JSON (revocations.json under ./trustchain-data) and reloads at start: CertificateStore::revoke_certificate flushes it and with_data_dir reads it; issued certificates themselves are held in memory only",
+    "[component] OcspResponder::check_status maps a certificate-store lookup to good, revoked or unknown and signs the response with FALCON-1024 (tests check the signature is present); the shipped HTTP/3 endpoint reads a store issuance never fills and drops the signature",
+    "[component] FourProofValidator::validate_state_proof returns a binary Valid or Invalid over the four proofs and gates TrustChainCA::issue_certificate_local; tests cover the accept path only; the struct named StateAuthenticator in validator.rs has constructors and no caller",
+    "[component] FalconIdentity holds FALCON-1024 signing and Kyber-1024 KEM keypairs, implements NodeSigner and NodeEncryptor, uses node id BLAKE3(first FALCON public key), and keeps its keys in a folder that only its user can open; it is the identity the node and gateway load",
+    "[component] TrustChainProofProvider (StateProofProvider) signs BLAKE3(serde_json StateProof || 32-byte nonce) with the node FALCON-1024 key into a WireSignedProof and verifies it, then checks the inner proofs structurally; validate_proof keeps no record of seen nonces, so the nonce alone does not stop a replay",
+    "[component] Proof of State types live in hypermesh-lib (S1): trustchain defines no proof structs of its own, re-exports the canonical StateProof set and attaches generation and FALCON-1024 logic through the StateProofOps extension trait",
+    "[component] No stake magnitude in lib or trustchain code (S1): no stake_amount, minimum_stake or PoW difficulty; PoStake is an identity binding and PoWork a work hash; trustchain/config/*.toml still list minimum_stake, minimum_storage and minimum_compute keys that no struct reads",
+    "[component] Bilateral handshake proofs are FALCON-1024 signed end to end: the provider generates a StateProof, signs it into a WireSignedProof, the wire carries it and the receiving peer verifies the signature before accepting; a tampered signature is rejected",
+    "[component] Outside the Public network strategy QUIC/TLS only encrypts (AcceptAllVerifier skips certificate checks) and the bilateral handshake, with FALCON-1024 identity binding, challenge response and signed proof, is the only peer authentication; the Public strategy verifies against WebPKI roots",
+    "[component] BLAKE3 digests in trustchain: node id is BLAKE3 of the FALCON public key, StateProof::hash, and the WireSignedProof signing digest BLAKE3(proof_bytes || nonce)",
+    "[component] ProofType is the canonical hypermesh-lib enum, re-exported by trustchain proof_of_state::validation and used in its per-proof validation reports",
+    "[component] Config file loading for both servers: TrustChainConfig from_file and to_file round trip with port and IPv6-only validation; the TRUSTCHAIN_CONFIG, home and /etc search order and the SIGTERM and Ctrl+C shutdown handlers have no test",
+    "[component] Peer connections run a bilateral handshake: BLAKE3(pubkey) must equal the node id, a FALCON-1024 challenge response over fresh nonces and the peer's signed state proof are verified, and the proof signer must equal the handshake key; inner proofs are checked structurally with no freshness bound",
+    "[component] Unsigned-proof fallback removed: TrustChainProofProvider::validate_proof rejects any proof that is not a FALCON-signed WireSignedProof, with no structural-only accept",
+    "[component] The bilateral handshake rejects a proof whose WireSignedProof signer key differs from the key that authenticated the peer (BLAKE3(pubkey) equals node id), via check_proof_signer in stoq bilateral.rs:181 and :246; the lib helpers signer_matches and signer_pubkey_bytes have test callers only",
+    "[component] Device fingerprint (BLAKE3 over machine-id, DMI, disk serial and MAC read through OsAbstraction) is folded into all four genesis proof builders in blockmatrix genesis_proof.rs; it is read from the host, not attested, and falls back to empty identifiers if the OS abstraction is unavailable",
+    "[integrated] Certificate authority of a node's own assets (ca::asset) — an X.509 certificate (ECDSA P-256) for the asker's own key, naming the asset by the URI hypermesh://owner/asset, under a root that the owner made when it first started and proved its own with a FALCON-1024 signed state proof; given only to a node the asset is shared with, on an order that answers the owner's fresh challenge and carries all four proofs; names and addresses must belong to it; at most 32 valid ones per node and asset (tests/e2e/run.sh certificate, tests/asset_certificate_tests.rs)",
+    "[integrated] Changing a node's key (FalconIdentity::change_key, hypermesh trustchain new-key) — the node keeps its id, assets, shares and certificates, its own chain records the change, and peers that met it with the new key refuse the old one (tests/e2e/run.sh rekey); the Kyber key and the ECDSA root stay",
+    "[integrated] Signed files (ca::asset::signed_file) — a node signs a text file with its root key (ECDSA, for openssl) and with a state proof made for that file (FALCON-1024); another node checks it knowing only the signer's node id; releases are signed that way (tests/e2e/run.sh certificate)",
+    "[integrated] Certificate transparency log (ct::log) — an append-only RFC 6962 tree on disk whose head the owner signs with FALCON-1024; revocations are entries too, so neither a certificate nor a revocation can be taken out unnoticed by a node that saw an earlier head; entries about assets that are not public show only their hash (tests/e2e/run.sh certificate)",
 ]
 
 [features.in_development]
 items = [
-    # CERTIFICATES: Dual cert model — rcgen X.509 for TLS (required by rustls/Quinn), FALCON for PoS identity
-    "Post-quantum TLS signatures — FALCON not usable for X.509 cert signing (TLS 1.3 only supports RSA/ECDSA/EdDSA in rustls). QUIC key exchange IS post-quantum via X25519MLKEM768 (aws-lc-rs)",
-    "Kyber-1024 KEM integration — type exists but not used in certificate operations",
-    "Certificate lifecycle tied to scope — scope-aware duration fields defined but not enforced in CA flow",
-    "Scope-aware certificates — IdentityScopeExtension type defined but not embedded in issued certs",
-    # IDENTITY: peer discovery
-    "Peer discovery (mDNS) — PeerAnnouncement struct exists, not tested multi-node",
-    # API: incomplete integration
-    "STOQ-based API server — binds [::1]:8444, handler-to-cert-store wiring not fully verified",
-    "HTTP/3 handlers — exist but real cert operation flow not tested end-to-end",
-    # DECENTRALIZATION: Single-node only
-    "Byzantine detection — ByzantineDetector monitors local node only",
-    "Let's Encrypt / ACME cert bootstrap for trust.hypermesh.online gateway TLS",
-    # PROOF DEPTH: authenticity is at the envelope, inner proofs are structural
-    "Inner four-proof depth — StakeProof/SpaceProof/WorkProof/TimeProof structural validity is identity/field presence + time bounds (S1 deleted every magnitude gate), NOT signature-verifying per proof; cryptographic authenticity is only the FALCON-1024 WireSignedProof envelope over the serialized StateProof. Per-proof attestation depth (real location/work-hash attestation) not yet enforced on hot paths",
-    "Device-continuity enforcement is opt-in — verify_device_continuity rejects a copied identity on a different machine only under --require-hardware-auth (defaults off)",
+    "Older CA (TrustChainCA::issue_certificate) — superseded by ca::asset; it cannot validate, because it asks HyperMesh for an approval that no program gives, and must not be switched to issue_certificate_local, which would hand certificates to anybody who asks",
+    "ngauge-gated TrustLevel demotion — FederationManager::add_peer_with_proof can demote, but nothing feeds it: measurements do not decide trust (2026-12-27)",
+    "Post-quantum TLS certificates — FALCON cannot sign X.509 in rustls, so certificates are ECDSA P-256 via rcgen; the key exchange is post-quantum: X25519MLKEM768 only on STOQ, preferred on the HTTP/3 server with classical groups still accepted for browsers",
+    "Kyber-1024 KEM in certificate operations — PQCertificateManager can embed a Kyber-1024 public key in a custom X.509 extension, but nothing outside its tests constructs it and TrustChainCA issuance does not use Kyber",
+    "Certificate lifecycle tied to scope — TrustChainCA sets validity from the request's identity_scope (15 minutes untracked, 7 days Device, 90 days Network), but every CertificateRequest in the tree sets identity_scope to None, so cert_validity_days always applies and no test covers the scoped branches",
+    "Scope-aware certificates — TrustChainCA embeds IdentityScopeExtension as a custom X.509 extension when a request carries identity_scope; no request in the tree does, so no issued certificate contains it",
+    "Peer discovery (mDNS) — PeerAnnouncement and the multicast announcer live in blockmatrix/src/network/discovery.rs, not in trustchain; nothing constructs MdnsDiscovery and it has not been tested multi-node",
+    "STOQ-based API server — trustchain-stoq-server binds [::1]:<api.port> and mounts health, validate_certificate, issue_certificate, resolve_dns and crl/lookup; issue_certificate fails at the PoS step, validate_certificate passes PEM text to the DER parser (TODO in api/stoq_api.rs) and crl/lookup reads a separate CertificateStore",
+    "HTTP/3 handlers — trustchain-http3-server is no longer asked for certificates or names: the gateway reads those from the node, and the server refuses to issue or resolve and says who does; list, get, revoke and OCSP read a CertificateStore nothing fills; bodies above 64 KB get 413; it authenticates nobody and therefore listens on ::1 only (tests/e2e/run.sh backends); left to decide: whether the beta ships it",
+    "Byzantine detection — ByzantineDetector is fed only through SecurityMonitor::validate_certificate_operation, which no shipped binary calls (its callers, the integrated CA wrapper and the TrustChain facade, are built only by tests and an example); it keeps a per-node float confidence against a threshold",
+    "Inner four-proof depth — SpaceProof, StakeProof, WorkProof and TimeProof validity is field presence plus self-consistency (S1 deleted every magnitude gate), not per-proof signature verification; authenticity is only the FALCON-1024 WireSignedProof envelope over the serialized StateProof, so a key holder can sign any inner claim",
+    "Device-continuity enforcement is opt-in — verify_device_continuity rejects a copied identity on a different machine only under --require-hardware-auth (default off)",
+    # Moved here 2026-12-17: reconciled against branch code at 15f1dabc
+    "Certificate PEM encoding (rcgen pem() output for the leaf and for leaf plus root chain, trustchain_ca.rs:520-524) — implemented on the issue path; no test checks the PEM an issued certificate carries beyond non-empty",
+    "KeyUsage/EKU in issued certs — set at issuance by subject type (Node: digital signature, key encipherment, server and client auth); every CertificateRequest in the tree sets subject_type None so only the Node profile is issued, and no test parses an issued certificate",
+    "Older certificate log (ct/mod.rs, merkle_log, storage, federation_sync, fingerprint_tracker, sct_manager) — a flat hash over leaf hashes, not a Merkle tree; superseded by ct::log; only the TrustChain facade constructs it and only tests build the facade",
+    "Certificate rotation — CertificateRotationManager marks certificates inside a 6-hour renewal window revoked (Rotated) without issuing a replacement and is built only by the unused certificate_authority::TrustChainCA; ca/rotation_scheduler.rs is not declared in ca/mod.rs, so the scheduler is not compiled",
+    "CRL generator and distributor structure — CrlGenerator and CrlDistributor are implemented and unit-tested, but no shipped caller constructs either",
+    "Workload identity types (NodeIdentity, ServiceIdentity, AgentIdentity) — defined in trust/hypermesh_integration/types.rs and used only by that module's own tests",
+    "Identity-typed certificates (CertificateSubjectType) — TrustChainCA maps the subject type to KeyUsage/EKU at issuance, but every CertificateRequest in the tree sets subject_type to None, so only the Node profile is issued",
+    "Cross-crate identity integration (AuthenticatedNode wraps lib::NodeId) — the type exists but is built only inside HyperMeshTrustValidator, which nothing outside trust/ and tests constructs",
+    "TrustAssetKind with the Transmission variant (R10) — the enum and its conversions to and from lib SystemAssetKind exist; only the module's own tests call them",
+    "Recovery secret — recovery.rs makes one per node and commits the node to it (HKDF-SHA512 then BLAKE3, bound to the node id); no recovery step exists, so nothing checks a secret against the commitment",
+    "Certificate operation metrics — CAMetrics (ca/config.rs:94) is defined but held and updated by no CA; the shipped metrics handler returns certificates_issued as the constant 0",
+    "CA federation with PoS-validated peers — FederationManager::add_peer_with_proof grants Full or Conditional trust only after a four-proof check, but no shipped caller adds a peer: the HTTP/3 server builds an empty manager and the node daemon passes None",
+    "FALCON-1024 detached signature on STOQ node certificates — stoq's local TrustChain client signs the rcgen certificate DER with a key generated at issuance and carries signature and public key in the certificate metadata; the X.509 signature itself is ECDSA, and no live path verifies a peer certificate's metadata signature",
+    "Threshold CA activation — split_ca_key() and sign_with_threshold() wire Shamir secret sharing into TrustChainCA and are unit-tested; nothing outside tests calls either",
+    "FederationManager key share storage — store, get, remove and list of KeyShares with a fingerprint check; called only from tests and from the threshold coordinator, which no shipped caller constructs",
+    "CRL propagation to federation — CrlDistributor::propagate_to_federation selects Full and Conditional peers but without a FederationOcspTransport only logs, and that trait has no implementation outside tests; reachable only through CertificateStore::set_federation, which no shipped caller invokes",
+    "OCSP federated check — federated_check queries the local store, then polls Full and Conditional peers through a FederationOcspTransport; the HTTP/3 handler calls it, but no transport implementation exists outside tests and the server's federation has no peers, so the peer path never runs",
+    "ThresholdSignCoordinator — broadcasts a share request through FederationTransport, awaits t-of-n responses with a deadline and reconstructs a FALCON-1024 signature; the only transport is the in-process MockFederationTransport and no shipped caller constructs the coordinator",
+    "TrustSignalProvider trait — implemented and tested in FederationManager::add_peer_with_proof, with test callers only",
+    "OCSP HTTP/3 endpoint — POST /api/v1/trustchain/ocsp calls a real OcspResponder, but it reads a CertificateStore that issuance never writes to, so every serial answers unknown including revoked ones; the body carries no FALCON signature and the federation fallback has no transport or peers",
+    "CRL revocation auto-propagation — CertificateStore::revoke_certificate calls propagate_to_federation once set_federation has attached a context; only tests call set_federation, so shipped binaries revoke locally and nothing more",
+    "Cross-CA certificate verification — FederationManager::is_federation_signed verifies a FALCON-1024 certificate blob against Full and Conditional peer keys and rejects unknown signers and Untrusted peers; tested, with no caller outside tests",
+    "CRL lookup over STOQ — trustchain/crl/lookup is mounted by trustchain-stoq-server and answers is_revoked from a revocation list read once at start, with reason never filled because that store holds no certificates; no client in the tree calls it, and the node routes tags 0x33 and 0x34 to handlers that only log",
+    "localhost-testing is not a default feature of trustchain and is enabled by dependents only through dev-dependencies, so StateProof::new_for_testing is absent from a normal build; no test or recorded build check demonstrates the exclusion",
+    "trustchain_ca (the self-signed auto-issue dev CA that uses StateProof::new_for_testing) is declared with required-features localhost-testing so a default build skips it; no test or recorded build check demonstrates the exclusion",
+    "Dual-CA split — trustchain-http3-server and trustchain-stoq-server are the older central design: each makes a new root in memory at every start and neither can issue; the authority of an asset is now its owner's node",
+    "PoTime clock witness — perform_ntp_sync makes no NTP query and measures no drift: it rejects a wall clock outside 2024..2035 and returns the call's elapsed time plus the wall clock's sub-second fraction (capped at 1 s) as network_time_offset, which is not a clock offset",
+    "CRL distribution via blockchain (hash-linked blocks, delta CRLs) — BlockchainCrl keeps full and delta CrlBlocks hash-linked in an in-memory list with verify_chain and is unit-tested; nothing writes the blocks to a BlockMatrix index and nothing outside tests constructs it",
+    "Cascading revocation across federated CAs — CascadingRevocation revokes down a parent and child certificate tree in memory and RevocationPropagator queues notices for peer CAs without network I/O; both are unit-tested and neither has a caller outside tests",
+    "Offline device grace period renewal — GracePeriodManager (scope-dependent grace windows and renewal tokens) is implemented and unit-tested, with no caller outside tests",
+    "Field device bootstrap with intermittent connectivity — FieldBootstrap (provisional self-signed certificate, queued enrollment, retry after connectivity loss) is implemented and unit-tested, with no caller outside tests",
+    "Alert of a stolen key — a peer refuses a key that its node has replaced and logs it, but does not tell the node or other peers (§6.2.4)",
+    # Added 2026-12-17: recorded from branch code at 15f1dabc
+    "Bounded replay table (S2.2) — ReplayTable accepts each (network, peer, session, epoch, nonce) once while retained, rejects an epoch older than the session's latest, caps entries per peer and globally with expiry-ordered reclamation and a typed ReplayError; merged here, but nothing outside its own tests calls it",
+    "Scoped authority and owner-signed grants (S2.2) — TrustedStaticAuthority authorizes a peer only if its id derives from its key and it is an unrevoked network member, and an asset operation only for the owner or an unexpired ScopedGrant with FALCON-1024 signatures; merged here, nothing outside its own tests calls it",
 ]
 
 [features.planned]
 items = [
-    "CRL distribution via blockchain (hash-linked blocks, delta CRLs)",
-    "Cascading revocation across federated CAs",
-    "Offline device grace period renewal",
-    "Field device bootstrap with intermittent connectivity",
+    "Unify the four-proof acceptance bar (W2-45) — the handshake checks structure only while FourProofValidator runs four validators, and three distinct types are named StateAuthenticator; the same proof can pass on one path and fail on another. Resolve through the single D4 NetworkRuleSet seam",
+    "Delete dead PoS vestiges (W2-46/W2-47) — SignedStateProof (unused duplicate envelope with a lossy to_bytes().unwrap_or_default() conversion), the unused ProofOfState trait in blockmatrix, integration shims, and asset_integration",
+    "WHEN-freshness threshold at the handshake trust boundary (W2-44) — validate_proof checks inner proofs structurally only, so inner-proof timestamps and network_time_offset are not bounded at admission; the one quantitative bound the canon allows is unenforced",
     "Recovery execution — passphrase-based key recovery, threshold peer attestation (k-of-n), Shamir key backup distribution (§6.2.3)",
-    "Rotation chain verification wired into bilateral PoS handshake — peers verify key continuity on reconnect",
-    "Identity distribution — key rotation entries propagated to peers via block sync, rotation alerts for theft detection (§6.2.4)",
+    # Moved here 2026-12-17: reconciled against branch code at 15f1dabc
+    "Let's Encrypt / ACME cert bootstrap for trust.hypermesh.online gateway TLS — no ACME code exists in trustchain, gateway or blockmatrix",
 ]

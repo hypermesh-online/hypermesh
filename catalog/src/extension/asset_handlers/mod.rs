@@ -10,18 +10,15 @@
 mod dataset;
 mod library;
 mod template;
-mod virtual_machine;
 
 pub use dataset::DatasetHandler;
 pub use library::LibraryHandler;
 pub use template::TemplateHandler;
-pub use virtual_machine::VirtualMachineHandler;
 
 pub(crate) use async_trait::async_trait;
 pub(crate) use blockmatrix::extensions::{
-    AssetCreationSpec, AssetExtensionHandler, ExtensionAssetRecord, AssetOperation, AssetQuery,
-    AssetUpdate, DeploymentResult, ExecutionResult, ExtensionError, ExtensionResult,
-    OperationResult, ResourceUsageReport,
+    AssetCreationSpec, AssetExtensionHandler, AssetOperation, AssetQuery, AssetUpdate,
+    DeploymentResult, ExtensionAssetRecord, ExtensionError, ExtensionResult, OperationResult,
 };
 pub(crate) use std::collections::HashMap;
 pub(crate) use std::sync::Arc;

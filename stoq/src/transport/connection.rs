@@ -12,6 +12,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use super::metrics::TransportMetrics;
+use super::unread::{self, Waiting};
+
+mod stream;
+pub use stream::Stream;
 
 /// Connection endpoint information
 #[derive(Debug, Clone)]
@@ -163,6 +167,12 @@ pub struct Connection {
     pos_state: std::sync::atomic::AtomicU8,
     /// Last known local socket address for connection migration detection
     last_local_addr: parking_lot::Mutex<Option<std::net::SocketAddr>>,
+    /// Since when the peer leaves unanswered what wants an answer
+    pub(super) unanswered: Arc<parking_lot::Mutex<Option<tokio::time::Instant>>>,
+    /// Room for what waits to be read by the peer
+    pub(super) waiting: Waiting,
+    /// Bytes that the peer may send before they are read
+    pub(super) lets_unread: u32,
 }
 
 impl PosValidationState {
@@ -210,6 +220,9 @@ impl Connection {
             idle_timeout,
             pos_state: std::sync::atomic::AtomicU8::new(PosValidationState::Pending.to_u8()),
             last_local_addr: parking_lot::Mutex::new(None),
+            unanswered: Arc::default(),
+            waiting: Waiting::default(),
+            lets_unread: unread::MOST,
         }
     }
 
@@ -305,14 +318,17 @@ impl Connection {
 
     /// Open a new bidirectional stream
     pub async fn open_stream(&self) -> Result<Stream> {
-        let (send, recv) = self.inner.open_bi().await?;
-        Ok(Stream::new(send, recv, self.metrics.clone()))
+        let stream = self.inner.open_bi().await?;
+        let (metrics, waiting) = (self.metrics.clone(), self.waiting.clone());
+        let connection = self.inner.clone();
+        Ok(Stream::new(connection, stream, metrics, Some(waiting)))
     }
 
     /// Accept an incoming bidirectional stream
     pub async fn accept_stream(&self) -> Result<Stream> {
-        let (send, recv) = self.inner.accept_bi().await?;
-        Ok(Stream::new(send, recv, self.metrics.clone()))
+        let stream = self.inner.accept_bi().await?;
+        let (connection, metrics) = (self.inner.clone(), self.metrics.clone());
+        Ok(Stream::new(connection, stream, metrics, None))
     }
 
     /// Check if connection is still active
@@ -370,123 +386,11 @@ impl Clone for Connection {
             frame_batch: self.frame_batch.clone(),
             last_activity: AtomicU64::new(self.last_activity.load(Ordering::Relaxed)),
             idle_timeout: self.idle_timeout,
-            pos_state: std::sync::atomic::AtomicU8::new(
-                self.pos_state.load(Ordering::Relaxed),
-            ),
+            pos_state: std::sync::atomic::AtomicU8::new(self.pos_state.load(Ordering::Relaxed)),
             last_local_addr: parking_lot::Mutex::new(*self.last_local_addr.lock()),
+            unanswered: self.unanswered.clone(),
+            waiting: self.waiting.clone(),
+            lets_unread: self.lets_unread,
         }
-    }
-}
-
-/// Bidirectional stream over a connection
-pub struct Stream {
-    send: quinn::SendStream,
-    recv: quinn::RecvStream,
-    metrics: Arc<TransportMetrics>,
-}
-
-impl Stream {
-    pub(crate) fn new(
-        send: quinn::SendStream,
-        recv: quinn::RecvStream,
-        metrics: Arc<TransportMetrics>,
-    ) -> Self {
-        Self {
-            send,
-            recv,
-            metrics,
-        }
-    }
-
-    /// Send data over the stream with zero-copy optimization
-    pub async fn send(&mut self, data: &[u8]) -> Result<()> {
-        // Use zero-copy when possible
-        if data.len() <= 1024 * 1024 {
-            // 1MB threshold for zero-copy
-            let bytes = Bytes::copy_from_slice(data);
-            self.send.write_all(&bytes).await?;
-        } else {
-            // Large data - use streaming
-            self.send.write_all(data).await?;
-        }
-        self.send.finish()?;
-        self.metrics.record_bytes_sent(data.len());
-        Ok(())
-    }
-
-    /// Send bytes directly for zero-copy operations
-    pub async fn send_bytes(&mut self, bytes: Bytes) -> Result<()> {
-        self.send.write_all(&bytes).await?;
-        self.send.finish()?;
-        self.metrics.record_bytes_sent(bytes.len());
-        Ok(())
-    }
-
-    /// Receive data from the stream.
-    ///
-    /// Max receive size is 64KB — sufficient for handshakes, sync messages,
-    /// and shard metadata. Bulk shard data uses `send()`/`send_bytes()` with
-    /// length-prefixed framing rather than `read_to_end()`.
-    pub async fn receive(&mut self) -> Result<Bytes> {
-        let data = self.recv.read_to_end(64 * 1024).await?;
-        self.metrics.record_bytes_received(data.len());
-        Ok(data.into())
-    }
-
-    /// Write a length-prefixed message WITHOUT closing the stream.
-    ///
-    /// Format: 4-byte big-endian length + payload.
-    /// Use this for multi-message protocols (e.g., bilateral handshake).
-    pub async fn write_msg(&mut self, data: &[u8]) -> Result<()> {
-        let len = u32::try_from(data.len())
-            .map_err(|_| anyhow::anyhow!("Message too large: {} bytes", data.len()))?;
-        self.send.write_all(&len.to_be_bytes()).await?;
-        self.send.write_all(data).await?;
-        self.metrics.record_bytes_sent(4 + data.len());
-        Ok(())
-    }
-
-    /// Read a length-prefixed message from the stream.
-    ///
-    /// Expects 4-byte big-endian length header followed by payload.
-    /// Max message size is 64KB.
-    pub async fn read_msg(&mut self) -> Result<Vec<u8>> {
-        let mut len_buf = [0u8; 4];
-        self.recv.read_exact(&mut len_buf).await?;
-        let len = u32::from_be_bytes(len_buf) as usize;
-        if len > 64 * 1024 {
-            return Err(anyhow::anyhow!("Message too large: {len} bytes (max 64KB)"));
-        }
-        let mut buf = vec![0u8; len];
-        self.recv.read_exact(&mut buf).await?;
-        self.metrics.record_bytes_received(4 + len);
-        Ok(buf)
-    }
-
-    /// Write a single raw byte to the stream without framing.
-    ///
-    /// Used for connection-type discriminators that must be sent before
-    /// any length-prefixed messages.
-    pub async fn write_discriminator(&mut self, byte: u8) -> Result<()> {
-        self.send.write_all(&[byte]).await?;
-        self.metrics.record_bytes_sent(1);
-        Ok(())
-    }
-
-    /// Read a single raw byte from the stream without framing.
-    ///
-    /// Used for connection-type discriminators that arrive before
-    /// any length-prefixed messages.
-    pub async fn read_discriminator(&mut self) -> Result<u8> {
-        let mut buf = [0u8; 1];
-        self.recv.read_exact(&mut buf).await?;
-        self.metrics.record_bytes_received(1);
-        Ok(buf[0])
-    }
-
-    /// Close the write half of the stream after all messages are sent.
-    pub fn finish_send(&mut self) -> Result<()> {
-        self.send.finish()?;
-        Ok(())
     }
 }

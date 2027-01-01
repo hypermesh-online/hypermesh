@@ -186,7 +186,8 @@ fn accumulate_frames(frames: &[&MetricsFrame]) -> FrameAccumulator {
                 acc.thr_sum += r.throughput_bps as f64;
                 acc.thr_count += 1;
             }
-            MetricsPayload::Economic(_) => {}
+            // Averages of these say nothing about a region.
+            MetricsPayload::Economic(_) | MetricsPayload::Load(_) => {}
             MetricsPayload::Verification(v) => {
                 acc.verif_sum += v.consistency_ratio;
                 acc.verif_count += 1;

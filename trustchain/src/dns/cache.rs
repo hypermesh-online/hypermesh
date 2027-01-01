@@ -15,7 +15,7 @@ use tracing::{debug, info};
 
 use super::DnsResponse;
 use crate::errors::Result as TrustChainResult;
-use trust_dns_proto::rr::RecordType;
+use hickory_proto::rr::RecordType;
 
 /// DNS cache entry
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -323,8 +323,8 @@ impl DnsCache {
 mod tests {
     use super::*;
     use crate::dns::{DnsRecord, DnsRecordData};
+    use hickory_proto::op::ResponseCode;
     use std::net::Ipv6Addr;
-    use trust_dns_proto::op::ResponseCode;
 
     fn create_test_response(id: u16, name: &str) -> DnsResponse {
         DnsResponse {
@@ -333,7 +333,7 @@ mod tests {
             answers: vec![DnsRecord {
                 name: name.to_string(),
                 record_type: RecordType::AAAA,
-                class: trust_dns_proto::rr::DNSClass::IN,
+                class: hickory_proto::rr::DNSClass::IN,
                 ttl: 300,
                 data: DnsRecordData::AAAA(Ipv6Addr::LOCALHOST),
             }],

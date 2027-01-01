@@ -24,7 +24,7 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::{debug, info};
 
-use caesar::upi::{EgressAdapter, SettlementFinality, SettlementReceipt, UpiError};
+use caesar_sdk::{EgressAdapter, SettlementFinality, SettlementReceipt, UpiError};
 use hypermesh_lib::{GoldGrams, NodeId};
 
 // ---------------------------------------------------------------------------
@@ -272,7 +272,7 @@ impl EgressAdapter for CatalogRewardAdapter {
             destination_denomination: denomination.to_string(),
             destination_amount: value.0, // 1:1 for CAES
             gold_price_at_settlement: gold_price_usd,
-            settling_node: self.node_id.clone(),
+            settling_node: self.node_id,
             settled_at: Utc::now(),
             external_reference: format!("catalog-reward-{destination}"),
             finality: SettlementFinality::Trustless,

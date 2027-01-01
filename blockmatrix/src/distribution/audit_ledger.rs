@@ -80,7 +80,7 @@ impl BoundedAuditLedger {
             .get(asset_id)
             .map(|q| q.iter().cloned().collect())
             .unwrap_or_default();
-        records.sort_by(|a, b| a.timestamp.cmp(&b.timestamp));
+        records.sort_by_key(|a| a.timestamp);
         records
     }
 
@@ -165,7 +165,10 @@ mod tests {
         );
         assert!(records <= GLOBAL_ASSET_CAP * PER_ASSET_RECORD_CAP);
         // Oldest-first-seen asset evicted, most recent still queryable.
-        assert!(ledger.query("asset-0").is_empty(), "oldest asset not evicted");
+        assert!(
+            ledger.query("asset-0").is_empty(),
+            "oldest asset not evicted"
+        );
         assert!(
             !ledger.query(&format!("asset-{}", n - 1)).is_empty(),
             "most recent asset was evicted"

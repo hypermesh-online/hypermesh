@@ -84,20 +84,15 @@ impl NetworkTier {
 }
 
 /// Congestion control algorithms
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub enum CongestionControl {
-    /// BBR v2 for maximum throughput
-    Bbr2,
-    /// CUBIC (default)
+    /// CUBIC that lets a few losses pass, for lines that lose packets (default)
+    #[default]
+    Sparing,
+    /// CUBIC
     Cubic,
     /// NewReno
     NewReno,
-}
-
-impl Default for CongestionControl {
-    fn default() -> Self {
-        Self::Bbr2 // BBR v2 for high performance
-    }
 }
 
 use super::falcon::FalconVariant;
@@ -109,15 +104,18 @@ pub struct TransportConfig {
     pub bind_address: std::net::Ipv6Addr,
     /// Port to bind to
     pub port: u16,
-    /// Maximum concurrent connections (None = unlimited)
+    /// Callers are refused while this many connections are open (None = unlimited)
     pub max_connections: Option<u32>,
-    /// Connection timeout
+    /// Callers of one home (an IPv6 /64) are refused while it has this many
+    pub max_connections_per_home: usize,
+    /// How long the handshake may take, dialling and dialled
     pub connection_timeout: Duration,
     /// Enable connection migration
     pub enable_migration: bool,
     /// Enable 0-RTT resumption
     pub enable_0rtt: bool,
-    /// Maximum idle timeout
+    /// How long after a peer goes silent its connection ends. Live peers are
+    /// asked for a sign of life three times within it.
     pub max_idle_timeout: Duration,
     /// Certificate rotation interval
     pub cert_rotation_interval: Duration,
@@ -153,6 +151,13 @@ pub struct TransportConfig {
     pub enable_falcon_crypto: bool,
     /// FALCON variant to use
     pub falcon_variant: FalconVariant,
+    /// Attach the eBPF/XDP packet filter and AF_XDP socket. Off unless asked for: the filter
+    /// drops every packet without a binding claim, and STOQ sends none.
+    #[serde(default)]
+    pub enable_kernel_acceleration: bool,
+    /// Fail startup unless strict kernel XDP attachment succeeds.
+    #[serde(default)]
+    pub require_kernel_acceleration: bool,
     /// Network interface for eBPF XDP attachment.
     /// When `None`, automatically resolved from `bind_address`
     /// (localhost -> "lo", unspecified/other -> system default).
@@ -194,18 +199,19 @@ impl Default for TransportConfig {
         Self {
             bind_address: std::net::Ipv6Addr::UNSPECIFIED, // Accept connections from any interface
             port,
-            max_connections: Some(100), // Limited for DoS protection
-            connection_timeout: Duration::from_secs(5), // Reduced for performance
+            max_connections: Some(1000), // About 0.4 MB each at a public node
+            max_connections_per_home: 100, // An office may be one home
+            connection_timeout: Duration::from_secs(10), // As long as a dialling node waits
             enable_migration: true,
             enable_0rtt: false, // Disabled due to replay attack vulnerability
-            max_idle_timeout: Duration::from_secs(120), // Increased for connection reuse
+            max_idle_timeout: Duration::from_secs(30),
             cert_rotation_interval: Duration::from_secs(24 * 60 * 60), // 24 hours
-            max_concurrent_streams: 1000, // High concurrency support
-            send_buffer_size: 16 * 1024 * 1024, // 16MB send buffer
-            receive_buffer_size: 16 * 1024 * 1024, // 16MB receive buffer
-            connection_pool_size: 100, // Connection multiplexing
-            enable_zero_copy: true, // Zero-copy optimization
-            max_datagram_size: 65507, // Maximum UDP datagram
+            max_concurrent_streams: 1000,                              // High concurrency support
+            send_buffer_size: 16 * 1024 * 1024,                        // 16MB send buffer
+            receive_buffer_size: 16 * 1024 * 1024,                     // 16MB receive buffer
+            connection_pool_size: 100,                                 // Connection multiplexing
+            enable_zero_copy: true,                                    // Zero-copy optimization
+            max_datagram_size: 65507,                                  // Maximum UDP datagram
             congestion_control: CongestionControl::default(),
             enable_memory_pool: true,        // Memory pool optimization
             memory_pool_size: 1024,          // 1024 buffers per pool
@@ -216,13 +222,15 @@ impl Default for TransportConfig {
             enable_large_send_offload: true, // LSO for large transfers
             enable_falcon_crypto: true,      // Quantum-resistant FALCON cryptography
             falcon_variant: FalconVariant::Falcon1024, // Maximum security level
-            ebpf_interface: None,            // Auto-detect from bind_address
-            interface: None,                 // Substrate-injected by the node binary
-            ewma_alpha: 0.125,               // Conservative smoothing
-            mtu_probe_interval_secs: 30,     // Probe every 30 seconds
-            loss_window_size: 10,            // Average over 10 observations
-            wan_enabled: false,              // Localhost behavior by default
-            public_ipv6: None,               // No NAT — use bind address
+            enable_kernel_acceleration: false,
+            require_kernel_acceleration: false,
+            ebpf_interface: None,        // Auto-detect from bind_address
+            interface: None,             // Substrate-injected by the node binary
+            ewma_alpha: 0.125,           // Conservative smoothing
+            mtu_probe_interval_secs: 30, // Probe every 30 seconds
+            loss_window_size: 10,        // Average over 10 observations
+            wan_enabled: false,          // Localhost behavior by default
+            public_ipv6: None,           // No NAT — use bind address
             connection_migration_timeout_ms: 3000, // 3s migration detection window
         }
     }

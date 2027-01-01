@@ -61,7 +61,7 @@ pub unsafe extern "C" fn hypermesh_ngauge_traffic(
     }
 }
 
-/// Fetch marketplace resource pool info. Returns JSON.
+/// Reserved: no node answers this yet, so it returns NULL with "method not found".
 ///
 /// # Safety
 ///
@@ -74,10 +74,10 @@ pub unsafe extern "C" fn hypermesh_ngauge_marketplace(
         Some(h) => h,
         None => return std::ptr::null_mut(),
     };
-    match h
-        .runtime
-        .block_on(h.client.raw_call("ngauge.marketplace", serde_json::json!({})))
-    {
+    match h.runtime.block_on(
+        h.client
+            .raw_call("ngauge.marketplace", serde_json::json!({})),
+    ) {
         Ok(val) => json_to_cstring(&val),
         Err(e) => {
             error_state::set_last_error(e.to_string());
@@ -86,7 +86,7 @@ pub unsafe extern "C" fn hypermesh_ngauge_marketplace(
     }
 }
 
-/// Fetch detailed node-level metrics. Returns JSON.
+/// Reserved: no node answers this yet, so it returns NULL with "method not found".
 ///
 /// # Safety
 ///
@@ -99,10 +99,10 @@ pub unsafe extern "C" fn hypermesh_ngauge_node_metrics(
         Some(h) => h,
         None => return std::ptr::null_mut(),
     };
-    match h
-        .runtime
-        .block_on(h.client.raw_call("ngauge.node_metrics", serde_json::json!({})))
-    {
+    match h.runtime.block_on(
+        h.client
+            .raw_call("ngauge.node_metrics", serde_json::json!({})),
+    ) {
         Ok(val) => json_to_cstring(&val),
         Err(e) => {
             error_state::set_last_error(e.to_string());
@@ -111,7 +111,7 @@ pub unsafe extern "C" fn hypermesh_ngauge_node_metrics(
     }
 }
 
-/// Fetch active resource leases. Returns JSON array.
+/// Reserved: no node answers this yet, so it returns NULL with "method not found".
 ///
 /// # Safety
 ///

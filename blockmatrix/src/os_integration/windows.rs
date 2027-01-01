@@ -437,13 +437,14 @@ impl OsAbstraction for WindowsAbstraction {
             // Get CPU usage
             let cpu_usage_percent = {
                 let current_sample = self.get_cpu_sample()?;
-                let mut prev_guard = self._previous_cpu_sample.lock().expect("mutex should not be poisoned");
+                let mut prev_guard = self
+                    ._previous_cpu_sample
+                    .lock()
+                    .expect("mutex should not be poisoned");
 
-                let usage = if let Some(ref prev_sample) = *prev_guard {
-                    self.calculate_cpu_usage(prev_sample, &current_sample)
-                } else {
-                    0.0 // First sample, no delta available
-                };
+                let usage = prev_guard
+                    .as_ref()
+                    .map(|prev_sample| self.calculate_cpu_usage(prev_sample, &current_sample));
 
                 *prev_guard = Some(current_sample);
                 usage
@@ -456,7 +457,10 @@ impl OsAbstraction for WindowsAbstraction {
             // Get network I/O rates
             let (network_rx_bytes_per_sec, network_tx_bytes_per_sec) = {
                 let current_stats = self.get_network_stats()?;
-                let mut prev_guard = self._previous_network_stats.lock().expect("mutex should not be poisoned");
+                let mut prev_guard = self
+                    ._previous_network_stats
+                    .lock()
+                    .expect("mutex should not be poisoned");
 
                 let (rx_rate, tx_rate) = if let Some(ref prev_stats) = *prev_guard {
                     let time_delta = current_stats.timestamp.duration_since(prev_stats.timestamp);
@@ -488,7 +492,10 @@ impl OsAbstraction for WindowsAbstraction {
             // Get disk I/O rates
             let (disk_read_bytes_per_sec, disk_write_bytes_per_sec) = {
                 let current_stats = self.get_disk_stats()?;
-                let mut prev_guard = self._previous_disk_stats.lock().expect("mutex should not be poisoned");
+                let mut prev_guard = self
+                    ._previous_disk_stats
+                    .lock()
+                    .expect("mutex should not be poisoned");
 
                 let (read_rate, write_rate) = if let Some(ref prev_stats) = *prev_guard {
                     let time_delta = current_stats.timestamp.duration_since(prev_stats.timestamp);
@@ -612,11 +619,11 @@ mod tests {
     fn test_windows_cpu_usage_tracking() {
         let windows = WindowsAbstraction::new().expect("Failed to create Windows abstraction");
 
-        // First call - should return 0 (no previous sample)
+        // First call - nothing to compare with
         let usage1 = windows
             .get_resource_usage()
             .expect("Failed to get resource usage");
-        assert_eq!(usage1.cpu_usage_percent, 0.0, "First CPU usage should be 0");
+        assert_eq!(usage1.cpu_usage_percent, None);
 
         // Wait a bit for delta calculation
         std::thread::sleep(std::time::Duration::from_millis(100));
@@ -625,14 +632,8 @@ mod tests {
         let usage2 = windows
             .get_resource_usage()
             .expect("Failed to get resource usage");
-        assert!(
-            usage2.cpu_usage_percent >= 0.0,
-            "CPU usage should be non-negative"
-        );
-        assert!(
-            usage2.cpu_usage_percent <= 100.0,
-            "CPU usage should not exceed 100%"
-        );
+        let cpu = usage2.cpu_usage_percent.expect("CPU usage is measured");
+        assert!((0.0..=100.0).contains(&cpu), "{cpu}");
     }
 
     #[test]

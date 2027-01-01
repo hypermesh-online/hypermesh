@@ -34,15 +34,6 @@ func main() {
 		fmt.Println("Registered successfully")
 	}
 
-	// Join a domain
-	fmt.Printf("\nJoining domain 'testapp'...\n")
-	err = client.Domain.Join(ctx, "testapp", "")
-	if err != nil {
-		fmt.Printf("Join failed: %v\n", err)
-	} else {
-		fmt.Println("Joined successfully")
-	}
-
 	// Dashboard info
 	info, err := client.Dashboard.Info(ctx)
 	if err != nil {

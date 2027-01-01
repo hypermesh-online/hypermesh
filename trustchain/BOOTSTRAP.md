@@ -15,10 +15,10 @@ let bootstrap = TrustChainBootstrap::bootstrap_standalone().await?;
 
 **What happens**:
 1. TrustChain starts with in-memory DNS backend
-2. CA generates root certificate using FALCON-1024
-3. CT (Certificate Transparency) log initialized
-4. DNS resolver starts with seed records (localhost, trust.hypermesh.local)
-5. **TrustChain is FULLY OPERATIONAL**
+2. CA is marked ready: `mark_ca_ready()` only sets a flag; bootstrap creates no CA and no root certificate
+3. CT (Certificate Transparency) log is marked ready: `mark_ct_ready()` only sets a flag; no log is created
+4. DNS record store is loaded with seed records (trust.hypermesh.local and its ca/dns/ct names; the binary adds localhost)
+5. **`is_operational()` returns true** once the three flags are set; the bootstrap binary opens no network listener
 
 **No dependencies on**:
 - BlockMatrix
@@ -49,9 +49,9 @@ let bootstrap = TrustChainBootstrap::bootstrap_with_persistence(
 // 1. Start TrustChain first
 let trustchain = TrustChainBootstrap::bootstrap_standalone().await?;
 
-// 2. BlockMatrix can now start and connect to TrustChain
-// BlockMatrix uses localhost or known IP to reach TrustChain CA
-let blockmatrix = BlockMatrix::start_with_trustchain("::1:8080").await?;
+// 2. BlockMatrix can now start. There is no `BlockMatrix::start_with_trustchain` API and
+// no network connection to this process: BlockMatrix links the trustchain crate and is the
+// authority of its own assets (trustchain/src/ca/asset, blockmatrix/src/certificates)
 
 // 3. Optional: Upgrade TrustChain to use BlockMatrix for DNS
 // trustchain.upgrade_to_blockmatrix().await?; // Future feature
@@ -68,8 +68,8 @@ let blockmatrix = BlockMatrix::start_with_trustchain("::1:8080").await?;
 ```mermaid
 graph LR
     A[TrustChain Starts] -->|No deps| B[In-Memory DNS]
-    B --> C[CA Operational]
-    C --> D[CT Log Ready]
+    B --> C[CA Marked Ready]
+    C --> D[CT Log Marked Ready]
     D --> E[TrustChain Ready]
     E -->|Provides CA| F[BlockMatrix Starts]
     F -->|Uses TrustChain CA| G[BlockMatrix Ready]
@@ -118,7 +118,7 @@ Default seed records loaded during bootstrap:
 
 ### BlockMatrix Integration Points
 - `/blockmatrix/src/dns/trustchain.rs` - TrustChain client (stub for now)
-- `/blockmatrix/src/intelligence/trustchain_stub.rs` - Stub client implementation
+- `/blockmatrix/src/certificates/` - Certificates and names of assets, between nodes
 
 ## Running the System
 
@@ -128,18 +128,18 @@ Default seed records loaded during bootstrap:
 cd trustchain
 cargo run --bin trustchain-bootstrap
 
-# Terminal 2: Start BlockMatrix (after TrustChain is running)
+# Terminal 2: Start BlockMatrix (it does not connect to the bootstrap process;
+# no code reads a TRUSTCHAIN_URL variable)
 cd ../blockmatrix
-TRUSTCHAIN_URL=http://[::1]:8080 cargo run
+cargo run --bin hypermesh -- connect private
 ```
 
 ### Production Mode
 ```bash
-# Start TrustChain as a service
-systemctl start trustchain
+# Start the TrustChain CAs as services (unit files in /systemd/)
+systemctl start trustchain-stoq trustchain-http3
 
-# Wait for TrustChain to be ready
-trustchain-cli status --wait-ready
+# No readiness command exists (there is no trustchain-cli binary)
 
 # Start BlockMatrix
 systemctl start blockmatrix
@@ -158,15 +158,15 @@ systemctl start blockmatrix
 ```bash
 # Test 1: TrustChain starts alone
 cd trustchain
-cargo test bootstrap::test_standalone_bootstrap
+cargo test bootstrap::tests::test_standalone_bootstrap
 
 # Test 2: TrustChain with persistence
-cargo test bootstrap::test_bootstrap_with_persistence
+cargo test bootstrap::tests::test_bootstrap_with_persistence
 
-# Test 3: BlockMatrix connects to running TrustChain
-# (Start TrustChain in one terminal, then run BlockMatrix tests)
+# Test 3: BlockMatrix TrustChain DNS client
+# (a placeholder client: these tests do not connect to a running TrustChain)
 cd ../blockmatrix
-cargo test dns::test_trustchain_connection
+cargo test dns::trustchain::tests
 ```
 
 ## Future Enhancements

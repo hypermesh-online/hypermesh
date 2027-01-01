@@ -45,10 +45,7 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
             Arc::new(move |params| {
                 let s = s.clone();
                 Box::pin(async move {
-                    let radius = params
-                        .get("radius")
-                        .and_then(|v| v.as_f64())
-                        .unwrap_or(5.0);
+                    let radius = params.get("radius").and_then(|v| v.as_f64()).unwrap_or(5.0);
 
                     let center = s.coordinate;
 
@@ -58,8 +55,7 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                         None => Vec::new(),
                     };
 
-                    let found =
-                        neighbors::find_neighbors(&center, &candidates, radius);
+                    let found = neighbors::find_neighbors(&center, &candidates, radius);
 
                     let entries: Vec<serde_json::Value> = found
                         .iter()
@@ -88,7 +84,7 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
             Box::pin(async move {
                 let parse = |prefix: &str| -> Result<MatrixCoordinate, RpcError> {
                     let x = params
-                        .get(&format!("{prefix}_x"))
+                        .get(format!("{prefix}_x"))
                         .and_then(|v| v.as_i64())
                         .ok_or_else(|| RpcError {
                             code: INVALID_PARAMS,
@@ -96,7 +92,7 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                             data: None,
                         })?;
                     let y = params
-                        .get(&format!("{prefix}_y"))
+                        .get(format!("{prefix}_y"))
                         .and_then(|v| v.as_i64())
                         .ok_or_else(|| RpcError {
                             code: INVALID_PARAMS,
@@ -104,7 +100,7 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                             data: None,
                         })?;
                     let z = params
-                        .get(&format!("{prefix}_z"))
+                        .get(format!("{prefix}_z"))
                         .and_then(|v| v.as_i64())
                         .ok_or_else(|| RpcError {
                             code: INVALID_PARAMS,
@@ -141,7 +137,7 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
             Box::pin(async move {
                 let parse = |prefix: &str| -> Result<MatrixCoordinate, RpcError> {
                     let x = params
-                        .get(&format!("{prefix}_x"))
+                        .get(format!("{prefix}_x"))
                         .and_then(|v| v.as_i64())
                         .ok_or_else(|| RpcError {
                             code: INVALID_PARAMS,
@@ -149,7 +145,7 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                             data: None,
                         })?;
                     let y = params
-                        .get(&format!("{prefix}_y"))
+                        .get(format!("{prefix}_y"))
                         .and_then(|v| v.as_i64())
                         .ok_or_else(|| RpcError {
                             code: INVALID_PARAMS,
@@ -157,7 +153,7 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                             data: None,
                         })?;
                     let z = params
-                        .get(&format!("{prefix}_z"))
+                        .get(format!("{prefix}_z"))
                         .and_then(|v| v.as_i64())
                         .ok_or_else(|| RpcError {
                             code: INVALID_PARAMS,
@@ -223,16 +219,15 @@ mod tests {
             shard_transport: None,
             coordinate: coord,
             node_id: "topo-test".into(),
-            data_dir: PathBuf::from("/tmp"),
-            privacy_mode: "Private".into(),
+            network_id: "mesh".into(),
+            data_dir: crate::ipc::handlers::tests::unused_data_dir(),
+            privacy_mode: hypermesh_lib::PrivacyMode::PRIVATE,
             started_at: Instant::now(),
             shutdown_tx,
             dns_resolver: DnsResolver::default(),
-            dns_popularity_tracker: None,
             shard_location_index: None,
             consumer_provider_manager: None,
-            #[cfg(feature = "caesar")]
-            caesar: None,
+            payments: None,
             #[cfg(feature = "intelligence")]
             ngauge_bridge: None,
             #[cfg(feature = "intelligence")]
@@ -252,6 +247,8 @@ mod tests {
             light_sync_manager: None,
             catalog_registry: None,
             inbox_store: None,
+            message_store: None,
+            certificates: None,
         })
     }
 
@@ -276,10 +273,7 @@ mod tests {
         let mut handler = RequestHandler::new();
         register(&mut handler, &state);
 
-        let req = RpcRequest::new(
-            "topology.neighbors",
-            serde_json::json!({"radius": 1.5}),
-        );
+        let req = RpcRequest::new("topology.neighbors", serde_json::json!({"radius": 1.5}));
         let resp = handler.dispatch(req).await;
         assert!(resp.error.is_none());
         let result = resp.result.expect("test: result");

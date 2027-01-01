@@ -129,7 +129,7 @@ mod tests {
     fn dedup_policy_clone_and_copy() {
         let a = DedupPolicy::Full;
         let b = a;
-        let c = a.clone();
+        let c = a;
         assert_eq!(a, b);
         assert_eq!(a, c);
     }
@@ -261,7 +261,8 @@ mod tests {
         let shard = make_test_shard(data);
 
         // HashOnly: detects existing but does NOT bump refcount
-        let results_ho = dedup_shards(&[shard.clone()], &store, DedupPolicy::HashOnly).await;
+        let results_ho =
+            dedup_shards(std::slice::from_ref(&shard), &store, DedupPolicy::HashOnly).await;
         assert!(matches!(
             results_ho[0],
             ShardStatus::AlreadyStored { ref_count: 1 }
@@ -269,7 +270,8 @@ mod tests {
         assert_eq!(store.ref_count(&content_hash).await, Some(1));
 
         // Full: detects existing AND bumps refcount via acquire()
-        let results_full = dedup_shards(&[shard.clone()], &store, DedupPolicy::Full).await;
+        let results_full =
+            dedup_shards(std::slice::from_ref(&shard), &store, DedupPolicy::Full).await;
         assert!(matches!(
             results_full[0],
             ShardStatus::AlreadyStored { ref_count: 2 }
@@ -288,18 +290,16 @@ mod tests {
         let existing_data = b"already-here";
         let hash_bytes: [u8; 32] = *blake3::hash(existing_data as &[u8]).as_bytes();
         store
-            .store(hypermesh_lib::ContentHash(hash_bytes), existing_data.to_vec())
+            .store(
+                hypermesh_lib::ContentHash(hash_bytes),
+                existing_data.to_vec(),
+            )
             .await;
 
         let shard_existing = make_test_shard(existing_data);
         let shard_new = make_test_shard(b"never-seen-before");
 
-        let results = dedup_shards(
-            &[shard_existing, shard_new],
-            &store,
-            DedupPolicy::Full,
-        )
-        .await;
+        let results = dedup_shards(&[shard_existing, shard_new], &store, DedupPolicy::Full).await;
 
         assert_eq!(results.len(), 2);
         assert!(matches!(results[0], ShardStatus::AlreadyStored { .. }));

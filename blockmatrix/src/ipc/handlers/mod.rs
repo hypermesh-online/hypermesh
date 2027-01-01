@@ -12,28 +12,39 @@ pub mod blockchain;
 pub mod caesar;
 pub mod capability_registry;
 pub mod catalog;
+pub mod catalog_types;
+pub mod certificates;
 pub mod config;
 pub mod dashboard;
 pub mod dns;
-pub mod ngauge;
-pub mod gateway;
-pub mod intelligence;
 pub mod domain;
+pub mod fetch;
+pub mod gateway;
+pub mod identity;
+pub mod intelligence;
 pub mod message;
 pub mod network;
-pub mod share;
+pub mod ngauge;
+mod package;
+mod put;
 pub mod shard;
+pub mod share;
 pub mod stoq;
 pub mod store;
 pub mod system;
 pub mod topology;
 pub mod trustchain;
 pub mod trustchain_x509;
+pub mod write;
 
 use std::sync::Arc;
 
 use crate::ipc::handler::RequestHandler;
+use crate::ipc::protocol::{RpcError, INVALID_PARAMS};
 use crate::ipc::state::DaemonState;
+
+/// What this node tells anybody. A gateway asks these, and passes the answers to the whole world.
+pub const PUBLIC: [&str; 3] = ["node.public", "ngauge.public", "trustchain.public"];
 
 /// Register all built-in IPC handlers (ping, shutdown, status, and domain
 /// modules) against the provided [`RequestHandler`].
@@ -70,9 +81,12 @@ pub fn register_all(handler: &mut RequestHandler, state: Arc<DaemonState>) {
                         Some(net) => net.get_connected_nodes().await.len(),
                         None => 0,
                     };
+                    let unlisted = s.network.as_ref().map(|net| net.unlisted());
                     let uptime = s.started_at.elapsed().as_secs();
+                    let (used, limit) = s.shard_store.lent();
                     Ok(serde_json::json!({
                         "node_id": s.node_id,
+                        "network_id": s.network_id,
                         "coordinate": {
                             "x": s.coordinate.x,
                             "y": s.coordinate.y,
@@ -81,9 +95,25 @@ pub fn register_all(handler: &mut RequestHandler, state: Arc<DaemonState>) {
                         "chain_height": height,
                         "privacy_mode": s.privacy_mode,
                         "peers": peer_count,
+                        "not_listed_by": unlisted.unwrap_or_default(),
+                        "lending": { "used_bytes": used, "limit_bytes": limit },
                         "uptime_secs": uptime,
                     }))
                 })
+            }),
+        );
+    }
+
+    {
+        let network = serde_json::json!({
+            "node_id": state.node_id,
+            "network_id": state.network_id,
+        });
+        handler.register(
+            "node.public",
+            Arc::new(move |_params| {
+                let network = network.clone();
+                Box::pin(async move { Ok(network) })
             }),
         );
     }
@@ -93,11 +123,14 @@ pub fn register_all(handler: &mut RequestHandler, state: Arc<DaemonState>) {
     domain::register(handler, &state);
     blockchain::register(handler, &state);
     network::register(handler, &state);
+    identity::register(handler, &state);
     topology::register(handler, &state);
     asset::register(handler, &state);
     dashboard::register(handler, &state);
     shard::register(handler, &state);
     store::register(handler, &state);
+    fetch::register(handler, &state);
+    write::register(handler, &state);
     gateway::register(handler, &state);
     share::register(handler, &state);
     message::register(handler, &state);
@@ -105,10 +138,13 @@ pub fn register_all(handler: &mut RequestHandler, state: Arc<DaemonState>) {
     caesar::register(handler, &state);
     ngauge::register(handler, &state);
     trustchain::register(handler, &state);
+    certificates::register(handler, &state);
     stoq::register(handler, &state);
     system::register(handler, &state);
     auth::register(handler, &state);
     catalog::register(handler, &state);
+    catalog_types::register(handler, &state);
+    package::register(handler, &state);
     config::register(handler);
 
     // Phase K.2 — install capability enforcement when the daemon was
@@ -124,6 +160,23 @@ pub fn register_all(handler: &mut RequestHandler, state: Arc<DaemonState>) {
     }
 }
 
+/// The node that `name` gives. What is meant for a mistyped one would wait for nobody.
+fn a_node<'a>(params: &'a serde_json::Value, name: &str) -> Result<&'a str, RpcError> {
+    let given = params[name].as_str().unwrap_or_default();
+    let mut id = [0u8; 32];
+    if hex::decode_to_slice(given, &mut id).is_ok() && given == hex::encode(id) {
+        return Ok(given);
+    }
+    Err(RpcError {
+        code: INVALID_PARAMS,
+        message: format!(
+            "'{name}' must be a node id, 64 characters as `hypermesh peer list` shows them, \
+             not '{given}'"
+        ),
+        data: None,
+    })
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -135,10 +188,25 @@ pub(crate) mod tests {
     use std::path::PathBuf;
     use std::time::Instant;
 
-    /// Build a minimal DaemonState for testing.
+    /// A data directory that does not exist and that no other test uses.
+    pub(crate) fn unused_data_dir() -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let nth = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        std::env::temp_dir().join(format!("hm-unused-{}-{nth}", std::process::id()))
+    }
+
+    /// A node id has the form of a key hash.
+    pub(crate) const TEST_NODE_ID: &str =
+        "7e577e577e577e577e577e577e577e577e577e577e577e577e577e577e577e57";
+
+    /// A minimal DaemonState for a test that writes nothing to disk.
     pub(crate) async fn test_state() -> Arc<DaemonState> {
-        let coord =
-            MatrixCoordinate::new(0, 0, 0).expect("test: valid coord");
+        test_state_in(unused_data_dir()).await
+    }
+
+    /// The same, for a test that does.
+    pub(crate) async fn test_state_in(data_dir: PathBuf) -> Arc<DaemonState> {
+        let coord = MatrixCoordinate::new(0, 0, 0).expect("test: valid coord");
         let blockchain = Arc::new(NodeBlockchain::new(coord));
         let config = PersistenceConfig {
             storage_dir: PathBuf::from("/tmp"),
@@ -159,17 +227,16 @@ pub(crate) mod tests {
             shard_store: Arc::new(ShardStore::new()),
             shard_transport: None,
             coordinate: coord,
-            node_id: "test-node".to_string(),
-            data_dir: PathBuf::from("/tmp"),
-            privacy_mode: "Private".to_string(),
+            node_id: TEST_NODE_ID.to_string(),
+            network_id: "mesh".to_string(),
+            data_dir,
+            privacy_mode: hypermesh_lib::PrivacyMode::PRIVATE,
             started_at: Instant::now(),
             shutdown_tx,
             dns_resolver: dns,
-            dns_popularity_tracker: None,
             shard_location_index: None,
             consumer_provider_manager: None,
-            #[cfg(feature = "caesar")]
-            caesar: None,
+            payments: None,
             #[cfg(feature = "intelligence")]
             ngauge_bridge: None,
             #[cfg(feature = "intelligence")]
@@ -188,6 +255,8 @@ pub(crate) mod tests {
             light_sync_manager: None,
             catalog_registry: None,
             inbox_store: None,
+            message_store: None,
+            certificates: None,
         })
     }
 
@@ -216,7 +285,7 @@ pub(crate) mod tests {
         let resp = handler.dispatch(req).await;
         assert!(resp.error.is_none());
         let result = resp.result.expect("test: result present");
-        assert_eq!(result["node_id"], "test-node");
+        assert_eq!(result["node_id"], TEST_NODE_ID);
     }
 
     #[tokio::test]
@@ -236,11 +305,17 @@ pub(crate) mod tests {
             "blockchain.block",
             "blockchain.validate",
             "network.peers",
+            "network.connect",
+            "network.disconnect",
             "topology.info",
             "topology.neighbors",
             "topology.routing_cost",
             "topology.path",
             "asset.list",
+            "asset.write",
+            "asset.read",
+            "store",
+            "fetch",
             "dashboard.deploy",
             "dashboard.list",
             "dashboard.info",
@@ -249,6 +324,8 @@ pub(crate) mod tests {
             "gateway.list",
             "gateway.initiate_transfer",
             "share.send",
+            "share.revoke",
+            "share.list",
             "share.inbox",
             "share.accept",
             "share.reject",
@@ -257,34 +334,42 @@ pub(crate) mod tests {
             "message.history",
             "message.read",
             "identity.pubkey",
-            "identity.rotate",
             "peer.pubkey",
             "intelligence.stats",
             "caesar.overview",
-            "caesar.balance",
-            "caesar.transactions",
-            "caesar.rewards",
-            "caesar.staking",
+            "caesar.request",
+            "caesar.pay",
+            "caesar.cancel",
+            "caesar.list",
+            "caesar.show",
+            "caesar.prices",
             "ngauge.capacity",
             "ngauge.traffic",
-            "ngauge.throttle",
-            "ngauge.routing",
+            "ngauge.public",
             "trustchain.status",
             "trustchain.certs",
             "trustchain.identity",
             "trustchain.federation",
-            "trustchain.request_cert",
+            "trustchain.issue",
+            "trustchain.validate",
+            "trustchain.revoke",
+            "trustchain.log",
+            "trustchain.public",
             "stoq.stats",
             "stoq.connections",
-            "stoq.performance",
             "config.show",
             "config.get",
-            "config.set",
             "auth.create_session",
             "auth.list_sessions",
             "auth.revoke_session",
             "catalog.dependencies",
             "catalog.search",
+            "catalog.publish",
+            "catalog.get",
+            "package.publish",
+            "package.resolve",
+            "package.list",
+            "package.info",
         ] {
             let req = RpcRequest::new(method, serde_json::json!({}));
             let resp = handler.dispatch(req).await;

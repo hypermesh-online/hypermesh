@@ -1,134 +1,84 @@
 // Copyright 2026 Hypermesh Foundation. All rights reserved.
 // Licensed under the Business Source License 1.1.
 
-//! Block-MATRIX topology API.
+//! The matrix: where nodes are, and what lies between them.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 use crate::client::HyperMeshClient;
 use crate::error::SdkError;
 
-/// Zero-cost wrapper providing topology operations.
-#[derive(Debug)]
+/// A cell of the matrix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Coordinate {
+    pub x: i64,
+    pub y: i64,
+    pub z: i64,
+}
+
+impl fmt::Display for Coordinate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "({},{},{})", self.x, self.y, self.z)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Vector {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+}
+
+/// The way from one cell to another.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Route {
+    pub vector: Vector,
+    /// Higher is better.
+    pub route_quality: f64,
+}
+
+/// See [`HyperMeshClient::topology`].
+#[derive(Debug, Clone, Copy)]
 pub struct TopologyApi<'a> {
     pub(crate) client: &'a HyperMeshClient,
 }
 
-/// This node's position and topology metadata.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct TopologyInfo {
-    /// Matrix x coordinate.
-    pub x: f64,
-    /// Matrix y coordinate.
-    pub y: f64,
-    /// Matrix z coordinate.
-    pub z: f64,
-    /// Number of known matrix neighbors.
-    pub neighbor_count: usize,
-}
-
-/// A neighbor node in the matrix.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct Neighbor {
-    /// The neighbor's node ID.
-    pub node_id: String,
-    /// Matrix x coordinate.
-    pub x: f64,
-    /// Matrix y coordinate.
-    pub y: f64,
-    /// Matrix z coordinate.
-    pub z: f64,
-    /// Euclidean distance from the queried center.
-    pub distance: f64,
-}
-
-/// Cost estimate for routing between two matrix positions.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct RoutingCost {
-    /// Estimated hop count.
-    pub hops: u32,
-    /// Estimated latency in milliseconds.
-    pub latency_ms: f64,
-}
-
-impl<'a> TopologyApi<'a> {
-    /// Get this node's position in the Block-MATRIX.
-    pub async fn info(&self) -> Result<TopologyInfo, SdkError> {
-        let val = self
-            .client
-            .raw_call("topology.info", serde_json::json!({}))
-            .await?;
-        serde_json::from_value(val).map_err(|e| SdkError::Serialization(e.to_string()))
+impl TopologyApi<'_> {
+    /// This node's cell.
+    pub async fn position(self) -> Result<Coordinate, SdkError> {
+        #[derive(Deserialize)]
+        struct Info {
+            coordinate: Coordinate,
+        }
+        let info: Info = self.client.call("topology.info", json!({})).await?;
+        Ok(info.coordinate)
     }
 
-    /// Find neighbors within `radius` of the given matrix position.
-    pub async fn neighbors(
-        &self,
-        x: f64,
-        y: f64,
-        z: f64,
-        radius: f64,
-    ) -> Result<Vec<Neighbor>, SdkError> {
-        let val = self
-            .client
-            .raw_call(
-                "topology.neighbors",
-                serde_json::json!({"x": x, "y": y, "z": z, "radius": radius}),
-            )
-            .await?;
-        serde_json::from_value(val).map_err(|e| SdkError::Serialization(e.to_string()))
+    /// The cells of the connected peers within `radius` of this node.
+    pub async fn neighbors(self, radius: f64) -> Result<Vec<Coordinate>, SdkError> {
+        let params = json!({ "radius": radius });
+        let method = "topology.neighbors";
+        self.client.call_list(method, params, "neighbors").await
     }
 
-    /// Estimate the routing cost between two matrix positions.
-    pub async fn routing_cost(
-        &self,
-        from: [f64; 3],
-        to: [f64; 3],
-    ) -> Result<RoutingCost, SdkError> {
-        let val = self
-            .client
-            .raw_call(
-                "topology.routing_cost",
-                serde_json::json!({
-                    "from": {"x": from[0], "y": from[1], "z": from[2]},
-                    "to": {"x": to[0], "y": to[1], "z": to[2]}
-                }),
-            )
-            .await?;
-        serde_json::from_value(val).map_err(|e| SdkError::Serialization(e.to_string()))
+    pub async fn route(self, from: Coordinate, to: Coordinate) -> Result<Route, SdkError> {
+        let params = between(from, to);
+        self.client.call("topology.routing_cost", params).await
+    }
+
+    /// The cells passed on the way.
+    pub async fn path(self, from: Coordinate, to: Coordinate) -> Result<Vec<Coordinate>, SdkError> {
+        let params = between(from, to);
+        self.client.call_list("topology.path", params, "path").await
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn deserialize_topology_info() {
-        let json = serde_json::json!({
-            "x": 1.0, "y": 2.0, "z": 3.0,
-            "neighbor_count": 8
-        });
-        let info: TopologyInfo =
-            serde_json::from_value(json).expect("test: deserialize TopologyInfo");
-        assert_eq!(info.neighbor_count, 8);
-    }
-
-    #[test]
-    fn deserialize_neighbor() {
-        let json = serde_json::json!({
-            "node_id": "n-1",
-            "x": 1.5, "y": 2.5, "z": 3.5,
-            "distance": 0.866
-        });
-        let neighbor: Neighbor =
-            serde_json::from_value(json).expect("test: deserialize Neighbor");
-        assert_eq!(neighbor.node_id, "n-1");
-    }
-
-    #[test]
-    fn deserialize_routing_cost() {
-        let json = serde_json::json!({"hops": 3, "latency_ms": 12.5});
-        let cost: RoutingCost =
-            serde_json::from_value(json).expect("test: deserialize RoutingCost");
-        assert_eq!(cost.hops, 3);
-    }
+fn between(from: Coordinate, to: Coordinate) -> serde_json::Value {
+    json!({
+        "from_x": from.x, "from_y": from.y, "from_z": from.z,
+        "to_x": to.x, "to_y": to.y, "to_z": to.z,
+    })
 }

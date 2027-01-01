@@ -119,7 +119,7 @@ impl PacketRouter {
 
         let best = &candidates[*best_idx];
         Ok(RouteSelection {
-            next_hop: best.node_id.clone(),
+            next_hop: best.node_id,
             score: *best_score,
             metrics: best.clone(),
         })
@@ -150,10 +150,10 @@ impl PacketRouter {
         let score = Decimal::from_f64(best_score).unwrap_or(Decimal::ZERO);
 
         Ok(RouteSelection {
-            next_hop: best.node_id.clone(),
+            next_hop: best.node_id,
             score,
             metrics: CapacityMetrics {
-                node_id: best.node_id.clone(),
+                node_id: best.node_id,
                 available_bandwidth_mbps: Decimal::from_u64(
                     best.metrics.bandwidth_available_bps / 1_000_000,
                 )
@@ -224,7 +224,7 @@ impl PacketRouter {
 
         let best = &candidates[*best_idx];
         Ok(RouteSelection {
-            next_hop: best.node_id.clone(),
+            next_hop: best.node_id,
             score: *best_score,
             metrics: best.clone(),
         })

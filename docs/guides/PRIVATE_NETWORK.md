@@ -1,166 +1,93 @@
 <!-- Copyright © 2026 Hypermesh Foundation. All rights reserved. -->
 
-# Setting Up a Private HyperMesh Network
+# A Network of Your Own
 
-This guide covers connecting multiple devices into a private HyperMesh network for resource sharing without any clearnet dependency.
+Your own machines, linked directly to each other. Nothing outside is needed: no gateway, no name service, no certificate authority, no internet.
 
-## Overview
+## Set it up
 
-A private network lets you share resources across your own devices — family computers, home servers, company workstations — without relying on external services or the public internet.
+1. [Install](INSTALL.md) HyperMesh on every machine.
+2. Give the network a name, and each node the address of at least one other:
 
-Every HyperMesh node runs a **Device blockchain** locally from the moment it boots. This chain operates independently and requires no network connectivity. When nodes join a private network, they synchronize a shared **Network blockchain** on top of their local Device chains.
+   ```bash
+   hypermesh --network-id cedarlane -b '[fd12:3456:789a::2]:9292' connect private
+   ```
 
-The privacy mode for private networks is **Private** (bounded, tracked within the group). All participants know each other's identities and contributions, but nothing is visible outside the network.
+   The node runs until you stop it, so use a second terminal for the commands below.
+3. Keep UDP port 9292 open between your machines, and **closed to everybody else**.
 
-## Step 1: Install on All Devices
+**The name is not a password.** A node takes messages only from nodes that give the same name, but whoever knows the name and reaches the port can link to yours. The firewall is what keeps others out.
 
-Install HyperMesh on every device that will join the network. Follow the [Installation Guide](INSTALL.md) on each machine.
+A private node looks for nobody by itself. Without the address of another node it does not use the network at all, not even to listen. Which of two nodes dials the other makes no difference.
 
-Minimum device requirements:
-
-- 1 Mb/s network connectivity (between devices)
-- 50 GB available storage
-- 4 GB RAM
-- 2-core CPU at 1 GHz
-
-These are protocol minimums. More resources allow the node to contribute more to the mesh and handle larger assets.
-
-## Step 2: Configure Privacy Mode
-
-On each node, set the privacy mode to `private`. Edit `/etc/hypermesh/hypermesh.toml`:
-
-```toml
-[node]
-privacy_mode = "private"
-```
-
-Or pass it as a flag when starting the service:
-
-```bash
-hypermesh --privacy private
-```
-
-In private mode, TrustChain operates locally (`local://trustchain`). Each node acts as its own certificate authority — no external CA is contacted. Certificates are generated using FALCON-1024 post-quantum signatures.
-
-## Step 3: Network Discovery
-
-### Local network (same subnet)
-
-Nodes discover each other automatically via IPv6 multicast on the local network. No configuration is needed. When a new node comes online, it announces itself and existing nodes respond with their identities and blockchain state.
-
-### Remote devices (across subnets or VPN)
-
-For devices that are not on the same local network, add peer addresses manually in `/etc/hypermesh/hypermesh.toml`:
+Instead of options you can write `~/.hypermesh/config.toml`; options come first:
 
 ```toml
 [network]
-peers = [
-    "[fd12:3456:789a::1]:9292",
-    "[fd12:3456:789a::2]:9292",
-]
+bootstrap_nodes = ["[fd12:3456:789a::1]:9292", "<node id>@[fd12:3456:789a::2]:9292"]
 ```
 
-Use IPv6 addresses. If your devices connect over a VPN, use the VPN-assigned IPv6 addresses.
+With `<node id>@` only that node is accepted there. Machines in different places can use the addresses of a VPN, or their public ones as in [How to connect](ONBOARDING.md#4-give-it-to-somebody).
 
-### Mixed environments
+### As a service
 
-You can combine both methods. Local devices discover each other automatically while remote devices are configured as static peers. The mesh treats all peers equally regardless of how they were discovered.
+`sudo systemctl edit --full blockmatrix`: in `ExecStart`, change `connect public` to `connect private` and `mesh` to your name, add the `-b` options, and take `--reflector` away or leave it (with it, the node tells its peers of each other's assets, and passes the pieces on).
 
-## Step 4: Verify the Mesh
+### With a gateway of your own
 
-Once all devices are running and configured, verify the mesh is healthy.
-
-### Check connected peers
+Then only one address has to be known, and nobody needs a list. See [Running a gateway](PUBLIC_ENDPOINTS.md#joining-through-the-gateway).
 
 ```bash
-hypermesh status
+hypermesh --gateway gate.lan:8443 --gateway-cert gateway.pem connect private
 ```
 
-This shows:
-
-- Your node's identity and matrix position
-- Connected peers and their status
-- Device blockchain height (local)
-- Network blockchain sync status (shared)
-
-### Check blockchain synchronization
+## See that it works
 
 ```bash
-hypermesh status --blockchain
+hypermesh peer list            # on every node: who it is linked to
+hypermesh store report.pdf     # on one
+hypermesh asset list           # on another: within seconds, the asset and its owner
 ```
 
-Verify that:
+There is no common ledger. Every node has its own history, and shows its peers the part that is about assets on the network.
 
-- The Device chain is running (it always should be)
-- The Network chain shows the correct peer count
-- Block heights are synchronized across peers
+A node started with `connect private` encrypts what it stores. The others keep the pieces, and learn that the file is there, its size, when it was stored and whose it is, but not its name or content. To let somebody read it, [share it](ONBOARDING.md#4-give-it-to-somebody).
 
-### Check from another node
+## Certificates for your services
 
-Run `hypermesh status` on a different device in the network. The peer lists should be consistent and blockchain heights should match (within a few blocks during active sync).
-
-## Certificate Management
-
-In private mode, certificate management is automatic:
-
-1. **Node startup**: TrustChain generates a self-signed FALCON-1024 certificate for the node
-2. **First connection**: When two nodes connect, they exchange certificates over STOQ
-3. **Trust establishment**: Each node stores the peer's certificate locally
-4. **Ongoing**: Certificates are rotated automatically. Re-keying happens without interrupting the mesh.
-
-There is no central certificate authority in a private network. Each node trusts the certificates it has received directly from peers. This is the P2P trust model (`local://trustchain`).
-
-### Inspecting certificates
+Every node is the certificate authority of its own assets. To give a service a name and a certificate that ordinary TLS programs understand:
 
 ```bash
-hypermesh certs list
+# on the owner of the asset
+hypermesh dns register shop.cedarlane --addr fd12:3456:789a::2 --asset <asset-id>
+hypermesh share send <asset-id> --with <node-id>
+# on the machine that runs the service, after accepting the share
+hypermesh trustchain issue <asset-id> --from <owner's node id> --name shop.cedarlane --address fd12:3456:789a::2
 ```
 
-This shows all trusted peer certificates, their expiration dates, and the FALCON-1024 public key fingerprints.
+The last command says where the certificate, its key and the owner's root lie. The service uses the first two, and its clients trust the third. The certificate is good as long as the share, 24 hours unless `--valid-for` says otherwise.
 
-### Revoking a peer
+`hypermesh trustchain certs` lists what the node issued and has, `validate <file>` asks the issuer whether a certificate still stands, `log [node]` shows everything a node issued and revoked.
 
-If a device is lost or compromised:
+## Letting somebody go
 
 ```bash
-hypermesh certs revoke <peer-node-id>
+hypermesh peer disconnect <node-id>                      # on every node
+hypermesh share revoke <asset-id> --with <node-id>       # on the owner, for each asset
 ```
 
-This removes the peer's certificate from your trust store and broadcasts the revocation to other nodes on the Network blockchain. The revoked node will be disconnected from the mesh.
+The first ends the link, and refuses the node until you `peer connect` to it again. The second gives it no new key and revokes its certificates for the asset. What it has read, it can keep; a key it holds works until it ends. A TLS client that does not ask the issuer takes a revoked certificate until that ends too.
 
-## No Clearnet Required
+## When something is wrong
 
-A private HyperMesh network operates entirely without clearnet access:
+| What you see | What to look at |
+|---|---|
+| 0 peers | IPv6 on both machines, UDP 9292 between them, the same `--network-id`, and an address on at least one of the two. `hypermesh --debug ...` says what fails |
+| A file is stored, but the other node does not list it | `hypermesh peer list` on both. A file stored with `--scope device` is told to nobody |
+| `waiting` after `share send` | The two are not linked at this moment. The invite goes out by itself once they are |
 
-- **No DNS**: Nodes address each other by IPv6 directly
-- **No external CA**: TrustChain runs locally on each node
-- **No gateway registration**: The public gateway at `trust.hypermesh.online` is not contacted
-- **No public blockchain**: The Network blockchain is shared only among your private peers
-- **No CAESAR rewards**: Private networks do not participate in the public reward system
+## Next
 
-If you later want to bridge your private network to another network or the public mesh, see the [Private Network Integration](PRIVATE_INTEGRATION.md) guide.
-
-## Troubleshooting
-
-### Nodes cannot discover each other on the local network
-
-- Verify IPv6 is enabled on all interfaces
-- Check that multicast is not blocked by your firewall
-- Ensure port 9292/udp is open between devices
-
-### Remote peers fail to connect
-
-- Verify the peer address and port are correct
-- Confirm STOQ port 9292 is reachable from the remote device
-- Check that both nodes are running with `--privacy private`
-
-### Blockchain sync stalls
-
-- Run `hypermesh status --blockchain` to check block heights
-- Restart the lagging node: `sudo systemctl restart hypermesh`
-- Check logs for errors: `journalctl -u hypermesh --no-pager -n 50`
-
-## Next Steps
-
-- [Running a Private Catalog](PRIVATE_CATALOG.md) — distribute packages within your private network
-- [Private Network Integration](PRIVATE_INTEGRATION.md) — bridge data between two private networks
+- [Types and packages](PRIVATE_CATALOG.md)
+- [What each key protects](../PQKD.md)
+- [Connecting networks with each other](../plans/network-federation.md): a plan, not built

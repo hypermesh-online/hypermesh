@@ -1,13 +1,12 @@
-[advisories]
-vulnerability = "deny"
-unmaintained = "warn"
-yanked = "warn"
-notice = "warn"
+# Checked by `cargo deny check licenses bans sources` (testing.yml). Known vulnerabilities and
+# abandoned crates are `cargo audit`'s part (ci.yml, security.yml).
 
 [licenses]
-unlicensed = "deny"
+# Our own crates are not published; their licence is in LICENSE.
+private = { ignore = true }
 allow = [
     "MIT",
+    "MIT-0",
     "Apache-2.0",
     "BSD-2-Clause",
     "BSD-3-Clause",
@@ -19,14 +18,16 @@ allow = [
     "OpenSSL",
     "CC0-1.0",
     "MPL-2.0",
+    "Unlicense", # fn-dsa: public domain
+    "CDLA-Permissive-2.0", # webpki-roots: Mozilla's list of authorities
 ]
 
 [bans]
-multiple-versions = "warn"
+multiple-versions = "allow"
 wildcards = "allow"
 
 [sources]
-unknown-registry = "warn"
-unknown-git = "warn"
+unknown-registry = "deny"
+unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 allow-git = []

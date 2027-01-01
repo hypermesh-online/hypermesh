@@ -5,38 +5,38 @@ description = "Tauri 2 native desktop shell — system tray, daemon subprocess m
 phase = "alpha"
 
 [features.working]
-items = [
-    "Tauri 2 project scaffolding (separate from workspace, own Cargo.toml)",
-    "tauri.conf.json: bundle config, identifier, dev/prod URLs, all platform targets",
-    "System tray: HyperMesh header, status label, Open Dashboard, Start/Stop daemon, Update available, Quit",
-    "Tray icon state colours (green/yellow/red) via state-icon swap",
-    "Daemon subprocess manager (spawn/stop/status, IPC ping over Unix socket)",
-    "Tauri commands surface: daemon_start/stop/status, daemon_check_update, wizard_should_show/state/set_*/complete",
-    "First-run wizard scaffolding (6 React pages: welcome → privacy → identity → trustnet → grant → done)",
-    "Tauri bridge with graceful no-op fallback (UI builds standalone for Gateway use case)",
-    "UpdateBanner ↔ tray bridge (update-available event from daemon's system.check_update IPC)",
-    "Hide-to-tray on window close (true exit only via tray Quit)",
-    "Daemon stop on shell exit (best-effort SIGTERM → SIGKILL fallback)",
-    ".gitignore for target/, gen/, binaries/, bundle artifacts",
-    "Placeholder PNG/ICO/ICNS icons for compile-time embedding",
-    "release.yml `desktop` matrix job (Linux/macOS x86+aarch64/Windows, continue-on-error)",
-    "Daemon binary uploaded as workflow artifact for sidecar staging",
-    "docs/RELEASING.md desktop section with sysdeps + local-build instructions",
-]
+items = []
 
 [features.in_development]
 items = [
-    "Tauri sidecar daemon binary integration — release.yml stages it but tauri.conf.json externalBin config not yet wired (C.3.5)",
-    "Real platform icons — placeholders shipped, to replace via `cargo tauri icon source-1024.png` (C.3.5)",
-    "Identity fingerprint display in wizard Page 3 — currently shows path; needs dedicated `core.identity` IPC (C.3.5)",
+    "Tauri sidecar daemon binary integration — release.yml stages it but tauri.conf.json externalBin is not wired and daemon.rs spawns hypermesh from PATH or HYPERMESH_BIN (C.3.5); not run on this branch",
+    "Real platform icons — placeholders shipped, to replace via cargo tauri icon source-1024.png (C.3.5)",
+    "Identity fingerprint display in wizard Page 3 — currently shows the identity file path; the daemon already serves identity.pubkey (FALCON and Kyber public keys) but no Tauri command or UI client method calls it (C.3.5)",
     "Foundation grant submission via dns.foundation_grant IPC — wizard records intent only (post-J)",
+    # Moved here 2026-12-17: reconciled against branch code at 15f1dabc
+    "Tauri 2 project scaffolding (separate from workspace, own Cargo.toml) — present; not built or run on this branch",
+    "tauri.conf.json: bundle config, identifier, dev/prod URLs, all platform targets — present; not built on this branch; it declares no bundle.resources and no externalBin, and its dev and build commands call pnpm while the only lockfile is package-lock.json",
+    "System tray: status label, Open Dashboard, Start/Stop daemon, Update available, Quit — menu built; not run on this branch; Start spawns with an empty privacy mode, the status label pings a socket path that skips XDG_RUNTIME_DIR, and the Update entry cannot appear while the daemon reports up_to_date",
+    "Tray icon state colours (green/yellow/red) via state-icon swap — code present but the three PNGs are resolved from the Resource directory and tauri.conf.json declares no bundle.resources, so the swap is skipped; not run on this branch",
+    "Daemon subprocess manager (spawn/stop/status, IPC ping over Unix socket) — implemented; not run on this branch; the tray Start passes an empty privacy mode the CLI rejects, resolve_socket_path never checks XDG_RUNTIME_DIR where the daemon binds, and --network is not a flag of connect",
+    "Tauri commands surface: daemon_start/stop/status, daemon_check_update, wizard_should_show/state/set_*/complete — all 10 registered in main.rs; not run on this branch; the React bridge cannot invoke them and no UI code calls the daemon_* commands or wizard_set_public_mesh",
+    "First-run wizard scaffolding (6 React pages: welcome → privacy → identity → network → grant → done) — not run on this branch; wizard.rs gates on ~/.hypermesh/identity.falcon, which no code writes, so the wizard always shows; the identity page makes no key; the choice of the network never reaches Rust",
+    "Tauri bridge with graceful no-op fallback (UI builds standalone for Gateway use case) — @tauri-apps/api is declared nowhere and vite marks it external, so the lazy import has no module to resolve and every call takes the fallback; no call that reaches Rust is demonstrated",
+    "UpdateBanner ↔ tray bridge (update-available event from the daemon system.check_update IPC) — main.rs emits the event; the React listener depends on the same unresolvable @tauri-apps/api import, and the daemon reports up_to_date because release_feed_subscriber is unset; not run on this branch",
+    "Hide-to-tray on window close (true exit only via tray Quit) — implemented at main.rs:163-172 and tray.rs:183-186; not run on this branch",
+    "Daemon stop on shell exit (best-effort SIGTERM → SIGKILL fallback) — implemented at daemon.rs:172-195 and main.rs:173-179; not run on this branch",
+    ".gitignore for target/, gen/, binaries/, bundle artifacts — file present with those entries; a configuration file, nothing to run",
+    "Placeholder PNG/ICO/ICNS icons for compile-time embedding — files present under desktop/icons/; not built on this branch; real platform icons and tray state icons are separate open items",
+    "release.yml desktop matrix job (Linux/macOS x86+aarch64/Windows) — wired but not shown to produce a bundle: continue-on-error, its Setup Node step caches on ui/frontend/pnpm-lock.yaml which does not exist, the tauri build step turns a failure into a warning, and no run is recorded on this branch",
+    "Daemon binary uploaded as workflow artifact for sidecar staging — a continue-on-error step in release.yml; no workflow run recorded on this branch",
+    "docs/RELEASING.md desktop section with sysdeps + local-build instructions — section present at line 332; the instructions were not run on this branch and name pnpm where only package-lock.json exists",
 ]
 
 [features.planned]
 items = [
     "Windows named-pipe IPC for daemon ping (currently Unix-socket only)",
     "Auto-update flow inside the desktop bundle (current path: re-install via package manager)",
-    "macOS code-signing + notarization in release.yml (manual today; see docs/RELEASING.md C.2 section)",
+    "macOS code-signing + notarization in release.yml (manual today; see the macOS code signing and notarization section of docs/RELEASING.md)",
     "Tauri permissions hardening — capabilities/default.json grants broad webview access",
     "Multi-window support (separate Caesar wallet window, NGauge dashboard window)",
 ]

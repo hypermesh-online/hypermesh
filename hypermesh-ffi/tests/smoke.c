@@ -170,9 +170,9 @@ static int test_identity(void) {
 static int test_publish_verify_proof(void) {
     printf("[4] Publish / verify_proof (content address + WireSignedProof)\n");
 
-    /* FALCON-1024 sizes are PQClean-authoritative. */
+    /* FALCON-1024 sizes, as submitted to NIST. */
     check(hypermesh_falcon_signature_max_len() == 1280,
-          "FALCON-1024 signature length is 1280 (PQClean)");
+          "FALCON-1024 signature length is 1280");
 
     hypermesh_identity_t *id = hypermesh_identity_generate();
     check(id != NULL, "identity generated for publish");

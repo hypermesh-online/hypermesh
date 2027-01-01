@@ -16,12 +16,12 @@ use tokio::sync::Mutex;
 use tracing::{debug, error, info, warn};
 
 // ARCHITECTURAL ENFORCEMENT: Use STOQ transport instead of direct QUIC
-use trust_dns_proto::op::ResponseCode;
-use trust_dns_proto::rr::{DNSClass, Name, RData, Record, RecordType};
+use hickory_proto::op::ResponseCode;
+use hickory_proto::rr::{DNSClass, Name, RData, Record, RecordType};
 
 use crate::config::DnsConfig;
-use crate::proof_of_state::StateProofContext;
 use crate::errors::{DnsError, Result as TrustChainResult};
+use crate::proof_of_state::StateProofContext;
 
 pub mod bootstrap;
 pub mod cache;
@@ -31,8 +31,6 @@ pub mod resolver;
 pub mod stoq_transport;
 // DEPRECATED: Legacy modules to be removed after full STOQ migration
 pub mod authoritative_server;
-pub mod dns_over_quic;
-pub mod production_zones;
 
 pub use bootstrap::*;
 pub use cache::*;
@@ -42,8 +40,6 @@ pub use resolver::*;
 pub use stoq_transport::*;
 // DEPRECATED: Legacy exports to be removed after full STOQ migration
 pub use authoritative_server::*;
-pub use dns_over_quic::*;
-pub use production_zones::*;
 
 /// TrustChain DNS resolver with STOQ transport (architectural compliance)
 #[derive(Clone)]
@@ -124,8 +120,8 @@ pub struct DnsRecord {
 
 // Custom serde implementations for DNS types
 mod record_type_serde {
+    use hickory_proto::rr::RecordType;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
-    use trust_dns_proto::rr::RecordType;
 
     pub fn serialize<S>(record_type: &RecordType, serializer: S) -> Result<S::Ok, S::Error>
     where
@@ -153,8 +149,8 @@ mod record_type_serde {
 }
 
 mod dns_class_serde {
+    use hickory_proto::rr::DNSClass;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
-    use trust_dns_proto::rr::DNSClass;
 
     pub fn serialize<S>(dns_class: &DNSClass, serializer: S) -> Result<S::Ok, S::Error>
     where
@@ -178,8 +174,8 @@ mod dns_class_serde {
 }
 
 mod response_code_serde {
+    use hickory_proto::op::ResponseCode;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
-    use trust_dns_proto::op::ResponseCode;
 
     pub fn serialize<S>(response_code: &ResponseCode, serializer: S) -> Result<S::Ok, S::Error>
     where
@@ -347,61 +343,16 @@ impl DnsResolver {
         Ok(response)
     }
 
-    /// Resolve TrustChain-specific domain using production addresses
+    /// Resolve a name of the network. The nodes keep those, each for its own assets
+    /// (`trustchain::ca::asset`, `hypermesh dns resolve`); this server has none.
     pub async fn resolve_trustchain_domain(
         &self,
         query: &DnsQuery,
     ) -> TrustChainResult<DnsResponse> {
-        debug!("Resolving TrustChain domain: {}", query.name);
-
-        // Use production domain resolver instead of localhost stubs
-        let production_resolver = ProductionDomainResolver::new();
-        let mut answers = Vec::new();
-
-        if query.record_type == RecordType::AAAA {
-            if let Some(ipv6_addr) = production_resolver.resolve_domain(&query.name) {
-                info!(
-                    "✅ Resolved {} to production address: [{}]",
-                    query.name, ipv6_addr
-                );
-                answers.push(DnsRecord {
-                    name: query.name.clone(),
-                    record_type: RecordType::AAAA,
-                    class: DNSClass::IN,
-                    ttl: 300, // 5 minutes TTL
-                    data: DnsRecordData::AAAA(ipv6_addr),
-                });
-            } else {
-                // Fall back to localhost only for development/testing
-                if self.config.bind_address == Ipv6Addr::LOCALHOST {
-                    warn!("⚠️ Domain {} not found in production resolver, using localhost (development mode)", query.name);
-                    answers.push(DnsRecord {
-                        name: query.name.clone(),
-                        record_type: RecordType::AAAA,
-                        class: DNSClass::IN,
-                        ttl: 60, // Short TTL for development
-                        data: DnsRecordData::AAAA(Ipv6Addr::LOCALHOST),
-                    });
-                } else {
-                    // Production mode - domain not found
-                    warn!("❌ Domain {} not found in production DNS zones", query.name);
-                    return Err(DnsError::DomainNotFound {
-                        domain: query.name.clone(),
-                    }
-                    .into());
-                }
-            }
+        Err(DnsError::DomainNotFound {
+            domain: query.name.clone(),
         }
-
-        Ok(DnsResponse {
-            id: query.id,
-            response_code: ResponseCode::NoError,
-            answers,
-            authorities: vec![],
-            additionals: vec![],
-            timestamp: SystemTime::now(),
-            ttl: 300,
-        })
+        .into())
     }
 
     /// Get DNS resolver statistics
@@ -463,17 +414,9 @@ impl DnsResolver {
         Ok(())
     }
 
-    fn clone_for_task(&self) -> Self {
-        Self {
-            server_id: self.server_id.clone(),
-            stoq_client: Arc::clone(&self.stoq_client),
-            resolver: Arc::clone(&self.resolver),
-            cache: Arc::clone(&self.cache),
-            cert_validator: Arc::clone(&self.cert_validator),
-            config: Arc::clone(&self.config),
-            state_proof_context: Arc::clone(&self.state_proof_context),
-            task_handles: Arc::clone(&self.task_handles),
-        }
+    /// Access the state proof validation context
+    pub fn state_proof_context(&self) -> &Arc<StateProofContext> {
+        &self.state_proof_context
     }
 
     // REMOVED: handle_connection - STOQ handles connection management
@@ -503,20 +446,21 @@ impl DnsResolver {
     fn _dns_record_to_trust_dns(&self, record: &DnsRecord) -> AnyhowResult<Record> {
         let name = Name::from_utf8(&record.name)?;
         let rdata = match &record.data {
-            DnsRecordData::A(addr) => RData::A(trust_dns_proto::rr::rdata::A(*addr)),
-            DnsRecordData::AAAA(addr) => RData::AAAA(trust_dns_proto::rr::rdata::AAAA(*addr)),
+            DnsRecordData::A(addr) => RData::A(hickory_proto::rr::rdata::A(*addr)),
+            DnsRecordData::AAAA(addr) => RData::AAAA(hickory_proto::rr::rdata::AAAA(*addr)),
             DnsRecordData::CNAME(name) => {
-                RData::CNAME(trust_dns_proto::rr::rdata::CNAME(Name::from_utf8(name)?))
+                RData::CNAME(hickory_proto::rr::rdata::CNAME(Name::from_utf8(name)?))
             }
             DnsRecordData::MX { priority, exchange } => RData::MX(
-                trust_dns_proto::rr::rdata::MX::new(*priority, Name::from_utf8(exchange)?),
+                hickory_proto::rr::rdata::MX::new(*priority, Name::from_utf8(exchange)?),
             ),
             DnsRecordData::TXT(text) => {
-                RData::TXT(trust_dns_proto::rr::rdata::TXT::new(vec![text.clone()]))
+                // A record holds strings of up to 255 bytes, and at least one
+                let empty = text.is_empty().then_some(&[][..]);
+                let strings = text.as_bytes().chunks(255).chain(empty);
+                RData::TXT(hickory_proto::rr::rdata::TXT::try_new(strings)?)
             }
-            DnsRecordData::NS(ns) => {
-                RData::NS(trust_dns_proto::rr::rdata::NS(Name::from_utf8(ns)?))
-            }
+            DnsRecordData::NS(ns) => RData::NS(hickory_proto::rr::rdata::NS(Name::from_utf8(ns)?)),
             DnsRecordData::SOA {
                 mname,
                 rname,
@@ -525,7 +469,7 @@ impl DnsResolver {
                 retry,
                 expire,
                 minimum,
-            } => RData::SOA(trust_dns_proto::rr::rdata::SOA::new(
+            } => RData::SOA(hickory_proto::rr::rdata::SOA::new(
                 Name::from_utf8(mname)?,
                 Name::from_utf8(rname)?,
                 *serial,
@@ -589,70 +533,20 @@ mod tests {
         assert!(!resolver.is_trustchain_domain("google.com"));
     }
 
+    /// Not `::1`, and no address that only looks like one.
     #[tokio::test]
-    async fn test_trustchain_domain_resolution() {
+    async fn a_name_it_does_not_have_is_not_found() {
         let resolver = create_test_resolver().await;
-
-        let query = DnsQuery {
-            id: 1234,
-            name: "hypermesh".to_string(),
-            record_type: RecordType::AAAA,
-            class: DNSClass::IN,
-            client_addr: Ipv6Addr::LOCALHOST,
-            timestamp: SystemTime::now(),
-        };
-
-        let response = resolver
-            .resolve_trustchain_domain(&query)
-            .await
-            .expect("Failed to resolve trustchain domain");
-        assert_eq!(response.response_code, ResponseCode::NoError);
-        assert!(!response.answers.is_empty(), "Expected at least one answer");
-
-        if let DnsRecordData::AAAA(addr) = &response.answers[0].data {
-            // Test resolver is bound to localhost, should return localhost fallback
-            // OR production address from ProductionDomainResolver
-            assert!(
-                *addr == Ipv6Addr::LOCALHOST
-                    || *addr
-                        == crate::dns::production_zones::ProductionAddresses::HYPERMESH_DASHBOARD,
-                "Expected localhost or production address, got {addr}"
-            );
-        } else {
-            panic!("Expected AAAA record");
-        }
-    }
-
-    #[tokio::test]
-    async fn test_unknown_trustchain_domain() {
-        let resolver = create_test_resolver().await;
-
-        let query = DnsQuery {
-            id: 1234,
-            name: "unknown".to_string(),
-            record_type: RecordType::AAAA,
-            class: DNSClass::IN,
-            client_addr: Ipv6Addr::LOCALHOST,
-            timestamp: SystemTime::now(),
-        };
-
-        let response = resolver
-            .resolve_trustchain_domain(&query)
-            .await
-            .expect("Failed to resolve unknown domain");
-        // Test resolver is bound to localhost, so unknown domains get localhost fallback
-        assert_eq!(response.response_code, ResponseCode::NoError);
-        assert!(
-            !response.answers.is_empty(),
-            "Localhost fallback should provide an answer"
-        );
-
-        if let DnsRecordData::AAAA(addr) = &response.answers[0].data {
-            assert_eq!(
-                *addr,
-                Ipv6Addr::LOCALHOST,
-                "Unknown domain should resolve to localhost in test mode"
-            );
+        for name in ["hypermesh", "unknown.trust", "example.com"] {
+            let query = DnsQuery {
+                id: 1234,
+                name: name.to_string(),
+                record_type: RecordType::AAAA,
+                class: DNSClass::IN,
+                client_addr: Ipv6Addr::LOCALHOST,
+                timestamp: SystemTime::now(),
+            };
+            assert!(resolver.resolve_query(&query).await.is_err(), "{name}");
         }
     }
 
@@ -681,6 +575,6 @@ mod tests {
             ._dns_record_to_trust_dns(&dns_record)
             .expect("Failed to convert DNS record to trust-dns format");
         assert_eq!(trust_dns_record.record_type(), RecordType::AAAA);
-        assert_eq!(trust_dns_record.ttl(), 300);
+        assert_eq!(trust_dns_record.ttl, 300);
     }
 }

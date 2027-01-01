@@ -3,7 +3,8 @@ name = "hypermesh-ffi"
 version.workspace = true
 edition = "2021"
 description = "C FFI bindings for HyperMesh SDK"
-license = "BSL-1.1"
+license.workspace = true
+publish = false
 
 [lib]
 name = "hypermesh_ffi"
@@ -22,7 +23,6 @@ serde_json = { workspace = true }
 blake3 = { workspace = true }
 anyhow = { workspace = true }
 # PoS-proof publish seam: FALCON-1024 size constants + wire-proof nonce.
-pqcrypto-falcon = { workspace = true }
 rand = { workspace = true }
 libc = "0.2"
 

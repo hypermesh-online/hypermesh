@@ -13,8 +13,8 @@ use crate::capacity::CapacityMetrics;
 
 use super::privacy_filter::DifferentialPrivacyFilter;
 use super::protocol::{
-    CapacitySnapshot, CongestionSnapshot, EconomicSnapshot, MetricsFrame, MetricsPayload,
-    RoutingSnapshot,
+    CapacitySnapshot, CongestionSnapshot, EconomicSnapshot, LoadSnapshot, MetricsFrame,
+    MetricsPayload, RoutingSnapshot,
 };
 
 // ---------------------------------------------------------------------------
@@ -121,6 +121,16 @@ impl MetricsPublisher {
         filtered
     }
 
+    /// Publish how busy this node is.
+    ///
+    /// Returns `None` if the privacy filter suppresses the frame.
+    pub fn publish_load(&mut self, snapshot: LoadSnapshot) -> Option<MetricsFrame> {
+        let frame = self.build_frame(MetricsPayload::Load(snapshot));
+        let filtered = self.filter.filter_frame(frame)?;
+        self.invoke_transport(&filtered);
+        Some(filtered)
+    }
+
     /// Return and increment the per-source sequence counter.
     pub fn next_sequence(&mut self) -> u64 {
         let seq = self.sequence;
@@ -141,7 +151,7 @@ impl MetricsPublisher {
     fn build_frame(&mut self, payload: MetricsPayload) -> MetricsFrame {
         let seq = self.next_sequence();
         MetricsFrame {
-            source_node: self.node_id.clone(),
+            source_node: self.node_id,
             timestamp_us: Utc::now().timestamp_micros() as u64,
             privacy_mode: self.privacy_mode,
             payload,
@@ -170,8 +180,12 @@ mod tests {
 
     #[test]
     fn publish_capacity_anonymous_returns_none() {
-        let mut pub_anon =
-            MetricsPublisher::new(NodeId::from_public_key(b"anon-pub"), PrivacyMode::ANONYMOUS, 1.0, 10);
+        let mut pub_anon = MetricsPublisher::new(
+            NodeId::from_public_key(b"anon-pub"),
+            PrivacyMode::ANONYMOUS,
+            1.0,
+            10,
+        );
         let result = pub_anon.publish_capacity(&test_capacity_metrics());
         assert!(
             result.is_none(),
@@ -181,8 +195,12 @@ mod tests {
 
     #[test]
     fn publish_capacity_public_returns_some() {
-        let mut publisher =
-            MetricsPublisher::new(NodeId::from_public_key(b"pub-node"), PrivacyMode::PUBLIC, 1.0, 10);
+        let mut publisher = MetricsPublisher::new(
+            NodeId::from_public_key(b"pub-node"),
+            PrivacyMode::PUBLIC,
+            1.0,
+            10,
+        );
         let result = publisher.publish_capacity(&test_capacity_metrics());
         assert!(
             result.is_some(),
@@ -198,8 +216,12 @@ mod tests {
 
     #[test]
     fn sequence_numbers_increment() {
-        let mut publisher =
-            MetricsPublisher::new(NodeId::from_public_key(b"seq-node"), PrivacyMode::PUBLIC, 1.0, 10);
+        let mut publisher = MetricsPublisher::new(
+            NodeId::from_public_key(b"seq-node"),
+            PrivacyMode::PUBLIC,
+            1.0,
+            10,
+        );
 
         let f1 = publisher
             .publish_capacity(&test_capacity_metrics())
@@ -218,8 +240,12 @@ mod tests {
 
     #[test]
     fn privacy_filter_applied_to_published_frames() {
-        let mut publisher =
-            MetricsPublisher::new(NodeId::from_public_key(b"filter-node"), PrivacyMode::PRIVATE, 1.0, 10);
+        let mut publisher = MetricsPublisher::new(
+            NodeId::from_public_key(b"filter-node"),
+            PrivacyMode::PRIVATE,
+            1.0,
+            10,
+        );
 
         // Private should pass capacity...
         let cap = publisher.publish_capacity(&test_capacity_metrics());
@@ -237,8 +263,12 @@ mod tests {
 
     #[test]
     fn publish_economic_private_returns_none() {
-        let mut publisher =
-            MetricsPublisher::new(NodeId::from_public_key(b"priv-econ"), PrivacyMode::PRIVATE, 1.0, 10);
+        let mut publisher = MetricsPublisher::new(
+            NodeId::from_public_key(b"priv-econ"),
+            PrivacyMode::PRIVATE,
+            1.0,
+            10,
+        );
         let result = publisher.publish_economic(EconomicSnapshot {
             in_flight_float_grams: 5.0,
             settlement_rate_per_epoch: 2.0,

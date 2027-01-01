@@ -8,9 +8,12 @@
 //! ensuring all state (matrix coordinates, every-node-blockchain data, geospatial
 //! mappings, network topology) survives node restarts with zero data loss.
 
+pub use hypermesh_lib::replace_file;
 pub mod blockchain_storage;
+pub mod kept;
 pub mod manager;
 pub mod matrix_state;
+pub mod record_files;
 pub mod recovery;
 pub mod snapshots;
 pub mod topology_backup;
@@ -55,6 +58,10 @@ pub enum PersistenceError {
     /// Checksum validation failed
     #[error("Checksum validation failed: expected {expected}, got {actual}")]
     ChecksumMismatch { expected: String, actual: String },
+
+    /// Written in a format that this version does not read
+    #[error("{0}")]
+    Format(String),
 
     /// Version mismatch
     #[error("Version mismatch: expected {expected}, got {actual}")]

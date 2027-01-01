@@ -1,206 +1,108 @@
 <!-- Copyright © 2026 Hypermesh Foundation. All rights reserved. -->
 
-# Exposing Services via Public Gateway
+# Running a Public Node, and a Gateway
 
-This guide covers how the HyperMesh gateway bridges clearnet HTTP/3 traffic to internal STOQ services, and how to make your node publicly accessible.
+A node that others can call helps everybody who cannot be called: it keeps pieces of files, and tells its peers of each other's public assets. A gateway beside it lets new nodes in that know nothing but its name.
 
-## Overview
+## The node
 
-HyperMesh services communicate internally over STOQ (a QUIC-based protocol with eBPF acceleration). The gateway at `trust.hypermesh.online` acts as the bridge between the clearnet (HTTP/3) and the internal mesh (STOQ). This allows non-HyperMesh clients — browsers, API consumers, monitoring tools — to access services without running a HyperMesh node themselves.
-
-The gateway serves four roles:
-
-1. **Clearnet Bootstrap**: Provides initial connection information so new nodes can join the mesh
-2. **Inbound Proxy**: Routes clearnet HTTP/3 requests to internal STOQ services (dashboards, APIs)
-3. **Outbound Proxy**: Bridges HyperMesh resources to non-HyperMesh clearnet endpoints
-4. **Inter-Network Gateway**: Bridges between federated/private/public HyperMesh networks (STOQ-to-STOQ)
-
-## How SNI Routing Works
-
-The gateway uses TLS Server Name Indication (SNI) to route incoming connections. When a client connects, the gateway inspects the hostname in the TLS handshake and forwards the connection to the appropriate internal service.
-
-```
-Client connects to ngauge.hypermesh.online:8443
-  -> Gateway reads SNI: "ngauge.hypermesh.online"
-  -> Routes to ngauge-server at [::1]:9296 via STOQ
-  -> Returns response to client over HTTP/3
-```
-
-All subdomains of `*.hypermesh.online` resolve to the gateway. The gateway handles TLS termination and protocol translation (HTTP/3 to STOQ).
-
-## Available Public Endpoints
-
-| Endpoint | Port | Service | Status |
-|----------|------|---------|--------|
-| `trust.hypermesh.online` | 8443 | Main gateway — health checks, dashboard, node bootstrap | Active |
-| `ngauge.hypermesh.online` | 8443 | Engagement analytics and metrics | Active |
-| `caesar.hypermesh.online` | 8443 | Caesar EVP network access | Future |
-| `catalog.hypermesh.online` | 8443 | Public asset catalog | Future |
-
-### Health check
+It needs a machine with a public IPv6 address and UDP port 9292 open. [Install](INSTALL.md) HyperMesh, then:
 
 ```bash
-curl -k https://trust.hypermesh.online:8443/health
+sudo ufw allow 9292/udp
+sudo systemctl edit --full blockmatrix     # add: --gateway trust.hypermesh.online:8443
+sudo systemctl enable --now blockmatrix
 ```
 
-### Bootstrap endpoint
+The shipped unit already runs a public node with `--reflector`: it tells its peers of each other's assets and passes the pieces of them on. It keeps no copy of those. What is on its way has a fixed room in memory, and one home gets no more than a quarter of that; the rest waits its turn. With 950 links from ten homes, all of which stop halfway, a node took 640 MB. Our own public node may use 1,200 MB in all (`MemoryMax` in `scripts/deploy/public-node/node.conf`). Everybody it links to learns its node id, its address and its place in the matrix. It lends 10 % of its disk unless you [change that](ONBOARDING.md#5-what-you-lend).
 
-New nodes use the bootstrap endpoint to get initial STOQ connection parameters:
+## The gateway
 
-```bash
-curl -k https://trust.hypermesh.online:8443/bootstrap
-```
+It needs a name, a certificate for that name, and these ports:
 
-This returns STOQ connection details (addresses, ports, initial certificates) so the new node can transition from HTTP/3 to native STOQ communication.
+| Port | For |
+|---|---|
+| 8443/udp | Nodes that join, and everything else over HTTP/3 |
+| 443/tcp | The page for browsers, if you switch it on |
+| 80/tcp | Only to get the certificate, with certbot |
+| 9292/udp | The node beside it |
 
-## Running a Public Node
-
-To make your node part of the public HyperMesh mesh, set the privacy mode to `public`.
-
-### Configure privacy mode
-
-Edit `/etc/hypermesh/hypermesh.toml`:
+In `/etc/hypermesh/gateway.toml`:
 
 ```toml
-[node]
-privacy_mode = "public"
+node_socket = "/run/hypermesh/public.sock"           # the node beside it
+stoq_public_endpoint = "mesh.example.org:9292"       # where others reach that node
+web_addr = "[::]:443"                                # leave it out for no browsers
+cert_path = "/etc/hypermesh/certs/server.crt"
+key_path = "/etc/hypermesh/certs/server.key"
 ```
 
-Or start with the flag:
+The gateway runs as the user `hypermesh-gateway`, who has to be able to read the certificate and its key. The node tells it only what it tells anybody: started by hand, it does that with `--public-socket <file>`.
+
+Without `stoq_public_endpoint` it lets nobody in. A setting it does not know stops it from starting. It reads the certificate once, so restart it after a renewal.
 
 ```bash
-hypermesh --privacy public
+sudo systemctl enable --now gateway
+curl https://mesh.example.org/health
 ```
 
-### Configure the gateway
+## A machine that sets itself up
 
-Edit `/etc/hypermesh/gateway.toml`:
-
-```toml
-[gateway]
-mode = "bootstrap"
-http3_port = 8443
-stoq_port = 8444
-
-[tls]
-# In alpha, use self-signed certificates
-source = "self-signed"
-# In production, use TrustChain-issued certificates
-# source = "trustchain"
-# endpoint = "quic://trust.hypermesh.online"
-
-[rate_limit]
-per_ip_rps = 100
-per_identity_burst = 200
-global_rps = 10000
-max_payload_bytes = 10485760
-max_connections_per_ip = 50
-```
-
-### Open the gateway port
+`trust.hypermesh.online` is such a machine. On Google Cloud:
 
 ```bash
-sudo ufw allow 8443/udp
+scripts/deploy/deploy-to-gcp.sh new my-node mesh.example.org
 ```
 
-Only port 8443 needs to be exposed publicly. All internal STOQ ports (8444, 9292-9296) should remain firewalled.
+This creates a Debian machine that does the rest itself: it fetches the newest release and checks its signature, makes its own identity and first block, gets its certificate, and from then on installs new releases and Debian's updates. Nobody logs in and nothing secret is sent there. It keeps its log for seven days. The addresses it needs open are in the script's first lines.
 
-### Verify public access
+Elsewhere, copy `scripts/deploy/public-node/` and `scripts/install.sh` into one folder of a fresh Debian machine and run `sudo bash setup.sh mesh.example.org` there. It deletes that folder when it is done.
 
-From an external machine:
+The identity is the machine's alone. If it was broken into, delete it and make another: a gateway names its node to whoever asks, so a new one is found under the same name. What was stored under the old identity is gone, unless peers keep it.
+
+## Joining through the gateway
 
 ```bash
-curl -k https://<your-ipv6-address>:8443/health
+hypermesh --gateway mesh.example.org:8443 connect public
 ```
 
-## TrustChain Certificates
+The node asks `GET /api/v1/bootstrap`:
 
-Public endpoints require TrustChain-issued certificates for authentication.
-
-### Alpha phase (current)
-
-During alpha, the gateway uses self-signed certificates. Clients must use the `-k` flag (or equivalent) to skip certificate verification. This is expected and temporary.
-
-### Production phase (future)
-
-In production, public nodes obtain certificates from the global TrustChain CA at `quic://trust.hypermesh.online`. These certificates use FALCON-1024 post-quantum signatures. Clients that trust the HyperMesh root certificate will verify connections without `-k`.
-
-Certificate rotation is automatic. The gateway re-keys periodically without dropping active connections.
-
-## CAESAR Rewards
-
-Running a public node earns CAESAR rewards. The public privacy mode has the maximum reward multiplier.
-
-| Privacy Mode | Reward Multiplier | Tracking |
-|-------------|-------------------|----------|
-| Anonymous | 0.0x (no rewards) | None |
-| Private | 0.5x | Within group |
-| Public | 1.0x (maximum) | Full transparency |
-
-Rewards are calculated based on:
-
-- **Storage contributions**: Hosting shards for other nodes
-- **Network relay**: Forwarding STOQ packets through the mesh
-- **Compute**: Processing asset operations for the network
-- **Uptime**: Consistent availability increases reward weight
-
-CAESAR rewards are tracked on the public Network blockchain. Your node's contributions and earnings are visible to all participants.
-
-### Check your rewards
-
-```bash
-hypermesh caesar balance
+```json
+{"network_id":"mesh","node_id":"<64 hex digits>","stoq_endpoint":"mesh.example.org:9292"}
 ```
 
-### View contribution history
+- The gateway's certificate has to be valid for its name and come from a public authority. For a gateway of your own, name its certificate with `--gateway-cert file.pem`. To make one for the name `gate.lan`:
 
-```bash
-hypermesh caesar history
-```
+  ```bash
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 365 -subj "/CN=gate.lan" \
+      -addext "subjectAltName=DNS:gate.lan" -addext "basicConstraints=critical,CA:FALSE" \
+      -keyout server.key -out server.crt
+  ```
+- The node links only to the node that was named. If another one answers there, it refuses.
+- With `--network-id`, it refuses a gateway of another network.
+- It remembers the answer and the certificate you named, and starts again when the gateway is away.
 
-## Privacy Implications
+A node can do without a gateway: `hypermesh --bootstrap '[<address>]:9292' connect public`, or `'<node id>@[<address>]:9292'` to accept only that one.
 
-Running a public node means full transparency:
+## What a gateway answers
 
-- **Identity**: Your node's identity (TrustChain certificate, matrix position) is visible on the Network blockchain
-- **Contributions**: Storage, compute, and network contributions are recorded and publicly auditable
-- **Asset hosting**: Shards you host for the network are tracked (the shard contents remain encrypted)
-- **Transactions**: CAESAR reward transactions are visible on the public chain
+| Request | Answer |
+|---|---|
+| `/` | The page that says how to connect |
+| `GET /health` | Whether nodes can join (`lets_nodes_in`), the version, how long it has been running. `backends` are separate servers behind the gateway: `down` is normal for all but `blockmatrix`, because the node does their work itself |
+| `GET /api/v1/bootstrap` | See above |
+| `GET /api/v1/address` | The address you are calling from |
+| `GET /api/v1/ngauge/stream` | How busy the node is, as it changes (HTTP/3 only) |
+| `GET /api/v1/trustchain/status` | The node's id, its root certificate, the size of its certificate log |
+| `GET /api/v1/trustchain/certificates?from=<n>` | The log from entry `n` on, with its signed head. An entry about an asset that is not public shows only its hash |
+| `GET /api/v1/trustchain/certificates/<serial>` | That certificate, and whether it was revoked |
+| `POST /api/v1/trustchain/dns/resolve` with `{"domain": "<name>"}` | Address, asset and owner of a public asset's name |
 
-This is by design. Public mode maximizes trust and rewards by maximizing transparency. If you need privacy, use [Private mode](PRIVATE_NETWORK.md) instead.
+It cannot tell who is asking, so nothing that changes something gets through: such a request is answered with `403`.
 
-## Load Balancing
+One caller, which is an IPv4 address or an IPv6 /64, may ask only so much, and so may all together. The limits are in `[limits]` of `gateway.toml` and explained in [gateway/README.md](../../gateway/README.md#limits).
 
-The gateway supports four load balancing strategies for distributing requests across backend services:
+## Not there yet
 
-| Strategy | Behavior |
-|----------|----------|
-| Round Robin | Equal distribution across backends |
-| Least Connections | Routes to the backend with fewest active connections |
-| Weighted Round Robin | Distributes based on configured weights |
-| Health-Aware | Prefers backends passing health checks |
-
-Configure in `/etc/hypermesh/gateway.toml`:
-
-```toml
-[load_balancer]
-strategy = "health_aware"
-health_check_interval_secs = 30
-```
-
-## DDoS Protection
-
-The gateway includes built-in rate limiting:
-
-- **Per-IP**: 100 requests per second
-- **Per-identity**: 200 burst capacity (authenticated via PoS)
-- **Global**: 10,000 requests per second total
-- **Payload limit**: 10 MB maximum per request
-- **Connection limit**: 50 concurrent connections per IP
-
-These defaults are configured in `gateway.toml` and can be adjusted based on your node's capacity.
-
-## Next Steps
-
-- [Installing HyperMesh](INSTALL.md) — prerequisite setup
-- [Private Network Integration](PRIVATE_INTEGRATION.md) — bridge your public node to private networks via federation
+One gateway for several networks, passing requests on between networks, and serving your own dashboards to browsers.

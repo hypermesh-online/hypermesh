@@ -12,8 +12,17 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
-/// Default timeout for RPC calls.
+/// How long to wait for the answer to a call.
 const CALL_TIMEOUT: Duration = Duration::from_secs(30);
+/// The same for a call that moves an asset, which takes as long as the network needs.
+const TRANSFER_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+
+fn patience(method: &str) -> Duration {
+    match method {
+        "store" | "fetch" | "asset.write" | "asset.read" => TRANSFER_TIMEOUT,
+        _ => CALL_TIMEOUT,
+    }
+}
 
 /// Client for communicating with the HyperMesh daemon over IPC.
 #[derive(Debug, Clone)]
@@ -22,16 +31,21 @@ pub struct IpcClient {
 }
 
 impl IpcClient {
-    /// Create a client using the default socket path.
+    /// Create a client for the node that runs here: the user's own, or else the machine's service.
     pub fn new() -> Self {
         Self {
-            socket_path: protocol::socket_path(),
+            socket_path: protocol::client_socket_path(),
         }
     }
 
     /// Create a client targeting a specific socket path (for testing).
     pub fn with_path(socket_path: PathBuf) -> Self {
         Self { socket_path }
+    }
+
+    /// Where the daemon is looked for.
+    pub fn socket_path(&self) -> &std::path::Path {
+        &self.socket_path
     }
 
     /// Quick check: does the socket file exist on disk?
@@ -48,14 +62,21 @@ impl IpcClient {
         UnixStream::connect(&self.socket_path).await.is_ok()
     }
 
-    /// Send an RPC request and wait for the response (with 30s timeout).
+    /// Whether a node is there, but not for this user.
+    pub async fn is_closed_to_us(&self) -> bool {
+        let refused = UnixStream::connect(&self.socket_path).await.err();
+        refused.is_some_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
+    }
+
+    /// Send an RPC request and wait for the response: up to 30 s, or an hour if it moves an asset.
     pub async fn call(&self, method: &str, params: serde_json::Value) -> Result<RpcResponse> {
         let request = RpcRequest::new(method, params);
         let mut request_bytes =
             serde_json::to_vec(&request).context("failed to serialize request")?;
         request_bytes.push(b'\n');
 
-        let result = tokio::time::timeout(CALL_TIMEOUT, async {
+        let limit = patience(method);
+        let result = tokio::time::timeout(limit, async {
             let stream = UnixStream::connect(&self.socket_path)
                 .await
                 .context("failed to connect to daemon socket")?;
@@ -81,12 +102,12 @@ impl IpcClient {
 
         match result {
             Ok(inner) => inner,
-            Err(_elapsed) => anyhow::bail!("RPC call timed out after {}s", CALL_TIMEOUT.as_secs()),
+            Err(_elapsed) => anyhow::bail!("RPC call timed out after {}s", limit.as_secs()),
         }
     }
 
     /// Send an RPC request and extract the result value, returning an error
-    /// if the response contains an RPC error.
+    /// if the response contains an RPC error: that [`RpcError`](super::protocol::RpcError).
     pub async fn call_ok(
         &self,
         method: &str,
@@ -94,12 +115,7 @@ impl IpcClient {
     ) -> Result<serde_json::Value> {
         let response = self.call(method, params).await?;
         if let Some(err) = response.error {
-            anyhow::bail!(
-                "RPC error {}: {} (code {})",
-                method,
-                err.message,
-                err.code
-            );
+            return Err(err.into());
         }
         response
             .result

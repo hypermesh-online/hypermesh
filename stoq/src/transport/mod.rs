@@ -9,21 +9,22 @@ pub mod adaptive;
 pub mod certificate_strategy;
 pub mod certificates;
 pub mod config;
+mod congestion;
 pub mod connection;
 pub mod falcon;
 pub mod manager;
 pub mod metrics;
 pub mod operations;
+pub mod pq_tls;
+mod silence;
 pub mod stats;
-pub mod streams;
+mod traffic;
+mod unread;
 
 pub mod multipath;
 
-pub mod reflector;
-
 pub mod ebpf;
 pub mod min_spec;
-pub mod pos_extension_validator;
 
 // Re-exports for backward compatibility
 pub use adaptive::{
@@ -42,16 +43,13 @@ pub use connection::{Connection, Endpoint, FrameBatch, MemoryPool, Stream};
 pub use falcon::{FalconTransport, FalconVariant};
 pub use manager::StoqTransport;
 pub use metrics::{IntervalMetrics, ProtocolMetrics, TransportMetrics, TransportSnapshot};
-pub use multipath::{MultiPathConnection, MultiPathMetrics, PathInfo, PathPolicy, PathScheduler};
-pub use pos_extension_validator::StoqPosExtensionValidator;
-pub use reflector::{
-    ReflectorBridge, ReflectorMessage, StoqBlockTransport, SyncProtocol, SyncProtocolConfig,
-};
 pub use min_spec::{
     max_concurrent_connections, validate_bandwidth_budget, validate_connection_budget,
     ConnectionBudget, TransportMinSpec,
 };
+pub use multipath::{MultiPathConnection, MultiPathMetrics, PathInfo, PathPolicy, PathScheduler};
 pub use stats::{ConnectionPoolStats, PerformanceStats};
+pub use traffic::Traffic;
 
 #[cfg(test)]
 mod tests {
@@ -157,7 +155,9 @@ mod tests {
             ..Default::default()
         };
 
-        let transport = StoqTransport::new(config).await.expect("test: async operation");
+        let transport = StoqTransport::new(config)
+            .await
+            .expect("test: async operation");
 
         // Call cleanup - should not panic even with empty pools
         transport.cleanup_unhealthy_connections();

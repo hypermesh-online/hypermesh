@@ -32,6 +32,7 @@ pub mod distribution;
 pub mod encryption;
 pub mod key_derivation;
 pub mod orchestrator;
+mod reconstruct;
 pub mod segment;
 pub mod sharding;
 pub mod streaming_pipeline;
@@ -130,12 +131,8 @@ pub enum PipelineError {
 impl From<hypermesh_lib::ShardingError> for PipelineError {
     fn from(err: hypermesh_lib::ShardingError) -> Self {
         match err {
-            hypermesh_lib::ShardingError::ShardingFailed(msg) => {
-                PipelineError::ShardingFailed(msg)
-            }
-            hypermesh_lib::ShardingError::InvalidConfig(msg) => {
-                PipelineError::InvalidConfig(msg)
-            }
+            hypermesh_lib::ShardingError::ShardingFailed(msg) => PipelineError::ShardingFailed(msg),
+            hypermesh_lib::ShardingError::InvalidConfig(msg) => PipelineError::InvalidConfig(msg),
         }
     }
 }

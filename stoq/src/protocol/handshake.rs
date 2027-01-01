@@ -9,14 +9,16 @@
 
 use anyhow::{anyhow, Result};
 use bytes::{Buf, BufMut, Bytes, BytesMut};
-use quinn::crypto::Session;
-use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tracing::{debug, info, warn};
 
 use super::pos_validator::{PosToken, PosTokenValidator, ValidationResult};
-use super::transport_params;
 use crate::transport::falcon::{FalconPublicKey, FalconTransport};
+
+mod cipher_suite;
+mod session;
+pub use cipher_suite::{CipherSuite, CipherSuiteProposal};
+pub use session::{StoqCryptoSession, StoqTransportParams};
 
 /// STOQ handshake extension for QUIC
 pub struct StoqHandshakeExtension {
@@ -116,10 +118,7 @@ impl StoqHandshakeExtension {
                 let mut buf = BytesMut::new();
 
                 // Export key format
-                buf.put_u8(match public_key.variant {
-                    crate::transport::falcon::FalconVariant::Falcon512 => 0,
-                    crate::transport::falcon::FalconVariant::Falcon1024 => 1,
-                });
+                buf.put_u8(public_key.variant.wire());
                 buf.put_u32(public_key.key_data.len() as u32);
                 buf.put_slice(&public_key.key_data);
                 buf.put_u64(public_key.created_at);
@@ -151,11 +150,7 @@ impl StoqHandshakeExtension {
 
         let mut buf = Bytes::copy_from_slice(key_data);
 
-        let variant = match buf.get_u8() {
-            0 => crate::transport::falcon::FalconVariant::Falcon512,
-            1 => crate::transport::falcon::FalconVariant::Falcon1024,
-            v => return Err(anyhow!("Unknown FALCON variant: {v}")),
-        };
+        let variant = crate::transport::falcon::FalconVariant::from_wire(buf.get_u8())?;
 
         let key_len = buf.get_u32() as usize;
         if buf.len() < key_len + 9 {
@@ -344,343 +339,6 @@ impl StoqHandshakeExtension {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Cipher Suite Negotiation (R8)
-// ---------------------------------------------------------------------------
-
-/// Cipher suites supported by STOQ.
-///
-/// R8 policy: Standard suite is mandatory on Public networks. Private and
-/// Anonymous networks may negotiate alternative suites by mutual agreement.
-/// Standard is the default for ALL networks unless both peers agree otherwise.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum CipherSuite {
-    /// Standard suite: FALCON-1024 + Kyber-1024 KEM + AES-256-GCM.
-    /// Mandatory on Public networks. Default for all networks.
-    Standard,
-    /// Lightweight suite: FALCON-512 + Kyber-768 + ChaCha20-Poly1305.
-    /// Allowed on Private/Anonymous only, by mutual agreement.
-    Lightweight,
-    /// Maximum security suite: FALCON-1024 + Kyber-1024 + AES-256-GCM + double-ratchet.
-    /// Available on any network type.
-    MaxSecurity,
-}
-
-impl Default for CipherSuite {
-    fn default() -> Self {
-        Self::Standard
-    }
-}
-
-impl std::fmt::Display for CipherSuite {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            CipherSuite::Standard => write!(f, "FALCON1024-KYBER1024-AES256GCM"),
-            CipherSuite::Lightweight => write!(f, "FALCON512-KYBER768-CHACHA20POLY1305"),
-            CipherSuite::MaxSecurity => write!(f, "FALCON1024-KYBER1024-AES256GCM-DR"),
-        }
-    }
-}
-
-/// Cipher suite negotiation proposal sent during STOQ handshake.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CipherSuiteProposal {
-    /// Suites the proposer supports, in preference order.
-    pub supported: Vec<CipherSuite>,
-    /// Whether the proposer is on a Public network (forces Standard).
-    pub is_public: bool,
-}
-
-impl CipherSuiteProposal {
-    /// Create a proposal for a Public network.
-    /// Only Standard is allowed per R8.
-    pub fn public() -> Self {
-        Self {
-            supported: vec![CipherSuite::Standard],
-            is_public: true,
-        }
-    }
-
-    /// Create a proposal for a Private or Anonymous network.
-    /// All suites are available, Standard is preferred.
-    pub fn private_or_anonymous() -> Self {
-        Self {
-            supported: vec![
-                CipherSuite::Standard,
-                CipherSuite::MaxSecurity,
-                CipherSuite::Lightweight,
-            ],
-            is_public: false,
-        }
-    }
-
-    /// Negotiate with a peer's proposal.
-    ///
-    /// Returns the best mutually-supported cipher suite. If either peer is
-    /// Public, only Standard is acceptable (R8). Otherwise, the first suite
-    /// in the local preference list that the peer also supports is chosen.
-    pub fn negotiate(&self, peer: &CipherSuiteProposal) -> Result<CipherSuite> {
-        // R8: if either side is Public, Standard is mandatory
-        if self.is_public || peer.is_public {
-            if self.supported.contains(&CipherSuite::Standard)
-                && peer.supported.contains(&CipherSuite::Standard)
-            {
-                return Ok(CipherSuite::Standard);
-            }
-            return Err(anyhow!(
-                "R8 violation: Public network requires Standard cipher suite"
-            ));
-        }
-
-        // Find first mutually supported suite (local preference order)
-        for suite in &self.supported {
-            if peer.supported.contains(suite) {
-                return Ok(*suite);
-            }
-        }
-
-        Err(anyhow!("No mutually supported cipher suite"))
-    }
-
-    /// Serialize the proposal for transport parameter exchange.
-    pub fn to_bytes(&self) -> Vec<u8> {
-        serde_json::to_vec(self).unwrap_or_default()
-    }
-
-    /// Deserialize a proposal from transport parameter bytes.
-    pub fn from_bytes(data: &[u8]) -> Result<Self> {
-        serde_json::from_slice(data).map_err(|e| anyhow!("failed to parse cipher proposal: {e}"))
-    }
-}
-
-/// STOQ-enhanced QUIC crypto session
-pub struct StoqCryptoSession {
-    /// Base crypto session (retained for future QUIC crypto trait integration)
-    _inner: Box<dyn Session>,
-
-    /// STOQ handshake extension
-    extension: Arc<StoqHandshakeExtension>,
-
-    /// Connection ID
-    conn_id: String,
-}
-
-impl StoqCryptoSession {
-    /// Create new STOQ crypto session
-    pub fn new(
-        inner: Box<dyn Session>,
-        extension: Arc<StoqHandshakeExtension>,
-        conn_id: String,
-    ) -> Self {
-        Self {
-            _inner: inner,
-            extension,
-            conn_id,
-        }
-    }
-
-    /// Process handshake with STOQ extensions
-    pub fn process_handshake(&mut self, data: &[u8]) -> Result<()> {
-        // Let base session process first
-        // Note: This is simplified - actual integration would hook into quinn's crypto traits
-
-        // Add FALCON verification if enabled
-        if self.extension.falcon_transport.is_some() {
-            // Extract peer ID from connection
-            let peer_id = self.conn_id.clone(); // Simplified
-
-            // Look for FALCON signature in handshake
-            // In real implementation, this would parse TLS extensions
-            if data.len() > 100 {
-                // Simplified check
-                let sig_start = data.len().saturating_sub(100);
-                let potential_sig = &data[sig_start..];
-
-                // Try to verify as FALCON signature
-                if let Ok(valid) = self.extension.verify_falcon_signature(
-                    &peer_id,
-                    potential_sig,
-                    &data[..sig_start],
-                ) {
-                    if valid {
-                        info!("FALCON handshake verification succeeded for {}", peer_id);
-                    } else if self.extension.require_falcon {
-                        return Err(anyhow!("FALCON verification required but failed"));
-                    }
-                }
-            }
-        }
-
-        Ok(())
-    }
-}
-
-/// Transport parameters builder for STOQ
-pub struct StoqTransportParams {
-    params: Vec<(u64, Vec<u8>)>,
-}
-
-impl Default for StoqTransportParams {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl StoqTransportParams {
-    /// Create new transport parameters
-    pub fn new() -> Self {
-        Self { params: Vec::new() }
-    }
-
-    /// Add STOQ extensions enabled flag
-    pub fn with_stoq_extensions(mut self, enabled: bool) -> Self {
-        self.params.push((
-            transport_params::STOQ_EXTENSIONS_ENABLED,
-            vec![if enabled { 1 } else { 0 }],
-        ));
-        self
-    }
-
-    /// Add FALCON enabled flag
-    pub fn with_falcon(mut self, enabled: bool) -> Self {
-        self.params.push((
-            transport_params::FALCON_ENABLED,
-            vec![if enabled { 1 } else { 0 }],
-        ));
-        self
-    }
-
-    /// Add FALCON public key
-    pub fn with_falcon_key(mut self, key: Vec<u8>) -> Self {
-        self.params.push((transport_params::FALCON_PUBLIC_KEY, key));
-        self
-    }
-
-    /// Add maximum shard size
-    pub fn with_max_shard_size(mut self, size: u32) -> Self {
-        let mut buf = Vec::with_capacity(4);
-        buf.extend_from_slice(&size.to_be_bytes());
-        self.params.push((transport_params::MAX_SHARD_SIZE, buf));
-        self
-    }
-
-    /// Build the parameters
-    pub fn build(self) -> Vec<(u64, Vec<u8>)> {
-        self.params
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::transport::falcon::FalconVariant;
-
-    #[tokio::test]
-    async fn test_handshake_extension() -> Result<()> {
-        // Create FALCON transport
-        let mut falcon = FalconTransport::new(FalconVariant::Falcon1024);
-        falcon.generate_local_keypair()?;
-        let falcon = Arc::new(parking_lot::RwLock::new(falcon));
-
-        // Create handshake extension
-        let extension = StoqHandshakeExtension::new(
-            Some(falcon.clone()),
-            false, // Don't require FALCON
-            false, // No hybrid mode
-        );
-
-        // Test adding signature
-        let handshake_data = b"test handshake data";
-        let sig = extension.add_falcon_signature(handshake_data)?;
-        assert!(!sig.is_empty());
-
-        // Test exporting public key
-        let key = extension.export_public_key()?;
-        assert!(key.is_some());
-
-        // Test importing peer key
-        extension.import_peer_key("peer1".to_string(), &key.expect("test: expected success"))?;
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_transport_params() {
-        let params = StoqTransportParams::new()
-            .with_stoq_extensions(true)
-            .with_falcon(true)
-            .with_max_shard_size(1400)
-            .build();
-
-        assert_eq!(params.len(), 3);
-        assert_eq!(params[0].0, transport_params::STOQ_EXTENSIONS_ENABLED);
-        assert_eq!(params[1].0, transport_params::FALCON_ENABLED);
-        assert_eq!(params[2].0, transport_params::MAX_SHARD_SIZE);
-    }
-
-    // --- Cipher suite negotiation tests (R8) ---
-
-    #[test]
-    fn test_cipher_suite_public_forces_standard() {
-        let local = CipherSuiteProposal::public();
-        let peer = CipherSuiteProposal::private_or_anonymous();
-
-        let result = local.negotiate(&peer);
-        assert!(result.is_ok());
-        assert_eq!(result.expect("test: negotiate"), CipherSuite::Standard);
-    }
-
-    #[test]
-    fn test_cipher_suite_both_private_selects_preference() {
-        let local = CipherSuiteProposal {
-            supported: vec![CipherSuite::MaxSecurity, CipherSuite::Standard],
-            is_public: false,
-        };
-        let peer = CipherSuiteProposal::private_or_anonymous();
-
-        let result = local.negotiate(&peer).expect("test: negotiate");
-        // Local prefers MaxSecurity and peer supports it
-        assert_eq!(result, CipherSuite::MaxSecurity);
-    }
-
-    #[test]
-    fn test_cipher_suite_no_overlap_fails() {
-        let local = CipherSuiteProposal {
-            supported: vec![CipherSuite::Lightweight],
-            is_public: false,
-        };
-        let peer = CipherSuiteProposal {
-            supported: vec![CipherSuite::MaxSecurity],
-            is_public: false,
-        };
-
-        let result = local.negotiate(&peer);
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_cipher_suite_public_without_standard_fails() {
-        let local = CipherSuiteProposal {
-            supported: vec![CipherSuite::Lightweight],
-            is_public: true,
-        };
-        let peer = CipherSuiteProposal {
-            supported: vec![CipherSuite::Lightweight],
-            is_public: false,
-        };
-
-        let result = local.negotiate(&peer);
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_cipher_suite_proposal_roundtrip() {
-        let proposal = CipherSuiteProposal::private_or_anonymous();
-        let bytes = proposal.to_bytes();
-        let decoded = CipherSuiteProposal::from_bytes(&bytes)
-            .expect("test: proposal round-trip");
-
-        assert_eq!(decoded.supported.len(), 3);
-        assert!(!decoded.is_public);
-    }
-}
+#[path = "tests/handshake.rs"]
+mod tests;

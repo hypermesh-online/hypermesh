@@ -1,48 +1,41 @@
 import type { HttpClient } from "../client.js";
 import type {
-  TrustChainCertificate,
-  TrustChainCertificateList,
-  TrustChainDnsZoneList,
-  TrustChainRevokeResult,
-  TrustChainValidationResult,
+  TrustChainFoundCertificate,
+  TrustChainLogPage,
+  TrustChainName,
+  TrustChainStatus,
 } from "../types.js";
 
+/**
+ * What anybody may ask the node behind a gateway. Getting and revoking a
+ * certificate needs a node: `HyperMeshFFI.trustchainIssue` / `trustchainRevoke`.
+ */
 export class TrustChainApi {
   constructor(private readonly http: HttpClient) {}
 
-  async certificates(): Promise<TrustChainCertificateList> {
-    return this.http.get<TrustChainCertificateList>(
-      "/api/v1/trustchain/certificates",
+  /** The node, the root its certificates hang from, and the size of its log. */
+  async status(): Promise<TrustChainStatus> {
+    return this.http.get<TrustChainStatus>("/api/v1/trustchain/status");
+  }
+
+  /** One page of the certificate log, from this entry on. */
+  async log(from = 0): Promise<TrustChainLogPage> {
+    return this.http.get<TrustChainLogPage>(
+      `/api/v1/trustchain/certificates?from=${from}`,
     );
   }
 
-  async issue(
-    subject: string,
-    scope: string,
-  ): Promise<TrustChainCertificate> {
-    return this.http.post<TrustChainCertificate>(
-      "/api/v1/trustchain/issue",
-      { subject, scope },
+  /** A certificate, and whether it was revoked. Rejects with 404 if unknown. */
+  async certificate(serial: string): Promise<TrustChainFoundCertificate> {
+    return this.http.get<TrustChainFoundCertificate>(
+      `/api/v1/trustchain/certificates/${encodeURIComponent(serial)}`,
     );
   }
 
-  async validate(certPem: string): Promise<TrustChainValidationResult> {
-    return this.http.post<TrustChainValidationResult>(
-      "/api/v1/trustchain/validate",
-      { cert_pem: certPem },
-    );
-  }
-
-  async revoke(certId: string): Promise<TrustChainRevokeResult> {
-    return this.http.post<TrustChainRevokeResult>(
-      "/api/v1/trustchain/revoke",
-      { cert_id: certId },
-    );
-  }
-
-  async dnsZones(): Promise<TrustChainDnsZoneList> {
-    return this.http.get<TrustChainDnsZoneList>(
-      "/api/v1/trustchain/dns/zones",
-    );
+  /** The public asset with this name. Rejects with 404 if there is none. */
+  async resolve(domain: string): Promise<TrustChainName> {
+    return this.http.post<TrustChainName>("/api/v1/trustchain/dns/resolve", {
+      domain,
+    });
   }
 }

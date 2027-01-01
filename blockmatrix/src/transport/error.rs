@@ -18,6 +18,10 @@ pub enum TransportError {
     #[error("STOQ transport error: {0}")]
     StoqError(#[from] anyhow::Error),
 
+    /// The peer answered, and does not keep what it was sent
+    #[error("{0}")]
+    Refused(String),
+
     /// Connection not found
     #[error("No connection found for node: {0}")]
     NoConnection(String),
@@ -149,6 +153,7 @@ impl TransportError {
     pub fn category(&self) -> &'static str {
         match self {
             Self::StoqError(_) => "stoq",
+            Self::Refused(_) => "refused",
             Self::NoConnection(_) | Self::ConnectionInactive(_) => "connection",
             Self::AuthenticationFailed | Self::CertificateValidation(_) => "auth",
             Self::PoolFull { .. } => "pool",

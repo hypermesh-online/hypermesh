@@ -5,7 +5,7 @@
 //! Integration tests for P2P file sharing.
 //!
 //! Exercises the full share lifecycle: identity generation, asset processing
-//! through the streaming pipeline, Kyber-1024 key wrapping, FALCON-1024
+//! through the streaming pipeline, the one-time key exchange, FALCON-1024
 //! signed invitations, inbox management, and reconstruction.
 
 use blockmatrix::assets::pipeline::compression::CompressionAlgorithm;
@@ -20,6 +20,7 @@ use blockmatrix::identity::FalconIdentity;
 use blockmatrix::network::shard_store::ShardStore;
 use blockmatrix::sharing::inbox::InboxStore;
 use blockmatrix::sharing::invite::ShareInvite;
+use blockmatrix::sharing::key_exchange::{Handed, KeyGrant, PendingKey};
 use blockmatrix::sharing::key_wrap::{unwrap_key, wrap_key_for_recipient};
 use hypermesh_lib::ContentHash;
 
@@ -47,8 +48,6 @@ fn make_test_invite(invite_id: &str) -> ShareInvite {
         4096,
         6,
         b"[]".to_vec(),
-        vec![0xAA; 32],
-        vec![0xBB; 64],
         1_700_000_000,
     )
 }
@@ -62,8 +61,7 @@ async fn test_full_share_lifecycle() {
     let bob = FalconIdentity::generate();
 
     // 2. Alice creates an asset through the streaming pipeline
-    let data: Vec<u8> = b"Hello Bob, this is a secret file shared over HyperMesh!"
-        .repeat(200);
+    let data: Vec<u8> = b"Hello Bob, this is a secret file shared over HyperMesh!".repeat(200);
 
     let pipeline = StreamingAssetPipeline::new(StreamingPipelineConfig {
         segment_size: 10_000,
@@ -90,12 +88,7 @@ async fn test_full_share_lifecycle() {
         }
     }
 
-    // 4. Alice wraps the decryption key for bob using bob's Kyber public key
-    let (encrypted_key, kem_ct) =
-        wrap_key_for_recipient(&decryption_key, &bob.kyber_public_key)
-            .expect("test: wrap_key_for_recipient");
-
-    // 5. Alice builds and signs a ShareInvite
+    // 4. Alice builds and signs a ShareInvite
     let shard_count: u32 = shard_sets.iter().map(|s| s.shards.len() as u32).sum();
     let shard_map_json = serde_json::to_vec(&manifest).expect("test: serialize manifest");
 
@@ -109,19 +102,17 @@ async fn test_full_share_lifecycle() {
         data.len() as u64,
         shard_count,
         shard_map_json,
-        encrypted_key,
-        kem_ct,
         1_700_000_000,
     );
     invite.sign(&alice).expect("test: sign invite");
 
-    // 6. Verify invite signature with alice's public key
+    // 5. Verify invite signature with alice's public key
     assert!(
         invite.verify_signature(&alice.public_key),
         "Alice's signature must verify"
     );
 
-    // 7. Bob receives invite and stores in his inbox
+    // 6. Bob receives invite and stores in his inbox
     let bob_inbox_dir = tempfile::tempdir().expect("test: bob inbox tempdir");
     let bob_inbox = InboxStore::new(Some(bob_inbox_dir.path().to_path_buf()));
     bob_inbox
@@ -130,7 +121,7 @@ async fn test_full_share_lifecycle() {
         .expect("test: add to bob inbox");
     assert_eq!(bob_inbox.count().await, 1);
 
-    // 8. Bob retrieves the invite and verifies signature
+    // 7. Bob retrieves the invite and verifies signature
     let received = bob_inbox
         .get("inv-lifecycle-001")
         .await
@@ -140,28 +131,36 @@ async fn test_full_share_lifecycle() {
         "Received invite signature must verify"
     );
 
-    // 9. Bob accepts: unwraps the decryption key using his Kyber secret key
-    let unwrapped_key = unwrap_key(
-        &received.encrypted_key,
-        &received.key_kem_ciphertext,
-        bob.kyber_secret_key_bytes(),
-    )
-    .expect("test: unwrap_key");
+    // 8. Bob accepts: asks alice for the key with a one-time key
+    let pending = PendingKey::create(&bob, &received.sender_node_id, &received.asset_id)
+        .expect("test: request");
+    assert!(pending.request().is_signed_by(&bob.public_key));
+    let handed = Handed {
+        key: decryption_key,
+        record: None,
+        kept_by: Vec::new(),
+    };
+    let grant = KeyGrant::issue(&alice, pending.request(), &handed, 60).expect("test: grant");
+    let unwrapped_key = pending
+        .open(&grant, &alice.public_key)
+        .expect("test: open grant");
 
-    // 10. Bob fetches shards and reconstructs the asset
-    let all_shards: Vec<Vec<Shard>> =
-        shard_sets.iter().map(|s| s.shards.clone()).collect();
+    // 9. Bob fetches shards and reconstructs the asset
+    let all_shards: Vec<Vec<Shard>> = shard_sets.iter().map(|s| s.shards.clone()).collect();
     let reconstructed = pipeline
-        .reconstruct_segmented(&manifest, &unwrapped_key, &all_shards)
+        .reconstruct_segmented(&manifest, &unwrapped_key.key, &all_shards)
         .expect("test: reconstruct_segmented");
 
-    // 11. Verify data integrity
+    // 10. Verify data integrity
     assert_eq!(
         reconstructed.len(),
         data.len(),
         "Reconstructed size must match original"
     );
-    assert_eq!(reconstructed, data, "Reconstructed data must match original");
+    assert_eq!(
+        reconstructed, data,
+        "Reconstructed data must match original"
+    );
 }
 
 // ── Test 2: Reject flow clears inbox ────────────────────────────────────────
@@ -195,9 +194,8 @@ fn test_wrong_recipient_key_fails() {
     });
 
     // Wrap with alice's public key
-    let (encrypted, kem_ct) =
-        wrap_key_for_recipient(&dk, alice_kyber.0.as_bytes())
-            .expect("test: wrap with alice pubkey");
+    let (encrypted, kem_ct) = wrap_key_for_recipient(&dk, alice_kyber.0.as_bytes())
+        .expect("test: wrap with alice pubkey");
 
     // Try unwrap with bob's secret key — must fail
     let result = unwrap_key(&encrypted, &kem_ct, bob_kyber.1.as_bytes());
@@ -255,12 +253,11 @@ async fn test_inbox_persistence_across_restarts() {
             .add(make_test_invite("inv-persist-2"))
             .await
             .expect("test: add 2");
-        inbox.persist().await.expect("test: persist");
     }
 
     // Load into a fresh inbox (simulates restart)
     let inbox2 = InboxStore::new(Some(inbox_path));
-    inbox2.load().await.expect("test: load");
+    inbox2.load().await;
 
     assert_eq!(inbox2.count().await, 2, "Both invites must survive restart");
     assert!(inbox2.get("inv-persist-1").await.is_some());
@@ -278,9 +275,7 @@ async fn test_multi_node_share_and_fetch() {
     let recipient = FalconIdentity::generate();
 
     // Create asset
-    let data: Vec<u8> = (0..5000u32)
-        .flat_map(|i| i.to_le_bytes())
-        .collect();
+    let data: Vec<u8> = (0..5000u32).flat_map(|i| i.to_le_bytes()).collect();
 
     let pipeline = StreamingAssetPipeline::new(StreamingPipelineConfig {
         segment_size: 8_000,
@@ -310,17 +305,10 @@ async fn test_multi_node_share_and_fetch() {
     for set in &shard_sets {
         for shard in &set.shards {
             let hash = ContentHash(*blake3::hash(&shard.data).as_bytes());
-            stores[shard_idx % 3]
-                .store(hash, shard.data.clone())
-                .await;
+            stores[shard_idx % 3].store(hash, shard.data.clone()).await;
             shard_idx += 1;
         }
     }
-
-    // Wrap key for recipient
-    let (encrypted_key, kem_ct) =
-        wrap_key_for_recipient(&decryption_key, &recipient.kyber_public_key)
-            .expect("test: wrap key");
 
     // Build and sign invite from node_a (the sharer)
     let shard_count: u32 = shard_sets.iter().map(|s| s.shards.len() as u32).sum();
@@ -335,8 +323,6 @@ async fn test_multi_node_share_and_fetch() {
         data.len() as u64,
         shard_count,
         shard_map_json,
-        encrypted_key,
-        kem_ct,
         1_700_000_000,
     );
     invite.sign(&node_a).expect("test: sign");
@@ -344,13 +330,18 @@ async fn test_multi_node_share_and_fetch() {
     // Recipient verifies signature
     assert!(invite.verify_signature(&node_a.public_key));
 
-    // Recipient unwraps key
-    let unwrapped = unwrap_key(
-        &invite.encrypted_key,
-        &invite.key_kem_ciphertext,
-        recipient.kyber_secret_key_bytes(),
-    )
-    .expect("test: unwrap");
+    // Recipient asks the sharer for the key
+    let pending = PendingKey::create(&recipient, &invite.sender_node_id, &invite.asset_id)
+        .expect("test: request");
+    let handed = Handed {
+        key: decryption_key,
+        record: None,
+        kept_by: Vec::new(),
+    };
+    let grant = KeyGrant::issue(&node_a, pending.request(), &handed, 60).expect("test: grant");
+    let unwrapped = pending
+        .open(&grant, &node_a.public_key)
+        .expect("test: open grant");
 
     // Recipient fetches shards from all 3 nodes (in real system this
     // would be over STOQ; here we just gather from the stores)
@@ -377,7 +368,7 @@ async fn test_multi_node_share_and_fetch() {
 
     // Reconstruct
     let reconstructed = pipeline
-        .reconstruct_segmented(&manifest, &unwrapped, &fetched_sets)
+        .reconstruct_segmented(&manifest, &unwrapped.key, &fetched_sets)
         .expect("test: reconstruct");
 
     assert_eq!(reconstructed, data, "Multi-node reconstruction must match");
@@ -396,15 +387,21 @@ fn test_key_wrap_preserves_kyber_segmented_variant() {
         original_size: 50_000,
     };
 
-    let (encrypted, kem_ct) =
-        wrap_key_for_recipient(&dk, &recipient.kyber_public_key)
-            .expect("test: wrap KyberSegmented");
+    let (encrypted, kem_ct) = wrap_key_for_recipient(&dk, &recipient.kyber_public_key)
+        .expect("test: wrap KyberSegmented");
 
     let restored = unwrap_key(&encrypted, &kem_ct, recipient.kyber_secret_key_bytes())
         .expect("test: unwrap KyberSegmented");
 
     assert!(
-        matches!(restored, DecryptionKey::KyberSegmented { segment_count: 5, original_size: 50_000, .. }),
+        matches!(
+            restored,
+            DecryptionKey::KyberSegmented {
+                segment_count: 5,
+                original_size: 50_000,
+                ..
+            }
+        ),
         "KyberSegmented variant must be preserved with correct fields"
     );
 }
@@ -424,15 +421,12 @@ fn test_invite_serialization_preserves_all_fields() {
         1_048_576,
         14,
         b"[{\"shard\":0}]".to_vec(),
-        vec![0xAA; 64],
-        vec![0xBB; 128],
         1_700_000_000,
     );
     invite.sign(&alice).expect("test: sign");
 
     let json = serde_json::to_vec(&invite).expect("test: serialize");
-    let restored: ShareInvite =
-        serde_json::from_slice(&json).expect("test: deserialize");
+    let restored: ShareInvite = serde_json::from_slice(&json).expect("test: deserialize");
 
     assert_eq!(restored.invite_id, invite.invite_id);
     assert_eq!(restored.asset_id, invite.asset_id);
@@ -443,8 +437,6 @@ fn test_invite_serialization_preserves_all_fields() {
     assert_eq!(restored.asset_size, invite.asset_size);
     assert_eq!(restored.shard_count, invite.shard_count);
     assert_eq!(restored.shard_map_json, invite.shard_map_json);
-    assert_eq!(restored.encrypted_key, invite.encrypted_key);
-    assert_eq!(restored.key_kem_ciphertext, invite.key_kem_ciphertext);
     assert_eq!(restored.created_at, invite.created_at);
     assert_eq!(restored.signature, invite.signature);
 

@@ -1,45 +1,46 @@
 # Block-MATRIX - Distributed Computing Node
 
-**Status: Alpha | 380 files | ~128K lines | 821 tests | 97% feature-complete**
+**Status**: part of the beta. What holds is in [the eight rules](../README.md#what-it-is), notes on single features in [crate-status.toml](crate-status.toml).
 
-Block-MATRIX is the core node daemon for the HyperMesh ecosystem. Every device runs one. It implements a 3D mesh topology where each node is a cell at (x,y,z) coordinates, with tensor operations driving routing, resource allocation, and shard placement. Everything on the node is an Asset -- CPU, GPU, memory, storage, network interfaces, containers -- addressed via IPv6 and registered on a local blockchain that starts immediately on boot.
+Block-MATRIX is the core node daemon for the HyperMesh ecosystem. Every device runs one. It implements a 3D mesh topology where each node is a cell at (x,y,z) coordinates; shard placement uses measured QUIC round-trip time and matrix octants across connected peers (the PoS eligibility check currently admits every peer, `src/distribution/pos_validator.rs:266`), and tensor math answers topology queries. Everything in the mesh is an Asset -- CPU, GPU, memory, storage, network interfaces, containers, identity, and value packets. In HyperMesh, **assets have blockchains, not nodes (`node ≡ asset ≡ index`)**: each asset owns its sovereign provenance chain (`AssetLineage`), while nodes maintain local BlockMatrix indices that cache, validate via Proof of State, and sign asset entries.
 
 ## Architecture
 
 ```
 Node Boot
-  |-> Genesis block (no network required)
+  |-> Initialize local BlockMatrix index
   |-> Matrix position assigned (x,y,z)
-  |-> Asset adapters register hardware
+  |-> Register sovereign Device Identity asset chain
+  |-> Hardware assessment registers local hardware assets
   |-> DNS namespace initialized (node-local)
-  |-> Optional: join Network chain via reflector pooling
+  |-> Optional: participate in Network asset reflection
 ```
 
-**Dual-scope blockchain**: Device chain runs always (local-only). Network chain syncs across participating nodes via reflector pooling. PrivacyMode (transport) is independent from BlockchainScope (state replication).
+**Dual-scope indexing**: Device scope runs always (local indexing). Network scope distributes sovereign asset chains via reflector pooling. Assets own their unbroken provenance chains, while nodes index, validate, and attest to entries without moving node-level spines.
 
 ## Key Features
 
-- **Block-MATRIX topology** -- 3D coordinate system, tensor math (Vector3D, Matrix3x3, A* pathfinding), geospatial GPS conversion and clustering
-- **Universal asset system** -- 6 adapters (CPU, GPU, Memory, Storage, Network, Container) with privacy-aware allocation
-- **Asset pipeline** -- Compress (Brotli) -> Encrypt (Kyber-1024 KEM) -> Shard (Reed-Solomon 10+4) -> Distribute (tensor-based placement)
-- **Instruction-based retrieval** -- send shard maps (<1KB), not files; client assembly with 4 fallback strategies
+- **Block-MATRIX topology** -- 3D coordinate system, tensor math (Vector3D, routing vectors, interpolated hop paths), geospatial GPS conversion and clustering
+- **Universal asset system** -- 5 adapters (CPU, GPU, Memory, Storage, Container) with privacy-aware allocation; only tests construct the adapters, and `PrivacyManager` is never constructed
+- **Asset pipeline** -- Compress (Brotli) -> Encrypt (Kyber-1024 KEM, Private assets only; Public and Anonymous shards are cleartext) -> Shard (Reed-Solomon scaled by size: 4+2 under 1 MB, 10+4 under 100 MB, up to 80+32) -> Distribute (octant placement across connected peers, whose eligibility check currently admits every peer; shards stay local when none are connected)
+- **Instruction-based retrieval** -- a shard map (`ShardMap`), not the file, drives reconstruction; the default 10+4 map is about 3 KB of JSON, above the R6 <1KB target; `fetch` reads shards from disk and falls back to `shard.fetch` over IPC
 - **IPv6 asset addressing** -- `fd48:4d00` prefix encoding matrix coords, content fingerprint, and shard sub-address
-- **Transfer engine** -- PoS-authenticated asset transfers with blockchain receipts and state proofs
-- **Remote proxy/NAT** -- IPv6-like addressing for resource access across nodes, trust-based proxy selection
-- **Privacy allocation** -- Anonymous/Private/Public presets with per-resource user controls
-- **Cross-scope routing** -- ScopeAwareRouter, gateway node selection, TransactionRouter with tensor dot-product pathfinding
-- **Shard rebalancing** -- join/leave/failure triggers, octant diversity, cooldown throttling
+- **Transfer engine** -- PoS-authenticated asset transfers with blockchain receipts and state proofs; `TransferEngine` has no caller outside its tests
+- **Remote proxy/NAT** -- IPv6-like addressing for resource access across nodes, trust-based proxy selection; `RemoteProxyManager` is never constructed
+- **Privacy allocation** -- Anonymous/Private/Public presets with per-resource user controls (`PrivacyManager`, never constructed)
+- **Cross-scope routing** -- the `gateway.transfer` IPC bridges Device and Network through `ScopeBridge`; `ScopeAwareRouter` (gateway node registration and lookup) is constructed only by its tests
+- **Keeping shards** -- `network/keeping/`: the owner asks which peers keep its shards, checks a proof over a few, and gives those that are lost or were with a peer that is gone to another. The older `RebalanceManager` (`distribution/rebalancing/`) is constructed only by its tests
 - **Network sync** -- SyncManager, ReflectorPool, SyncDispatcher, BlockTransport trait
-- **eBPF security** -- XDP attachment, policy enforcement, Privacy-eBPF bridge with sync_to_kernel
+- **eBPF security** -- XDP attachment and policy enforcement through `EBPFSecurityManager`, which delegates to `hypermesh-ebpf`
 - **Cross-platform** -- OsAbstraction for Linux/macOS/BSD/Windows with hardware detection
-- **FALCON-1024 signed state proofs** -- WireSignedProof envelope with real signature verification (verified E2E)
-- **Block fetching protocol** -- pull missing blocks from reflectors via STOQ streams
-- **Metrics emission** -- UDP capacity frames to ngauge every 30s
+- **FALCON-1024 signed state proofs** -- WireSignedProof envelope, signature verified on received block entries (an entry without one is rejected)
+- **Block fetching protocol** -- `TransportSyncDriver` requests missing blocks from reflectors over STOQ; the receiving side drops these requests today (they arrive on an unauthenticated standalone connection), so catch-up sync is inert
+- **Metrics emission** -- capacity frames pushed to connected peers over STOQ streams every 30s
 - **Identity as blockchain asset** -- FALCON keypair registered in genesis block, key rotation entries
 - **BLAKE3** content hashing throughout, FALCON-1024 for protocol signing
 - **IPC daemon** with JSON-RPC 2.0 over Unix domain sockets
 - **TOML configuration system** with CLI overrides
-- **Domain-as-network** with hierarchical DNS and invitation tokens
+- **Domain-as-network** with hierarchical DNS and invitation tokens; `domain.register` records the domain but creates no network chain, and `domain.join` refuses
 - **Dashboard manifest system** with scope-aware serving
 
 ## Modules
@@ -52,7 +53,6 @@ Node Boot
 | `matrix` | Tensor operations, geospatial, coordinate system |
 | `transfer` | TransferEngine, IPv6 AssetAddress, state proofs |
 | `verification` | PoSPing spatial verification, shard commitment |
-| `retrieval` | Instruction-based retrieval, client assembly |
 | `distribution` | Shard placement, rebalancing, PoS validation |
 | `network` | Peer transport, blockchain integration |
 | `gateway` | Cross-scope transfers, ScopeBridge lock/transfer/unlock |
@@ -60,8 +60,7 @@ Node Boot
 | `container` | Process isolation, cluster management, health monitoring |
 | `cli` | Topology queries, node management, asset operations |
 | `dns` | Node-local DNS, blockchain asset registration, domain hierarchy, invitations |
-| `privacy` | PrivacyMode enforcement, eBPF bridge |
-| `security` | eBPF manager, syscall tracing, ExtensionValidator |
+| `security` | eBPF manager (delegates to `hypermesh-ebpf`), userspace syscall deny-list |
 | `platform` | User contribution, resource sharing controls |
 | `os_integration` | Cross-platform abstraction layer |
 | `intelligence` | Routing intelligence integration |
@@ -80,22 +79,20 @@ cargo test -p blockmatrix -- assets::
 cargo test -p blockmatrix -- matrix::
 
 # Run the node
-cargo run -p blockmatrix --release
+cargo run -p hypermesh-node --release --bin hypermesh
 ```
 
 ## Usage
 
 ```rust
-use blockmatrix::matrix::MatrixFoundation;
-use blockmatrix::assets::core::AssetId;
-use hypermesh_lib::MatrixPosition;
+use blockmatrix::{MatrixFoundation, MatrixFoundationConfig};
+use hypermesh_lib::AssetId;
 
-// Initialize matrix node at position
-let position = MatrixPosition { x: 10, y: 20, z: 5 };
-let foundation = MatrixFoundation::new(position);
+// Initialize the matrix foundation (async; storage defaults to ./data/blockmatrix)
+let foundation = MatrixFoundation::new(MatrixFoundationConfig::default()).await?;
 
-// Assets are registered on the local blockchain
-let asset_id = AssetId::new("cpu-0");
+// Asset ids are string newtypes
+let asset_id = AssetId::from("cpu-0");
 ```
 
 ## Dependencies
@@ -108,4 +105,4 @@ let asset_id = AssetId::new("cpu-0");
 
 ## License
 
-MIT OR Apache-2.0
+Business Source License 1.1, Apache License 2.0 from February 16, 2030: see [LICENSE](../LICENSE)

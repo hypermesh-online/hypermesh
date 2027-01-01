@@ -105,13 +105,13 @@ impl CaesarProtocol {
             packet_tier: record.tier,
             packet_value: record.current_value,
             fee: GoldGrams::from_decimal(governor_fee),
-            settler_node: record.recipient.clone(),
+            settler_node: record.recipient,
             adapter_id: egress_adapter.adapter_id().to_string(),
             recipient_criteria: criteria,
         };
 
         let transit_nodes: Vec<(hypermesh_lib::NodeId, u64)> =
-            record.route.iter().map(|n| (n.clone(), 1000_u64)).collect();
+            record.route.iter().map(|n| (*n, 1000_u64)).collect();
 
         match settlement::protocol::SettlementProtocol::execute_settlement(
             request,
@@ -137,7 +137,7 @@ impl CaesarProtocol {
                     .store_settlement(models::SettlementRecord {
                         settlement_id: format!("settle-{packet_id}"),
                         packet_id: *packet_id,
-                        egress_node: record.recipient.clone(),
+                        egress_node: record.recipient,
                         finality_type: "instant".to_string(),
                         fee_collected: result.settlement_result.fee_collected,
                         settled_at: result.settlement_result.settled_at,
@@ -222,13 +222,13 @@ impl CaesarProtocol {
             packet_tier: record.tier,
             packet_value: record.current_value,
             fee: GoldGrams::from_decimal(governor_fee),
-            settler_node: record.recipient.clone(),
+            settler_node: record.recipient,
             adapter_id: egress_adapter.adapter_id().to_string(),
             recipient_criteria: criteria,
         };
 
         let transit_nodes: Vec<(hypermesh_lib::NodeId, u64)> =
-            record.route.iter().map(|n| (n.clone(), 1000_u64)).collect();
+            record.route.iter().map(|n| (*n, 1000_u64)).collect();
 
         match settlement::protocol::SettlementProtocol::execute_settlement(
             request,
@@ -253,7 +253,7 @@ impl CaesarProtocol {
                     .store_settlement(models::SettlementRecord {
                         settlement_id: format!("retry-settle-{packet_id}"),
                         packet_id: *packet_id,
-                        egress_node: record.recipient.clone(),
+                        egress_node: record.recipient,
                         finality_type: "instant".to_string(),
                         fee_collected: result.settlement_result.fee_collected,
                         settled_at: result.settlement_result.settled_at,
@@ -317,7 +317,9 @@ mod tests {
     }
 
     fn make_criteria() -> settlement::acceptance::AcceptanceCriteria {
-        settlement::acceptance::AcceptanceCriteria::new(hypermesh_lib::NodeId::from_public_key(b"recipient"))
+        settlement::acceptance::AcceptanceCriteria::new(hypermesh_lib::NodeId::from_public_key(
+            b"recipient",
+        ))
     }
 
     /// Helper: mint a packet and force it to a specific state with a route.

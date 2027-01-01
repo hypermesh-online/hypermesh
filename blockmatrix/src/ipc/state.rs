@@ -5,7 +5,6 @@
 
 use crate::blockchain::node_chain::NodeBlockchain;
 use crate::bootstrap::DnsResolver;
-use crate::dns::DnsPopularityTracker;
 use crate::matrix::coordinate::MatrixCoordinate;
 use crate::network::consumer_provider::ConsumerProviderManager;
 use crate::network::shard_store::ShardStore;
@@ -19,7 +18,7 @@ use std::time::Instant;
 
 /// Shared state accessible to IPC handlers when the daemon is running.
 pub struct DaemonState {
-    /// The node's blockchain instance.
+    /// The node's local BlockMatrix storage and index instance.
     pub blockchain: Arc<NodeBlockchain>,
     /// Persistence layer for block storage.
     pub persistence: Arc<PersistenceManager>,
@@ -33,19 +32,22 @@ pub struct DaemonState {
     pub coordinate: MatrixCoordinate,
     /// Unique node identifier derived from the coordinate.
     pub node_id: String,
+    /// The node's network label (the CLI `--network-id`). Converted to a
+    /// canonical [`hypermesh_lib::NetworkId`] via `from_wire_str` wherever the
+    /// daemon keys a network-scoped index (e.g. the shard-fetch live-mirror
+    /// lookup), so IPC reads hit the same network the shard-announce handler and
+    /// replication loops write under.
+    pub network_id: String,
     /// On-disk data directory for this node.
     pub data_dir: PathBuf,
-    /// Current privacy mode as a display string.
-    pub privacy_mode: String,
+    /// How this node connects, and the privacy of assets that name none.
+    pub privacy_mode: hypermesh_lib::PrivacyMode,
     /// Timestamp when the daemon started.
     pub started_at: Instant,
     /// Channel to signal daemon shutdown from IPC.
     pub shutdown_tx: tokio::sync::watch::Sender<bool>,
     /// Bootstrap DNS resolver for name resolution.
     pub dns_resolver: DnsResolver,
-    /// DNS popularity tracker for ngauge-driven replication.
-    /// Records resolution frequency so popular names get replicated to more nodes.
-    pub dns_popularity_tracker: Option<Arc<DnsPopularityTracker>>,
     /// Shard location index — same instance shared with PeerContext so
     /// TAG_SHARD_ANNOUNCE updates from peers and provider registrations from
     /// local fetches converge on a single canonical view.
@@ -54,9 +56,6 @@ pub struct DaemonState {
     /// route fetched shards through `process_fetched_shards` and broadcast
     /// the resulting TAG_SHARD_ANNOUNCE payload to connected peers.
     pub consumer_provider_manager: Option<Arc<ConsumerProviderManager>>,
-    /// Caesar EVP protocol instance (None if feature disabled or init failed).
-    #[cfg(feature = "caesar")]
-    pub caesar: Option<Arc<tokio::sync::RwLock<caesar::CaesarProtocol>>>,
     /// NGauge swarm analytics bridge (None if feature disabled or not wired).
     #[cfg(feature = "intelligence")]
     pub ngauge_bridge: Option<Arc<crate::intelligence::ngauge_bridge::NGaugeBridge>>,
@@ -140,7 +139,7 @@ pub struct DaemonState {
     /// dependency resolution.
     ///
     /// Alpha-default inert: when `None`, the `catalog.dependencies` IPC
-    /// handler returns `{"status":"alpha","note":"catalog registry not
+    /// handler returns `{"status":"beta","note":"catalog registry not
     /// wired"}` with empty arrays — never a fabricated graph. Operators
     /// opt in by wiring an adapter that bridges
     /// `catalog::registry::CatalogRegistry` into this trait object at
@@ -158,4 +157,124 @@ pub struct DaemonState {
     /// Alpha-default inert: when `None`, `share.inbox` returns an empty list
     /// and `share.accept` returns a "sharing inbox not configured" error.
     pub inbox_store: Option<Arc<crate::sharing::inbox::InboxStore>>,
+
+    /// Direct messages, sent and received. The same store the network's
+    /// [`PeerContext`](crate::network::PeerContext) delivers into. `None` when
+    /// the node runs without a network.
+    pub message_store: Option<Arc<crate::messaging::store::MessageStore>>,
+
+    /// This node's certificate authority, and the certificates it holds. The
+    /// same one the network's [`PeerContext`](crate::network::PeerContext) asks.
+    pub certificates: Option<Arc<crate::certificates::CertificateDesk>>,
+
+    /// Asks for money, pays, and knows the prices.
+    pub payments: Option<Arc<crate::payments::PaymentDesk>>,
+}
+
+/// What every node has, with or without a network.
+pub struct LocalParts {
+    pub blockchain: Arc<NodeBlockchain>,
+    pub persistence: Arc<PersistenceManager>,
+    pub shard_store: Arc<ShardStore>,
+    pub coordinate: MatrixCoordinate,
+    pub node_id: String,
+    pub network_id: String,
+    pub data_dir: PathBuf,
+    pub dns_resolver: DnsResolver,
+}
+
+impl DaemonState {
+    /// A node nobody can reach: private, without peers, and without whatever has to be switched on.
+    pub fn local(parts: LocalParts) -> Self {
+        Self {
+            blockchain: parts.blockchain,
+            persistence: parts.persistence,
+            network: None,
+            shard_store: parts.shard_store,
+            shard_transport: None,
+            coordinate: parts.coordinate,
+            node_id: parts.node_id,
+            network_id: parts.network_id,
+            data_dir: parts.data_dir,
+            privacy_mode: hypermesh_lib::PrivacyMode::PRIVATE,
+            started_at: Instant::now(),
+            shutdown_tx: tokio::sync::watch::channel(false).0,
+            dns_resolver: parts.dns_resolver,
+            shard_location_index: None,
+            consumer_provider_manager: None,
+            #[cfg(feature = "intelligence")]
+            ngauge_bridge: None,
+            #[cfg(feature = "intelligence")]
+            federation_manager: None,
+            #[cfg(feature = "intelligence")]
+            threshold_coordinator: None,
+            transfer_coordinator: None,
+            receipt_validator: Arc::new(
+                crate::assets::cross_chain::CrossChainReceiptValidator::new(),
+            ),
+            foundation_signing_key: None,
+            dns_registrar: None,
+            release_feed_subscriber: None,
+            capability_token_issuer: None,
+            revocation_registry: Arc::new(crate::auth::RevocationRegistry::new()),
+            light_sync_manager: None,
+            catalog_registry: None,
+            inbox_store: None,
+            message_store: None,
+            certificates: None,
+            payments: None,
+        }
+    }
+
+    /// This node's keys, and the asset keys wrapped for them.
+    pub fn keys(&self) -> crate::sharing::key_custody::KeyCustody {
+        crate::sharing::key_custody::KeyCustody::new(&self.data_dir, &self.node_id)
+    }
+
+    /// Hands out and fetches the keys of shared assets.
+    pub fn key_desk(&self) -> crate::sharing::key_desk::KeyDesk {
+        crate::sharing::key_desk::KeyDesk::new(&self.data_dir, &self.node_id)
+    }
+
+    /// Ask the owner of a shared asset for its key.
+    pub async fn ask_owner(
+        &self,
+        request: crate::sharing::key_exchange::KeyRequest,
+    ) -> anyhow::Result<crate::sharing::key_desk::Answer> {
+        match &self.network {
+            Some(network) => network.request_asset_key(&request).await,
+            None => anyhow::bail!("this node is running without a network"),
+        }
+    }
+
+    /// File what the owner of a shared asset says about it. Without that the asset can be read, but
+    /// is not listed.
+    pub async fn file_record(
+        &self,
+        owner: &str,
+        asset_id: &str,
+        record: Option<crate::blockchain::PresentedAssetChain>,
+    ) {
+        let (Some(network), Some(record)) = (&self.network, record) else {
+            return;
+        };
+        if let Err(e) = network.file_record(owner, asset_id, record).await {
+            tracing::warn!("The record of asset {asset_id} is not filed: {e:#}");
+        }
+    }
+
+    /// The shard maps and shards this node stored or accepted.
+    pub fn shard_files(&self) -> crate::sharing::shard_files::ShardFiles {
+        crate::sharing::shard_files::ShardFiles::in_data_dir(&self.data_dir)
+    }
+
+    /// Invites that could not be delivered yet.
+    pub fn waiting_invites(&self) -> crate::sharing::waiting::WaitingInvites {
+        crate::sharing::waiting::WaitingInvites::in_data_dir(&self.data_dir)
+    }
+
+    /// Which nodes keep the shards of this node's assets.
+    pub fn shard_holders(&self) -> crate::sharing::shard_holders::ShardHolders {
+        crate::sharing::shard_holders::ShardHolders::in_data_dir(&self.data_dir)
+    }
 }

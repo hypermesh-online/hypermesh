@@ -131,7 +131,7 @@ mod linux_ebpf_tests {
                                     // Generate some traffic (ping localhost)
                                     println!("Generating test traffic...");
                                     std::process::Command::new("ping")
-                                        .args(&["-c", "5", "-i", "0.2", "127.0.0.1"])
+                                        .args(["-c", "5", "-i", "0.2", "127.0.0.1"])
                                         .output()
                                         .ok();
 
@@ -290,7 +290,7 @@ mod linux_ebpf_tests {
                         // Generate network activity
                         println!("Generating network events...");
                         std::process::Command::new("curl")
-                            .args(&["-s", "-o", "/dev/null", "http://127.0.0.1:1"])
+                            .args(["-s", "-o", "/dev/null", "http://127.0.0.1:1"])
                             .output()
                             .ok();
 

@@ -10,8 +10,8 @@
 use anyhow::Result;
 use blockmatrix::bootstrap::{NodeBootstrap, PrivacyMode};
 use blockmatrix::matrix::coordinate::MatrixCoordinate;
-use blockmatrix::network::NetworkManager;
-use std::net::{Ipv6Addr, SocketAddr};
+use blockmatrix::network::{BootstrapPeer, NetworkManager};
+use std::net::Ipv6Addr;
 use std::sync::Arc;
 use tracing::{info, warn};
 
@@ -78,9 +78,8 @@ async fn main() -> Result<()> {
     info!("");
     info!("Multi-node network demonstration complete!");
     info!("");
-    info!("Key achievements:");
     info!("✓ Nodes bootstrap with unique genesis blocks");
-    info!("✓ Each node has its own blockchain");
+    info!("✓ Assets have blockchains; nodes maintain BlockMatrix indices (node ≡ asset ≡ index)");
     info!("✓ Nodes positioned in matrix topology");
     info!("✓ STOQ transport enables communication");
     info!("✓ Network discovery based on privacy mode");
@@ -130,7 +129,7 @@ async fn start_node(
         let transport = Arc::new(stoq::StoqTransport::new(stoq_config).await?);
 
         // Parse bootstrap nodes
-        let bootstrap_nodes: Vec<SocketAddr> = if let Some(addr) = bootstrap {
+        let bootstrap_nodes: Vec<BootstrapPeer> = if let Some(addr) = bootstrap {
             vec![addr.parse()?]
         } else {
             vec![]
@@ -138,15 +137,12 @@ async fn start_node(
 
         // Create network manager with FALCON-1024 identity
         let identity = blockmatrix::identity::FalconIdentity::generate();
-        let signer: std::sync::Arc<dyn hypermesh_lib::NodeSigner> =
-            std::sync::Arc::new(identity);
+        let signer: std::sync::Arc<dyn hypermesh_lib::NodeSigner> = std::sync::Arc::new(identity);
         let proof_provider: std::sync::Arc<dyn hypermesh_lib::StateProofProvider> =
-            std::sync::Arc::new(
-                blockmatrix::proof_of_state::BlockMatrixProofProvider::new(
-                    signer.node_id().to_string(),
-                    signer.clone(),
-                ),
-            );
+            std::sync::Arc::new(blockmatrix::proof_of_state::BlockMatrixProofProvider::new(
+                signer.node_id().to_string(),
+                signer.clone(),
+            ));
         let network = NetworkManager::new(
             coord,
             transport,
@@ -158,9 +154,6 @@ async fn start_node(
         )
         .await?;
 
-        // Start discovery
-        network.start_discovery().await?;
-
         // Accept connections
         let network_arc = Arc::new(network);
         let acceptor = network_arc.clone();
@@ -170,6 +163,10 @@ async fn start_node(
                 warn!("Connection acceptor error: {}", e);
             }
         });
+
+        // Dial the configured peers and discover local ones
+        network_arc.maintain_bootstrap_links(None).await;
+        network_arc.start_discovery().await?;
 
         // Monitor connections
         loop {

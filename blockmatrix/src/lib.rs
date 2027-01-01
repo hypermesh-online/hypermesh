@@ -166,19 +166,11 @@ pub mod blockchain;
 /// zero data loss recovery mechanisms
 pub mod persistence;
 
-// Privacy System - Sprint 2.2: Four Privacy Tiers
-/// Revolutionary privacy system with four tiers (Anonymous, Private P2P, Federated, Public)
-/// and flexibility matrix for independent network/asset privacy settings
-pub mod privacy;
-
 // Phase 2 Intelligence Layer - Sprint 2.6: Integration
 /// Unified intelligence layer integrating all Phase 2 revolutionary concepts:
 /// STOQ Protocol Intelligence, Privacy Tiers, Multi-Network Participation,
 /// Asset Pipeline, and Content-Addressed Storage
 pub mod intelligence;
-
-// Integration modules for cross-phase coordination
-pub mod integration;
 
 // Node Bootstrap - Unified TrustChain + BlockMatrix initialization
 /// CRITICAL: Every node starts with its own genesis block and self-signed certificate
@@ -193,11 +185,6 @@ pub mod network;
 
 // OS Integration Layer - Sprint 2: Cross-platform abstraction for hardware detection and eBPF
 pub mod os_integration;
-
-// Instruction-Based Retrieval System - Sprint 3.1: Revolutionary Concept #6
-/// Revolutionary retrieval system that sends compact instruction maps (<1KB)
-/// instead of transferring entire files, enabling clients to fetch shards directly
-pub mod retrieval;
 
 // Matrix-Aware Shard Distribution - Sprint 3.2: PoS-driven Architecture
 /// PoS-driven shard distribution with matrix-aware optimization
@@ -238,12 +225,12 @@ pub mod auth;
 // Re-export main asset types for easy access
 pub use assets::core::{
     AssetAllocation, AssetError, AssetManager, AssetRegistration, AssetResult, AssetState,
-    AssetStatus, AssetType, StateProof, StateRequirements, PrivacyMode,
+    AssetStatus, AssetType, PrivacyMode, StateProof, StateRequirements,
 };
 
 pub use assets::adapters::{
     AdapterRegistry, ContainerAssetAdapter, CpuAssetAdapter, GpuAssetAdapter, MemoryAssetAdapter,
-    NetworkAssetAdapter, StorageAssetAdapter,
+    StorageAssetAdapter,
 };
 
 pub use extensions::UnifiedExtensionManager;
@@ -266,16 +253,6 @@ pub use persistence::{
     TopologyBackup,
 };
 
-// Re-export privacy types for easy access
-pub use privacy::{
-    AssetSharing, NetworkVisibility, PolicyAction, PolicyDecision, PolicyManager, PrivacyConfig,
-    PrivacyFlexibilityMatrix, PrivacyPresets, PrivacySystem, TierSwitcher, TrustLevel,
-    ValidationRequirements,
-};
-
-// Real hardware metrics collection from /proc filesystem
-pub mod metrics;
-
 // Performance monitoring, regression detection, and production readiness
 pub mod performance;
 
@@ -288,8 +265,16 @@ pub mod ipc;
 // Dashboard asset manifest and lifecycle
 pub mod dashboard;
 
+// How much of what a node keeps for others one of them may have
+pub mod fair_share;
+
 // P2P file sharing: invite types, key wrapping, inbox storage
 pub mod sharing;
+mod text_bytes;
+
+/// Certificates for assets: this node's authority, and what it asks of others.
+pub mod certificates;
+pub mod payments;
 
 // Direct messaging between nodes: encrypted messages, store, wire protocol
 pub mod messaging;
@@ -302,7 +287,6 @@ pub mod transport;
 pub mod extensions;
 pub mod orchestration;
 pub mod platform;
-pub mod security;
 // pub mod http3; // temporarily disabled
 
 // Export container types at root for backwards compatibility
@@ -312,10 +296,6 @@ pub mod error {
     pub use anyhow::{Error, Result};
 }
 
-// Integration types - re-export from integration module
-pub use integration::phase1_foundation::{MatrixFoundation, MatrixFoundationConfig};
-pub use integration::IntegrationError;
-pub type IntegrationResult<T> = Result<T, IntegrationError>;
 // Export config module
 pub mod config {
     pub use super::container::config::ContainerConfig;
@@ -418,7 +398,11 @@ mod tests {
             1024 * 1024, // 1MB
         );
 
-        let work_proof = WorkProof::new("owner-1".to_string(), "workload-1".to_string(), *blake3::hash(format!("{}:{}", "owner-1".to_string(), "workload-1".to_string()).as_bytes()).as_bytes());
+        let work_proof = WorkProof::new(
+            "owner-1".to_string(),
+            "workload-1".to_string(),
+            *blake3::hash(format!("{}:{}", "owner-1", "workload-1").as_bytes()).as_bytes(),
+        );
 
         let time_proof = TimeProof::new(Duration::from_secs(10));
 

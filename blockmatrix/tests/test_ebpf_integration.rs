@@ -6,26 +6,29 @@
 // Tests Linux eBPF kernel integration via the os_integration abstraction layer.
 // Requires: Linux kernel 4.4+, CAP_BPF or root privileges
 //
-// Gated behind `future-tests` because:
-//   - Tests require compiled eBPF object files (ebpf/*.o) that do not ship in the repo.
-//   - OsAbstraction eBPF trait methods are implemented but not yet wired to real programs.
-//   - XDP/kprobe/tracepoint attachment needs kernel privileges not available in CI.
-#![cfg(feature = "future-tests")]
+// The ignored tests need the compiled programs under blockmatrix/ebpf/, which are not in the
+// repository, and kernel privileges.
 
 #[cfg(target_os = "linux")]
 #[cfg(test)]
 mod ebpf_integration_tests {
-    use anyhow::Result;
+
     use blockmatrix::os_integration::{create_os_abstraction, types::*};
     use std::fs;
     use std::process::Command;
     use std::thread;
     use std::time::{Duration, Instant};
 
+    /// The compiled program `name`; a run without it fails, it is not skipped.
+    fn program(name: &str) -> Vec<u8> {
+        let path = format!("{}/ebpf/{name}.o", env!("CARGO_MANIFEST_DIR"));
+        fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+    }
+
     // Helper to check if we have required privileges
     fn has_ebpf_privileges() -> bool {
         // Check for CAP_BPF capability or root
-        let output = Command::new("capsh").args(&["--print"]).output().ok();
+        let output = Command::new("capsh").args(["--print"]).output().ok();
 
         if let Some(output) = output {
             let caps = String::from_utf8_lossy(&output.stdout);
@@ -54,11 +57,11 @@ mod ebpf_integration_tests {
         }
 
         // Simple XDP program that counts packets
-        let xdp_program = include_bytes!("../ebpf/xdp_counter.o");
+        let xdp_program = program("xdp_counter");
 
         // Load the program
         let handle = os
-            .load_ebpf_program(xdp_program)
+            .load_ebpf_program(&xdp_program)
             .expect("test: load XDP program");
 
         // Attach to loopback interface (EbpfAttachType::Xdp is a unit variant;
@@ -72,8 +75,8 @@ mod ebpf_integration_tests {
 
         // Generate some network traffic on loopback
         Command::new("ping")
-            .args(&["-c", "5", "-i", "0.1", "127.0.0.1"])
-            .spawn()
+            .args(["-c", "5", "-i", "0.1", "127.0.0.1"])
+            .status()
             .expect("test: generate test traffic");
 
         thread::sleep(Duration::from_secs(1));
@@ -108,11 +111,11 @@ mod ebpf_integration_tests {
         }
 
         // Kprobe program that monitors open() syscalls
-        let kprobe_program = include_bytes!("../ebpf/kprobe_open.o");
+        let kprobe_program = program("kprobe_open");
 
         // Load the program
         let handle = os
-            .load_ebpf_program(kprobe_program)
+            .load_ebpf_program(&kprobe_program)
             .expect("test: load kprobe program");
 
         // Attach to sys_open
@@ -166,15 +169,15 @@ mod ebpf_integration_tests {
             return;
         }
 
-        let xdp_program = include_bytes!("../ebpf/xdp_counter.o");
-        let kprobe_program = include_bytes!("../ebpf/kprobe_open.o");
+        let xdp_program = program("xdp_counter");
+        let kprobe_program = program("kprobe_open");
 
         // Load multiple programs
         let xdp_handle = os
-            .load_ebpf_program(xdp_program)
+            .load_ebpf_program(&xdp_program)
             .expect("test: load XDP program");
         let kprobe_handle = os
-            .load_ebpf_program(kprobe_program)
+            .load_ebpf_program(&kprobe_program)
             .expect("test: load kprobe program");
 
         // Attach both
@@ -192,7 +195,7 @@ mod ebpf_integration_tests {
         // Generate mixed activity
         thread::spawn(|| {
             let _ = Command::new("ping")
-                .args(&["-c", "10", "-i", "0.1", "127.0.0.1"])
+                .args(["-c", "10", "-i", "0.1", "127.0.0.1"])
                 .spawn();
         });
 
@@ -244,10 +247,10 @@ mod ebpf_integration_tests {
         }
 
         // Program with hash map for per-CPU stats
-        let map_program = include_bytes!("../ebpf/percpu_stats.o");
+        let map_program = program("percpu_stats");
 
         let handle = os
-            .load_ebpf_program(map_program)
+            .load_ebpf_program(&map_program)
             .expect("test: load program with maps");
 
         // Initial read should have empty values
@@ -300,7 +303,7 @@ mod ebpf_integration_tests {
 
         let os = create_os_abstraction().expect("test: create OS abstraction");
 
-        let dummy_program = vec![0u8; 100]; // Invalid program
+        let dummy_program = vec![0u8; 64]; // The size of a program, but none
         let load_result = os.load_ebpf_program(&dummy_program);
 
         // Should fail gracefully, not panic
@@ -370,9 +373,9 @@ mod ebpf_integration_tests {
             return;
         }
 
-        let xdp_program = include_bytes!("../ebpf/xdp_counter.o");
+        let xdp_program = program("xdp_counter");
         let handle = os
-            .load_ebpf_program(xdp_program)
+            .load_ebpf_program(&xdp_program)
             .expect("test: load XDP program");
 
         // XDP is a unit variant; interface selection is internal.
@@ -402,14 +405,14 @@ mod ebpf_integration_tests {
             return;
         }
 
-        let xdp_program = include_bytes!("../ebpf/xdp_counter.o");
+        let xdp_program = program("xdp_counter");
         let start = Instant::now();
 
         // Rapid load/unload cycles
         for i in 0..100 {
             let handle = os
-                .load_ebpf_program(xdp_program)
-                .expect(&format!("test: load program iteration {}", i));
+                .load_ebpf_program(&xdp_program)
+                .unwrap_or_else(|_| panic!("test: load program iteration {}", i));
 
             // Optional: attach and detach every 10th iteration
             if i % 10 == 0 {
@@ -417,7 +420,7 @@ mod ebpf_integration_tests {
             }
 
             os.unload_ebpf_program(handle)
-                .expect(&format!("test: unload program iteration {}", i));
+                .unwrap_or_else(|_| panic!("test: unload program iteration {}", i));
         }
 
         let duration = start.elapsed();

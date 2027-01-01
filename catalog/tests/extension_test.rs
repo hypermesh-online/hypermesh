@@ -10,14 +10,12 @@
 use std::path::PathBuf;
 
 use catalog::extension::{
-    AssetLibraryExtension, CatalogExtension, CatalogExtensionConfig, ExtensionCapability,
-    ExtensionCategory, HyperMeshExtension,
+    CatalogExtension, CatalogExtensionConfig, ExtensionCapability, ExtensionCategory,
+    HyperMeshExtension,
 };
 
 use blockmatrix::assets::core::AssetType;
-use blockmatrix::extensions::{
-    ExtensionHealth, ExtensionRequest, ExtensionState, PackageFilter, SearchOptions,
-};
+use blockmatrix::extensions::{ExtensionHealth, ExtensionRequest, ExtensionState};
 
 // ---------------------------------------------------------------------------
 // Helper: test-friendly config with small cache to avoid OOM
@@ -62,10 +60,7 @@ fn test_extension_provided_assets() {
     let extension = CatalogExtension::new(test_config());
 
     let metadata = extension.metadata();
-    // provided_assets has: VirtualMachine, Library, Library(overwritten by Dataset), Container
-    assert!(metadata
-        .provided_assets
-        .contains(&AssetType::Blockchain));
+    assert!(!metadata.provided_assets.contains(&AssetType::Blockchain));
     assert!(metadata.provided_assets.contains(&AssetType::Dns));
     assert!(metadata.provided_assets.contains(&AssetType::Container));
 }
@@ -96,13 +91,12 @@ async fn test_extension_register_assets_returns_handlers() {
 
     let handlers = extension.register_assets().await.unwrap();
     // HashMap deduplicates by key, so Library is overwritten by DatasetHandler
-    // Expected keys: VirtualMachine, Library (DatasetHandler), Container (TemplateHandler)
+    // Expected keys: Dns (DatasetHandler), Container (TemplateHandler)
     assert_eq!(
         handlers.len(),
-        3,
-        "Should have 3 distinct asset type handlers"
+        2,
+        "Should have 2 distinct asset type handlers"
     );
-    assert!(handlers.contains_key(&AssetType::Blockchain));
     assert!(handlers.contains_key(&AssetType::Dns));
     assert!(handlers.contains_key(&AssetType::Container));
 }
@@ -239,57 +233,6 @@ async fn test_extension_request_increments_counter() {
 }
 
 // ===========================================================================
-// AssetLibraryExtension trait
-// ===========================================================================
-
-#[tokio::test]
-async fn test_extension_list_packages_returns_empty() {
-    let extension = CatalogExtension::new(test_config());
-
-    let filter = PackageFilter {
-        asset_type: None,
-        author: None,
-        license: None,
-        min_rating: None,
-        verified_only: false,
-    };
-    let packages = extension.list_packages(filter).await.unwrap();
-    assert!(
-        packages.is_empty(),
-        "list_packages should return empty for new extension"
-    );
-}
-
-#[tokio::test]
-async fn test_extension_get_package_returns_stub() {
-    let extension = CatalogExtension::new(test_config());
-
-    let package = extension.get_package("test-pkg-id").await.unwrap();
-    assert_eq!(package.id, "test-pkg-id");
-    assert_eq!(package.name, "stub_package");
-}
-
-#[tokio::test]
-async fn test_extension_search_packages_returns_empty() {
-    let extension = CatalogExtension::new(test_config());
-
-    let options = SearchOptions {
-        limit: None,
-        offset: None,
-        sort_by: None,
-        order: None,
-    };
-    let packages = extension
-        .search_packages("anything", options)
-        .await
-        .unwrap();
-    assert!(
-        packages.is_empty(),
-        "search_packages should return empty for new extension"
-    );
-}
-
-// ===========================================================================
 // Config builder pattern
 // ===========================================================================
 
@@ -309,124 +252,4 @@ fn test_config_builder_pattern() {
     assert!(config.state_validation);
     assert_eq!(config.hypermesh_address, "test.hypermesh.online");
     assert_eq!(config.trustchain_cert_path, Some("cert.pem".to_string()));
-}
-
-// ===========================================================================
-// Legacy tests (gated behind future-tests feature)
-// ===========================================================================
-
-#[cfg(feature = "future-tests")]
-mod future_extension_tests {
-    use catalog::extension::{
-        CatalogExtension, CatalogExtensionConfig, DatasetHandler, LibraryHandler, TemplateHandler,
-        VirtualMachineHandler,
-    };
-
-    use blockmatrix::extensions::{
-        AssetCreationSpec, AssetLibraryExtension, AssetQuery, ExtensionCapability, ExtensionConfig,
-        ExtensionRequest, ExtensionState, HyperMeshExtension, InstallOptions, PackageFilter,
-        ResourceLimits, SearchOptions,
-    };
-
-    use blockmatrix::assets::core::AssetType;
-    use hypermesh_lib::PrivacyMode;
-
-    use std::collections::{HashMap, HashSet};
-    use std::path::PathBuf;
-    use tokio;
-
-    fn create_test_extension_config() -> ExtensionConfig {
-        ExtensionConfig {
-            settings: serde_json::json!({
-                "library_path": "/tmp/test-catalog-library",
-                "cache_size": 1024 * 1024 * 100,
-                "enable_p2p": false,
-                "state_validation": false,
-                "debug_mode": true,
-            }),
-            resource_limits: ResourceLimits::default(),
-            granted_capabilities: HashSet::from([
-                ExtensionCapability::AssetManagement,
-                ExtensionCapability::NetworkAccess,
-                ExtensionCapability::VMExecution,
-            ]),
-            privacy_level: PrivacyMode::PRIVATE,
-            debug_mode: true,
-        }
-    }
-
-    fn create_test_catalog_config() -> CatalogExtensionConfig {
-        let mut config = CatalogExtensionConfig::default();
-        config.library_path = PathBuf::from("/tmp/test-catalog-library");
-        config.enable_p2p = false;
-        config.state_validation = false;
-        config.debug_mode = true;
-        config
-    }
-
-    #[tokio::test]
-    async fn test_extension_creation() {
-        let config = create_test_catalog_config();
-        let extension = CatalogExtension::new(config);
-
-        let metadata = extension.metadata();
-        assert_eq!(metadata.id, "catalog");
-        assert_eq!(metadata.name, "HyperMesh Catalog");
-        assert_eq!(
-            metadata.category,
-            hypermesh::extensions::ExtensionCategory::AssetLibrary
-        );
-
-        assert!(metadata
-            .provided_assets
-            .contains(&AssetType::Blockchain));
-        assert!(metadata.provided_assets.contains(&AssetType::Dns));
-        assert!(metadata.provided_assets.contains(&AssetType::Dataset));
-        assert!(metadata.provided_assets.contains(&AssetType::Template));
-
-        assert!(metadata
-            .required_capabilities
-            .contains(&ExtensionCapability::AssetManagement));
-        assert!(metadata
-            .required_capabilities
-            .contains(&ExtensionCapability::NetworkAccess));
-        assert!(metadata
-            .required_capabilities
-            .contains(&ExtensionCapability::VMExecution));
-    }
-
-    #[tokio::test]
-    async fn test_vm_handler_operations() {
-        let handler = VirtualMachineHandler::new();
-
-        let spec = AssetCreationSpec {
-            name: "Test Lua VM".to_string(),
-            description: Some("Test virtual machine".to_string()),
-            metadata: HashMap::from([
-                ("language".to_string(), serde_json::json!("lua")),
-                ("version".to_string(), serde_json::json!("5.4.0")),
-            ]),
-            privacy_level: PrivacyMode::PRIVATE,
-            allocation: None,
-            state_requirements: hypermesh::extensions::StateRequirements::default(),
-            parent_id: None,
-            tags: vec!["test".to_string()],
-        };
-
-        let asset_id = handler.create_asset(spec).await.unwrap();
-
-        let query = AssetQuery {
-            asset_type: Some(AssetType::Blockchain),
-            name_pattern: Some("lua".to_string()),
-            tags: None,
-            privacy_level: None,
-            parent_id: None,
-            limit: Some(10),
-            offset: None,
-        };
-
-        let results = handler.query_assets(query).await.unwrap();
-        assert!(!results.is_empty());
-        assert!(results.contains(&asset_id));
-    }
 }

@@ -32,13 +32,19 @@ pub use self::sharding::{ShardingAlgorithm, ShardingConfig};
 mod tests {
     use super::*;
     use crate::assets::core::{
-        AssetAllocationRequest, AssetType, StateProof, PrivacyMode, SpaceProof, StakeProof,
-        StorageRequirements, StorageType, TimeProof, WorkProof,
+        AssetAllocationRequest, AssetType, PrivacyMode, SpaceProof, StakeProof, StateProof,
+        StorageRequirements, TimeProof, WorkProof,
     };
     use std::collections::HashMap;
     use std::time::{Duration, SystemTime};
 
+    /// For half of what is free on the disk of this machine that has most.
     async fn create_test_storage_request() -> AssetAllocationRequest {
+        let (_, disks) = devices::detect_storage_configuration().await;
+        let disk = disks
+            .values()
+            .max_by_key(|disk| disk.available_capacity_bytes)
+            .expect("test: a disk");
         // Create TimeProof with valid hash
         let network_time_offset = Duration::from_secs(10);
         let time_verification_timestamp = SystemTime::now();
@@ -58,10 +64,10 @@ mod tests {
             asset_type: AssetType::Storage,
             requested_resources: crate::assets::core::ResourceRequirements {
                 storage_usage: Some(StorageRequirements {
-                    size_bytes: 100 * 1024 * 1024 * 1024, // 100GB
-                    storage_type: StorageType::Ssd,
-                    min_iops: Some(1000),
-                    min_bandwidth_mbps: Some(100),
+                    size_bytes: disk.available_capacity_bytes / 2,
+                    storage_type: disk.storage_type.clone(),
+                    min_iops: Some(disk.max_iops),
+                    min_bandwidth_mbps: Some(disk.max_throughput_mbps),
                     durability_replicas: 1,
                 }),
                 ..Default::default()
@@ -73,7 +79,6 @@ mod tests {
                     stake_holder: "test-holder".to_string(),
                     stake_holder_id: "test-holder-id".to_string(),
                     stake_timestamp: SystemTime::now(),
-
                 },
                 TimeProof {
                     network_time_offset,
@@ -116,7 +121,10 @@ mod tests {
         let adapter = StorageAssetAdapter::new().await;
         let request = create_test_storage_request().await;
 
-        let allocation = adapter.allocate_asset(&request).await.expect("test: async operation");
+        let allocation = adapter
+            .allocate_asset(&request)
+            .await
+            .expect("test: async operation");
         assert!(matches!(
             allocation.asset_id.category,
             AssetCategory::BaseSystem(BaseSystemType::Storage)

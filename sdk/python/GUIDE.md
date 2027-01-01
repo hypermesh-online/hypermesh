@@ -107,10 +107,7 @@ domains = client.domain.list()
 resp = client.domain.register("myapp", "Private")
 # Returns: dict
 
-# Join an existing domain
-resp = client.domain.join("myapp")
-# With invitation token:
-resp = client.domain.join("myapp", token="invitation-token-here")
+# client.domain.join: refused, because a domain has no network of its own yet
 ```
 
 ### Dashboard
@@ -191,7 +188,7 @@ Exception hierarchy:
 
 ```python
 client = HyperMeshClient(
-    base_url="https://localhost:8443",  # Node API address
+    base_url="https://localhost:8443",  # Gateway HTTP/3 address
     async_mode=False,                   # Set True for httpx async
     timeout=30.0,                       # Request timeout in seconds
 )

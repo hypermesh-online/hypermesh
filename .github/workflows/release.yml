@@ -1,31 +1,13 @@
 name: Release
 
-# Phase C.1 — cross-platform builds + GitHub release matrix
+# Builds the programs of a tagged commit and leaves them in a draft on GitHub. The draft becomes a
+# release when its owner signs it: scripts/release/sign.sh, docs/RELEASING.md.
 #
-# Trigger: pushing a tag matching v*.*.* (semver), or manual dispatch.
-# Output: Per-target archives + an unsigned `release-manifest.json` matching the
-# `release.feed/v1` typedef (catalog/typedefs/release_feed.json). The foundation
-# operator signs the manifest offline with the FALCON-1024 root key and
-# re-uploads the signed version. See docs/RELEASING.md.
+# The jobs that run code of others (compilers, dependencies, their build scripts) may only read.
+# The one job that may write runs none.
 #
-# eBPF feature gating  (Phase C.2 — partial)
-# ------------------------------------------
-# `hypermesh-ebpf` now target-gates aya + libbpf-sys behind
-# `[target.'cfg(target_os = "linux")'.dependencies]`, so the eBPF crate
-# itself compiles on macOS/Windows (graceful degradation: kernel attach
-# unavailable, userspace API surface intact -- HyperMeshEbpf::new(),
-# set_routing_rule, set_privacy_tier, metrics() all work as no-ops).
-#
-# However, `blockmatrix` still has Linux-specific usage that has not yet
-# been gated (notably `assets/proxy/nat_translation/translation.rs`'s
-# unconditional `libc::{mmap, munmap, ...}` calls, plus various other
-# `cfg(target_os = "linux")` paths whose non-Linux branches need fleshing
-# out). Until that broader cross-platform work (Phase C.2.5) is complete,
-# non-Linux targets are kept experimental.
-#
-# Non-Linux targets are present in the matrix with `continue-on-error: true`
-# so the workflow surfaces porting progress without blocking foundation
-# releases. The release-manifest assembly job tolerates missing artifacts.
+# A release holds programs for Linux only. The programs do not compile for macOS and Windows yet; a trial
+# on a branch shows how far they are.
 
 on:
   push:
@@ -34,192 +16,151 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to release (e.g., v0.2.0)'
-        required: true
+        description: 'On a branch: build this version, to see that it can be, without a draft'
+        required: false
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: "-D warnings"
+  TAG: ${{ github.event.inputs.version || github.ref_name }}
 
 jobs:
-  # ------------------------------------------------------------------
-  # 1. Create the empty GitHub Release record (binaries attached later)
-  # ------------------------------------------------------------------
-  create-release:
-    name: Create GitHub Release
-    runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      version_no_v: ${{ steps.version.outputs.version_no_v }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Determine version
-        id: version
-        run: |
-          if [[ "${{ github.event.inputs.version }}" != "" ]]; then
-            VERSION="${{ github.event.inputs.version }}"
-          else
-            VERSION="${GITHUB_REF#refs/tags/}"
-          fi
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "version_no_v=${VERSION#v}" >> "$GITHUB_OUTPUT"
-
-      - name: Generate changelog
-        run: |
-          PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo "")
-          {
-            echo "## What's Changed"
-            echo
-            if [ -n "$PREV_TAG" ]; then
-              git log --format="- %s (%h)" "${PREV_TAG}..HEAD"
-            else
-              git log --format="- %s (%h)" --max-count=50
-            fi
-            echo
-            echo "## Verification"
-            echo
-            echo "Each binary's SHA-256 is recorded in \`release-manifest.json\` (attached)."
-            echo "After foundation FALCON-1024 signing, the signed manifest replaces the unsigned one."
-            echo "See [docs/RELEASING.md](https://github.com/${{ github.repository }}/blob/main/docs/RELEASING.md)."
-          } > release_notes.md
-
-      - name: Create Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.version.outputs.version }}
-          name: HyperMesh ${{ steps.version.outputs.version }}
-          body_path: release_notes.md
-          draft: false
-          prerelease: ${{ contains(steps.version.outputs.version, 'rc') || contains(steps.version.outputs.version, 'beta') || contains(steps.version.outputs.version, 'alpha') }}
-
-  # ------------------------------------------------------------------
-  # 2. Build the `hypermesh` binary across the target matrix
-  # ------------------------------------------------------------------
   build:
     name: Build ${{ matrix.target }}
-    needs: create-release
-    runs-on: ${{ matrix.runner }}
-    continue-on-error: ${{ matrix.experimental }}
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Linux x86_64 musl — primary deployment target (trust.hypermesh.online).
-          # Static-pie ELF, no glibc dependency. Includes intelligence + caesar.
+          # Static programs, which need nothing of the machine they run on.
           - target: x86_64-unknown-linux-musl
-            runner: ubuntu-latest
-            features: caesar,intelligence
-            archive_ext: tar.gz
-            cross: true
-            experimental: false
-
-          # Linux aarch64 (Raspberry Pi, ARM cloud, Apple Silicon Linux VMs).
-          # Built via cross to pull in the aarch64 musl toolchain reliably.
           - target: aarch64-unknown-linux-musl
-            runner: ubuntu-latest
-            features: caesar,intelligence
-            archive_ext: tar.gz
-            cross: true
-            experimental: false
-
-          # macOS x86_64 — experimental until hypermesh-ebpf is target-gated.
-          # Currently expected to fail on libbpf-sys link; kept in matrix to
-          # surface progress as porting work lands.
-          - target: x86_64-apple-darwin
-            runner: macos-latest
-            features: caesar
-            archive_ext: tar.gz
-            cross: false
-            experimental: true
-
-          # macOS aarch64 (Apple Silicon) — experimental, same reason.
-          - target: aarch64-apple-darwin
-            runner: macos-latest
-            features: caesar
-            archive_ext: tar.gz
-            cross: false
-            experimental: true
-
-          # Windows x86_64 — experimental, same reason.
-          - target: x86_64-pc-windows-msvc
-            runner: windows-latest
-            features: caesar
-            archive_ext: zip
-            cross: false
-            experimental: true
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
 
-      - name: Install cross (Linux cross-compile)
-        if: matrix.cross == true
+      # zig brings the C compiler and the musl library of each target.
+      - name: Install zig and cargo-zigbuild
         run: |
-          cargo install cross --locked --version 0.2.5 || true
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install cargo-zigbuild==0.25.1 ziglang==0.17.1
+          echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
 
-      - name: Build (cross — Linux)
-        if: matrix.cross == true
+      # Without -pie zig links a program that always sits at the same address, which helps whoever
+      # breaks in. scripts/release/package.sh refuses one.
+      - name: Build
         env:
-          CROSS_NO_WARNINGS: "0"
+          RUSTFLAGS: "-D warnings -C link-arg=-pie"
         run: |
-          cross build \
+          cargo zigbuild \
             --release \
             --target ${{ matrix.target }} \
-            -p blockmatrix \
-            --bin hypermesh \
-            --features ${{ matrix.features }} \
+            -p hypermesh-node --bin hypermesh \
+            -p gateway --bin gateway \
             --locked
 
-      - name: Build (native — macOS/Windows)
-        if: matrix.cross == false
+      - name: Strip
+        run: |
+          for program in hypermesh gateway; do
+            strip "target/${{ matrix.target }}/release/$program" || true # One that knows no ARM
+          done
+
+      - name: Package
+        run: |
+          scripts/release/package.sh \
+            "$TAG" \
+            "${{ matrix.target }}" \
+            "target/${{ matrix.target }}/release" \
+            packed
+
+      # Installs it as a user would, on a machine of its own, before anybody can download it.
+      - name: Try the archive (x86_64 Linux)
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: tests/e2e/installer.sh packed && tests/e2e/public_node.sh packed
+
+      - name: Collect archive and hashes
+        run: |
+          mkdir -p hashes
+          mv "packed/${{ matrix.target }}.sha256" hashes/
+          mv packed/*.tar.gz .
+          ls -lh ./*.tar.gz
+
+      - name: Hand over the archive and its hashes
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: |
+            hypermesh-*.tar.gz
+            hashes/${{ matrix.target }}.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+      # The desktop bundle carries the node with it.
+      - name: Hand over the node for the desktop bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: hypermesh-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/hypermesh
+          if-no-files-found: error
+          retention-days: 7
+
+  # Not on a tag: these machines are few, and a run can wait hours for one.
+  elsewhere:
+    name: Trial for ${{ matrix.target }}
+    if: github.ref_type != 'tag'
+    runs-on: ${{ matrix.runner }}
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-apple-darwin
+            runner: macos-latest
+            archive_ext: tar.gz
+
+          - target: aarch64-apple-darwin
+            runner: macos-latest
+            archive_ext: tar.gz
+
+          - target: x86_64-pc-windows-msvc
+            runner: windows-latest
+            archive_ext: zip
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Build
+        shell: bash
         run: |
           cargo build \
             --release \
             --target ${{ matrix.target }} \
-            -p blockmatrix \
+            -p hypermesh-node \
             --bin hypermesh \
-            --features ${{ matrix.features }} \
             --locked
 
-      - name: Strip binary (Unix)
+      - name: Strip binary (macOS)
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          BIN="target/${{ matrix.target }}/release/hypermesh"
-          if [ -f "$BIN" ]; then
-            if [[ "${{ matrix.target }}" == *darwin* ]]; then
-              strip -x "$BIN" || true
-            else
-              strip "$BIN" || true
-            fi
-          fi
-
-      - name: Compute SHA-256 (Unix)
-        if: runner.os != 'Windows'
-        id: hash_unix
-        shell: bash
-        run: |
-          BIN="target/${{ matrix.target }}/release/hypermesh"
-          if [ ! -f "$BIN" ]; then
-            echo "Binary missing; build presumably failed." >&2
-            exit 1
-          fi
-          if command -v sha256sum >/dev/null 2>&1; then
-            HASH=$(sha256sum "$BIN" | awk '{print $1}')
-          else
-            HASH=$(shasum -a 256 "$BIN" | awk '{print $1}')
-          fi
-          echo "sha256=${HASH}" >> "$GITHUB_OUTPUT"
+          strip -x "target/${{ matrix.target }}/release/hypermesh"
 
       - name: Compute SHA-256 (Windows)
         if: runner.os == 'Windows'
@@ -234,176 +175,100 @@ jobs:
           $hash = (Get-FileHash -Algorithm SHA256 $bin).Hash.ToLower()
           "sha256=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
-      - name: Package (Unix tar.gz)
+      - name: Package (macOS tar.gz)
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          STAGE="hypermesh-${{ needs.create-release.outputs.version }}-${{ matrix.target }}"
-          mkdir -p "$STAGE"
-          cp "target/${{ matrix.target }}/release/hypermesh" "$STAGE/"
-          # Bundle minimal install metadata
-          cp scripts/install.sh "$STAGE/install.sh" 2>/dev/null || true
-          tar czf "${STAGE}.tar.gz" "$STAGE"
-          ls -lh "${STAGE}.tar.gz"
+          scripts/release/package.sh \
+            "$TAG" \
+            "${{ matrix.target }}" \
+            "target/${{ matrix.target }}/release" \
+            packed
+
+      - name: Collect archive and hashes (macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir -p hashes
+          mv "packed/${{ matrix.target }}.sha256" hashes/
+          mv packed/*.tar.gz .
+          ls -lh ./*.tar.gz
 
       - name: Package (Windows zip)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $stage = "hypermesh-${{ needs.create-release.outputs.version }}-${{ matrix.target }}"
+          $stage = "hypermesh-$env:TAG-${{ matrix.target }}"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/hypermesh.exe" "$stage/"
           Compress-Archive -Path $stage -DestinationPath "$stage.zip"
 
-      - name: Write hash artifact
+      - name: Write hash artifact (Windows)
+        if: runner.os == 'Windows'
         shell: bash
         run: |
           mkdir -p hashes
-          if [[ "${{ runner.os }}" == "Windows" ]]; then
-            HASH="${{ steps.hash_windows.outputs.sha256 }}"
-          else
-            HASH="${{ steps.hash_unix.outputs.sha256 }}"
-          fi
-          echo "${HASH}  ${{ matrix.target }}" > "hashes/${{ matrix.target }}.sha256"
+          echo "${{ steps.hash_windows.outputs.sha256 }}  ${{ matrix.target }}" > "hashes/${{ matrix.target }}.sha256"
 
-      - name: Upload archive to release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ needs.create-release.outputs.version }}
-          files: |
-            hypermesh-${{ needs.create-release.outputs.version }}-${{ matrix.target }}.${{ matrix.archive_ext }}
-
-      - name: Upload hash artifact (for manifest job)
+      - name: Hand over the archive and its hashes
         uses: actions/upload-artifact@v4
         with:
-          name: sha256-${{ matrix.target }}
-          path: hashes/${{ matrix.target }}.sha256
-          retention-days: 1
-
-      # Phase C.3 — Stage the raw binary as a workflow artifact so the
-      # `desktop` matrix job can pick it up as a Tauri sidecar without
-      # needing to re-build. Best-effort: experimental targets that
-      # failed to produce a binary just skip this step.
-      - name: Upload daemon binary artifact (sidecar source)
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: hypermesh-${{ matrix.target }}
+          name: trial-${{ matrix.target }}
           path: |
-            target/${{ matrix.target }}/release/hypermesh
-            target/${{ matrix.target }}/release/hypermesh.exe
-          if-no-files-found: ignore
+            hypermesh-*.${{ matrix.archive_ext }}
+            hashes/${{ matrix.target }}.sha256
+          if-no-files-found: error
           retention-days: 7
 
-  # ------------------------------------------------------------------
-  # 3. Assemble unsigned release-manifest.json from collected hashes
-  # ------------------------------------------------------------------
-  manifest:
-    name: Assemble release-manifest.json
-    needs: [create-release, build]
-    if: always() && needs.create-release.result == 'success'
+  # Runs when both Linux archives are there.
+  draft:
+    name: Draft of the release
+    needs: build
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download all hash artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
-          path: artifacts
-          pattern: sha256-*
+          path: built
+          pattern: release-*
           merge-multiple: true
 
-      - name: Build manifest
-        env:
-          VERSION: ${{ needs.create-release.outputs.version_no_v }}
-          TAG: ${{ needs.create-release.outputs.version }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          mkdir -p out
+      # The installer in this commit would refuse the release.
+      - name: See that the installer has a key
+        run: grep -q "END PUBLIC KEY" scripts/install.sh
 
-          # Determine channel from version tag
-          if echo "$VERSION" | grep -qE '(rc|beta|alpha)'; then
-            if echo "$VERSION" | grep -q 'alpha'; then
-              CHANNEL="nightly"
-            else
-              CHANNEL="beta"
-            fi
-          else
-            CHANNEL="stable"
-          fi
+      - name: List what is in it
+        run: scripts/release/manifest.sh "$TAG" "$GITHUB_REPOSITORY" built out
 
-          # Collect hashes — produce a sorted, canonical JSON object
-          python3 - <<'PY' > out/binary_hashes.json
-          import json, os, glob
-          out = {}
-          for path in sorted(glob.glob("artifacts/*.sha256")):
-              with open(path) as f:
-                  line = f.read().strip()
-              if not line:
-                  continue
-              parts = line.split()
-              if len(parts) < 2:
-                  continue
-              digest, target = parts[0], parts[1]
-              out[target] = digest
-          # Canonical: sorted keys, no whitespace
-          print(json.dumps(out, sort_keys=True, separators=(",", ":")))
-          PY
-
-          ISSUED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-          BINARY_HASHES_JSON=$(cat out/binary_hashes.json)
-
-          python3 - <<PY > release-manifest.json
-          import json
-          manifest = {
-              "version": "$VERSION",
-              "channel": "$CHANNEL",
-              "binary_hashes": json.loads('''$BINARY_HASHES_JSON'''),
-              "release_notes_url": "https://github.com/$REPO/releases/tag/$TAG",
-              "issued_at": "$ISSUED_AT",
-              "breaking_changes": False,
-              "signed_by": "",
-              "signature": ""
-          }
-          # Pretty-print for human review; signing is over the canonical
-          # signing_payload (see release.feed typedef), not over this file.
-          print(json.dumps(manifest, indent=2, sort_keys=True))
-          PY
-
-          echo "----- release-manifest.json -----"
-          cat release-manifest.json
-          echo "----- canonical signing input (binary_hashes only) -----"
-          cat out/binary_hashes.json
-
-      - name: Upload manifest to release
-        uses: softprops/action-gh-release@v2
+      # Anybody can check with `gh attestation verify` which commit and workflow made an archive.
+      - name: State where it comes from
+        uses: actions/attest-build-provenance@v4
         with:
-          tag_name: ${{ needs.create-release.outputs.version }}
-          files: release-manifest.json
+          subject-checksums: out/SHA256SUMS
 
-      - name: Notice — foundation signing required
+      - name: Make the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          echo "::notice title=Manifest unsigned::release-manifest.json is unsigned. Foundation operator must sign with FALCON-1024 root key (see docs/RELEASING.md) and re-upload."
+          case $TAG in *-*) kind=--prerelease ;; *) kind= ;; esac
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" = true ]; then
+              gh release delete "$TAG" --yes
+          fi
+          gh release create "$TAG" --verify-tag --draft $kind --title "HyperMesh $TAG" \
+              --notes-file "docs/releases/$TAG.md" out/*
+          echo "::notice title=Not signed yet::Its owner signs and publishes it: scripts/release/sign.sh $TAG"
 
-  # ------------------------------------------------------------------
-  # 4. Phase C.3 — Build the Tauri desktop shell bundles
-  #
-  # Marked experimental and continue-on-error: the desktop project
-  # depends on platform GUI sysdeps (libwebkit2gtk-4.1-dev on Linux,
-  # WebView2 SDK on Windows, Xcode on macOS) and a running daemon
-  # binary downloaded from the build matrix. C.3 alpha ships the
-  # scaffolding; the matrix job is wired so progress is visible even
-  # before all sidecar/icon work is done. Once the desktop build
-  # stabilises, drop continue-on-error.
-  #
-  # See desktop/README.md for the local-dev instructions.
-  # ------------------------------------------------------------------
+  # The desktop application is alpha and no part of the release: a run on a branch shows how far it is.
   desktop:
     name: Desktop bundle ${{ matrix.target }}
-    needs: [create-release, build]
-    if: always() && needs.create-release.result == 'success'
+    needs: build
+    if: github.ref_type != 'tag'
     runs-on: ${{ matrix.runner }}
     continue-on-error: true
     strategy:
@@ -428,6 +293,8 @@ jobs:
             tauri_targets: msi,nsis
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -455,8 +322,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: pnpm
-          cache-dependency-path: ui/frontend/pnpm-lock.yaml
 
       - name: Install Tauri CLI
         run: cargo install tauri-cli --version "^2" --locked
@@ -507,10 +372,11 @@ jobs:
           \) -exec cp {} desktop-out/ \; 2>/dev/null || true
           ls -la desktop-out/ || true
 
-      - name: Upload desktop bundle to release
+      - name: Keep the bundle with this run
         if: always()
-        uses: softprops/action-gh-release@v2
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: ${{ needs.create-release.outputs.version }}
-          files: desktop-out/*
-          fail_on_unmatched_files: false
+          name: desktop-${{ matrix.target }}
+          path: desktop-out/
+          if-no-files-found: ignore
+          retention-days: 14

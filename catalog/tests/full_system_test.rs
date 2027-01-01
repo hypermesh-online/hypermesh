@@ -17,8 +17,7 @@ use std::time::Duration;
 use serde_json::json;
 
 use catalog::registry::{
-    AssetTypeDefinition, CatalogRegistry, RegistryConfig, SearchQuery, TrustPolicy, ValidationRule,
-    ValidationRuleType,
+    AssetTypeDefinition, CatalogRegistry, RegistryConfig, SearchQuery, TrustPolicy,
 };
 
 use catalog::distribution::content_addressing::{
@@ -90,8 +89,7 @@ async fn test_registry_duplicate_type_fails() {
         schema.clone(),
         test_state_proof(),
     );
-    let type2 =
-        AssetTypeDefinition::new("DuplicateType".to_string(), schema, test_state_proof());
+    let type2 = AssetTypeDefinition::new("DuplicateType".to_string(), schema, test_state_proof());
 
     registry.register_type(type1).await.unwrap();
     let result = registry.register_type(type2).await;
@@ -158,7 +156,8 @@ async fn test_registry_resolve_dependencies() {
     );
 
     let schema = json!({"type": "object"});
-    let type_def = AssetTypeDefinition::new("DepTest".to_string(), schema.clone(), test_state_proof());
+    let type_def =
+        AssetTypeDefinition::new("DepTest".to_string(), schema.clone(), test_state_proof());
     registry.register_type(type_def).await.unwrap();
 
     // Look up the typedef's content hash and resolve via the new API.
@@ -217,8 +216,7 @@ async fn test_registry_statistics() {
     );
 
     let schema = json!({"type": "object"});
-    let type_def =
-        AssetTypeDefinition::new("StatsTest".to_string(), schema, test_state_proof());
+    let type_def = AssetTypeDefinition::new("StatsTest".to_string(), schema, test_state_proof());
     registry.register_type(type_def).await.unwrap();
 
     let stats = registry.get_statistics().await;
@@ -250,8 +248,7 @@ fn test_type_definition_validate_valid_instance() {
 #[test]
 fn test_type_definition_validate_invalid_instance() {
     let schema = json!({"type": "object"});
-    let type_def =
-        AssetTypeDefinition::new("StrictType".to_string(), schema, test_state_proof());
+    let type_def = AssetTypeDefinition::new("StrictType".to_string(), schema, test_state_proof());
 
     // A string is not an object, so validation should fail
     let instance = json!("not an object");
@@ -264,45 +261,9 @@ fn test_type_definition_validate_invalid_instance() {
 }
 
 #[test]
-fn test_type_definition_with_validation_rules() {
-    let schema = json!({"type": "object"});
-    let mut type_def =
-        AssetTypeDefinition::new("RuledType".to_string(), schema, test_state_proof());
-
-    // Add Schema validation rule
-    type_def.add_validation_rule(ValidationRule {
-        name: "schema-check".to_string(),
-        rule_type: ValidationRuleType::Schema,
-        definition: json!({}),
-        error_message: "Schema validation failed".to_string(),
-    });
-
-    // Add Range rule (currently stub, should pass)
-    type_def.add_validation_rule(ValidationRule {
-        name: "range-check".to_string(),
-        rule_type: ValidationRuleType::Range,
-        definition: json!({"min": 0, "max": 100}),
-        error_message: "Range validation failed".to_string(),
-    });
-
-    // Add Enum rule (currently stub, should pass)
-    type_def.add_validation_rule(ValidationRule {
-        name: "enum-check".to_string(),
-        rule_type: ValidationRuleType::Enum,
-        definition: json!({"values": ["A", "B", "C"]}),
-        error_message: "Enum validation failed".to_string(),
-    });
-
-    let instance = json!({"value": 42});
-    let result = type_def.validate_instance(&instance).unwrap();
-    assert!(result.valid, "Object with stub rules should pass");
-}
-
-#[test]
 fn test_type_definition_add_dependency() {
     let schema = json!({"type": "object"});
-    let mut type_def =
-        AssetTypeDefinition::new("WithDeps".to_string(), schema, test_state_proof());
+    let mut type_def = AssetTypeDefinition::new("WithDeps".to_string(), schema, test_state_proof());
 
     let base = hypermesh_lib::ContentHash::from_bytes(*blake3::hash(b"BaseType").as_bytes());
     let mixin = hypermesh_lib::ContentHash::from_bytes(*blake3::hash(b"MixinType").as_bytes());
@@ -516,84 +477,4 @@ fn test_dht_node_id_hex_display() {
     let display = format!("{id}");
     assert_eq!(display.len(), 8);
     assert_eq!(&display, &hex[..8]);
-}
-
-// ===========================================================================
-// Legacy tests (gated behind future-tests feature)
-// ===========================================================================
-
-#[cfg(feature = "future-tests")]
-mod future_full_system_tests {
-    use blockmatrix::assets::core::{AssetId, AssetManager, AssetType};
-    use blockmatrix::proof_of_state::{StateProof, ProofType};
-    use blockmatrix::extensions::{Extension, ExtensionRequest, ExtensionResponse};
-    use catalog::{
-        AssetLibrary, CatalogConfig, CatalogExtension, DistributionConfig, P2PNode, Package,
-        PackageVersion, SecurityConfig, ValidationReport,
-    };
-    use hypermesh_lib::PrivacyMode;
-    use std::collections::{HashMap, HashSet};
-    use std::path::PathBuf;
-    use std::sync::Arc;
-    use std::time::{Duration, Instant, SystemTime};
-    use stoq::transport::{QuicTransport, TransportConfig};
-    use tokio::time::sleep;
-    use tracing::{debug, error, info, warn};
-    use trustchain::{CertificateChain, TrustChainClient, VerificationResult};
-
-    mod common {
-        pub use crate::common::*;
-    }
-
-    fn init_test_logging() {
-        let _ = tracing_subscriber::fmt()
-            .with_test_writer()
-            .with_env_filter("debug")
-            .try_init();
-    }
-
-    async fn create_test_catalog() -> CatalogExtension {
-        let config = CatalogConfig {
-            storage_path: PathBuf::from(format!("./test-data/catalog-{}", uuid::Uuid::new_v4())),
-            max_libraries: 100,
-            max_packages_per_library: 1000,
-            enable_p2p: false,
-            enable_trustchain: false,
-            enable_state_proof: false,
-            cache_size_mb: 10,
-            auto_verify: false,
-            security_config: SecurityConfig {
-                enforce_signatures: false,
-                require_state_proof: false,
-                audit_enabled: true,
-                max_package_size_mb: 10,
-            },
-        };
-
-        CatalogExtension::new(config).await.unwrap()
-    }
-
-    async fn create_test_library(catalog: &CatalogExtension, name: &str) -> String {
-        let request = ExtensionRequest {
-            id: format!("create-lib-{}", name),
-            method: "create_library".to_string(),
-            params: serde_json::json!({
-                "name": name,
-                "description": format!("Test library {}", name),
-                "tags": ["test"]
-            }),
-            state_proof: None,
-        };
-
-        let response = catalog.handle_request(request).await.unwrap();
-        response.data["id"].as_str().unwrap().to_string()
-    }
-
-    #[tokio::test]
-    async fn test_full_system_initialization() {
-        init_test_logging();
-        let catalog = create_test_catalog().await;
-        let handlers = catalog.register_assets().await.unwrap();
-        assert!(!handlers.is_empty());
-    }
 }

@@ -4,7 +4,7 @@
 
 //! FALCON-1024 TrustChain Client
 //!
-//! Production implementation of `TrustChainClient` using pqcrypto_falcon
+//! Production implementation of `TrustChainClient` using `hypermesh_lib::sign`
 //! for post-quantum signature verification.
 
 use anyhow::Result;
@@ -20,7 +20,7 @@ pub trait TrustChainClient: Send + Sync {
 
 /// FALCON-1024 TrustChain client for real signature verification
 ///
-/// Uses pqcrypto_falcon for post-quantum signature verification.
+/// Checks signatures with [`hypermesh_lib::sign`].
 /// This is the production implementation of TrustChainClient.
 pub struct FalconTrustChainClient {
     /// Set of trusted public key fingerprints (SHA-256 of pubkey bytes)
@@ -71,35 +71,10 @@ impl FalconTrustChainClient {
 
 impl TrustChainClient for FalconTrustChainClient {
     fn verify_signature(&self, pubkey: &[u8], data: &[u8], signature: &[u8]) -> Result<bool> {
-        use pqcrypto_falcon::falcon1024;
-        use pqcrypto_traits::sign::{DetachedSignature, PublicKey};
         use sha2::{Digest, Sha256};
-
-        // Validate public key size
-        if pubkey.len() != falcon1024::public_key_bytes() {
-            return Ok(false);
-        }
-
-        // Reconstruct public key
-        let public_key = falcon1024::PublicKey::from_bytes(pubkey)
-            .map_err(|e| anyhow::anyhow!("Invalid FALCON-1024 public key: {e}"))?;
-
-        // Reconstruct signature
-        let detached_sig = match falcon1024::DetachedSignature::from_bytes(signature) {
-            Ok(sig) => sig,
-            Err(_) => return Ok(false),
-        };
-
-        // Hash the data (same as TrustChain's FalconCrypto::hash_message)
-        let mut hasher = Sha256::new();
-        hasher.update(data);
-        let message_hash: [u8; 32] = hasher.finalize().into();
-
-        // Verify FALCON-1024 signature against message hash
-        match falcon1024::verify_detached_signature(&detached_sig, &message_hash, &public_key) {
-            Ok(()) => Ok(true),
-            Err(_) => Ok(false),
-        }
+        // As TrustChain's FalconCrypto signs it.
+        let hash: [u8; 32] = Sha256::digest(data).into();
+        Ok(hypermesh_lib::sign::is_signed(pubkey, &hash, signature))
     }
 
     fn is_trusted(&self, pubkey: &[u8]) -> Result<bool> {

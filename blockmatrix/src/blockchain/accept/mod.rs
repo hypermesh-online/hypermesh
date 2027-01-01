@@ -63,10 +63,10 @@ mod asset_chain;
 mod presented;
 mod store;
 
-pub use presented::{AcceptReceipt, AcceptReject, PresentedAssetChain, StoreBound};
+pub use presented::{AcceptReceipt, AcceptReject, PresentedAssetChain};
 pub use store::{
-    chain_footprint_bytes, entry_footprint_bytes, ReceivedAssetStore, MAX_RECEIVED_CHAINS,
-    MAX_RECEIVED_CHAIN_ENTRIES, MAX_RECEIVED_STORE_BYTES,
+    chain_footprint_bytes, entry_footprint_bytes, ReceivedAssetStore, MAX_RECEIVED_CHAIN_ENTRIES,
+    MAX_RECEIVED_STORE_BYTES,
 };
 
 /// Verify every signer along a presented chain.
@@ -151,14 +151,16 @@ impl NodeBlockchain {
         let outcome = self.accept_asset_chain_inner(chain).await;
 
         // ONE refusal log site, so no rejection path can be added without one.
-        // `warn` and not `debug`: `main.rs` caps the default subscriber at INFO,
-        // and a refusal nobody sees is a refusal nobody can diagnose.
+        // `warn`: `main.rs` caps the default subscriber at INFO, and a refusal
+        // nobody sees is a refusal nobody can diagnose. But not for what every
+        // peer is told again whenever it links.
         if let Err(reject) = &outcome {
-            tracing::warn!(
-                asset = %&hex::encode(asset_hash)[..16],
-                reject = %reject,
-                "refused a received asset-chain (the node's block chain is untouched)"
-            );
+            let asset = &hex::encode(asset_hash)[..16];
+            let what = "refused a received asset-chain (the node's block chain is untouched)";
+            match reject.is_routine() {
+                true => tracing::debug!(%asset, %reject, "{what}"),
+                false => tracing::warn!(%asset, %reject, "{what}"),
+            }
         }
         outcome
     }
@@ -190,7 +192,7 @@ impl NodeBlockchain {
         {
             let store = self.received_chains.read().await;
             if !store.contains(&chain.asset_hash) {
-                store.admission_check(true, chain_footprint_bytes(&chain.entries))?;
+                store.admission_check(&chain.entries)?;
             }
         }
 
@@ -216,7 +218,7 @@ impl NodeBlockchain {
             (store.entries(&chain.asset_hash).len(), added)
         };
 
-        tracing::info!(
+        tracing::debug!(
             asset = %&hex::encode(chain.asset_hash)[..16],
             entries,
             added,

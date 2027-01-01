@@ -7,14 +7,6 @@
 //! Implements the four allocation types from Proof of State with enhanced
 //! constraints and transition validation.
 
-pub mod performance;
-pub mod security;
-pub mod transitions;
-
-pub use performance::*;
-pub use security::*;
-pub use transitions::*;
-
 use crate::assets::core::PrivacyMode;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -41,9 +33,7 @@ impl PrivacyAllocationType {
                 "Cross-network accessible with full discovery capabilities"
             }
             PrivacyAllocationType::Anonymous => "Privacy-first sharing with no identity tracking",
-            PrivacyAllocationType::Verified => {
-                "Maximum security with full state proof validation"
-            }
+            PrivacyAllocationType::Verified => "Maximum security with full state proof validation",
         }
     }
 
@@ -152,25 +142,6 @@ impl PrivacyAllocationType {
             ],
         }
     }
-}
-
-/// Configuration for allocation type behavior
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct AllocationTypeConfig {
-    /// Allocation type
-    pub allocation_type: PrivacyAllocationType,
-
-    /// Type-specific constraints
-    pub constraints: AllocationTypeConstraints,
-
-    /// Security requirements
-    pub security_requirements: SecurityRequirements,
-
-    /// Performance characteristics
-    pub performance_characteristics: PerformanceCharacteristics,
-
-    /// Integration settings
-    pub integration_settings: IntegrationSettings,
 }
 
 /// Constraints specific to allocation types

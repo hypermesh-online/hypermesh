@@ -109,7 +109,7 @@ impl FeeDistributor {
             transit_nodes
                 .iter()
                 .map(|(node_id, _)| NodePayment {
-                    node_id: node_id.clone(),
+                    node_id: *node_id,
                     amount: per_node,
                 })
                 .collect()
@@ -121,7 +121,7 @@ impl FeeDistributor {
                     let bytes_dec = Decimal::from_u64(*bytes).unwrap_or(Decimal::ZERO);
                     let share = bytes_dec / total_dec;
                     NodePayment {
-                        node_id: node_id.clone(),
+                        node_id: *node_id,
                         amount: GoldGrams::from_decimal(transit_pool.0 * share),
                     }
                 })
@@ -179,7 +179,7 @@ impl FeeDistributor {
             transit_nodes
                 .iter()
                 .map(|(node_id, _)| NodePayment {
-                    node_id: node_id.clone(),
+                    node_id: *node_id,
                     amount: per_node,
                 })
                 .collect()
@@ -190,7 +190,7 @@ impl FeeDistributor {
                 .map(|((node_id, _), &score)| {
                     let share = Decimal::from_f64(score / total_score).unwrap_or(Decimal::ZERO);
                     NodePayment {
-                        node_id: node_id.clone(),
+                        node_id: *node_id,
                         amount: GoldGrams::from_decimal(transit_pool.0 * share),
                     }
                 })

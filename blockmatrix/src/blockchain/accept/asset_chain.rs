@@ -6,9 +6,14 @@
 //! node's own block chain. The accept path that fills the store lives in the
 //! parent [`super`] module.
 
-use super::super::block::BlockAssetEntry;
+use std::collections::HashSet;
+
+use hypermesh_lib::ContentHash;
+
+use super::super::block::{BlockAssetEntry, StoragePointer};
 use super::super::chain::NodeBlockchain;
 use super::super::lineage::AssetLineage;
+use super::super::present::is_public;
 
 impl NodeBlockchain {
     /// Whether an adopted received chain for `asset_hash` is SHADOWED by this
@@ -92,6 +97,28 @@ impl NodeBlockchain {
     /// [`MAX_RECEIVED_STORE_BYTES`](super::MAX_RECEIVED_STORE_BYTES).
     pub async fn received_chain_bytes(&self) -> usize {
         self.received_chains.read().await.bytes_held()
+    }
+
+    /// The entry of a received chain of a public asset that lists `shard_id`, if any.
+    pub async fn received_entry_for_shard(&self, shard_id: &[u8; 32]) -> Option<BlockAssetEntry> {
+        let lists_it = |entry: &&BlockAssetEntry| entry.lists_shard(shard_id) && is_public(entry);
+        let store = self.received_chains.read().await;
+        let mut entries = store.asset_hashes().flat_map(|asset| store.entries(asset));
+        entries.find(lists_it).cloned()
+    }
+
+    /// Those of `shards` that a received chain of a public asset lists.
+    pub async fn received_shards(&self, shards: &[ContentHash]) -> HashSet<ContentHash> {
+        let wanted: HashSet<_> = shards.iter().collect();
+        let store = self.received_chains.read().await;
+        let entries = store.asset_hashes().flat_map(|asset| store.entries(asset));
+        let public = entries.filter(|entry| is_public(entry));
+        let listed = public.filter_map(|entry| match &entry.storage_pointer {
+            StoragePointer::Sharded { shard_hashes, .. } => Some(shard_hashes),
+            _ => None,
+        });
+        let listed = listed.flatten().map(|hash| ContentHash(*hash));
+        listed.filter(|hash| wanted.contains(hash)).collect()
     }
 
     /// Number of distinct received asset-chains adopted.

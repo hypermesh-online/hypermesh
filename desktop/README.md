@@ -3,7 +3,7 @@
 Tauri 2 native shell for the HyperMesh stack:
 
 - **System tray** with daemon health indicator + start/stop/quit actions
-- **First-run wizard** (privacy mode, identity generation, optional trustnet-test, optional foundation grant)
+- **First-run wizard** (privacy mode, identity page that does not generate a key yet, optional public network, optional foundation grant)
 - **Daemon subprocess management** — spawns the bare `hypermesh` binary and watches the IPC socket
 - **Embedded WebView** hosting the existing React UI from `../ui/frontend/`
 
@@ -82,9 +82,9 @@ matches the install scripts shipped in C.1 / C.2). The bundled-sidecar
 approach — copying the daemon binary into the app's `Resources/bin/`
 directory at bundle time — is tracked as **C.3.5**:
 
-1. The matrix-produced binary from `release.yml`'s `build` job would be
-   downloaded as an artifact in the new `desktop` matrix job.
-2. It would be placed at `desktop/binaries/hypermesh-{target}` (sidecar
+1. The matrix-produced binary from `release.yml`'s `build` job is already
+   downloaded into `desktop/binaries/` by the `desktop` matrix job.
+2. It would be renamed to `desktop/binaries/hypermesh-{target}` (sidecar
    naming convention).
 3. `tauri.conf.json` would gain an `externalBin` entry referencing it.
 4. `daemon.rs` would invoke the sidecar via Tauri's shell plugin
@@ -96,8 +96,8 @@ Until then, the install scripts handle binary placement.
 
 ## Tauri commands surface
 
-These are the commands the React side calls via `@tauri-apps/api/core`'s
-`invoke()`:
+These are the commands registered for `invoke()`. `@tauri-apps/api` is not
+yet a dependency of `ui/frontend`, so the React side cannot call them today:
 
 | Command | Args | Returns |
 |---------|------|---------|
@@ -108,7 +108,7 @@ These are the commands the React side calls via `@tauri-apps/api/core`'s
 | `wizard_should_show` | – | `bool` |
 | `wizard_state` | – | `WizardState` |
 | `wizard_set_privacy` | `{ mode }` | `()` |
-| `wizard_set_trustnet_test` | `{ optIn }` | `()` |
+| `wizard_set_public_mesh` | `{ optIn }` | `()` |
 | `wizard_set_foundation_grant` | `{ requested }` | `()` |
 | `wizard_complete` | – | `WizardState` |
 
@@ -144,11 +144,11 @@ The companion React-side wizard pages live in
 
 ## Status
 
-- ✅ Project scaffolding + tauri.conf.json
-- ✅ Daemon subprocess manager (Unix; Windows named-pipe is C.3.5)
-- ✅ System tray with status indicator + Start/Stop/Update/Quit
-- ✅ First-run wizard backend + React page scaffolding
-- ✅ Tray ↔ UpdateBanner bridge via `update-available` event
+- ⏳ Project scaffolding + tauri.conf.json — present; not built or run on this branch; `tauri.conf.json` declares no `externalBin` or `bundle.resources`
+- ⏳ Daemon subprocess manager (Unix; Windows named-pipe is C.3.5) — tray Start passes an empty privacy mode, socket lookup skips `$XDG_RUNTIME_DIR`
+- ⏳ System tray with status indicator + Start/Stop/Update/Quit — the menu renders; Start, the status label and the Update entry carry the subprocess-manager defects above
+- ⏳ First-run wizard backend + React page scaffolding — the gate file is never written and the identity page generates no key
+- ⏳ Tray ↔ UpdateBanner bridge via `update-available` event — Rust emits it; the React side cannot subscribe yet
 - ⏳ release.yml `desktop` matrix job — see C.3.5
 - ⏳ Sidecar daemon binary bundling — see C.3.5
 - ⏳ Real PNG/icns/ico icons (placeholders shipped)
@@ -166,5 +166,5 @@ cd ../ui/frontend && pnpm build
 cd ../../desktop && cargo check
 
 # Workspace cargo check unaffected (desktop is NOT a workspace member)
-cd .. && cargo check --workspace --features caesar,intelligence
+cd .. && cargo check --workspace
 ```

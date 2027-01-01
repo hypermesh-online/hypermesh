@@ -36,29 +36,26 @@ pub trait HardwareProbe: Send + Sync {
 // RealHardwareProbe
 // ---------------------------------------------------------------------------
 
-/// Reads hardware metrics from `/proc` (Linux) via [`crate::metrics::hardware`].
+/// Reads the hardware via [`crate::os_integration`].
 pub struct RealHardwareProbe;
 
 impl HardwareProbe for RealHardwareProbe {
     fn assess(&self) -> Result<HardwareCapabilities, String> {
-        let metrics = crate::metrics::hardware::collect()
-            .map_err(|e| format!("hardware collection failed: {e}"))?;
+        let failed = |e: anyhow::Error| format!("hardware assessment failed: {e}");
+        let os = crate::os_integration::create_os_abstraction().map_err(failed)?;
+        let memory = os.detect_memory().map_err(failed)?;
+        let storage = os.storage_of(std::path::Path::new("/"));
 
         // Estimate CPU clock from /proc/cpuinfo if available, else use 0.
         let cpu_clock_mhz = estimate_cpu_clock_mhz();
 
-        // Network bandwidth estimation: use total bytes seen as a lower bound.
-        // A real implementation would run an iperf-like self-test.
-        let network_bandwidth_bps = (metrics.network.total_rx_bytes
-            + metrics.network.total_tx_bytes)
-            .max(HardwareCapabilities::MIN_NETWORK_BPS);
-
         Ok(HardwareCapabilities {
-            cpu_cores: metrics.cpu.core_count as u16,
+            cpu_cores: std::thread::available_parallelism().map_or(1, |n| n.get() as u16),
             cpu_clock_mhz,
-            ram_bytes: metrics.memory.total_bytes,
-            storage_bytes: metrics.storage.total_bytes,
-            network_bandwidth_bps,
+            ram_bytes: memory.total_bytes,
+            storage_bytes: storage.map_or(0, |disk| disk.total_bytes),
+            // Nothing measures it, so R13's floor is assumed.
+            network_bandwidth_bps: HardwareCapabilities::MIN_NETWORK_BPS,
             gpu_available: false, // GPU detection deferred
             gpu_vram_bytes: None,
         })
@@ -198,9 +195,9 @@ impl<P: HardwareProbe> GenesisAssessor<P> {
 
         // IPv6 asset address from matrix position + content hash
         let address = AssetAddress::new(
-            self.coordinate.x as i64,
-            self.coordinate.y as i64,
-            self.coordinate.z as i64,
+            self.coordinate.x,
+            self.coordinate.y,
+            self.coordinate.z,
             &content_hash,
         )
         .map_err(|e| format!("address error for {kind}: {e}"))?;
@@ -233,13 +230,8 @@ pub fn build_identity_record(
 ) -> Result<IdentityAssetRecord, String> {
     let content_hash = compute_identity_content_hash(falcon_pubkey, kyber_pubkey);
 
-    let address = AssetAddress::new(
-        coordinate.x as i64,
-        coordinate.y as i64,
-        coordinate.z as i64,
-        &content_hash,
-    )
-    .map_err(|e| format!("address error for Identity: {e}"))?;
+    let address = AssetAddress::new(coordinate.x, coordinate.y, coordinate.z, &content_hash)
+        .map_err(|e| format!("address error for Identity: {e}"))?;
 
     let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -269,10 +261,7 @@ fn compute_identity_content_hash(falcon_pubkey: &[u8], kyber_pubkey: &[u8]) -> C
 }
 
 /// Deterministic content hash for a genesis asset.
-fn compute_asset_content_hash(
-    kind: SystemAssetKind,
-    caps: &HardwareCapabilities,
-) -> ContentHash {
+fn compute_asset_content_hash(kind: SystemAssetKind, caps: &HardwareCapabilities) -> ContentHash {
     let mut hasher = blake3::Hasher::new();
     hasher.update(&[kind.type_id()]);
     hasher.update(&caps.cpu_cores.to_le_bytes());
@@ -414,7 +403,7 @@ mod tests {
         let h2 = compute_identity_content_hash(&falcon_pk, &kyber_pk);
         assert_eq!(h1, h2, "same keys must produce same hash");
 
-        let h3 = compute_identity_content_hash(&falcon_pk, &vec![0xCC; 128]);
+        let h3 = compute_identity_content_hash(&falcon_pk, &[0xCC; 128]);
         assert_ne!(h1, h3, "different kyber key must produce different hash");
     }
 }

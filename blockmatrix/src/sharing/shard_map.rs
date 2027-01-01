@@ -17,12 +17,21 @@
 //! secret held in the keystore. The raw Kyber secret key is NEVER serialized
 //! into this map.
 //!
-//! Public/Anonymous assets are content-addressed cleartext shards and carry no
-//! envelope at all (`key_envelope: None`).
+//! The map a node shares carries no envelope, only the owner to ask for the key
+//! (`key_owner`); see [`key_desk`](super::key_desk).
+//!
+//! Public/Anonymous assets are content-addressed cleartext shards and carry
+//! neither.
 
+use anyhow::{anyhow, bail, Result};
+use hypermesh_lib::protocol::ErasureCodingParams;
+use hypermesh_lib::{ContentHash, Why};
 use serde::{Deserialize, Serialize};
 
-use crate::assets::pipeline::ShardMetadata;
+use crate::assets::core::NetworkScope;
+use crate::assets::pipeline::{ProcessedAsset, Shard, ShardMetadata};
+use crate::blockchain::block::{BlockAssetEntry, StoragePointer};
+use crate::blockchain::present::author;
 use crate::sharing::key_wrap::KeyEnvelope;
 
 /// The persisted shard map for a stored asset.
@@ -35,6 +44,9 @@ use crate::sharing::key_wrap::KeyEnvelope;
 pub struct ShardMap {
     /// Content-addressed asset identifier (BLAKE3 hex of the original bytes).
     pub asset_id: String,
+    /// What its owner called it. It stands in the invite to it, and nowhere else outside this node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// BLAKE3 hex of each shard, in order (data shards then parity).
     pub shard_hashes: Vec<String>,
     /// Wrapped decryption key for encrypted (Private) assets.
@@ -43,18 +55,93 @@ pub struct ShardMap {
     /// needed to reconstruct, only BLAKE3 integrity verification.
     #[serde(default)]
     pub key_envelope: Option<KeyEnvelope>,
+    /// The node to ask for the key, for an encrypted asset that another node
+    /// shared with this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_owner: Option<String>,
+    /// Who keeps each shard besides the owner, of an asset that another node shared with this one.
+    /// The owner says so when it hands over the key.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept_by: Vec<Option<String>>,
     /// Number of shards.
     pub shard_count: usize,
-    /// Pre-pipeline original size in bytes.
+    /// Pre-pipeline original size in bytes; 0 in a map read from the chain,
+    /// which does not record it.
     pub original_size: usize,
     /// Per-shard metadata (index/parity/size), needed for RS reconstruction.
     pub shard_metadata: Vec<ShardMetadata>,
 }
 
 impl ShardMap {
+    /// The map of an asset that has just been through the pipeline.
+    pub fn describe(processed: &ProcessedAsset, key_envelope: Option<KeyEnvelope>) -> Self {
+        let hash = |shard: &Shard| blake3::hash(&shard.data).to_hex().to_string();
+        Self {
+            asset_id: processed.asset_id.clone(),
+            name: None,
+            shard_hashes: processed.shards.iter().map(hash).collect(),
+            key_envelope,
+            key_owner: None,
+            kept_by: Vec::new(),
+            shard_count: processed.shards.len(),
+            original_size: processed.stats.original_size,
+            shard_metadata: processed
+                .shards
+                .iter()
+                .map(|s| s.metadata.clone())
+                .collect(),
+        }
+    }
+
+    /// The map of a public asset, from what its chain says about it. Any node
+    /// that knows the asset can rebuild it, whether or not its owner is there.
+    pub fn from_chain(entry: &BlockAssetEntry) -> Result<Self> {
+        let asset_id = hex::encode(entry.asset_hash);
+        let StoragePointer::Sharded { shard_hashes, .. } = &entry.storage_pointer else {
+            bail!("asset {asset_id} is not stored on the network");
+        };
+        if entry.registration.network_scope != NetworkScope::Global {
+            let owner = author(entry);
+            return Err(Why::Refused.says(format!(
+                "asset {asset_id} is private: its owner, node {owner}, has to share it first"
+            )));
+        }
+        let total = shard_hashes.len();
+        let params = ErasureCodingParams::for_total_shards(total)
+            .ok_or_else(|| anyhow!("asset {asset_id} is in {total} shards, which no layout has"))?;
+        let shard_hashes: Vec<String> = shard_hashes.iter().map(hex::encode).collect();
+        let metadata = |(index, hash): (usize, &String)| ShardMetadata {
+            index,
+            is_parity: index >= usize::from(params.data_shards),
+            hash: hash.clone(),
+            ..ShardMetadata::default()
+        };
+        Ok(Self {
+            shard_metadata: shard_hashes.iter().enumerate().map(metadata).collect(),
+            asset_id,
+            name: None,
+            shard_hashes,
+            key_envelope: None,
+            key_owner: None,
+            kept_by: Vec::new(),
+            shard_count: total,
+            original_size: 0,
+        })
+    }
+
+    /// The hashes of its shards, as they are asked for.
+    pub fn shard_ids(&self) -> Result<Vec<ContentHash>> {
+        let id = |hash: &String| {
+            let mut id = [0u8; 32];
+            hex::decode_to_slice(hash, &mut id).map_err(|e| anyhow!("shard hash {hash:?}: {e}"))?;
+            Ok(ContentHash(id))
+        };
+        self.shard_hashes.iter().map(id).collect()
+    }
+
     /// Whether this asset's shards are cleartext (no decryption key).
     pub fn is_cleartext(&self) -> bool {
-        self.key_envelope.is_none()
+        self.key_envelope.is_none() && self.key_owner.is_none()
     }
 }
 
@@ -79,8 +166,11 @@ mod tests {
     fn test_cleartext_map_has_no_envelope() {
         let map = ShardMap {
             asset_id: "abc".into(),
+            name: None,
             shard_hashes: vec!["0".repeat(64)],
             key_envelope: None,
+            key_owner: None,
+            kept_by: Vec::new(),
             shard_count: 1,
             original_size: 10,
             shard_metadata: sample_metadata(1),
@@ -110,8 +200,11 @@ mod tests {
 
         let map = ShardMap {
             asset_id: "def".into(),
+            name: None,
             shard_hashes: vec!["1".repeat(64)],
             key_envelope: Some(envelope),
+            key_owner: None,
+            kept_by: Vec::new(),
             shard_count: 1,
             original_size: 5,
             shard_metadata: sample_metadata(1),
@@ -134,5 +227,55 @@ mod tests {
         let orig_json = serde_json::to_string(&dk).expect("test: ser dk");
         let rec_json = serde_json::to_string(&recovered).expect("test: ser rec");
         assert_eq!(orig_json, rec_json);
+    }
+
+    /// R6 reality check (KNOWN GAP — honest measurement, not aspiration).
+    ///
+    /// The retrieval instruction that ACTUALLY travels is
+    /// `serde_json::to_vec(&travel_map)` — the `ShardMap` with `key_envelope`
+    /// stripped, stored in `ShareInvite.shard_map_json` (see
+    /// `ipc/handlers/share.rs`, which builds `travel_map` exactly as below). This
+    /// measures that REAL wire size for a representative default Reed-Solomon
+    /// 10+4 map.
+    ///
+    /// R6 ("<1 KB instruction map") is VIOLATED on the live `shard_map_json`
+    /// path (~3 KB for 10+4): the JSON carries each shard's 64-hex BLAKE3 TWICE
+    /// (`shard_hashes` + per-shard `metadata.hash`) plus full `ShardMetadata`.
+    /// Achieving R6 needs a compact travel-map encoding (32-byte binary hashes,
+    /// no duplication) — deferred to cluster H (pipeline/sharding convergence).
+    /// This test asserts the TRUE current state so the gap is RECORDED, not
+    /// hidden behind a fictional compact-size estimate.
+    #[test]
+    fn test_shard_map_json_exceeds_r6_budget_known_gap() {
+        // Representative default 10 data + 4 parity map. `key_envelope: None`
+        // and the field set mirror the `travel_map` share.rs serializes.
+        let travel_map = ShardMap {
+            asset_id: "a".repeat(64),
+            name: None,
+            shard_hashes: (0..14).map(|i| format!("{i:064x}")).collect(),
+            key_envelope: None,
+            key_owner: None,
+            kept_by: Vec::new(),
+            shard_count: 14,
+            original_size: 1_073_741_824, // 1 GiB — instruction size must not scale with asset size.
+            shard_metadata: sample_metadata(14),
+        };
+
+        let wire = serde_json::to_vec(&travel_map).expect("test: serialize travel map");
+        let size = wire.len();
+        eprintln!("live shard_map_json wire size (10+4 default) = {size} bytes (R6 budget 1024)");
+
+        // The live instruction is ~3 KB — well OVER the R6 1 KB budget. Assert
+        // the real state (the recorded gap), not the aspirational one.
+        assert!(
+            size > 1024,
+            "shard_map_json is EXPECTED to violate the R6 <1KB budget on the \
+             live JSON path (cluster-H gap); measured {size} bytes",
+        );
+        // Upper sanity bound so runaway growth of the travel map is still caught.
+        assert!(
+            (2048..6144).contains(&size),
+            "10+4 travel-map JSON should sit in the ~2-5KB band, measured {size} bytes",
+        );
     }
 }

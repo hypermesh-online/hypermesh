@@ -2,17 +2,20 @@
 // Licensed under the Business Source License 1.1.
 // See the LICENSE file in the repository root for full license text.
 
-//! STOQ Transport connection management - connect, accept, pool, shutdown
+//! STOQ Transport connection management - connect, pool, shutdown
 
 use anyhow::{anyhow, Result};
-use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 use tracing::{debug, info};
 
 use crate::transport::adaptive::AdaptiveConnection;
 use crate::transport::connection::{Connection, Endpoint};
 
 use super::StoqTransport;
+
+/// How long closing may take. An unreachable peer never answers.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 
 impl StoqTransport {
     /// Connect to a remote endpoint with connection pooling for performance
@@ -47,7 +50,10 @@ impl StoqTransport {
             endpoint.server_name.as_deref().unwrap_or("localhost"),
         )?;
 
-        let quinn_conn = connecting.await?;
+        let deadline = self.config.connection_timeout;
+        let quinn_conn = tokio::time::timeout(deadline, connecting)
+            .await
+            .map_err(|_| anyhow!("no answer from {socket_addr} within {deadline:?}"))??;
 
         let quinn_conn_arc = Arc::new(quinn_conn);
 
@@ -61,8 +67,6 @@ impl StoqTransport {
         ));
 
         let conn_id = connection.id();
-        self.connections.insert(conn_id.clone(), connection.clone());
-
         // Register connection with adaptation manager
         self.adaptation_manager
             .register_connection(conn_id.clone(), quinn_conn_arc.clone());
@@ -73,8 +77,7 @@ impl StoqTransport {
             adaptive_conn.set_adaptation_enabled(false);
         }
         self.adaptive_connections.insert(conn_id, adaptive_conn);
-
-        self.metrics.record_connection_established();
+        self.keep_while_open(&connection, None);
 
         info!(
             "Connected to {} with adaptive optimization (pool_size={})",
@@ -160,45 +163,8 @@ impl StoqTransport {
         }
     }
 
-    /// Accept incoming connections
-    pub async fn accept(&self) -> Result<Arc<Connection>> {
-        let incoming = self
-            .endpoint
-            .accept()
-            .await
-            .ok_or_else(|| anyhow!("No incoming connection"))?;
-        let quinn_conn = incoming.await?;
-
-        let remote_addr = quinn_conn.remote_address();
-        let endpoint = Endpoint::new(
-            match remote_addr {
-                SocketAddr::V6(addr) => *addr.ip(),
-                SocketAddr::V4(_) => {
-                    return Err(anyhow!(
-                        "IPv4 connections are not supported - STOQ is IPv6-only"
-                    ))
-                }
-            },
-            remote_addr.port(),
-        );
-
-        let connection = Arc::new(Connection::new_optimized(
-            quinn_conn,
-            endpoint,
-            self.metrics.clone(),
-            self.memory_pool.clone(),
-            self.config.frame_batch_size,
-            self.config.connection_idle_timeout,
-        ));
-
-        self.connections.insert(connection.id(), connection.clone());
-        self.metrics.record_connection_established();
-
-        info!("Accepted connection from {}", remote_addr);
-        Ok(connection)
-    }
-
-    /// Close all connections and connection pools
+    /// Close all connections and connection pools, and wait until the peers have
+    /// been told: a program that ends sooner leaves them with dead connections.
     pub async fn shutdown(&self) {
         info!("Shutting down STOQ transport");
 
@@ -213,6 +179,10 @@ impl StoqTransport {
 
         // Close endpoint
         self.endpoint.close(0u32.into(), b"shutdown");
+        let told = tokio::time::timeout(CLOSE_TIMEOUT, self.endpoint.wait_idle());
+        if told.await.is_err() {
+            debug!("Some peers may not have heard that this endpoint closed");
+        }
 
         info!("STOQ transport shutdown complete");
     }

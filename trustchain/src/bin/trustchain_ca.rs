@@ -17,8 +17,8 @@ use tracing::{error, info, warn};
 use tracing_subscriber::{EnvFilter, FmtSubscriber};
 
 use trustchain::ca::{CAConfig, CAMode, CertificateRequest, TrustChainCA};
-use trustchain::proof_of_state::StateProof;
 use trustchain::http3::{Http3StoqServer, Router};
+use trustchain::proof_of_state::StateProof;
 
 use http::{Response, StatusCode};
 use serde::{Deserialize, Serialize};
@@ -197,7 +197,7 @@ fn build_error_response(status: StatusCode, message: &str) -> Response<Vec<u8>> 
 #[tokio::main]
 async fn main() -> Result<()> {
     // Initialize rustls crypto provider
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
     // Initialize logging
     let subscriber = FmtSubscriber::builder()

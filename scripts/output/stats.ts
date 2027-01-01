@@ -12,32 +12,32 @@ export const crateStats: CrateStats[] = [
   {
     "id": "base",
     "files": 11,
-    "linesOfCode": 1296,
+    "linesOfCode": 1307,
     "testCount": 14
   },
   {
     "id": "block-matrix",
-    "files": 491,
-    "linesOfCode": 177345,
-    "testCount": 2471
+    "files": 562,
+    "linesOfCode": 138694,
+    "testCount": 2036
   },
   {
     "id": "caesar",
-    "files": 37,
-    "linesOfCode": 13784,
-    "testCount": 276
+    "files": 38,
+    "linesOfCode": 11378,
+    "testCount": 249
   },
   {
     "id": "caesar-sdk",
-    "files": 5,
-    "linesOfCode": 1030,
-    "testCount": 20
+    "files": 12,
+    "linesOfCode": 1874,
+    "testCount": 28
   },
   {
     "id": "catalog",
-    "files": 90,
-    "linesOfCode": 33179,
-    "testCount": 326
+    "files": 119,
+    "linesOfCode": 33569,
+    "testCount": 358
   },
   {
     "id": "desktop",
@@ -47,33 +47,33 @@ export const crateStats: CrateStats[] = [
   },
   {
     "id": "gateway",
-    "files": 28,
-    "linesOfCode": 10697,
-    "testCount": 285
+    "files": 29,
+    "linesOfCode": 8070,
+    "testCount": 205
   },
   {
     "id": "hypermesh-ebpf",
-    "files": 19,
-    "linesOfCode": 8372,
-    "testCount": 135
+    "files": 28,
+    "linesOfCode": 9282,
+    "testCount": 144
   },
   {
     "id": "hypermesh-ffi",
-    "files": 21,
-    "linesOfCode": 3285,
+    "files": 22,
+    "linesOfCode": 3239,
     "testCount": 36
   },
   {
     "id": "hypermesh-lib",
-    "files": 17,
-    "linesOfCode": 6128,
-    "testCount": 178
+    "files": 49,
+    "linesOfCode": 9252,
+    "testCount": 206
   },
   {
     "id": "hypermesh-sdk",
-    "files": 13,
-    "linesOfCode": 1272,
-    "testCount": 27
+    "files": 21,
+    "linesOfCode": 2409,
+    "testCount": 6
   },
   {
     "id": "mobile",
@@ -83,39 +83,45 @@ export const crateStats: CrateStats[] = [
   },
   {
     "id": "ngauge",
-    "files": 36,
-    "linesOfCode": 12190,
-    "testCount": 237
+    "files": 49,
+    "linesOfCode": 13660,
+    "testCount": 267
+  },
+  {
+    "id": "node",
+    "files": 35,
+    "linesOfCode": 6063,
+    "testCount": 11
   },
   {
     "id": "sdk",
     "files": 23,
-    "linesOfCode": 1812,
+    "linesOfCode": 1860,
     "testCount": 0
   },
   {
     "id": "stoq",
-    "files": 65,
-    "linesOfCode": 22065,
-    "testCount": 380
+    "files": 94,
+    "linesOfCode": 19571,
+    "testCount": 347
   },
   {
     "id": "trustchain",
-    "files": 99,
-    "linesOfCode": 41735,
-    "testCount": 443
+    "files": 122,
+    "linesOfCode": 43045,
+    "testCount": 444
   },
   {
     "id": "ui",
-    "files": 201,
-    "linesOfCode": 27316,
+    "files": 199,
+    "linesOfCode": 27150,
     "testCount": 7
   }
 ];
 
 export const totalStats = {
-  "totalFiles": 1160,
-  "totalLines": 362406,
-  "totalTests": 4835,
-  "crateCount": 17
+  "totalFiles": 1417,
+  "totalLines": 331323,
+  "totalTests": 4358,
+  "crateCount": 18
 };

@@ -2,15 +2,15 @@
 // Licensed under the Business Source License 1.1.
 // See the LICENSE file in the repository root for full license text.
 
-//! Phase J.1 — Release feed + IPC update + block-format V2 reservation tests.
+//! Phase J.1 — Release feed + IPC update + block format tests.
 //!
 //! Eleven scenarios exercising:
 //!   1.  Release feed entry JSON round-trip stability
 //!   2.  FALCON-1024 signature verification (positive + negative paths)
 //!   3.  Subscriber `latest_for_channel` selection by semver
 //!   4.  Alpha-default inert when no foundation pubkey is configured
-//!   5–6. `system.check_update` IPC behavior in both states
-//!   7.  Block format V2 magic recognized via `deserialize_block_verified`
+//!   5.  and 6. `system.check_update` IPC behavior in both states
+//!   7.  A block of a later format is refused by `deserialize_block_verified`
 //!   8.  Block format V1 still works (backward compat)
 //!   9.  Legacy raw-bincode still works (backward compat)
 //!  10. Protocol-version major-mismatch rejected by IPC server
@@ -34,14 +34,8 @@ fn signed_entry(
     channel: ReleaseChannel,
 ) -> ReleaseFeedEntry {
     let mut hashes = HashMap::new();
-    hashes.insert(
-        "x86_64-unknown-linux-musl".to_string(),
-        "ab".repeat(32),
-    );
-    hashes.insert(
-        "aarch64-apple-darwin".to_string(),
-        "cd".repeat(32),
-    );
+    hashes.insert("x86_64-unknown-linux-musl".to_string(), "ab".repeat(32));
+    hashes.insert("aarch64-apple-darwin".to_string(), "cd".repeat(32));
     let mut entry = ReleaseFeedEntry {
         version: version.to_string(),
         channel,
@@ -66,8 +60,7 @@ fn test_release_feed_entry_round_trip() {
     let foundation = FalconIdentity::generate();
     let entry = signed_entry(&foundation, "0.1.0", ReleaseChannel::Stable);
     let json = serde_json::to_string(&entry).expect("test: serialize");
-    let back: ReleaseFeedEntry =
-        serde_json::from_str(&json).expect("test: deserialize");
+    let back: ReleaseFeedEntry = serde_json::from_str(&json).expect("test: deserialize");
     assert_eq!(back.version, entry.version);
     assert_eq!(back.channel, entry.channel);
     assert_eq!(back.binary_hashes, entry.binary_hashes);
@@ -184,9 +177,7 @@ mod system_ipc {
     use blockmatrix::ipc::protocol::RpcRequest;
     use blockmatrix::ipc::state::DaemonState;
 
-    async fn make_state(
-        subscriber: Option<Arc<ReleaseFeedSubscriber>>,
-    ) -> Arc<DaemonState> {
+    async fn make_state(subscriber: Option<Arc<ReleaseFeedSubscriber>>) -> Arc<DaemonState> {
         let coord = MatrixCoordinate::new(0, 0, 0).expect("test: coord");
         let bc = Arc::new(NodeBlockchain::new(coord));
         let config = PersistenceConfig {
@@ -207,16 +198,15 @@ mod system_ipc {
             shard_transport: None,
             coordinate: coord,
             node_id: "j1-test".into(),
+            network_id: "mesh".into(),
             data_dir: PathBuf::from("/tmp"),
-            privacy_mode: "Private".into(),
+            privacy_mode: hypermesh_lib::PrivacyMode::PRIVATE,
             started_at: Instant::now(),
             shutdown_tx,
             dns_resolver: DnsResolver::default(),
-            dns_popularity_tracker: None,
             shard_location_index: None,
             consumer_provider_manager: None,
-            #[cfg(feature = "caesar")]
-            caesar: None,
+            payments: None,
             #[cfg(feature = "intelligence")]
             ngauge_bridge: None,
             #[cfg(feature = "intelligence")]
@@ -235,6 +225,8 @@ mod system_ipc {
             light_sync_manager: None,
             catalog_registry: None,
             inbox_store: None,
+            message_store: None,
+            certificates: None,
         })
     }
 
@@ -274,36 +266,27 @@ mod system_ipc {
     }
 }
 
-// ── 7–9. Block format V1 / V2 / legacy backward-compat ────────────────
-//
-// Phase J.1 reservation: V2 magic recognized but identical schema to V1.
+// ── 7–9. Block format: V1, later ones, and raw bincode ────────────────
 
 #[test]
-fn test_block_format_v2_magic_recognized() {
+fn test_block_of_a_later_format_is_refused_as_such() {
     use blockmatrix::blockchain::block::Block;
     use blockmatrix::matrix::coordinate::MatrixCoordinate;
-    use blockmatrix::persistence::blockchain_storage::{
-        test_deserialize, test_serialize_v2,
-    };
+    use blockmatrix::persistence::blockchain_storage::{test_deserialize, test_serialize_v1};
 
     let coord = MatrixCoordinate::new(0, 0, 0).expect("test: coord");
     let block = Block::genesis(coord);
-    let bytes = test_serialize_v2(&block).expect("test: serialize V2");
-    // V2 magic prefix
-    assert_eq!(&bytes[..4], &[b'H', b'M', b'B', 0x02]);
-
-    let back = test_deserialize(&bytes).expect("test: deserialize V2");
-    assert_eq!(back.index, block.index);
-    assert_eq!(back.hash, block.hash);
+    let mut bytes = test_serialize_v1(&block).expect("test: serialize V1");
+    bytes[3] = 2;
+    let refusal = test_deserialize(&bytes).expect_err("test: a later format");
+    assert!(refusal.to_string().contains("format 2"), "{refusal}");
 }
 
 #[test]
 fn test_block_format_v1_still_works() {
     use blockmatrix::blockchain::block::Block;
     use blockmatrix::matrix::coordinate::MatrixCoordinate;
-    use blockmatrix::persistence::blockchain_storage::{
-        test_deserialize, test_serialize_v1,
-    };
+    use blockmatrix::persistence::blockchain_storage::{test_deserialize, test_serialize_v1};
 
     let coord = MatrixCoordinate::new(1, 2, 3).expect("test: coord");
     let block = Block::genesis(coord);
@@ -369,8 +352,8 @@ async fn test_protocol_version_mismatch_rejected() {
     }
 
     // Determine a mismatched major version (different from current).
-    let current_major = blockmatrix::ipc::protocol::major_version(IPC_PROTOCOL_VERSION)
-        .unwrap_or(0);
+    let current_major =
+        blockmatrix::ipc::protocol::major_version(IPC_PROTOCOL_VERSION).unwrap_or(0);
     let mismatched_major = current_major + 5; // far away
     let mismatched_version = format!("{}.0.0", mismatched_major);
 
@@ -401,9 +384,7 @@ async fn test_protocol_version_mismatch_rejected() {
 #[tokio::test]
 async fn test_protocol_version_minor_mismatch_accepted() {
     use blockmatrix::ipc::handler::RequestHandler;
-    use blockmatrix::ipc::protocol::{
-        RpcRequest, RpcResponse, IPC_PROTOCOL_VERSION,
-    };
+    use blockmatrix::ipc::protocol::{RpcRequest, RpcResponse, IPC_PROTOCOL_VERSION};
     use blockmatrix::ipc::server::IpcServer;
     use std::sync::Arc;
     use tempfile::TempDir;
@@ -431,8 +412,8 @@ async fn test_protocol_version_minor_mismatch_accepted() {
     }
 
     // Same major, different minor.
-    let current_major = blockmatrix::ipc::protocol::major_version(IPC_PROTOCOL_VERSION)
-        .unwrap_or(0);
+    let current_major =
+        blockmatrix::ipc::protocol::major_version(IPC_PROTOCOL_VERSION).unwrap_or(0);
     let minor_diff_version = format!("{}.99.0", current_major);
 
     let mut req = RpcRequest::new("ping", serde_json::json!(null));
@@ -452,7 +433,10 @@ async fn test_protocol_version_minor_mismatch_accepted() {
         "minor-version mismatch should be accepted; got: {:?}",
         resp.error
     );
-    assert_eq!(resp.result.expect("test: result"), serde_json::json!("pong"));
+    assert_eq!(
+        resp.result.expect("test: result"),
+        serde_json::json!("pong")
+    );
 
     server.shutdown();
     let _ = task.await;

@@ -11,7 +11,7 @@ Usage::
     with HyperMeshFFI() as hm:
         print(hm.status())
         print(hm.dns_list())
-        print(hm.caesar_balance())
+        print(hm.caesar_list())
 """
 
 from __future__ import annotations
@@ -185,26 +185,30 @@ def _load_library(path: str) -> ctypes.CDLL:
     lib.hypermesh_config_get.argtypes = [client_p, ctypes.c_char_p]
     lib.hypermesh_config_get.restype = ctypes.c_void_p
 
-    # -- Caesar EVP --
-    lib.hypermesh_caesar_wallet.argtypes = [client_p]
-    lib.hypermesh_caesar_wallet.restype = ctypes.c_void_p
+    # -- Caesar --
+    lib.hypermesh_caesar_overview.argtypes = [client_p]
+    lib.hypermesh_caesar_overview.restype = ctypes.c_void_p
 
-    lib.hypermesh_caesar_balance.argtypes = [client_p]
-    lib.hypermesh_caesar_balance.restype = ctypes.c_void_p
-
-    lib.hypermesh_caesar_transactions.argtypes = [client_p, ctypes.c_uint32]
-    lib.hypermesh_caesar_transactions.restype = ctypes.c_void_p
-
-    lib.hypermesh_caesar_rewards.argtypes = [client_p]
-    lib.hypermesh_caesar_rewards.restype = ctypes.c_void_p
-
-    lib.hypermesh_caesar_route_packet.argtypes = [
-        client_p, ctypes.c_char_p, ctypes.c_double,
+    lib.hypermesh_caesar_request.argtypes = [
+        client_p, ctypes.c_char_p, ctypes.c_char_p,
+        ctypes.c_char_p, ctypes.c_char_p, ctypes.c_bool,
     ]
-    lib.hypermesh_caesar_route_packet.restype = ctypes.c_void_p
+    lib.hypermesh_caesar_request.restype = ctypes.c_void_p
 
-    lib.hypermesh_caesar_governor_params.argtypes = [client_p]
-    lib.hypermesh_caesar_governor_params.restype = ctypes.c_void_p
+    lib.hypermesh_caesar_pay.argtypes = [client_p, ctypes.c_char_p]
+    lib.hypermesh_caesar_pay.restype = ctypes.c_void_p
+
+    lib.hypermesh_caesar_cancel.argtypes = [client_p, ctypes.c_char_p]
+    lib.hypermesh_caesar_cancel.restype = ctypes.c_void_p
+
+    lib.hypermesh_caesar_list.argtypes = [client_p]
+    lib.hypermesh_caesar_list.restype = ctypes.c_void_p
+
+    lib.hypermesh_caesar_show.argtypes = [client_p, ctypes.c_char_p]
+    lib.hypermesh_caesar_show.restype = ctypes.c_void_p
+
+    lib.hypermesh_caesar_prices.argtypes = [client_p, ctypes.c_char_p, ctypes.c_uint32]
+    lib.hypermesh_caesar_prices.restype = ctypes.c_void_p
 
     # -- TrustChain --
     lib.hypermesh_trustchain_certificates.argtypes = [client_p]
@@ -509,80 +513,96 @@ class HyperMeshFFI:
         )
 
     # -----------------------------------------------------------------
-    # Caesar API
+    # Caesar API: payments between nodes (docs/guides/PAYMENTS.md)
     # -----------------------------------------------------------------
 
-    def caesar_wallet(self) -> dict:
-        """Fetch the caller's Caesar wallet info."""
+    def caesar_overview(self) -> dict:
+        """Through whom the node pays, and what waits."""
         self._require_handle()
-        return self._call_json(self._lib.hypermesh_caesar_wallet)
+        return self._call_json(self._lib.hypermesh_caesar_overview)
 
-    def caesar_balance(self) -> dict:
-        """Fetch the current Caesar balance."""
-        self._require_handle()
-        return self._call_json(self._lib.hypermesh_caesar_balance)
-
-    def caesar_transactions(self, limit: int = 0) -> Any:
-        """Fetch recent Caesar transactions (limit=0 for default)."""
+    def caesar_request(
+        self,
+        from_node: str,
+        asset: str,
+        quantity: str,
+        amount: str,
+        publish: bool = False,
+    ) -> dict:
+        """Ask a node to pay ``amount`` ("900 EUR") for ``quantity`` ("10 g") of ``asset``."""
         self._require_handle()
         return self._call_json(
-            self._lib.hypermesh_caesar_transactions,
-            ctypes.c_uint32(limit),
+            self._lib.hypermesh_caesar_request, _encode(from_node), _encode(asset),
+            _encode(quantity), _encode(amount), ctypes.c_bool(publish),
         )
 
-    def caesar_rewards(self) -> dict:
-        """Fetch accumulated Caesar rewards."""
-        self._require_handle()
-        return self._call_json(self._lib.hypermesh_caesar_rewards)
-
-    def caesar_route_packet(self, dest: str, amount: float) -> dict:
-        """Route a Caesar EVP packet to a destination."""
+    def caesar_pay(self, request_id: str) -> dict:
+        """Pay a request. An error does not mean that nothing was paid: see ``caesar_show``."""
         self._require_handle()
         return self._call_json(
-            self._lib.hypermesh_caesar_route_packet,
-            _encode(dest),
-            ctypes.c_double(amount),
+            self._lib.hypermesh_caesar_pay, _encode(request_id),
         )
 
-    def caesar_governor_params(self) -> dict:
-        """Fetch current Caesar Governor parameters."""
+    def caesar_cancel(self, request_id: str) -> dict:
+        """Withdraw a request of this node, or decline another's."""
         self._require_handle()
-        return self._call_json(self._lib.hypermesh_caesar_governor_params)
+        return self._call_json(
+            self._lib.hypermesh_caesar_cancel, _encode(request_id),
+        )
+
+    def caesar_list(self) -> dict:
+        """Requests and payments, the newest first."""
+        self._require_handle()
+        return self._call_json(self._lib.hypermesh_caesar_list)
+
+    def caesar_show(self, request_id: str) -> dict:
+        """One request, and what became of it."""
+        self._require_handle()
+        return self._call_json(
+            self._lib.hypermesh_caesar_show, _encode(request_id),
+        )
+
+    def caesar_prices(self, asset: str, limit: int = 0) -> dict:
+        """What ``asset`` goes for, and the latest trades (limit=0 for 20)."""
+        self._require_handle()
+        return self._call_json(
+            self._lib.hypermesh_caesar_prices, _encode(asset), ctypes.c_uint32(limit),
+        )
 
     # -----------------------------------------------------------------
     # TrustChain API
     # -----------------------------------------------------------------
 
     def trustchain_certs(self) -> Any:
-        """List all TrustChain certificates."""
+        """The certificates this node issued and those it holds."""
         self._require_handle()
         return self._call_json(self._lib.hypermesh_trustchain_certificates)
 
-    def trustchain_issue(self, subject: str, scope: str) -> dict:
-        """Issue a new certificate for a subject and scope."""
+    def trustchain_issue(self, asset_id: str, owner: str = "") -> dict:
+        """Get a certificate for an asset from its owner."""
         self._require_handle()
         return self._call_json(
             self._lib.hypermesh_trustchain_issue,
-            _encode(subject),
-            _encode(scope),
+            _encode(asset_id),
+            _encode(owner),
         )
 
     def trustchain_validate(self, cert_pem: str) -> dict:
-        """Validate a PEM-encoded certificate."""
+        """Ask the issuer of a PEM certificate whether it stands."""
         self._require_handle()
         return self._call_json(
             self._lib.hypermesh_trustchain_validate, _encode(cert_pem),
         )
 
-    def trustchain_revoke(self, cert_id: str) -> dict:
-        """Revoke a certificate by ID."""
+    def trustchain_revoke(self, serial: str) -> dict:
+        """Revoke a certificate this node issued."""
         self._require_handle()
         return self._call_json(
-            self._lib.hypermesh_trustchain_revoke, _encode(cert_id),
+            self._lib.hypermesh_trustchain_revoke, _encode(serial),
         )
 
     def trustchain_dns_zones(self) -> Any:
-        """List TrustChain DNS zones."""
+        """The names registered on this node."""
         self._require_handle()
         return self._call_json(self._lib.hypermesh_trustchain_dns_zones)
 

@@ -2,82 +2,107 @@
 // Licensed under the Business Source License 1.1.
 // See the LICENSE file in the repository root for full license text.
 
-//! H3: NGaugeBridge periodic demand-feed loop (10s).
+//! What peers asked this node for, told to ngauge.
 //!
-//! Every 10 seconds, snapshot the live per-shard demand and feed it into
-//! `SwarmAnalytics`, recording each request at a proximity-real coordinate
-//! (P3) in the single implicit network (`DEFAULT_NETWORK`, P2). Byte-identical to
-//! the loop previously inline in `start_network`.
+//! Every 10 seconds the requests that came in since the last time go into
+//! `SwarmAnalytics`, each under the network it was made in and at the place its
+//! sender has by the measured round-trip time.
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use hypermesh_lib::{MatrixPosition, NetworkId, NodeId};
+use ngauge::SwarmAnalytics;
 use tracing::debug;
 
 use super::ReplicationService;
+use crate::blockchain::sync_manager::SyncManager;
+use crate::network::peer_auth::demand::NewDemand;
+use crate::network::{NetworkManager, SwarmDemandTracker};
 
-/// Spawn the H3 demand-feed loop. Fire-and-forget `tokio::spawn`.
+const INTERVAL: Duration = Duration::from_secs(10);
+
+/// Start the feed. It ends with the node.
 pub(super) fn spawn(svc: &ReplicationService) {
-    let bridge_position = hypermesh_lib::MatrixPosition {
-        x: svc.coord.x as f64,
-        y: svc.coord.y as f64,
-        z: svc.coord.z as f64,
+    let feed = Feed {
+        tracker: svc.swarm_demand_tracker.clone(),
+        analytics: svc.ngauge_analytics.clone(),
+        network: svc.network.clone(),
+        sync_manager: svc.sync_manager.clone(),
+        here: MatrixPosition {
+            x: svc.coord.x as f64,
+            y: svc.coord.y as f64,
+            z: svc.coord.z as f64,
+        },
     };
-    // Spawn periodic feed: every 10 seconds, feed demand data into SwarmAnalytics.
-    // We implement the loop here instead of calling run_periodic_feed() because
-    // the std::sync::MutexGuard held by that method is not Send-safe across await.
-    let feed_tracker = svc.swarm_demand_tracker.clone();
-    let feed_analytics = svc.ngauge_analytics.clone();
-    let feed_position = bridge_position;
-    let feed_network = svc.network.clone();
     tokio::spawn(async move {
-        let interval = std::time::Duration::from_secs(10);
         loop {
-            tokio::time::sleep(interval).await;
-            // Snapshot demand data (async lock).
-            let snapshot = feed_tracker.snapshot().await;
-            // P3: build a proximity locality provider from the live peer
-            // RTT (QUIC-measured), so demand is recorded at a
-            // proximity-real coordinate instead of this node's random
-            // identity cell. Cold start (no measured peer) falls back to
-            // `feed_position` (our derive_cell coordinate) — deterministic,
-            // never a fabricated signal (VISION §5.5).
-            let locality = crate::network::locality::provider_from_nodes(
-                &feed_network.get_connected_nodes().await,
-            );
-            // Feed into analytics (sync lock, no await while held).
-            match feed_analytics.lock() {
-                Ok(mut analytics) => {
-                    for (shard_id, entry) in &snapshot {
-                        for requester_id in &entry.requester_ids {
-                            let consumer_id = hypermesh_lib::NodeId::from_public_key(
-                                requester_id.as_bytes(),
-                            );
-                            // P3: proximity-derived placement coordinate for
-                            // the requesting peer; fall back to our own
-                            // coordinate when unmeasured (cold start).
-                            let consumer_pos = locality
-                                .coordinate_for(requester_id)
-                                .unwrap_or(feed_position);
-                            // the single default network (DEFAULT_NETWORK).
-                            analytics.record_request_in_network(
-                                hypermesh_lib::DEFAULT_NETWORK,
-                                *shard_id,
-                                consumer_id,
-                                consumer_pos,
-                                entry.last_request_us,
-                            );
-                        }
-                    }
-                    if !snapshot.is_empty() {
-                        debug!(
-                            "Fed {} shard demand entries into SwarmAnalytics",
-                            snapshot.len(),
-                        );
-                    }
-                }
-                Err(e) => {
-                    debug!("Failed to lock analytics for feed: {e}");
-                }
-            }
+            tokio::time::sleep(INTERVAL).await;
+            feed.round().await;
         }
     });
-    tracing::info!("ngauge intelligence bridge started (periodic_feed=10s)");
+    tracing::info!("Demand feed started (every {} s)", INTERVAL.as_secs());
 }
+
+struct Feed {
+    tracker: Arc<SwarmDemandTracker>,
+    analytics: Arc<Mutex<SwarmAnalytics>>,
+    network: Arc<NetworkManager>,
+    sync_manager: Arc<tokio::sync::Mutex<SyncManager>>,
+    /// This node's own cell: the place of a sender whose distance is not measured yet.
+    here: MatrixPosition,
+}
+
+impl Feed {
+    async fn round(&self) {
+        let mut demand = Vec::new();
+        for network in super::joined_networks(&self.sync_manager).await {
+            let new = self.tracker.take_new_in_network(network).await;
+            demand.extend(new.into_iter().map(|new| (network, new)));
+        }
+        if demand.is_empty() {
+            return;
+        }
+        let connected = self.network.get_connected_nodes().await;
+        let locality = crate::network::locality::provider_from_nodes(&connected);
+        let place = |id: &str| {
+            (
+                id.to_string(),
+                locality.coordinate_for(id).unwrap_or(self.here),
+            )
+        };
+        let places = demand
+            .iter()
+            .map(|(_, new)| place(&new.requester_id))
+            .collect();
+        // The lock is never held while something is awaited.
+        match self.analytics.lock() {
+            Ok(mut analytics) => record(&mut analytics, &demand, &places),
+            Err(e) => debug!("demand feed: analytics lock poisoned: {e}"),
+        }
+    }
+}
+
+fn record(
+    analytics: &mut SwarmAnalytics,
+    demand: &[(NetworkId, NewDemand)],
+    places: &HashMap<String, MatrixPosition>,
+) {
+    for (network, new) in demand {
+        let Some(place) = places.get(&new.requester_id) else {
+            continue;
+        };
+        analytics.record_requests_in_network(
+            *network,
+            new.shard_id,
+            NodeId::from_public_key(new.requester_id.as_bytes()),
+            (*place, new.last_request_us),
+            new.requests,
+        );
+    }
+}
+
+#[cfg(test)]
+#[path = "tests/feed.rs"]
+mod tests;

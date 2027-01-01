@@ -5,12 +5,11 @@
 //! InboxStore -- blockchain-backed storage for received share invitations.
 //!
 //! Invites are registered as blockchain assets (like DNS entries and dashboards)
-//! and persisted as YAML for human readability and backup.
+//! and kept one to a file.
 //!
 //! When a blockchain reference is available, `add()` registers the invite as
 //! an on-chain asset (category `BaseSystem(Invitation)`) following the same
 //! pattern used by DNS registration in [`crate::blockchain::mutations`].
-//! YAML persistence acts as a local backup regardless of blockchain state.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -20,51 +19,48 @@ use tokio::sync::RwLock;
 use tracing::{info, warn};
 
 use super::invite::ShareInvite;
-use crate::assets::core::asset_id::{
-    AssetCategory, AssetData, BaseSystemType, NetworkScope,
-};
+use crate::assets::core::asset_id::{AssetCategory, AssetData, BaseSystemType, NetworkScope};
 use crate::assets::core::AssetRegistration;
 use crate::blockchain::block::{BlockAssetEntry, StoragePointer};
 use crate::blockchain::chain::NodeBlockchain;
+use crate::fair_share::{NoRoom, Shares};
+use crate::persistence::record_files::RecordFiles;
 use trustchain::proof_of_state::StateProof;
 use trustchain::proof_of_state::StateProofOps;
 
+/// So much of what others invite to is kept, and an eighth of it from one sender.
+const ROOM: u64 = 64 * 1024 * 1024;
+
 /// Blockchain-backed inbox store for share invitations.
 ///
-/// Invites are registered as blockchain assets (like DNS entries and
-/// dashboards). Persisted as YAML for human readability and local backup.
-///
 /// Operates in two modes:
-/// - **Standalone** (`new`): YAML-only persistence, no blockchain.
-///   Suitable for tests and standalone operation.
+/// - **Standalone** (`new`): files only, no blockchain. What the node uses.
 /// - **Blockchain-backed** (`with_blockchain`): Registers invites on-chain
-///   AND persists to YAML.
+///   AND keeps them in files.
 pub struct InboxStore {
-    /// Reference to the node's blockchain for asset registration.
+    /// Reference to the node's BlockMatrix storage container for asset registration.
     blockchain: Option<Arc<RwLock<NodeBlockchain>>>,
     /// In-memory cache of pending invites.
     invites: Arc<RwLock<HashMap<String, ShareInvite>>>,
-    /// Data directory for YAML backup file.
-    data_dir: Option<PathBuf>,
+    files: RecordFiles,
 }
 
 impl InboxStore {
     /// Create a new empty inbox (standalone mode, no blockchain).
     ///
-    /// If `data_dir` is `Some`, [`persist`] and [`load`] will read/write
-    /// `{data_dir}/invites.yaml`.
+    /// If `data_dir` is `Some`, that is where the files are.
     pub fn new(data_dir: Option<PathBuf>) -> Self {
         Self {
             blockchain: None,
             invites: Arc::new(RwLock::new(HashMap::new())),
-            data_dir,
+            files: RecordFiles::new(data_dir),
         }
     }
 
     /// Create a new inbox backed by a blockchain.
     ///
     /// Invites added via [`add`] will be registered as on-chain assets
-    /// in addition to YAML persistence.
+    /// in addition to their files.
     pub fn with_blockchain(
         data_dir: Option<PathBuf>,
         blockchain: Arc<RwLock<NodeBlockchain>>,
@@ -72,15 +68,33 @@ impl InboxStore {
         Self {
             blockchain: Some(blockchain),
             invites: Arc::new(RwLock::new(HashMap::new())),
-            data_dir,
+            files: RecordFiles::new(data_dir),
         }
+    }
+
+    /// Keep an invite a peer sent us, if there is room for it.
+    pub async fn receive(&self, invite: ShareInvite) -> anyhow::Result<()> {
+        self.room_for(&invite).await?;
+        self.add(invite).await
+    }
+
+    async fn room_for(&self, invite: &ShareInvite) -> Result<(), NoRoom> {
+        let charged = |i: &ShareInvite| i.kept_bytes();
+        let held: Shares = {
+            let map = self.invites.read().await;
+            map.values()
+                .map(|i| (i.sender_node_id.as_str(), charged(i)))
+                .collect()
+        };
+        let more = [(invite.sender_node_id.as_str(), charged(invite))];
+        held.admit(&more.into_iter().collect(), ROOM)
     }
 
     /// Add (or replace) an invite in the inbox.
     ///
     /// 1. Stores in memory cache.
     /// 2. Registers as blockchain asset (if blockchain available).
-    /// 3. Persists YAML backup.
+    /// 3. Writes its file.
     pub async fn add(&self, invite: ShareInvite) -> anyhow::Result<()> {
         let id = invite.invite_id.clone();
         self.invites.write().await.insert(id, invite.clone());
@@ -90,22 +104,19 @@ impl InboxStore {
             if let Err(e) = self.register_invite_asset(&invite, bc).await {
                 warn!(
                     invite_id = %invite.invite_id,
-                    "Failed to register invite on blockchain (continuing with YAML): {e}"
+                    "Failed to register invite on blockchain (continuing with its file): {e}"
                 );
             }
         }
 
-        // Persist YAML backup
-        self.persist_yaml().await?;
-
-        Ok(())
+        self.files.write(&invite.invite_id, &invite)
     }
 
     /// List all invites, sorted by `created_at` descending (newest first).
     pub async fn list(&self) -> Vec<ShareInvite> {
         let map = self.invites.read().await;
         let mut items: Vec<ShareInvite> = map.values().cloned().collect();
-        items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        items.sort_by_key(|invite| std::cmp::Reverse(invite.created_at));
         items
     }
 
@@ -118,9 +129,8 @@ impl InboxStore {
     pub async fn remove(&self, invite_id: &str) -> Option<ShareInvite> {
         let removed = self.invites.write().await.remove(invite_id);
         if removed.is_some() {
-            // Best-effort persist after removal
-            if let Err(e) = self.persist_yaml().await {
-                warn!("Failed to persist YAML after invite removal: {e}");
+            if let Err(e) = self.files.remove(invite_id) {
+                warn!("The file of an invite that is gone could not be removed: {e}");
             }
         }
         removed
@@ -131,84 +141,12 @@ impl InboxStore {
         self.invites.read().await.len()
     }
 
-    /// Persist the current inbox to `{data_dir}/invites.yaml`.
-    ///
-    /// No-op if `data_dir` was not provided.
-    pub async fn persist(&self) -> anyhow::Result<()> {
-        self.persist_yaml().await
-    }
-
-    /// Load invites from `{data_dir}/invites.yaml`, merging into current state.
-    ///
-    /// Also attempts to load from legacy `inbox.json` if YAML file does not
-    /// exist (one-time migration).
-    ///
-    /// No-op if `data_dir` was not provided or no file exists.
-    pub async fn load(&self) -> anyhow::Result<()> {
-        let dir = match &self.data_dir {
-            Some(d) => d,
-            None => return Ok(()),
-        };
-
-        let yaml_path = dir.join("invites.yaml");
-        let json_path = dir.join("inbox.json");
-
-        if yaml_path.exists() {
-            // Load from YAML (preferred).
-            // Roundtrip through serde_json::Value to handle serde_bytes fields.
-            let data = std::fs::read_to_string(&yaml_path)
-                .map_err(|e| anyhow::anyhow!("Failed to read YAML inbox: {e}"))?;
-            let json_value: serde_json::Value = serde_yaml::from_str(&data)
-                .map_err(|e| anyhow::anyhow!("Failed to parse YAML inbox: {e}"))?;
-            let items: Vec<ShareInvite> = serde_json::from_value(json_value)
-                .map_err(|e| anyhow::anyhow!("Failed to deserialize YAML inbox: {e}"))?;
-            let mut map = self.invites.write().await;
-            for invite in items {
-                map.insert(invite.invite_id.clone(), invite);
-            }
-        } else if json_path.exists() {
-            // Legacy migration: load from JSON, then persist as YAML
-            let data = std::fs::read(&json_path)
-                .map_err(|e| anyhow::anyhow!("Failed to read legacy JSON inbox: {e}"))?;
-            let items: Vec<ShareInvite> = serde_json::from_slice(&data)
-                .map_err(|e| anyhow::anyhow!("Failed to deserialize legacy JSON inbox: {e}"))?;
-            let mut map = self.invites.write().await;
-            for invite in items {
-                map.insert(invite.invite_id.clone(), invite);
-            }
-            drop(map);
-            // Migrate to YAML
-            self.persist_yaml().await?;
-            info!("Migrated inbox from JSON to YAML format");
+    /// Load the invites of an earlier run, merging into current state.
+    pub async fn load(&self) {
+        let mut map = self.invites.write().await;
+        for invite in self.files.read::<ShareInvite>() {
+            map.insert(invite.invite_id.clone(), invite);
         }
-
-        Ok(())
-    }
-
-    /// Persist invites to YAML backup file.
-    ///
-    /// ShareInvite contains `#[serde(with = "serde_bytes")]` fields that
-    /// `serde_yaml` cannot serialize directly. We convert through
-    /// `serde_json::Value` first (which handles bytes as arrays), then
-    /// emit YAML from that intermediate representation.
-    async fn persist_yaml(&self) -> anyhow::Result<()> {
-        let dir = match &self.data_dir {
-            Some(d) => d,
-            None => return Ok(()),
-        };
-        std::fs::create_dir_all(dir)
-            .map_err(|e| anyhow::anyhow!("Failed to create inbox dir: {e}"))?;
-        let path = dir.join("invites.yaml");
-        let map = self.invites.read().await;
-        let items: Vec<&ShareInvite> = map.values().collect();
-        // Roundtrip through serde_json::Value to avoid serde_bytes incompatibility
-        let json_value = serde_json::to_value(&items)
-            .map_err(|e| anyhow::anyhow!("Failed to serialize inbox: {e}"))?;
-        let yaml = serde_yaml::to_string(&json_value)
-            .map_err(|e| anyhow::anyhow!("Failed to convert inbox to YAML: {e}"))?;
-        std::fs::write(&path, yaml.as_bytes())
-            .map_err(|e| anyhow::anyhow!("Failed to write YAML inbox file: {e}"))?;
-        Ok(())
     }
 
     /// Register an invite as a blockchain asset, following the DNS pattern.
@@ -256,9 +194,7 @@ impl InboxStore {
         let entry = BlockAssetEntry::new_bound(
             asset_hash,
             &state_proof,
-            StoragePointer::Local {
-                path: invite_json,
-            },
+            StoragePointer::Local { path: invite_json },
             registration,
         );
 
@@ -271,9 +207,7 @@ impl InboxStore {
                 );
                 Ok(())
             }
-            Err(e) => Err(anyhow::anyhow!(
-                "Failed to add invite block: {e}"
-            )),
+            Err(e) => Err(anyhow::anyhow!("Failed to add invite block: {e}")),
         }
     }
 }
@@ -293,8 +227,6 @@ mod tests {
             1024,
             4,
             b"[]".to_vec(),
-            vec![0xAA; 32],
-            vec![0xBB; 64],
             created_at,
         )
     }
@@ -339,71 +271,38 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_inbox_persistence_yaml() {
+    async fn an_inbox_opened_again_has_what_was_not_removed() {
         let dir = tempfile::tempdir().expect("test: tempdir");
-        let inbox_dir = dir.path().join("inbox");
+        let folder = dir.path().join("inbox");
+        let store = InboxStore::new(Some(folder.clone()));
+        store.load().await;
+        for id in ["p1", "p2"] {
+            store.add(make_invite(id, 300)).await.expect("test: add");
+        }
+        store.remove("p1").await.expect("test: it is there");
 
-        // Create and persist
-        let store1 = InboxStore::new(Some(inbox_dir.clone()));
-        store1
-            .add(make_invite("p1", 300))
-            .await
-            .expect("test: add");
-        store1
-            .add(make_invite("p2", 400))
-            .await
-            .expect("test: add");
-        store1.persist().await.expect("test: persist");
-
-        // Verify YAML file exists and is YAML format
-        let yaml_path = inbox_dir.join("invites.yaml");
-        assert!(yaml_path.exists(), "YAML file must exist");
-        let content = std::fs::read_to_string(&yaml_path).expect("test: read yaml");
-        assert!(
-            content.contains("invite_id:"),
-            "File must be YAML format, got: {content}"
-        );
-
-        // Load into a new store
-        let store2 = InboxStore::new(Some(inbox_dir));
-        store2.load().await.expect("test: load");
-
-        assert_eq!(store2.count().await, 2);
-        assert!(store2.get("p1").await.is_some());
-        assert!(store2.get("p2").await.is_some());
+        let store = InboxStore::new(Some(folder));
+        store.load().await;
+        assert_eq!(store.count().await, 1);
+        assert!(store.get("p2").await.is_some());
     }
 
     #[tokio::test]
-    async fn test_inbox_legacy_json_migration() {
-        let dir = tempfile::tempdir().expect("test: tempdir");
-        let inbox_dir = dir.path().join("inbox");
-        std::fs::create_dir_all(&inbox_dir).expect("test: mkdir");
-
-        // Write a legacy JSON file
-        let invites = vec![make_invite("legacy1", 100), make_invite("legacy2", 200)];
-        let json = serde_json::to_vec_pretty(&invites).expect("test: serialize json");
-        std::fs::write(inbox_dir.join("inbox.json"), &json).expect("test: write json");
-
-        // Load should migrate from JSON to YAML
-        let store = InboxStore::new(Some(inbox_dir.clone()));
-        store.load().await.expect("test: load legacy");
-
-        assert_eq!(store.count().await, 2);
-        assert!(store.get("legacy1").await.is_some());
-        assert!(store.get("legacy2").await.is_some());
-
-        // YAML file should now exist (migrated)
-        let yaml_path = inbox_dir.join("invites.yaml");
-        assert!(yaml_path.exists(), "YAML file must be created during migration");
-    }
-
-    #[tokio::test]
-    async fn test_inbox_load_nonexistent_is_noop() {
-        let dir = tempfile::tempdir().expect("test: tempdir");
-        let store = InboxStore::new(Some(dir.path().join("nonexistent")));
-        // Should succeed silently
-        store.load().await.expect("test: load nonexistent");
-        assert_eq!(store.count().await, 0);
+    async fn one_sender_cannot_fill_the_inbox() {
+        let store = InboxStore::new(None);
+        let large = |id: &str, sender: &str| ShareInvite {
+            sender_node_id: sender.into(),
+            shard_map_json: vec![0; 1024 * 1024],
+            ..make_invite(id, 100)
+        };
+        for n in 0..7 {
+            let invite = large(&n.to_string(), "a");
+            store.receive(invite).await.expect("test: room");
+        }
+        let refused = store.receive(large("7", "a")).await;
+        let why = refused.expect_err("test: more than a's share").to_string();
+        assert!(why.contains("no more for you"), "{why}");
+        store.receive(large("8", "b")).await.expect("test: b's own");
     }
 
     #[tokio::test]
@@ -424,13 +323,19 @@ mod tests {
         let chain = Arc::new(RwLock::new(NodeBlockchain::new(coord)));
 
         let store = InboxStore::with_blockchain(None, chain.clone());
-        store.add(make_invite("bc1", 500)).await.expect("test: add with blockchain");
+        store
+            .add(make_invite("bc1", 500))
+            .await
+            .expect("test: add with blockchain");
 
         // Verify the invite was registered on-chain
         let bc = chain.read().await;
         let height = bc.get_height().await;
         // Genesis block is at index 0, invite should be at index 1
-        assert!(height >= 1, "Blockchain should have at least 1 block after invite registration");
+        assert!(
+            height >= 1,
+            "Blockchain should have at least 1 block after invite registration"
+        );
 
         let block = bc.get_block(1).await;
         assert!(block.is_some(), "Block 1 should exist");

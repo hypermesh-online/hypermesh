@@ -4,7 +4,8 @@ version.workspace = true
 edition = "2021"
 authors = ["HyperMesh Team"]
 description = "HyperMesh eBPF Intelligence Layer - THE single source of truth for all eBPF code"
-license = "MIT OR Apache-2.0"
+license.workspace = true
+publish = false
 
 [lints]
 workspace = true
@@ -69,3 +70,7 @@ ebpf-loader = []
 [lib]
 name = "hypermesh_ebpf"
 path = "src/lib.rs"
+
+[[example]]
+name = "guest_admission_qualification"
+required-features = ["kernel-attach"]

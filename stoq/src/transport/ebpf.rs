@@ -44,6 +44,7 @@ pub use hypermesh_ebpf::{
     ValidationPolicy,
     XdpAttachMode,
     XdpFilterConfig,
+    XdpKernelAttachment,
     // XDP
     XdpManager,
     XdpStats,
@@ -262,6 +263,26 @@ impl StoqEbpfTransport {
     /// Attach XDP to interface (delegates to HyperMeshEbpf)
     pub fn attach_xdp(&mut self, interface: &str) -> Result<(), EbpfError> {
         self.inner.attach_xdp(interface)
+    }
+    pub fn attach_xdp_strict(
+        &mut self,
+        iface: &str,
+        mode: XdpAttachMode,
+        obj: &std::path::Path,
+    ) -> Result<XdpKernelAttachment, EbpfError> {
+        self.inner.attach_xdp_strict(iface, mode, obj)
+    }
+    pub fn detach_xdp_interface(&mut self, iface: &str) -> Result<(), EbpfError> {
+        self.inner.detach_xdp_interface(iface)
+    }
+    pub fn xdp_kernel_attachment(&self) -> Option<XdpKernelAttachment> {
+        self.inner.xdp_kernel_attachment()
+    }
+    pub fn xdp_kernel_stats(&self) -> Result<XdpStats, EbpfError> {
+        self.inner.xdp_kernel_stats()
+    }
+    pub fn xdp_connection_map_packets(&self, port: u16) -> Result<u64, EbpfError> {
+        self.inner.xdp_connection_map_packets(port)
     }
 
     /// Create AF_XDP socket (delegates to HyperMeshEbpf)

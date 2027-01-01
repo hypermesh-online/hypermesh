@@ -4,7 +4,8 @@ version.workspace = true
 edition = "2021"
 authors = ["HyperMesh Team"]
 description = "STOQ Protocol - Pure QUIC over IPv6 Transport (Transport Layer Only)"
-license = "MIT OR Apache-2.0"
+license.workspace = true
+publish = false
 
 [lints]
 workspace = true
@@ -22,8 +23,9 @@ async-trait = { workspace = true }
 
 # QUIC implementation
 quinn = { workspace = true }
+# Only for the type that a congestion controller gets.
+quinn-proto = { version = "0.11", default-features = false }
 rustls = { workspace = true }
-rustls-pemfile = { workspace = true }
 rcgen = { workspace = true }
 
 # Networking
@@ -54,9 +56,6 @@ webpki-roots = { workspace = true }
 rand = { workspace = true }
 
 # Post-quantum cryptography
-# Only need FALCON, not the full pqcrypto suite (avoids unmaintained dilithium/kyber warnings)
-pqcrypto-falcon = { workspace = true }
-pqcrypto-traits = { workspace = true }
 
 # Metrics and logging
 tracing = { workspace = true }
@@ -102,9 +101,10 @@ futures = { workspace = true }
 default = ["high-performance"]
 high-performance = [] # Zero-copy operations, connection multiplexing
 benchmark = []
-ebpf = [] # Enable eBPF integration tests and examples
+ebpf = ["hypermesh-ebpf/kernel-attach"] # Enable eBPF kernel-attach, integration tests, and examples
 wasm = ["dep:wasm-bindgen", "dep:js-sys", "dep:web-sys"]
 ngauge = ["dep:ngauge"] # Enable STOQ METRICS frame type for NGauge streaming
+garble = [] # For the gate only: damages what is sent, src/garble.rs
 
 [[bench]]
 name = "throughput"

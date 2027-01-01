@@ -9,37 +9,42 @@
 //! Each proof is binary pass/fail. No voting, quorum, or leader election.
 
 use anyhow::{anyhow, Result};
-use pqcrypto_falcon::falcon1024;
-use pqcrypto_traits::sign::{DetachedSignature, PublicKey, SecretKey};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 pub mod asset_integration;
+pub mod contextual_authority;
+pub mod contextual_verifier;
 pub mod hypermesh_client;
 pub mod proof;
+pub mod replay_table;
 pub mod validation;
 pub mod validator;
+mod wire;
 
 pub use asset_integration::*;
+pub use contextual_authority::*;
+pub use contextual_verifier::{prove, ProofGate};
 pub use proof::*;
+pub use replay_table::*;
 pub use validation::*;
 // Re-export validator types explicitly to avoid ambiguous glob with
 // hypermesh_client::ValidationMetrics (different struct, same name).
 pub use validator::{
-    FourProofValidator, MisbehaviorDetector, MisbehaviorThresholds, MaliciousNodeInfo,
-    ProofOfSpaceValidator, ProofOfStakeValidator, ProofOfWorkValidator, ProofOfTimeValidator,
-    SecurityConfig, SecurityViolationType, StateAuthenticator, StorageNodeInfo,
-    SuspiciousActivity, ValidationMetrics,
+    FourProofValidator, MaliciousNodeInfo, MisbehaviorDetector, MisbehaviorThresholds,
+    ProofOfSpaceValidator, ProofOfStakeValidator, ProofOfTimeValidator, ProofOfWorkValidator,
+    SecurityConfig, SecurityViolationType, StateAuthenticator, StorageNodeInfo, SuspiciousActivity,
+    ValidationMetrics,
 };
 // Re-export hypermesh_client types explicitly, excluding ValidationMetrics
 // (which collides with validator::ValidationMetrics — different struct).
 pub use hypermesh_client::{
     ByzantineFaultToleranceStatus, CertificateType, FourProofValidationRequest,
     HyperMeshClientConfig, HyperMeshStateProofClient, PerformanceStatistics,
-    ProofValidationResults, StateProofClientMetrics,
-    StateProofValidationRequest, StateProofValidationResult, StateProofValidationService,
-    StateProofValidationStatus, ValidationContext, ValidationDetails,
+    ProofValidationResults, StateProofClientMetrics, StateProofValidationRequest,
+    StateProofValidationResult, StateProofValidationService, StateProofValidationStatus,
+    ValidationContext, ValidationDetails,
 };
 
 // The canonical four-proof composite and its validation bounds live in
@@ -229,48 +234,16 @@ impl hypermesh_lib::StateProofProvider for TrustChainProofProvider {
         let proof_bytes = serde_json::to_vec(&proof)
             .map_err(|e| anyhow!("Failed to serialize state proof: {e}"))?;
 
-        // Generate random nonce for replay prevention
-        let mut nonce = [0u8; 32];
-        rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut nonce);
-
-        // Compute BLAKE3(proof_bytes || nonce) and sign with FALCON-1024
-        let mut hasher = blake3::Hasher::new();
-        hasher.update(&proof_bytes);
-        hasher.update(&nonce);
-        let digest = hasher.finalize();
-
-        let signature = self.signer.sign(digest.as_bytes())
-            .map_err(|e| anyhow!("FALCON signing failed: {e}"))?;
-
-        let wire = WireSignedProof {
-            proof_bytes,
-            signature,
-            signer_pubkey: self.signer.public_key_bytes().to_vec(),
-            nonce,
-        };
-
-        serde_json::to_vec(&wire)
-            .map_err(|e| anyhow!("Failed to serialize WireSignedProof: {e}"))
+        let wire = wire::seal(proof_bytes, self.signer.as_ref())?;
+        serde_json::to_vec(&wire).map_err(|e| anyhow!("Failed to serialize WireSignedProof: {e}"))
     }
 
     async fn validate_proof(&self, incoming: &[u8]) -> anyhow::Result<bool> {
         // Try to deserialize as WireSignedProof (new signed format)
         match serde_json::from_slice::<WireSignedProof>(incoming) {
             Ok(wire) => {
-                // Recompute BLAKE3(proof_bytes || nonce)
-                let mut hasher = blake3::Hasher::new();
-                hasher.update(&wire.proof_bytes);
-                hasher.update(&wire.nonce);
-                let digest = hasher.finalize();
-
-                // Verify FALCON-1024 signature using pqcrypto directly
-                let pk = falcon1024::PublicKey::from_bytes(&wire.signer_pubkey)
-                    .map_err(|e| anyhow!("Invalid FALCON public key in proof: {e}"))?;
-                let sig = falcon1024::DetachedSignature::from_bytes(&wire.signature)
-                    .map_err(|e| anyhow!("Invalid FALCON signature in proof: {e}"))?;
-
-                if falcon1024::verify_detached_signature(&sig, digest.as_bytes(), &pk).is_err() {
-                    tracing::warn!("FALCON signature verification failed on WireSignedProof");
+                if let Err(e) = wire::check_seal(&wire) {
+                    tracing::warn!("{e}");
                     return Ok(false);
                 }
 
@@ -323,13 +296,9 @@ impl SignedStateProof {
         message_input.extend_from_slice(&nonce);
         let message_hash = blake3::hash(&message_input);
 
-        let sk = falcon1024::SecretKey::from_bytes(secret_key)
-            .map_err(|e| anyhow!("Invalid FALCON-1024 secret key: {e}"))?;
-        let sig = falcon1024::detached_sign(message_hash.as_bytes(), &sk);
-
         Ok(Self {
             proof,
-            signature: sig.as_bytes().to_vec(),
+            signature: hypermesh_lib::sign::sign(secret_key, message_hash.as_bytes())?,
             signer_pubkey: public_key.to_vec(),
             nonce,
         })
@@ -343,17 +312,16 @@ impl SignedStateProof {
         message_input.extend_from_slice(&self.nonce);
         let message_hash = blake3::hash(&message_input);
 
-        let pk = falcon1024::PublicKey::from_bytes(&self.signer_pubkey)
-            .map_err(|e| anyhow!("Invalid FALCON-1024 public key: {e}"))?;
-        let sig = falcon1024::DetachedSignature::from_bytes(&self.signature)
-            .map_err(|e| anyhow!("Invalid FALCON-1024 signature: {e}"))?;
-
-        Ok(falcon1024::verify_detached_signature(&sig, message_hash.as_bytes(), &pk).is_ok())
+        Ok(hypermesh_lib::sign::is_signed(
+            &self.signer_pubkey,
+            message_hash.as_bytes(),
+            &self.signature,
+        ))
     }
 
-    /// Derive the signer's node ID (BLAKE3 hex of public key).
+    /// The signer's node id.
     pub fn signer_node_id(&self) -> String {
-        blake3::hash(&self.signer_pubkey).to_hex().to_string()
+        hypermesh_lib::NodeId::from_public_key(&self.signer_pubkey).to_hex()
     }
 
     /// Serialize for network transmission (JSON).
@@ -386,11 +354,10 @@ impl TryFrom<WireSignedProof> for SignedStateProof {
 
     /// Convert a wire-format proof to the in-memory deserialized form.
     fn try_from(wire: WireSignedProof) -> Result<Self> {
-        let proof = StateProof::from_bytes(&wire.proof_bytes)
-            .or_else(|_| {
-                serde_json::from_slice::<StateProof>(&wire.proof_bytes)
-                    .map_err(|e| anyhow!("Failed to deserialize proof_bytes: {e}"))
-            })?;
+        let proof = StateProof::from_bytes(&wire.proof_bytes).or_else(|_| {
+            serde_json::from_slice::<StateProof>(&wire.proof_bytes)
+                .map_err(|e| anyhow!("Failed to deserialize proof_bytes: {e}"))
+        })?;
         Ok(Self {
             proof,
             signature: wire.signature,
@@ -401,304 +368,5 @@ impl TryFrom<WireSignedProof> for SignedStateProof {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn test_state_proof_creation() -> anyhow::Result<()> {
-        let node_id = "test-node-01";
-        let proof = StateProof::generate_from_network(node_id).await?;
-        assert!(proof.validate());
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn test_state_proof_serialization() -> anyhow::Result<()> {
-        let node_id = "test-node-01";
-        let proof = StateProof::generate_from_network(node_id).await?;
-        let bytes = proof.to_bytes()?;
-        let deserialized = StateProof::from_bytes(&bytes)?;
-
-        assert_eq!(
-            proof.stake_proof.stake_holder_id,
-            deserialized.stake_proof.stake_holder_id
-        );
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn test_state_requirements_validation() -> anyhow::Result<()> {
-        let node_id = "test-node-01";
-        let proof = StateProof::generate_from_network(node_id).await?;
-        let requirements = StateRequirements::localhost_testing();
-
-        assert!(proof.validate_with_requirements(&requirements));
-        Ok(())
-    }
-
-    #[test]
-    fn test_new_for_testing_creates_valid_proof() {
-        let proof = StateProof::new_for_testing();
-
-        // PoSpace is WHERE (location), never how-much: assert the proof is
-        // bound to a location. Capacity is descriptive and must never gate.
-        assert!(
-            !proof.space_proof.node_id.is_empty(),
-            "Space proof (location) must bind a node"
-        );
-        assert!(
-            !proof.space_proof.storage_path.is_empty(),
-            "Space proof (location) must bind a storage path"
-        );
-        assert!(
-            !proof.stake_proof.stake_holder_id.is_empty(),
-            "Stake proof (authorization) must bind an identity"
-        );
-        assert!(
-            proof.work_proof.work_hash != [0u8; 32],
-            "Work proof must carry a real (non-zero) work hash"
-        );
-        assert!(
-            proof.time_proof.nonce > 0,
-            "Time proof should have non-zero nonce"
-        );
-
-        assert!(proof.validate(), "Test proof should pass validation");
-    }
-
-    #[tokio::test]
-    async fn test_state_proof_hash() -> anyhow::Result<()> {
-        let node_id = "test-node-01";
-        let proof = StateProof::generate_from_network(node_id).await?;
-        let hash1 = proof.hash()?;
-        let hash2 = proof.hash()?;
-
-        assert_eq!(hash1, hash2);
-        Ok(())
-    }
-
-    #[test]
-    fn test_signed_state_proof_roundtrip() {
-        let proof = StateProof::new_for_testing();
-        let (pk, sk) = falcon1024::keypair();
-
-        let signed = SignedStateProof::sign(
-            proof,
-            sk.as_bytes(),
-            pk.as_bytes(),
-        )
-        .expect("test: signing should succeed");
-
-        // Verify signature
-        assert!(
-            signed.verify().expect("test: verify should not error"),
-            "FALCON-1024 signature should verify"
-        );
-
-        // Verify signer node ID is deterministic
-        let node_id_1 = signed.signer_node_id();
-        let node_id_2 = signed.signer_node_id();
-        assert_eq!(node_id_1, node_id_2);
-        assert!(!node_id_1.is_empty());
-
-        // Serialize and deserialize
-        let bytes = signed.to_bytes().expect("test: serialization");
-        let deserialized =
-            SignedStateProof::from_bytes(&bytes).expect("test: deserialization");
-        assert!(
-            deserialized.verify().expect("test: verify after deser"),
-            "Signature should verify after deserialization"
-        );
-    }
-
-    #[test]
-    fn test_signed_state_proof_wrong_key_fails() {
-        let proof = StateProof::new_for_testing();
-        let (_pk1, sk1) = falcon1024::keypair();
-        let (pk2, _sk2) = falcon1024::keypair();
-
-        // Sign with sk1 but claim pk2
-        let mut signed = SignedStateProof::sign(
-            proof,
-            sk1.as_bytes(),
-            pk2.as_bytes(),
-        )
-        .expect("test: signing should succeed");
-
-        // Verification should fail (wrong key)
-        assert!(
-            !signed.verify().expect("test: verify should not error"),
-            "Signature should fail with wrong public key"
-        );
-
-        // Also test tampered nonce
-        let (pk3, sk3) = falcon1024::keypair();
-        signed = SignedStateProof::sign(
-            StateProof::new_for_testing(),
-            sk3.as_bytes(),
-            pk3.as_bytes(),
-        )
-        .expect("test: signing");
-        signed.nonce[0] ^= 0xFF;
-        assert!(
-            !signed.verify().expect("test: verify should not error"),
-            "Signature should fail with tampered nonce"
-        );
-    }
-}
-
-/// Minimal signer for testing that uses real FALCON-1024 keys.
-#[cfg(test)]
-struct TestNodeSigner {
-    public_key: Vec<u8>,
-    secret_key: Vec<u8>,
-    node_id: String,
-}
-
-#[cfg(test)]
-impl TestNodeSigner {
-    fn new() -> Self {
-        let (pk, sk) = falcon1024::keypair();
-        let pk_bytes = pk.as_bytes().to_vec();
-        let node_id = blake3::hash(&pk_bytes).to_hex().to_string();
-        Self {
-            public_key: pk_bytes,
-            secret_key: sk.as_bytes().to_vec(),
-            node_id,
-        }
-    }
-}
-
-#[cfg(test)]
-impl hypermesh_lib::NodeSigner for TestNodeSigner {
-    fn node_id(&self) -> &str {
-        &self.node_id
-    }
-
-    fn public_key_bytes(&self) -> &[u8] {
-        &self.public_key
-    }
-
-    fn sign(&self, data: &[u8]) -> anyhow::Result<Vec<u8>> {
-        let sk = falcon1024::SecretKey::from_bytes(&self.secret_key)
-            .map_err(|e| anyhow!("Invalid FALCON secret key: {e}"))?;
-        let sig = falcon1024::detached_sign(data, &sk);
-        Ok(sig.as_bytes().to_vec())
-    }
-
-    fn verify_signature(pubkey: &[u8], data: &[u8], signature: &[u8]) -> anyhow::Result<bool>
-    where
-        Self: Sized,
-    {
-        let pk = falcon1024::PublicKey::from_bytes(pubkey)
-            .map_err(|e| anyhow!("Invalid FALCON public key: {e}"))?;
-        let sig = falcon1024::DetachedSignature::from_bytes(signature)
-            .map_err(|e| anyhow!("Invalid FALCON signature: {e}"))?;
-        Ok(falcon1024::verify_detached_signature(&sig, data, &pk).is_ok())
-    }
-}
-
-#[cfg(test)]
-mod proof_provider_tests {
-    use super::*;
-    use hypermesh_lib::{NodeSigner, StateProofProvider};
-
-    #[tokio::test]
-    async fn test_proof_provider_sign_verify_roundtrip() {
-        let signer = Arc::new(TestNodeSigner::new());
-        let provider = TrustChainProofProvider::new(
-            signer.node_id().to_string(),
-            signer.clone(),
-        );
-
-        let proof_bytes = provider.generate_proof().await
-            .expect("test: proof generation should succeed");
-
-        let valid = provider.validate_proof(&proof_bytes).await
-            .expect("test: validation should not error");
-        assert!(valid, "Signed proof should validate successfully");
-    }
-
-    #[tokio::test]
-    async fn test_proof_provider_tampered_signature_fails() {
-        let signer = Arc::new(TestNodeSigner::new());
-        let provider = TrustChainProofProvider::new(
-            signer.node_id().to_string(),
-            signer.clone(),
-        );
-
-        let proof_bytes = provider.generate_proof().await
-            .expect("test: proof generation should succeed");
-
-        // Tamper with the signature field inside the JSON
-        let mut wire: WireSignedProof = serde_json::from_slice(&proof_bytes)
-            .expect("test: should deserialize");
-        if let Some(byte) = wire.signature.get_mut(0) {
-            *byte ^= 0xFF;
-        }
-        let tampered = serde_json::to_vec(&wire)
-            .expect("test: should serialize");
-
-        let valid = provider.validate_proof(&tampered).await
-            .expect("test: validation should not error");
-        assert!(!valid, "Tampered signature should fail verification");
-    }
-
-    #[tokio::test]
-    async fn test_proof_provider_rejects_legacy_unsigned_proof() {
-        // F2: the unsigned-proof downgrade path is removed. A raw bincode
-        // StateProof (no signature) must be REJECTED, not accepted after a
-        // structural-only check.
-        let signer = Arc::new(TestNodeSigner::new());
-        let provider = TrustChainProofProvider::new(
-            signer.node_id().to_string(),
-            signer.clone(),
-        );
-
-        // Create a raw StateProof in bincode (legacy format)
-        let proof = StateProof::new_for_testing();
-        let raw_bytes = proof.to_bytes()
-            .expect("test: serialization should succeed");
-
-        // validate_proof must now ERROR (reject) — no silent structural pass.
-        let result = provider.validate_proof(&raw_bytes).await;
-        assert!(
-            result.is_err(),
-            "Legacy unsigned proof must be rejected (F2), got: {result:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn test_wire_signed_proof_signer_binding_helpers() {
-        // F2: the WireSignedProof exposes its signer key so the handshake can
-        // enforce that the proof signer == the authenticated peer identity.
-        let signer = Arc::new(TestNodeSigner::new());
-        let provider = TrustChainProofProvider::new(
-            signer.node_id().to_string(),
-            signer.clone(),
-        );
-
-        let proof_bytes = provider.generate_proof().await
-            .expect("test: proof generation should succeed");
-        let wire: WireSignedProof = serde_json::from_slice(&proof_bytes)
-            .expect("test: should deserialize WireSignedProof");
-
-        // The signer key equals the node's own FALCON pubkey.
-        assert_eq!(
-            wire.signer_pubkey_bytes(),
-            signer.public_key_bytes(),
-            "signer_pubkey_bytes must return the signing key"
-        );
-        assert!(
-            wire.signer_matches(signer.public_key_bytes()),
-            "signer_matches must be true for the actual signer"
-        );
-
-        // A different key must NOT match.
-        let other = TestNodeSigner::new();
-        assert!(
-            !wire.signer_matches(other.public_key_bytes()),
-            "signer_matches must be false for a different key (Sybil vector)"
-        );
-    }
-}
+#[path = "tests/proof_of_state.rs"]
+mod tests;

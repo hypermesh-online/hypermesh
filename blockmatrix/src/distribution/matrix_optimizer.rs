@@ -12,9 +12,7 @@ use crate::assets::pipeline::sharding::Shard;
 use crate::distribution::{DistributionResult, NodeInfo, ShardPlacement};
 use crate::matrix::coordinate::MatrixCoordinate;
 use serde::{Deserialize, Serialize};
-
-/// Golden ratio constant for optimal spacing
-const GOLDEN_RATIO: f64 = 1.618033988749895;
+use std::f64::consts::GOLDEN_RATIO;
 
 /// Octant identifier (0-7)
 ///
@@ -157,7 +155,7 @@ fn group_nodes_by_octant(nodes: &[NodeInfo]) -> [Vec<&NodeInfo>; 8] {
 
 /// Place shards in their assigned octants
 fn place_shards_in_octants(
-    _shards: &[Shard],
+    shards: &[Shard],
     octant_assignments: &[u8],
     octant_nodes: &[Vec<&NodeInfo>; 8],
     _all_eligible_nodes: &[NodeInfo],
@@ -165,7 +163,7 @@ fn place_shards_in_octants(
     let origin = MatrixCoordinate::origin();
     let mut placements = Vec::new();
 
-    for (shard_idx, &octant) in octant_assignments.iter().enumerate() {
+    for (shard_idx, (shard, &octant)) in shards.iter().zip(octant_assignments).enumerate() {
         // Get nodes in this octant
         let nodes = &octant_nodes[octant as usize];
 
@@ -180,7 +178,7 @@ fn place_shards_in_octants(
         let node = select_optimal_node(nodes, &origin, target_distance);
 
         placements.push(ShardPlacement {
-            shard_index: shard_idx,
+            shard_index: shard.metadata.index,
             position: node.position,
             node_id: node.node_id.clone(),
             octant,

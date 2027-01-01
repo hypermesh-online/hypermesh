@@ -58,7 +58,6 @@ pub mod matrix_optimizer;
 pub mod migration;
 pub mod pos_validator;
 pub mod rebalancing;
-pub mod redistribution;
 pub mod swarm;
 
 // Re-exports
@@ -67,7 +66,6 @@ pub use matrix_optimizer::{
     calculate_octant_placements, distribute_across_octants, OctantDistribution,
 };
 pub use pos_validator::{get_eligible_nodes, validate_node_eligibility, StorageAccessValidation};
-pub use redistribution::{handle_pos_revocation, redistribute_shards, RedistributionStrategy};
 
 /// Node information for distribution
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -161,8 +159,14 @@ where
     C: pos_validator::StateAuthenticator,
 {
     // Step 1: Query PoS validation for eligible nodes
-    let eligible_nodes =
-        get_eligible_nodes(asset_id, asset_privacy_level, shards, all_nodes, state_proof).await?;
+    let eligible_nodes = get_eligible_nodes(
+        asset_id,
+        asset_privacy_level,
+        shards,
+        all_nodes,
+        state_proof,
+    )
+    .await?;
 
     if eligible_nodes.is_empty() {
         return Err(AssetError::ValidationError {
@@ -208,9 +212,14 @@ mod tests {
 
         let state_proof = DefaultStateAuthenticator::for_testing();
 
-        let result =
-            distribute_shards_pos_aware(&shards, "test-asset", "PrivateNetwork", &nodes, &state_proof)
-                .await;
+        let result = distribute_shards_pos_aware(
+            &shards,
+            "test-asset",
+            "PrivateNetwork",
+            &nodes,
+            &state_proof,
+        )
+        .await;
 
         assert!(result.is_ok());
         let distribution = result.expect("test: expected result");

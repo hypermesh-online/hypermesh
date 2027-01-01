@@ -2,35 +2,19 @@
 // Licensed under the Business Source License 1.1.
 // See the LICENSE file in the repository root for full license text.
 
-mod bootstrap;
-mod config;
-mod dashboard_server;
-mod error;
-mod middleware;
-mod onboarding;
-mod pool;
-mod proxy;
-mod router;
-mod sse_ngauge;
-mod stoq_bridge;
-mod stoq_listener;
-
 use anyhow::Result;
-use bytes::{Buf, Bytes};
-use h3::{quic, server::Connection};
-use h3_quinn::quinn;
-use http::{Method, Request, Response};
-use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-use std::path::Path;
+use std::io::Write;
 use std::sync::Arc;
-use tokio::io::AsyncReadExt;
 use tracing::{error, info};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
-use crate::config::{GatewayConfig, StoqAuthMode};
-use crate::router::GatewayRouter;
-use crate::stoq_bridge::{StoqBridge, StoqBridgeConfig};
-use crate::stoq_listener::StoqListener;
+use gateway::config::{GatewayConfig, StoqAuthMode};
+use gateway::limits::Limits;
+use gateway::router::GatewayRouter;
+use gateway::server::Server;
+use gateway::stoq_bridge::{StoqBridge, StoqBridgeConfig};
+use gateway::stoq_listener::StoqListener;
+use gateway::web::Web;
 
 /// Resolve the directory used to persist this gateway node's FALCON-1024
 /// identity in full-STOQ-PoS mode. Uses `HYPERMESH_DATA` if set, else
@@ -64,6 +48,20 @@ fn build_pos_identity() -> Result<(
     Ok((signer, proof_provider))
 }
 
+/// What `--version` and `--help` print. Anything else starts the gateway.
+fn about(argument: &str) -> Option<String> {
+    let version = concat!("gateway ", env!("CARGO_PKG_VERSION"));
+    match argument {
+        "--version" | "-V" => Some(version.into()),
+        "--help" | "-h" => Some(format!(
+            "{version}\nThe HTTP/3 entrance to a HyperMesh network.\n\n\
+             Usage: gateway [--config <gateway.toml>]\n\n\
+             Without a file, the settings come from GATEWAY_* environment variables."
+        )),
+        _ => None,
+    }
+}
+
 /// Parse `--config <path>` from CLI arguments.
 /// Returns `Some(path)` if found, `None` otherwise.
 fn parse_config_path() -> Option<std::path::PathBuf> {
@@ -82,8 +80,14 @@ fn parse_config_path() -> Option<std::path::PathBuf> {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    if let Some(said) = std::env::args().nth(1).as_deref().and_then(about) {
+        // Whoever reads it may stop after the first line.
+        let _ = writeln!(std::io::stdout(), "{said}");
+        return Ok(());
+    }
+
     // Initialize rustls crypto provider
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
     // Initialize logging
     tracing_subscriber::registry()
@@ -114,23 +118,9 @@ async fn main() -> Result<()> {
     info!("  - Caesar: {}", config.caesar_addr);
     info!("  - Catalog: {}", config.catalog_addr);
 
-    // Load TLS certificates
-    let (cert, key) = load_certificates(&config.cert_path, &config.key_path).await?;
-
-    // Create QUIC server configuration
-    let mut tls_config = rustls::ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(cert, key)?;
-
-    tls_config.alpn_protocols = vec![b"h3".to_vec()];
-
-    let server_config = quinn::ServerConfig::with_crypto(Arc::new(
-        quinn::crypto::rustls::QuicServerConfig::try_from(tls_config)?,
-    ));
-
-    // Create endpoint
-    let endpoint = quinn::Endpoint::server(server_config, config.listen_addr)?;
-    info!("HTTP/3 server listening on {}", config.listen_addr);
+    let limits = Limits::new(config.limits.clone());
+    let web = Web::bind(&config, router.clone(), limits.clone()).await?;
+    let server = Server::bind(&config, router, limits)?;
 
     // Start STOQ listener if configured (graceful degradation on failure)
     let stoq_bridge: Option<Arc<StoqBridge>> = if let Some(stoq_addr) = config.stoq_listen_addr {
@@ -189,6 +179,8 @@ async fn main() -> Result<()> {
                     info!(
                         connection_id = %info.connection_id,
                         remote = %info.remote_addr,
+                        privacy = ?info.privacy_mode,
+                        scope = ?info.blockchain_scope,
                         "Processing STOQ connection"
                     );
                     Ok(())
@@ -200,32 +192,36 @@ async fn main() -> Result<()> {
         })
     });
 
-    // Accept HTTP/3 connections with graceful shutdown
-    info!("Gateway ready — press Ctrl+C to stop");
-    loop {
-        tokio::select! {
-            incoming = endpoint.accept() => {
-                match incoming {
-                    Some(conn) => {
-                        let router = router.clone();
-                        tokio::spawn(async move {
-                            if let Err(e) = handle_connection(conn, router).await {
-                                error!("Failed to handle connection: {}", e);
-                            }
-                        });
-                    }
-                    None => {
-                        info!("HTTP/3 endpoint closed, shutting down");
-                        break;
-                    }
+    // Spawn STOQ bridge maintenance loop (stale connection cleanup & metrics)
+    if let Some(ref bridge) = stoq_bridge {
+        let b = Arc::clone(bridge);
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(tokio::time::Duration::from_secs(30));
+            loop {
+                interval.tick().await;
+                let pruned = b.cleanup_stale();
+                let stats = b.bridge_stats();
+                if stats.active_connections > 0 || pruned > 0 {
+                    info!(
+                        active = stats.active_connections,
+                        accepted = stats.connections_accepted,
+                        bytes = stats.bytes_bridged,
+                        errors = stats.errors,
+                        "STOQ bridge metrics"
+                    );
                 }
             }
-            _ = tokio::signal::ctrl_c() => {
-                info!("Received shutdown signal, draining connections...");
-                endpoint.close(quinn::VarInt::from_u32(0), b"shutdown");
-                break;
-            }
-        }
+        });
+    }
+
+    let stop = told_to_stop()?;
+    info!("Gateway ready — press Ctrl+C to stop");
+    let (stopping, stopped) = tokio::sync::watch::channel(false);
+    let web = web.map(|web| tokio::spawn(web.serve(stopped)));
+    server.serve(stop).await;
+    let _ = stopping.send(true);
+    if let Some(web) = web {
+        let _ = tokio::time::timeout(gateway::server::DRAIN, web).await;
     }
 
     // Shutdown STOQ bridge gracefully
@@ -241,230 +237,23 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
-/// Handle incoming QUIC connection
-async fn handle_connection(incoming: quinn::Incoming, router: Arc<GatewayRouter>) -> Result<()> {
-    let connection = incoming.await?;
-    let remote_addr = connection.remote_address();
-
-    info!("New connection from {}", remote_addr);
-
-    // Create HTTP/3 connection
-    let mut h3_conn: h3::server::Connection<_, Bytes> =
-        Connection::new(h3_quinn::Connection::new(connection)).await?;
-
-    // Handle requests via h3 0.0.8 RequestResolver API
-    loop {
-        match h3_conn.accept().await {
-            Ok(Some(resolver)) => {
-                let router = router.clone();
-                tokio::spawn(async move {
-                    match resolver.resolve_request().await {
-                        Ok((req, stream)) => {
-                            if let Err(e) = handle_request(req, stream, router).await {
-                                error!("Failed to handle request: {}", e);
-                            }
-                        }
-                        Err(e) => {
-                            error!("Failed to resolve request: {}", e);
-                        }
-                    }
-                });
-            }
-            Ok(None) => {
-                // Connection closed
-                break;
-            }
-            Err(e) => {
-                error!("Error accepting stream: {}", e);
-                break;
-            }
+/// Ends when somebody presses Ctrl+C, or when the system asks the gateway to stop.
+#[cfg(unix)]
+fn told_to_stop() -> Result<impl std::future::Future<Output = ()>> {
+    use tokio::signal::unix::{signal, SignalKind};
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    Ok(async move {
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = interrupt.recv() => {}
         }
-    }
-
-    info!("Connection closed from {}", remote_addr);
-    Ok(())
+    })
 }
 
-/// Handle individual HTTP/3 request
-async fn handle_request<T>(
-    req: Request<()>,
-    mut stream: h3::server::RequestStream<T, Bytes>,
-    router: Arc<GatewayRouter>,
-) -> Result<()>
-where
-    T: quic::BidiStream<Bytes>,
-{
-    let method = req.method().clone();
-    let path = req.uri().path().to_string();
-    let start = std::time::Instant::now();
-
-    // Intercept ngauge SSE streaming requests before reading any body. SSE
-    // is GET-only and must NOT be passed through the buffering proxy path.
-    if let Some(handshake) = router.try_ngauge_sse(&req) {
-        return handle_sse_request(handshake, stream, router, method, path, start).await;
-    }
-
-    // Read request body if present
-    let body = if has_body(&req) {
-        let mut body_data = Vec::new();
-        while let Some(mut data) = stream.recv_data().await? {
-            body_data.extend_from_slice(&data.copy_to_bytes(data.remaining()));
-        }
-        Some(Bytes::from(body_data))
-    } else {
-        None
-    };
-
-    // Route request
-    let response = match router.route(req, body).await {
-        Ok(resp) => resp,
-        Err(e) => {
-            error!("Routing error: {}", e);
-            Response::builder()
-                .status(502)
-                .body(Bytes::from(format!("Gateway error: {e}")))?
-        }
-    };
-
-    let status = response.status().as_u16();
-    let latency = start.elapsed();
-
-    // Send response
-    let (parts, body) = response.into_parts();
-    let response = Response::from_parts(parts, ());
-
-    stream.send_response(response).await?;
-    stream.send_data(body).await?;
-    stream.finish().await?;
-
-    info!(
-        method = %method,
-        path = %path,
-        status = status,
-        latency_ms = latency.as_millis() as u64,
-        "request"
-    );
-
-    Ok(())
-}
-
-/// Drive an ngauge SSE streaming response. Sends response headers immediately,
-/// then pumps each `Bytes` chunk received from the bridge into the HTTP/3
-/// response body until the producer closes or the client disconnects.
-async fn handle_sse_request<T>(
-    handshake: crate::sse_ngauge::SseHandshake,
-    mut stream: h3::server::RequestStream<T, Bytes>,
-    router: Arc<GatewayRouter>,
-    method: http::Method,
-    path: String,
-    start: std::time::Instant,
-) -> Result<()>
-where
-    T: quic::BidiStream<Bytes>,
-{
-    use crate::sse_ngauge::SseHandshake;
-
-    match handshake {
-        SseHandshake::Error(resp) => {
-            let status = resp.status().as_u16();
-            let (parts, body) = resp.into_parts();
-            let head = Response::from_parts(parts, ());
-            stream.send_response(head).await?;
-            stream.send_data(body).await?;
-            stream.finish().await?;
-            info!(
-                method = %method,
-                path = %path,
-                status = status,
-                latency_ms = start.elapsed().as_millis() as u64,
-                "sse-rejected"
-            );
-            Ok(())
-        }
-        SseHandshake::Stream(sse) => {
-            let mut parts = sse.parts;
-            router.apply_sse_cors(&mut parts);
-            let status = parts.status.as_u16();
-            let head = Response::from_parts(parts, ());
-            stream.send_response(head).await?;
-
-            info!(
-                method = %method,
-                path = %path,
-                status = status,
-                "sse-open"
-            );
-
-            let mut chunks = sse.chunks;
-            let mut bytes_sent: u64 = 0;
-            while let Some(chunk) = chunks.recv().await {
-                let len = chunk.len() as u64;
-                if let Err(e) = stream.send_data(chunk).await {
-                    info!(
-                        path = %path,
-                        bytes = bytes_sent,
-                        duration_ms = start.elapsed().as_millis() as u64,
-                        reason = %e,
-                        "sse-closed"
-                    );
-                    return Ok(());
-                }
-                bytes_sent = bytes_sent.saturating_add(len);
-            }
-
-            stream.finish().await?;
-            info!(
-                path = %path,
-                bytes = bytes_sent,
-                duration_ms = start.elapsed().as_millis() as u64,
-                "sse-finish"
-            );
-            Ok(())
-        }
-    }
-}
-
-/// Check if request has a body
-fn has_body(req: &Request<()>) -> bool {
-    matches!(req.method(), &Method::POST | &Method::PUT | &Method::PATCH)
-        || req.headers().contains_key("content-length")
-        || req.headers().contains_key("transfer-encoding")
-}
-
-/// Load TLS certificates from files
-async fn load_certificates(
-    cert_path: &Path,
-    key_path: &Path,
-) -> Result<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)> {
-    // Load certificate
-    let mut cert_file = tokio::fs::File::open(cert_path).await?;
-    let mut cert_data = Vec::new();
-    cert_file.read_to_end(&mut cert_data).await?;
-
-    let certs = if cert_path
-        .extension()
-        .is_some_and(|e| e == "pem" || e == "crt")
-    {
-        rustls_pemfile::certs(&mut cert_data.as_slice()).collect::<Result<Vec<_>, _>>()?
-    } else {
-        vec![CertificateDer::from(cert_data)]
-    };
-
-    // Load private key
-    let mut key_file = tokio::fs::File::open(key_path).await?;
-    let mut key_data = Vec::new();
-    key_file.read_to_end(&mut key_data).await?;
-
-    let key = if key_path
-        .extension()
-        .is_some_and(|e| e == "pem" || e == "key")
-    {
-        rustls_pemfile::private_key(&mut key_data.as_slice())?
-            .ok_or_else(|| anyhow::anyhow!("No private key found in PEM file"))?
-    } else {
-        PrivateKeyDer::from(rustls::pki_types::PrivatePkcs8KeyDer::from(key_data))
-    };
-
-    info!("TLS certificates loaded successfully");
-    Ok((certs, key))
+#[cfg(not(unix))]
+fn told_to_stop() -> Result<impl std::future::Future<Output = ()>> {
+    Ok(async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
 }

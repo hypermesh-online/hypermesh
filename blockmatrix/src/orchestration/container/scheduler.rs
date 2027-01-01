@@ -475,7 +475,7 @@ impl DsrScheduler {
         let cache_key = format!("{}:{}", node_id, spec.id);
         if let Some(cached_score) = self.check_node_scoring_cache(&cache_key).await {
             return Ok(NodeCandidate {
-                node_id: node_id.clone(),
+                node_id: *node_id,
                 score: cached_score.score,
                 rationale: cached_score.rationale,
                 expected_utilization: self
@@ -493,7 +493,7 @@ impl DsrScheduler {
         if resource_fit == 0.0 {
             // Node cannot accommodate the container
             return Ok(NodeCandidate {
-                node_id: node_id.clone(),
+                node_id: *node_id,
                 score: 0.0,
                 rationale: ScoringRationale {
                     resource_fit: 0.0,
@@ -563,7 +563,7 @@ impl DsrScheduler {
             .await;
 
         Ok(NodeCandidate {
-            node_id: node_id.clone(),
+            node_id: *node_id,
             score: final_score,
             rationale,
             expected_utilization: self

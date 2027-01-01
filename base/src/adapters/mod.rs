@@ -14,15 +14,15 @@
 //! `rtnetlink-backend`), [`sysfs_fallback`] (read-only degraded), [`radio_mesh`]
 //! (Substrate.c, roadmap stub), [`windows`] (future, roadmap stub).
 
+pub mod radio_mesh;
 #[cfg(feature = "rtnetlink-backend")]
 pub mod rtnetlink_linux;
-pub mod radio_mesh;
 pub mod sysfs_fallback;
 pub mod windows;
 
+pub use radio_mesh::RadioMeshAdapter;
 #[cfg(feature = "rtnetlink-backend")]
 pub use rtnetlink_linux::RtnetlinkLinuxAdapter;
-pub use radio_mesh::RadioMeshAdapter;
 pub use sysfs_fallback::SysfsFallbackAdapter;
 pub use windows::WindowsAdapter;
 
@@ -46,14 +46,18 @@ impl SubstrateAdapterRegistry {
     /// enabled; otherwise the registry contains the read-only sysfs fallback plus
     /// the (capability-less) roadmap stubs.
     pub fn with_defaults() -> Self {
-        let mut adapters: Vec<Arc<dyn SubstrateAdapter>> = Vec::new();
-
         #[cfg(feature = "rtnetlink-backend")]
-        adapters.push(Arc::new(RtnetlinkLinuxAdapter::new()));
+        let netlink: Option<Arc<dyn SubstrateAdapter>> =
+            Some(Arc::new(RtnetlinkLinuxAdapter::new()));
+        #[cfg(not(feature = "rtnetlink-backend"))]
+        let netlink: Option<Arc<dyn SubstrateAdapter>> = None;
 
-        adapters.push(Arc::new(SysfsFallbackAdapter::new()));
-        adapters.push(Arc::new(RadioMeshAdapter::new()));
-        adapters.push(Arc::new(WindowsAdapter::new()));
+        let fallbacks: [Arc<dyn SubstrateAdapter>; 3] = [
+            Arc::new(SysfsFallbackAdapter::new()),
+            Arc::new(RadioMeshAdapter::new()),
+            Arc::new(WindowsAdapter::new()),
+        ];
+        let adapters = netlink.into_iter().chain(fallbacks).collect();
 
         Self { adapters }
     }

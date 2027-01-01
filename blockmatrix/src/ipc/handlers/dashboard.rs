@@ -8,15 +8,18 @@
 //! keyed by content hash. List/info query the blockchain — the chain is the
 //! source of truth.
 
-use std::collections::BTreeMap;
+use hypermesh_lib::Why;
 use std::sync::Arc;
 
-use crate::assets::core::{AssetCategory, AssetData, AssetRegistration, BaseSystemType, NetworkScope};
+use crate::assets::core::{
+    AssetCategory, AssetData, AssetRegistration, BaseSystemType, NetworkScope,
+};
 use crate::dashboard::deploy;
 use crate::ipc::handler::RequestHandler;
 use crate::ipc::protocol::{RpcError, INTERNAL_ERROR, INVALID_PARAMS};
 use crate::ipc::state::DaemonState;
 use crate::StateProof;
+use hypermesh_lib::bundle::{Bundle, BundledFile};
 use trustchain::proof_of_state::StateProofOps;
 
 /// Register dashboard-related IPC methods.
@@ -61,18 +64,19 @@ fn register_deploy(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                     })?
                     .to_string();
 
-                let files_obj = params
-                    .get("files")
-                    .and_then(|v| v.as_object())
-                    .ok_or_else(|| RpcError {
-                        code: INVALID_PARAMS,
-                        message: "missing 'files' parameter (object)".into(),
-                        data: None,
-                    })?;
+                let files_obj =
+                    params
+                        .get("files")
+                        .and_then(|v| v.as_object())
+                        .ok_or_else(|| RpcError {
+                            code: INVALID_PARAMS,
+                            message: "missing 'files' parameter (object)".into(),
+                            data: None,
+                        })?;
 
                 // Validate manifest
-                let manifest = crate::dashboard::parse_manifest(&manifest_toml)
-                    .map_err(|e| RpcError {
+                let manifest =
+                    crate::dashboard::parse_manifest(&manifest_toml).map_err(|e| RpcError {
                         code: INVALID_PARAMS,
                         message: format!("invalid manifest: {e}"),
                         data: None,
@@ -80,7 +84,7 @@ fn register_deploy(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
 
                 // Decode base64 files
                 use base64::Engine as _;
-                let mut files = BTreeMap::new();
+                let mut files = Bundle::default();
                 for (path, val) in files_obj {
                     let b64 = val.as_str().ok_or_else(|| RpcError {
                         code: INVALID_PARAMS,
@@ -94,11 +98,19 @@ fn register_deploy(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                             message: format!("invalid base64 for '{path}': {e}"),
                             data: None,
                         })?;
-                    files.insert(path.clone(), content);
+                    let file = BundledFile {
+                        content,
+                        executable: false,
+                    };
+                    files.add(path.clone(), file).map_err(|e| RpcError {
+                        code: INVALID_PARAMS,
+                        message: format!("{e:#}"),
+                        data: None,
+                    })?;
                 }
 
                 // Bundle files
-                let bundle = deploy::bundle_files(&files);
+                let bundle = files.to_bytes();
 
                 // Register as blockchain asset — content_hash includes
                 // scope + category + all data fields
@@ -131,13 +143,12 @@ fn register_deploy(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                     })?;
 
                 // Store bundle in asset store (keyed by blockchain content hash)
-                deploy::store_dashboard_bundle(
-                    &s.data_dir, &content_hash, &manifest_toml, &bundle,
-                ).map_err(|e| RpcError {
-                    code: INTERNAL_ERROR,
-                    message: format!("failed to store dashboard bundle: {e}"),
-                    data: None,
-                })?;
+                deploy::store_dashboard_bundle(&s.data_dir, &content_hash, &manifest_toml, &bundle)
+                    .map_err(|e| RpcError {
+                        code: INTERNAL_ERROR,
+                        message: format!("failed to store dashboard bundle: {e}"),
+                        data: None,
+                    })?;
 
                 Ok(serde_json::json!({
                     "status": "deployed",
@@ -146,7 +157,7 @@ fn register_deploy(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                     "domain": manifest.dashboard.domain,
                     "hash": hex::encode(content_hash),
                     "block": block.index,
-                    "files": files.len(),
+                    "files": files.files().len(),
                 }))
             })
         }),
@@ -166,28 +177,28 @@ fn register_list(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
 
                 let dashboards: Vec<serde_json::Value> = assets
                     .iter()
-                    .filter_map(|(hash, block_idx)| {
+                    .map(|(hash, block_idx)| {
                         // Try to load manifest from asset store
                         if let Some((manifest_toml, _bundle)) =
                             deploy::load_dashboard_bundle(&s.data_dir, hash)
                         {
                             if let Ok(m) = crate::dashboard::parse_manifest(&manifest_toml) {
-                                return Some(serde_json::json!({
+                                return serde_json::json!({
                                     "name": m.dashboard.name,
                                     "version": m.dashboard.version,
                                     "domain": m.dashboard.domain,
                                     "description": m.dashboard.description,
                                     "hash": hex::encode(hash),
                                     "block": block_idx,
-                                }));
+                                });
                             }
                         }
                         // Asset on chain but bundle not in local store
-                        Some(serde_json::json!({
+                        serde_json::json!({
                             "hash": hex::encode(hash),
                             "block": block_idx,
                             "error": "bundle not in local asset store",
-                        }))
+                        })
                     })
                     .collect();
 
@@ -227,16 +238,14 @@ fn register_info(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                     {
                         if let Ok(m) = crate::dashboard::parse_manifest(&manifest_toml) {
                             if m.dashboard.name == name {
-                                let file_count = deploy::unbundle_files(&bundle)
-                                    .map(|f| f.len())
-                                    .unwrap_or(0);
+                                let files = Bundle::from_bytes(&bundle).ok();
+                                let file_count = files.map(|bundle| bundle.files().len());
 
                                 return Ok(serde_json::json!({
                                     "name": m.dashboard.name,
                                     "version": m.dashboard.version,
                                     "domain": m.dashboard.domain,
                                     "description": m.dashboard.description,
-                                    "found": true,
                                     "hash": hex::encode(hash),
                                     "block": block_idx,
                                     "files": file_count,
@@ -250,10 +259,9 @@ fn register_info(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                     }
                 }
 
-                Ok(serde_json::json!({
-                    "name": name,
-                    "found": false,
-                }))
+                Err(Why::NotFound
+                    .says(format!("no dashboard '{name}' on this node"))
+                    .into())
             })
         }),
     );
@@ -292,16 +300,15 @@ mod tests {
             shard_transport: None,
             coordinate: coord,
             node_id: "dash-test".into(),
+            network_id: "mesh".into(),
             data_dir,
-            privacy_mode: "Private".into(),
+            privacy_mode: hypermesh_lib::PrivacyMode::PRIVATE,
             started_at: Instant::now(),
             shutdown_tx,
             dns_resolver: DnsResolver::default(),
-            dns_popularity_tracker: None,
             shard_location_index: None,
             consumer_provider_manager: None,
-            #[cfg(feature = "caesar")]
-            caesar: None,
+            payments: None,
             #[cfg(feature = "intelligence")]
             ngauge_bridge: None,
             #[cfg(feature = "intelligence")]
@@ -321,6 +328,8 @@ mod tests {
             light_sync_manager: None,
             catalog_registry: None,
             inbox_store: None,
+            message_store: None,
+            certificates: None,
         })
     }
 
@@ -345,14 +354,10 @@ mod tests {
         let mut handler = RequestHandler::new();
         register(&mut handler, &state);
 
-        let req = RpcRequest::new(
-            "dashboard.info",
-            serde_json::json!({"name": "nonexistent"}),
-        );
+        let req = RpcRequest::new("dashboard.info", serde_json::json!({"name": "nonexistent"}));
         let resp = handler.dispatch(req).await;
-        assert!(resp.error.is_none());
-        let result = resp.result.expect("test: result");
-        assert_eq!(result["found"], false);
+        let error = resp.error.expect("test: error");
+        assert_eq!(error.code, Why::NotFound.code());
     }
 
     #[tokio::test]
@@ -377,8 +382,7 @@ mod tests {
         register(&mut handler, &state);
 
         use base64::Engine as _;
-        let b64_html = base64::engine::general_purpose::STANDARD
-            .encode(b"<h1>hello</h1>");
+        let b64_html = base64::engine::general_purpose::STANDARD.encode(b"<h1>hello</h1>");
 
         let req = RpcRequest::new(
             "dashboard.deploy",
@@ -399,11 +403,7 @@ public = "dist/public/"
             }),
         );
         let resp = handler.dispatch(req).await;
-        assert!(
-            resp.error.is_none(),
-            "deploy failed: {:?}",
-            resp.error
-        );
+        assert!(resp.error.is_none(), "deploy failed: {:?}", resp.error);
         let result = resp.result.expect("test: result");
         assert_eq!(result["status"], "deployed");
         assert_eq!(result["name"], "my-dash");
@@ -421,14 +421,10 @@ public = "dist/public/"
         assert!(result["dashboards"][0]["block"].as_u64().is_some());
 
         // Info should return details (found by name via blockchain scan)
-        let req = RpcRequest::new(
-            "dashboard.info",
-            serde_json::json!({"name": "my-dash"}),
-        );
+        let req = RpcRequest::new("dashboard.info", serde_json::json!({"name": "my-dash"}));
         let resp = handler.dispatch(req).await;
         assert!(resp.error.is_none());
         let result = resp.result.expect("test: result");
-        assert_eq!(result["found"], true);
         assert_eq!(result["name"], "my-dash");
         assert_eq!(result["version"], "1.0.0");
         assert_eq!(result["files"], 1);

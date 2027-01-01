@@ -8,11 +8,11 @@
 //! processing, transaction support, and disk monitoring.
 
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::{Mutex, RwLock};
 use tokio::task::JoinHandle;
-use tracing::{debug, error, info, warn};
+use tracing::{debug, info, warn};
 
 use super::{
     blockchain_storage::{BlockQuery, BlockchainStorage},
@@ -25,6 +25,11 @@ use super::{
 
 use super::topology_backup::NetworkTopology;
 use crate::blockchain::block::Block;
+
+mod disk_space;
+mod transaction;
+pub use disk_space::StorageStats;
+pub use transaction::{PersistenceOperation, PersistenceTransaction};
 
 /// Serde helper for SerializationFormat
 mod serialization_format_serde {
@@ -103,92 +108,6 @@ impl Default for PersistenceConfig {
             disk_error_threshold: 10 * 1024 * 1024,    // 10MB
         }
     }
-}
-
-/// Storage statistics
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct StorageStats {
-    /// Total disk space used (bytes)
-    pub total_used: u64,
-    /// Matrix state size
-    pub matrix_size: u64,
-    /// Blockchain size
-    pub blockchain_size: u64,
-    /// Topology backup size
-    pub topology_size: u64,
-    /// Snapshot total size
-    pub snapshot_size: u64,
-    /// Available disk space
-    pub disk_available: u64,
-    /// Number of blocks stored
-    pub block_count: u64,
-    /// Number of snapshots
-    pub snapshot_count: u32,
-    /// Number of backups
-    pub backup_count: u32,
-}
-
-/// Persistence transaction handle
-pub struct PersistenceTransaction {
-    /// Transaction ID
-    _id: String,
-    /// Operations to commit
-    operations: Vec<PersistenceOperation>,
-    /// Rollback data
-    rollback: Vec<RollbackData>,
-    /// Committed flag
-    committed: bool,
-}
-
-impl PersistenceTransaction {
-    /// Add operation to transaction
-    pub fn add_operation(&mut self, op: PersistenceOperation) {
-        self.operations.push(op);
-    }
-
-    /// Commit transaction
-    pub async fn commit(mut self) -> PersistenceResult<()> {
-        // Execute all operations
-        for _op in &self.operations {
-            // Would execute operation here
-        }
-        self.committed = true;
-        Ok(())
-    }
-
-    /// Rollback transaction
-    pub async fn rollback(self) -> PersistenceResult<()> {
-        if self.committed {
-            return Err(PersistenceError::LockError(
-                "Cannot rollback committed transaction".to_string(),
-            ));
-        }
-
-        // Rollback operations
-        for _rollback in self.rollback.iter().rev() {
-            // Would rollback here
-        }
-
-        Ok(())
-    }
-}
-
-/// Persistence operation types
-#[derive(Debug, Clone)]
-pub enum PersistenceOperation {
-    SaveMatrixState(MatrixState),
-    SaveBlock(Block),
-    CreateSnapshot,
-    CreateBackup(BackupMode),
-}
-
-/// Rollback data
-#[derive(Debug, Clone)]
-struct RollbackData {
-    /// Component affected
-    _component: String,
-    /// Previous data (serialized)
-    _data: Vec<u8>,
 }
 
 /// Unified persistence manager
@@ -401,62 +320,6 @@ impl PersistenceManager {
         recovery.verify_integrity().await
     }
 
-    /// Update storage statistics
-    pub async fn update_stats(&self) -> PersistenceResult<()> {
-        let mut stats = StorageStats::default();
-
-        // Calculate directory sizes
-        let node_dir = self.get_storage_dir().join(&self.node_id);
-
-        if node_dir.exists() {
-            stats.total_used = self.calculate_dir_size(&node_dir)?;
-
-            let matrix_dir = node_dir.join("matrix");
-            if matrix_dir.exists() {
-                stats.matrix_size = self.calculate_dir_size(&matrix_dir)?;
-            }
-
-            let blockchain_dir = node_dir.join("blockchain");
-            if blockchain_dir.exists() {
-                stats.blockchain_size = self.calculate_dir_size(&blockchain_dir)?;
-            }
-
-            let topology_dir = node_dir.join("topology");
-            if topology_dir.exists() {
-                stats.topology_size = self.calculate_dir_size(&topology_dir)?;
-            }
-
-            let snapshot_dir = node_dir.join("snapshots");
-            if snapshot_dir.exists() {
-                stats.snapshot_size = self.calculate_dir_size(&snapshot_dir)?;
-            }
-        }
-
-        // Get disk space
-        stats.disk_available = self.get_available_disk_space()?;
-
-        // Get counts
-        if let Some(storage) = self.blockchain_storage.read().await.as_ref() {
-            let chain_stats = storage.get_stats().await;
-            stats.block_count = chain_stats.total_blocks;
-        }
-
-        stats.snapshot_count = self.snapshot_manager.list_snapshots().await.len() as u32;
-        stats.backup_count = self.topology_backup.list_backups()?.len() as u32;
-
-        *self.stats.write().await = stats;
-
-        // Check disk space
-        self.check_disk_space().await?;
-
-        Ok(())
-    }
-
-    /// Get storage statistics
-    pub async fn get_stats(&self) -> StorageStats {
-        self.stats.read().await.clone()
-    }
-
     /// Start background persistence
     async fn start_background_persistence(&self) -> PersistenceResult<()> {
         // Clone the Arc references we need for the background task
@@ -533,70 +396,6 @@ impl PersistenceManager {
         Ok(())
     }
 
-    /// Get storage directory
-    fn get_storage_dir(&self) -> PathBuf {
-        if self.config.storage_dir.starts_with("~") {
-            let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/tmp"));
-            // Safe: we already checked it starts with "~" above
-            let relative = self
-                .config
-                .storage_dir
-                .strip_prefix("~")
-                .unwrap_or_else(|_| &self.config.storage_dir);
-            home.join(relative)
-        } else {
-            self.config.storage_dir.clone()
-        }
-    }
-
-    /// Calculate directory size
-    fn calculate_dir_size(&self, dir: &Path) -> PersistenceResult<u64> {
-        let mut size = 0u64;
-
-        for entry in walkdir::WalkDir::new(dir) {
-            let entry = entry.map_err(|e| PersistenceError::Io(e.into()))?;
-            if entry.file_type().is_file() {
-                if let Ok(metadata) = entry.metadata() {
-                    size += metadata.len();
-                }
-            }
-        }
-
-        Ok(size)
-    }
-
-    /// Get available disk space
-    fn get_available_disk_space(&self) -> PersistenceResult<u64> {
-        // Platform-specific implementation would go here
-        // For now, return a placeholder
-        Ok(1024 * 1024 * 1024) // 1GB
-    }
-
-    /// Check disk space and warn/error if low
-    async fn check_disk_space(&self) -> PersistenceResult<()> {
-        let stats = self.stats.read().await;
-
-        if stats.disk_available < self.config.disk_error_threshold {
-            error!(
-                "Critical: Disk space below error threshold ({} bytes available)",
-                stats.disk_available
-            );
-            return Err(PersistenceError::InsufficientDiskSpace {
-                needed: self.config.disk_error_threshold,
-                available: stats.disk_available,
-            });
-        }
-
-        if stats.disk_available < self.config.disk_warning_threshold {
-            warn!(
-                "Disk space below warning threshold ({} bytes available)",
-                stats.disk_available
-            );
-        }
-
-        Ok(())
-    }
-
     /// Collect all data for snapshot
     async fn collect_snapshot_data(&self) -> PersistenceResult<SnapshotData> {
         let matrix_state = self.load_matrix_state().await?;
@@ -644,171 +443,5 @@ struct SnapshotData {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::matrix::coordinate::MatrixCoordinate;
-    use tempfile::TempDir;
-
-    #[tokio::test]
-    async fn test_persistence_manager_creation() {
-        let temp_dir = TempDir::new().expect("test: temp dir creation");
-        let config = PersistenceConfig {
-            storage_dir: temp_dir.path().to_path_buf(),
-            enable_background: false,
-            ..PersistenceConfig::default()
-        };
-
-        let manager = PersistenceManager::new(config, "test_node".to_string())
-            .await
-            .expect("test: expected success");
-        let stats = manager.get_stats().await;
-
-        assert_eq!(stats.block_count, 0);
-        assert_eq!(stats.snapshot_count, 0);
-    }
-
-    #[tokio::test]
-    async fn test_save_and_load_matrix_state() {
-        let temp_dir = TempDir::new().expect("test: temp dir creation");
-        let config = PersistenceConfig {
-            storage_dir: temp_dir.path().to_path_buf(),
-            enable_background: false,
-            ..PersistenceConfig::default()
-        };
-
-        let manager = PersistenceManager::new(config, "test_node".to_string())
-            .await
-            .expect("test: expected success");
-
-        let coord = MatrixCoordinate::new(1, 2, 3).expect("test: valid coordinate");
-        let mut state = MatrixState::new(coord);
-        state.add_neighbor("node1".to_string(), MatrixCoordinate::new(4, 5, 6).expect("test: valid coordinate"));
-
-        // Save
-        manager.save_matrix_state(&state).await.expect("test: async operation");
-
-        // Load
-        let loaded = manager.load_matrix_state().await.expect("test: async operation");
-        assert!(loaded.is_some());
-
-        let loaded_state = loaded.expect("test: expected success");
-        assert_eq!(loaded_state.coordinate, state.coordinate);
-        assert_eq!(loaded_state.neighbors.len(), 1);
-    }
-
-    #[tokio::test]
-    async fn test_create_snapshot() {
-        let temp_dir = TempDir::new().expect("test: temp dir creation");
-        let config = PersistenceConfig {
-            storage_dir: temp_dir.path().to_path_buf(),
-            enable_background: false,
-            ..PersistenceConfig::default()
-        };
-
-        let manager = PersistenceManager::new(config, "test_node".to_string())
-            .await
-            .expect("test: expected success");
-
-        let snapshot_id = manager.create_snapshot().await.expect("test: async operation");
-        assert!(!snapshot_id.is_empty());
-
-        // Refresh stats after snapshot creation (cached stats are stale)
-        manager.update_stats().await.expect("test: async operation");
-
-        let stats = manager.get_stats().await;
-        assert!(stats.snapshot_count > 0);
-    }
-
-    #[tokio::test]
-    async fn test_transaction() {
-        let temp_dir = TempDir::new().expect("test: temp dir creation");
-        let config = PersistenceConfig {
-            storage_dir: temp_dir.path().to_path_buf(),
-            enable_background: false,
-            ..PersistenceConfig::default()
-        };
-
-        let manager = PersistenceManager::new(config, "test_node".to_string())
-            .await
-            .expect("test: expected success");
-
-        let mut txn = manager.begin_transaction().await.expect("test: async operation");
-
-        let state = MatrixState::new(MatrixCoordinate::new(0, 0, 0).expect("test: valid coordinate"));
-        txn.add_operation(PersistenceOperation::SaveMatrixState(state));
-
-        txn.commit().await.expect("test: async operation");
-    }
-
-    #[tokio::test]
-    async fn test_recovery() {
-        let temp_dir = TempDir::new().expect("test: temp dir creation");
-        let config = PersistenceConfig {
-            storage_dir: temp_dir.path().to_path_buf(),
-            enable_background: false,
-            ..PersistenceConfig::default()
-        };
-
-        let manager = PersistenceManager::new(config, "test_node".to_string())
-            .await
-            .expect("test: expected success");
-
-        let report = manager.recover().await.expect("test: async operation");
-        assert!(
-            report.status == crate::persistence::recovery::RecoveryStatus::Completed
-                || report.status == crate::persistence::recovery::RecoveryStatus::Partial
-        );
-    }
-
-    #[tokio::test]
-    async fn test_verify_integrity() {
-        let temp_dir = TempDir::new().expect("test: temp dir creation");
-        let config = PersistenceConfig {
-            storage_dir: temp_dir.path().to_path_buf(),
-            enable_background: false,
-            ..PersistenceConfig::default()
-        };
-
-        let manager = PersistenceManager::new(config, "test_node".to_string())
-            .await
-            .expect("test: expected success");
-
-        let valid = manager.verify_integrity().await.expect("test: async operation");
-        assert!(valid);
-    }
-
-    #[tokio::test]
-    async fn test_flush() {
-        let temp_dir = TempDir::new().expect("test: temp dir creation");
-        let config = PersistenceConfig {
-            storage_dir: temp_dir.path().to_path_buf(),
-            enable_background: false,
-            ..PersistenceConfig::default()
-        };
-
-        let manager = PersistenceManager::new(config, "test_node".to_string())
-            .await
-            .expect("test: expected success");
-
-        manager.flush().await.expect("test: async operation");
-    }
-
-    #[tokio::test]
-    async fn test_shutdown() {
-        let temp_dir = TempDir::new().expect("test: temp dir creation");
-        let config = PersistenceConfig {
-            storage_dir: temp_dir.path().to_path_buf(),
-            enable_background: true,
-            ..PersistenceConfig::default()
-        };
-
-        let manager = PersistenceManager::new(config, "test_node".to_string())
-            .await
-            .expect("test: expected success");
-
-        // Let background task run briefly
-        tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
-
-        manager.shutdown().await.expect("test: async operation");
-    }
-}
+#[path = "tests/manager.rs"]
+mod tests;

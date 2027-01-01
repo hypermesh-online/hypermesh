@@ -53,21 +53,20 @@ pub fn verify_grant(grant: &Grant) -> bool {
     hasher.update(&grant.signature.nonce);
     let digest = hasher.finalize();
 
-    let verified = <crate::identity::FalconIdentity as hypermesh_lib::NodeSigner>::verify_signature(
-        &grant.signature.signer_pubkey,
-        digest.as_bytes(),
-        &grant.signature.signature,
-    )
-    .unwrap_or(false);
+    let verified =
+        <crate::identity::FalconIdentity as hypermesh_lib::NodeSigner>::verify_signature(
+            &grant.signature.signer_pubkey,
+            digest.as_bytes(),
+            &grant.signature.signature,
+        )
+        .unwrap_or(false);
     if !verified {
         return false;
     }
 
     // (3) signer binds to grantor (distribution right cannot be forged).
-    let derived = blake3::hash(&grant.signature.signer_pubkey)
-        .to_hex()
-        .to_string();
-    grant.grantor == derived
+    let signer = hypermesh_lib::NodeId::from_public_key(&grant.signature.signer_pubkey);
+    grant.grantor == signer.to_hex()
 }
 
 /// Generic authorization decision for an adapter: is `actor` authorized to
@@ -95,10 +94,7 @@ pub fn default_authorize(
     }
 
     let covered = auth.grants.iter().any(|g| {
-        g.grantee == actor
-            && !g.is_expired(now)
-            && scope_covers(g.scope, action)
-            && verify_grant(g)
+        g.grantee == actor && !g.is_expired(now) && scope_covers(g.scope, action) && verify_grant(g)
     });
 
     if covered {
@@ -128,8 +124,6 @@ mod tests {
     use super::*;
     use crate::assets::core::asset_id::AssetRegistration;
     use crate::assets::core::AssetType;
-    use pqcrypto_falcon::falcon1024;
-    use pqcrypto_traits::sign::{DetachedSignature, PublicKey};
 
     /// Build a FALCON-signed grant whose grantor binds to the signing key
     /// (`grantor = hex(BLAKE3(pubkey))`), the way a real owner would mint one.
@@ -138,8 +132,8 @@ mod tests {
         scope: GrantScope,
         not_after: Option<SystemTime>,
     ) -> (String, Grant) {
-        let (pk, sk) = falcon1024::keypair();
-        let grantor = blake3::hash(pk.as_bytes()).to_hex().to_string();
+        let key = hypermesh_lib::sign::SigningKey::generate();
+        let grantor = hypermesh_lib::NodeId::from_public_key(key.public_key()).to_hex();
         let proof_bytes = Grant::canonical_bytes(&grantor, grantee, scope, not_after);
         let mut nonce = [0u8; 32];
         nonce[0] = 9;
@@ -147,7 +141,6 @@ mod tests {
         hasher.update(&proof_bytes);
         hasher.update(&nonce);
         let digest = hasher.finalize();
-        let sig = falcon1024::detached_sign(digest.as_bytes(), &sk);
         let grant = Grant {
             grantor: grantor.clone(),
             grantee: grantee.to_string(),
@@ -155,8 +148,8 @@ mod tests {
             not_after,
             signature: GrantSig {
                 proof_bytes,
-                signature: sig.as_bytes().to_vec(),
-                signer_pubkey: pk.as_bytes().to_vec(),
+                signature: key.sign(digest.as_bytes()).expect("test: sign"),
+                signer_pubkey: key.public_key().to_vec(),
                 nonce,
             },
         };
@@ -224,7 +217,11 @@ mod tests {
         base.hash(&mut h1);
         let mut h2 = DefaultHasher::new();
         owned.hash(&mut h2);
-        assert_eq!(h1.finish(), h2.finish(), "authorization must not affect hash");
+        assert_eq!(
+            h1.finish(),
+            h2.finish(),
+            "authorization must not affect hash"
+        );
 
         // content_hash field itself is byte-stable across authorization change.
         assert_eq!(

@@ -1,83 +1,76 @@
 // Copyright 2026 Hypermesh Foundation. All rights reserved.
 // Licensed under the Business Source License 1.1.
 
-//! DNS registration and resolution API.
+//! Names: each node keeps its own, and those of its assets it tells whoever may
+//! know of the asset.
+
+use std::net::Ipv6Addr;
+
+use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 use crate::client::HyperMeshClient;
-use crate::error::SdkError;
+use crate::error::{if_known, SdkError};
 
-/// Zero-cost wrapper providing DNS operations.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Name {
+    pub name: String,
+    pub address: String,
+}
+
+/// What a name stands for.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Found {
+    pub name: String,
+    pub address: String,
+    pub asset: Option<String>,
+    /// Node ID of who says so.
+    pub owner: String,
+}
+
+/// See [`HyperMeshClient::dns`].
+#[derive(Debug, Clone, Copy)]
 pub struct DnsApi<'a> {
     pub(crate) client: &'a HyperMeshClient,
 }
 
-/// A registered DNS entry.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct DnsEntry {
-    /// The registered name (e.g. "myapp.hypermesh").
-    pub name: String,
-    /// The IPv6 address this name resolves to.
-    pub address: String,
-}
-
-impl<'a> DnsApi<'a> {
-    /// Register a DNS name pointing to the given address.
-    pub async fn register(&self, name: &str, address: &str) -> Result<DnsEntry, SdkError> {
-        let val = self
-            .client
-            .raw_call(
-                "dns.register",
-                serde_json::json!({"name": name, "address": address}),
-            )
-            .await?;
-        serde_json::from_value(val).map_err(|e| SdkError::Serialization(e.to_string()))
+impl DnsApi<'_> {
+    /// What a name stands for, on this node or a connected one; `None` if none
+    /// of them has it. `owner` is the only node whose word counts; without it,
+    /// two peers with the name are an error.
+    pub async fn find(self, name: &str, owner: Option<&str>) -> Result<Option<Found>, SdkError> {
+        let params = json!({ "name": name, "owner": owner });
+        if_known(self.client.call("dns.resolve", params).await)
     }
 
-    /// Resolve a DNS name to its address.
-    pub async fn resolve(&self, name: &str) -> Result<String, SdkError> {
-        let val = self
-            .client
-            .raw_call("dns.resolve", serde_json::json!({"name": name}))
-            .await?;
-        val.as_str()
-            .map(String::from)
-            .ok_or_else(|| SdkError::Serialization("expected string address".into()))
+    /// The address of a name; `None` if neither this node nor a connected one
+    /// has it.
+    pub async fn resolve(self, name: &str) -> Result<Option<String>, SdkError> {
+        let found = self.find(name, None).await?;
+        Ok(found.map(|found| found.address))
     }
 
-    /// List all registered DNS entries on this node.
-    pub async fn list(&self) -> Result<Vec<DnsEntry>, SdkError> {
-        let val = self
-            .client
-            .raw_call("dns.list", serde_json::json!({}))
-            .await?;
-        serde_json::from_value(val).map_err(|e| SdkError::Serialization(e.to_string()))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn deserialize_dns_entry() {
-        let json = serde_json::json!({
-            "name": "myapp.hypermesh",
-            "address": "fd00::1"
-        });
-        let entry: DnsEntry = serde_json::from_value(json).expect("test: deserialize DnsEntry");
-        assert_eq!(entry.name, "myapp.hypermesh");
-        assert_eq!(entry.address, "fd00::1");
+    /// Record a name for an asset of this node. Whoever may know of the asset
+    /// can find it, and certificates for the asset may carry it.
+    pub async fn register_for(
+        self,
+        asset_id: &str,
+        name: &str,
+        address: Ipv6Addr,
+    ) -> Result<Name, SdkError> {
+        let params = json!({ "name": name, "addr": address, "asset": asset_id });
+        self.client.call("dns.register", params).await
     }
 
-    #[test]
-    fn deserialize_dns_list() {
-        let json = serde_json::json!([
-            {"name": "a.hypermesh", "address": "fd00::1"},
-            {"name": "b.hypermesh", "address": "fd00::2"}
-        ]);
-        let entries: Vec<DnsEntry> =
-            serde_json::from_value(json).expect("test: deserialize DnsEntry list");
-        assert_eq!(entries.len(), 2);
+    /// Record a name on this node's chain. Peers do not learn of it.
+    pub async fn register(self, name: &str, address: Ipv6Addr) -> Result<Name, SdkError> {
+        let params = json!({ "name": name, "addr": address });
+        self.client.call("dns.register", params).await
+    }
+
+    pub async fn list(self) -> Result<Vec<Name>, SdkError> {
+        self.client
+            .call_list("dns.list", json!({}), "records")
+            .await
     }
 }

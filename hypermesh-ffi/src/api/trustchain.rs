@@ -1,17 +1,14 @@
 // Copyright 2026 Hypermesh Foundation. All rights reserved.
 // Licensed under the Business Source License 1.1.
 
-//! TrustChain CA FFI functions.
-//!
-//! All calls are forwarded to the blockmatrix daemon via JSON-RPC IPC
-//! using `trustchain.*` method names. The daemon relays to TrustChain.
+//! Certificates for assets, and names, from the daemon.
 
 use crate::error_state;
 use crate::handle::{borrow_handle, HypermeshClientHandle};
 use crate::{json_to_cstring, ptr_to_str};
 use std::os::raw::c_char;
 
-/// List all TrustChain certificates. Returns JSON array.
+/// The certificates this node issued and those it holds. Returns JSON.
 ///
 /// # Safety
 ///
@@ -26,7 +23,7 @@ pub unsafe extern "C" fn hypermesh_trustchain_certificates(
     };
     match h
         .runtime
-        .block_on(h.client.raw_call("trustchain.certificates", serde_json::json!({})))
+        .block_on(h.client.raw_call("trustchain.certs", serde_json::json!({})))
     {
         Ok(val) => json_to_cstring(&val),
         Err(e) => {
@@ -36,34 +33,34 @@ pub unsafe extern "C" fn hypermesh_trustchain_certificates(
     }
 }
 
-/// Issue a new certificate for the given subject and scope. Returns JSON.
+/// Get a certificate for an asset from its owner. Returns JSON.
 ///
-/// `subject` is the entity name (e.g. node ID or domain).
-/// `scope` is the certificate scope (e.g. "device", "network").
+/// `owner` is the owner's node ID; if it is empty, the node looks it up.
 ///
 /// # Safety
 ///
 /// `client` must be a valid pointer returned by `hypermesh_connect`.
-/// `subject` and `scope` must be valid null-terminated UTF-8 strings.
+/// `asset_id` and `owner` must be valid null-terminated UTF-8 strings.
 #[no_mangle]
 pub unsafe extern "C" fn hypermesh_trustchain_issue(
     client: *mut HypermeshClientHandle,
-    subject: *const c_char,
-    scope: *const c_char,
+    asset_id: *const c_char,
+    owner: *const c_char,
 ) -> *mut c_char {
     let h = match borrow_handle(client) {
         Some(h) => h,
         None => return std::ptr::null_mut(),
     };
-    let subject_str = match ptr_to_str(subject, "subject") {
+    let asset_str = match ptr_to_str(asset_id, "asset_id") {
         Some(s) => s,
         None => return std::ptr::null_mut(),
     };
-    let scope_str = match ptr_to_str(scope, "scope") {
+    let owner_str = match ptr_to_str(owner, "owner") {
         Some(s) => s,
         None => return std::ptr::null_mut(),
     };
-    let params = serde_json::json!({"subject": subject_str, "scope": scope_str});
+    let owner = Some(owner_str).filter(|owner| !owner.is_empty());
+    let params = serde_json::json!({"asset_id": asset_str, "owner": owner});
     match h
         .runtime
         .block_on(h.client.raw_call("trustchain.issue", params))
@@ -76,7 +73,7 @@ pub unsafe extern "C" fn hypermesh_trustchain_issue(
     }
 }
 
-/// Validate a PEM-encoded certificate. Returns JSON validation result.
+/// Ask the issuer of a certificate (PEM) whether it stands. Returns JSON.
 ///
 /// # Safety
 ///
@@ -95,7 +92,7 @@ pub unsafe extern "C" fn hypermesh_trustchain_validate(
         Some(s) => s,
         None => return std::ptr::null_mut(),
     };
-    let params = serde_json::json!({"cert_pem": pem_str});
+    let params = serde_json::json!({"certificate": pem_str});
     match h
         .runtime
         .block_on(h.client.raw_call("trustchain.validate", params))
@@ -108,7 +105,7 @@ pub unsafe extern "C" fn hypermesh_trustchain_validate(
     }
 }
 
-/// Revoke a certificate by its ID. Returns JSON result.
+/// Revoke a certificate this node issued, by its serial number. Returns JSON.
 ///
 /// # Safety
 ///
@@ -127,7 +124,7 @@ pub unsafe extern "C" fn hypermesh_trustchain_revoke(
         Some(s) => s,
         None => return std::ptr::null_mut(),
     };
-    let params = serde_json::json!({"cert_id": id_str});
+    let params = serde_json::json!({"serial": id_str});
     match h
         .runtime
         .block_on(h.client.raw_call("trustchain.revoke", params))
@@ -140,7 +137,7 @@ pub unsafe extern "C" fn hypermesh_trustchain_revoke(
     }
 }
 
-/// List TrustChain DNS zones. Returns JSON array.
+/// The names registered on this node. Returns JSON.
 ///
 /// # Safety
 ///
@@ -155,7 +152,7 @@ pub unsafe extern "C" fn hypermesh_trustchain_dns_zones(
     };
     match h
         .runtime
-        .block_on(h.client.raw_call("trustchain.dns_zones", serde_json::json!({})))
+        .block_on(h.client.raw_call("dns.list", serde_json::json!({})))
     {
         Ok(val) => json_to_cstring(&val),
         Err(e) => {

@@ -206,7 +206,7 @@ impl ContainerOrchestrator {
         // Step 4: Create container instance
         let container_instance = ContainerInstance {
             spec: spec.clone(),
-            node_id: selected_node.clone(),
+            node_id: selected_node,
             state: ContainerState::Pending,
             resource_usage: ResourceUsage {
                 cpu_utilization: 0.0,
@@ -283,7 +283,7 @@ impl ContainerOrchestrator {
     pub async fn register_node(&self, node_state: NodeState) -> Result<()> {
         info!("Registering node {:?} in cluster", node_state.node_id);
         let mut nodes = self.node_registry.write().await;
-        nodes.insert(node_state.node_id.clone(), node_state);
+        nodes.insert(node_state.node_id, node_state);
         Ok(())
     }
 
@@ -493,7 +493,7 @@ impl ContainerOrchestrator {
         nodes
             .values()
             .filter(|node| node.available && node.health == NodeHealth::Healthy)
-            .map(|node| node.node_id.clone())
+            .map(|node| node.node_id)
             .collect()
     }
 

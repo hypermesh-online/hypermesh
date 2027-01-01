@@ -8,6 +8,7 @@
 
 use crate::blockchain::block::BlockAssetEntry;
 use crate::blockchain::lineage::{AssetLineage, LineageBreak};
+use crate::fair_share::NoRoom;
 
 /// A presented asset's provenance chain as presented for adoption: the asset it
 /// claims to be, and its entries in chain order (oldest first).
@@ -32,7 +33,16 @@ pub struct PresentedAssetChain {
 impl PresentedAssetChain {
     /// Present `entries` as `asset_hash`'s chain.
     pub fn new(asset_hash: [u8; 32], entries: Vec<BlockAssetEntry>) -> Self {
-        Self { asset_hash, entries }
+        Self {
+            asset_hash,
+            entries,
+        }
+    }
+
+    /// The chain up to its entry `seq`, without what was written since.
+    pub fn up_to(mut self, seq: u64) -> Self {
+        self.entries.retain(|entry| entry.asset_seq() <= seq);
+        self
     }
 
     /// Number of entries presented.
@@ -116,51 +126,19 @@ pub enum AcceptReject {
         /// Entries presented.
         presented: usize,
     },
-    /// The received-chain store cannot fit this chain. Carries WHICH bound was hit,
-    /// so a caller and an operator read the same diagnosis.
+    /// The received-chain store cannot fit this chain, or has no more room for one of its authors.
     ///
     /// Produced in exactly one place — [`ReceivedAssetStore::admission_check`](super::store::ReceivedAssetStore::admission_check) —
     /// which both the early capacity probe and the authoritative adopt-time
     /// check call. There is no second capacity rule to drift from this one.
-    StoreFull(StoreBound),
+    StoreFull(NoRoom),
 }
 
-/// Which of the received-chain store's bounds refused an admission.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StoreBound {
-    /// The byte budget [`MAX_RECEIVED_STORE_BYTES`] — the memory bound.
-    Bytes {
-        /// Bytes already held.
-        held: usize,
-        /// Bytes this admission would add.
-        incoming: usize,
-        /// The budget.
-        budget: usize,
-    },
-    /// The distinct-chain count [`MAX_RECEIVED_CHAINS`] — the key-space guard.
-    Chains {
-        /// Chains already held.
-        held: usize,
-        /// The cap.
-        limit: usize,
-    },
-}
-
-impl std::fmt::Display for StoreBound {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Bytes {
-                held,
-                incoming,
-                budget,
-            } => write!(
-                f,
-                "byte budget: {held} held + {incoming} incoming exceeds {budget}"
-            ),
-            Self::Chains { held, limit } => {
-                write!(f, "chain count: {held} held, limit is {limit}")
-            }
-        }
+impl AcceptReject {
+    /// Whether it says nothing against the peer: every node is told of assets it has itself, and
+    /// of more than fits an author's share.
+    pub fn is_routine(&self) -> bool {
+        matches!(self, Self::AlreadyOnSpine | Self::StoreFull(NoRoom::ForYou))
     }
 }
 
@@ -204,11 +182,7 @@ impl std::fmt::Display for AcceptReject {
                 "received asset-chain presents {presented} entries but {held} are already \
                  held — truncation is not an extension"
             ),
-            Self::StoreFull(bound) => write!(
-                f,
-                "received asset-chain store is at capacity ({bound}) — refusing to admit a \
-                 new chain (nothing already adopted is evicted)"
-            ),
+            Self::StoreFull(why) => write!(f, "{why}"),
         }
     }
 }

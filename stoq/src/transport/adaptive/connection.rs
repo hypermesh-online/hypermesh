@@ -15,88 +15,9 @@ use super::mtu::MtuDiscovery;
 use super::tier::{congestion_control_for_tier, tier_step_down, tier_step_up, tiers_equal};
 use crate::transport::{CongestionControl, NetworkTier};
 
-#[derive(Debug, Clone)]
-pub struct AdaptationStats {
-    pub adaptation_count: u64,
-    pub last_adaptation: Instant,
-    pub current_tier: NetworkTier,
-    pub enabled: bool,
-}
-
-#[derive(Debug, Clone)]
-pub struct NetworkConditions {
-    pub rtt_ms: f64,
-    pub packet_loss: f64,
-    pub throughput_mbps: f64,
-    pub bandwidth_estimate: f64,
-    pub retransmissions: u64,
-    pub jitter_ms: f64,
-    pub last_update: Instant,
-}
-
-impl Default for NetworkConditions {
-    fn default() -> Self {
-        Self {
-            rtt_ms: 0.0,
-            packet_loss: 0.0,
-            throughput_mbps: 0.0,
-            bandwidth_estimate: 1000.0,
-            retransmissions: 0,
-            jitter_ms: 0.0,
-            last_update: Instant::now(),
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct ConnectionParameters {
-    pub stream_window: u64,
-    pub connection_window: u64,
-    pub max_streams: u32,
-    pub max_datagram_size: u16,
-    pub keep_alive_interval: Option<Duration>,
-    pub idle_timeout: Duration,
-    pub congestion_control: CongestionControl,
-    pub send_buffer_size: usize,
-    pub receive_buffer_size: usize,
-}
-
-impl Default for ConnectionParameters {
-    fn default() -> Self {
-        Self {
-            stream_window: 16 * 1024 * 1024,
-            connection_window: 32 * 1024 * 1024,
-            max_streams: 100,
-            max_datagram_size: 1500,
-            keep_alive_interval: Some(Duration::from_secs(30)),
-            idle_timeout: Duration::from_secs(120),
-            congestion_control: CongestionControl::Bbr2,
-            send_buffer_size: 8 * 1024 * 1024,
-            receive_buffer_size: 8 * 1024 * 1024,
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-struct HysteresisState {
-    consecutive_count: u32,
-    _previous_tier: Option<NetworkTier>,
-    last_tier_change: Instant,
-    min_tier_stability: Duration,
-    required_consecutive: u32,
-}
-
-impl Default for HysteresisState {
-    fn default() -> Self {
-        Self {
-            consecutive_count: 0,
-            _previous_tier: None,
-            last_tier_change: Instant::now(),
-            min_tier_stability: Duration::from_secs(5),
-            required_consecutive: 3,
-        }
-    }
-}
+mod conditions;
+use conditions::HysteresisState;
+pub use conditions::{AdaptationStats, ConnectionParameters, NetworkConditions};
 
 pub struct AdaptiveConnection {
     connection: Arc<QuinnConnection>,
@@ -392,7 +313,7 @@ impl AdaptiveConnection {
                 params.max_datagram_size = 9000;
                 params.keep_alive_interval = Some(Duration::from_secs(30));
                 params.idle_timeout = Duration::from_secs(120);
-                params.congestion_control = CongestionControl::Bbr2;
+                params.congestion_control = CongestionControl::Sparing;
                 params.send_buffer_size = 4 * 1024 * 1024;
                 params.receive_buffer_size = 4 * 1024 * 1024;
 
@@ -405,7 +326,7 @@ impl AdaptiveConnection {
                 params.max_datagram_size = 9000;
                 params.keep_alive_interval = Some(Duration::from_secs(20));
                 params.idle_timeout = Duration::from_secs(90);
-                params.congestion_control = CongestionControl::Bbr2;
+                params.congestion_control = CongestionControl::Sparing;
                 params.send_buffer_size = 8 * 1024 * 1024;
                 params.receive_buffer_size = 8 * 1024 * 1024;
 
@@ -418,7 +339,7 @@ impl AdaptiveConnection {
                 params.max_datagram_size = 9000;
                 params.keep_alive_interval = Some(Duration::from_secs(10));
                 params.idle_timeout = Duration::from_secs(60);
-                params.congestion_control = CongestionControl::Bbr2;
+                params.congestion_control = CongestionControl::Sparing;
                 params.send_buffer_size = 16 * 1024 * 1024;
                 params.receive_buffer_size = 16 * 1024 * 1024;
 
@@ -542,81 +463,5 @@ impl AdaptiveConnection {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::bandwidth::EwmaBandwidthEstimator;
-    use super::super::loss::LossBasedAdjuster;
-    use super::super::tier::tier_step_down;
-    use super::*;
-
-    #[test]
-    fn test_network_tier_detection() {
-        let _conditions = NetworkConditions {
-            rtt_ms: 5.0,
-            packet_loss: 0.1,
-            throughput_mbps: 2500.0,
-            bandwidth_estimate: 10000.0,
-            retransmissions: 10,
-            jitter_ms: 1.0,
-            last_update: Instant::now(),
-        };
-    }
-
-    #[test]
-    fn test_hysteresis_prevents_thrashing() {
-        let hysteresis = HysteresisState {
-            required_consecutive: 3,
-            ..Default::default()
-        };
-        assert_eq!(hysteresis.consecutive_count, 0);
-    }
-
-    #[test]
-    fn test_parameter_application() {
-        let params = ConnectionParameters {
-            stream_window: 16 * 1024 * 1024,
-            connection_window: 32 * 1024 * 1024,
-            max_streams: 100,
-            max_datagram_size: 9000,
-            keep_alive_interval: Some(Duration::from_secs(30)),
-            idle_timeout: Duration::from_secs(120),
-            congestion_control: CongestionControl::Bbr2,
-            send_buffer_size: 8 * 1024 * 1024,
-            receive_buffer_size: 8 * 1024 * 1024,
-        };
-        assert!(params.stream_window > 0);
-        assert!(params.max_streams > 0);
-    }
-
-    #[test]
-    fn test_adaptive_tier_with_ewma() {
-        let mut est = EwmaBandwidthEstimator::new(0.125, 20);
-        let bytes = 312_500_000u64;
-        let dur = Duration::from_secs(1);
-        for _ in 0..20 {
-            est.add_sample(bytes, dur);
-        }
-        let gbps = est.estimate_gbps();
-        assert!(
-            gbps > 2.0 && gbps < 3.0,
-            "expected ~2.5 Gbps, got {gbps:.3}"
-        );
-
-        let tier = NetworkTier::from_gbps(gbps);
-        assert!(
-            matches!(tier, NetworkTier::Performance { .. }),
-            "expected Performance, got {tier:?}"
-        );
-
-        let mut adj = LossBasedAdjuster::new(10, 5.0, 0.5);
-        for _ in 0..10 {
-            adj.record_loss(8.0);
-        }
-        assert!(adj.should_downgrade());
-
-        let downgraded = tier_step_down(&tier);
-        assert!(
-            matches!(downgraded, NetworkTier::Standard { .. }),
-            "expected Standard after downgrade, got {downgraded:?}"
-        );
-    }
-}
+#[path = "tests/connection.rs"]
+mod tests;

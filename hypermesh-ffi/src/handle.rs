@@ -19,9 +19,9 @@ pub struct HypermeshClientHandle {
 
 /// Connect to a running HyperMesh daemon.
 ///
-/// `socket_path` may be `NULL` to use the default 3-tier fallback
-/// (`$HYPERMESH_SOCK` / `$XDG_RUNTIME_DIR/hypermesh/ctl.sock` /
-/// `~/.hypermesh/ctl.sock`).
+/// `socket_path` may be `NULL` to look where the `hypermesh` command does
+/// (`$HYPERMESH_SOCK`, `$XDG_RUNTIME_DIR/hypermesh/ctl.sock`,
+/// `~/.hypermesh/ctl.sock`, or else the service's `/run/hypermesh/ctl.sock`).
 ///
 /// Returns an opaque pointer the caller must eventually pass to
 /// `hypermesh_disconnect`, or `NULL` on error.
@@ -39,9 +39,7 @@ pub unsafe extern "C" fn hypermesh_connect(
         match CStr::from_ptr(socket_path).to_str() {
             Ok(s) => Some(PathBuf::from(s)),
             Err(e) => {
-                error_state::set_last_error(format!(
-                    "socket_path is not valid UTF-8: {e}"
-                ));
+                error_state::set_last_error(format!("socket_path is not valid UTF-8: {e}"));
                 return std::ptr::null_mut();
             }
         }

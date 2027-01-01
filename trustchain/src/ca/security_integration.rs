@@ -12,14 +12,14 @@ use std::time::SystemTime;
 use tracing::{debug, error, info, warn};
 
 use super::{CAConfig, CertificateRequest, IssuedCertificate, TrustChainCA};
-use crate::proof_of_state::StateProofResult;
 use crate::crypto::{FalconKeyPair, FalconSignature, PQCAlgorithm, PostQuantumCrypto};
 use crate::errors::{Result as TrustChainResult, TrustChainError};
+use crate::proof_of_state::StateProofOps;
+use crate::proof_of_state::StateProofResult;
 use crate::security::monitoring::{
-    StateProofValidationStatus, LiveCertificateOperation, OperationState,
+    LiveCertificateOperation, OperationState, StateProofValidationStatus,
 };
 use crate::security::{SecurityMonitor, SecurityValidationResult};
-use crate::proof_of_state::StateProofOps;
 
 /// Security-integrated Certificate Authority wrapper
 pub struct SecurityIntegratedCA {
@@ -469,7 +469,7 @@ impl SecurityIntegratedCA {
         let ca_metrics = CAMetrics {
             certificates_issued: issued,
             validation_requests: validations,
-            avg_issuance_time_ms: if issued > 0 { total_time / issued } else { 0 },
+            avg_issuance_time_ms: total_time.checked_div(issued).unwrap_or(0),
             success_rate: if total_ops > 0 {
                 issued as f64 / total_ops as f64
             } else {

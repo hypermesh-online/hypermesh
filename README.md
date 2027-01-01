@@ -1,245 +1,98 @@
-# HyperMesh Core
+# HyperMesh
 
-A sovereign distributed computing platform with post-quantum cryptography, Block-MATRIX topology, and bilateral Proof of State authentication.
+Computers that share storage, names and payments directly with each other, with no company and no central ledger in between. What you store is split, spread over other people's machines, and still yours: you decide who can read it and for how long.
 
-**12 workspace crates** (+ UI) | **1,035 Rust files** | **361,784 lines** | **4,553 tests** | **0 compiler errors**
+**This is a beta.** It runs, and `trust.hypermesh.online` runs it. Keep another copy of whatever matters to you.
 
----
+## Run a node
 
-## Run a Node
-
-```bash
-# Build (requires Rust + clang + lld)
-git clone https://github.com/hypermesh-online/hypermesh.git
-cd hypermesh/core
-cargo build --release --target x86_64-unknown-linux-musl -p blockmatrix --bin hypermesh
-
-# Run — joins the public test network via trust.hypermesh.online
-./target/x86_64-unknown-linux-musl/release/hypermesh \
-  --name yourname \
-  --privacy public \
-  --network-id trustnet-test \
-  --stoq-port 9292 \
-  --bootstrap "[::ffff:35.208.78.211]:9292" \
-  connect public --foreground
-```
-
-Your node creates its own blockchain, assesses hardware, generates a FALCON-1024 identity, connects via STOQ/QUIC, and completes a bilateral Proof of State handshake — no external dependencies required.
-
-## What You Can Do
+You need 64-bit Linux and IPv6.
 
 ```bash
-# Store a file (Compress → Encrypt → Shard → Distribute)
-hypermesh store myfile.pdf
-
-# Share with a peer by name
-hypermesh share send abc123 --with alice
-
-# Check your inbox for shared files
-hypermesh share inbox
-
-# Accept a shared file
-hypermesh share accept inv-001
-
-# Fetch a shared file
-hypermesh fetch abc123 -o downloaded.pdf
-
-# Send an encrypted message
-hypermesh message send --to alice "Hey, check out the file I shared"
-
-# Read your messages
-hypermesh message inbox
-
-# Register a DNS name
-hypermesh dns register myname ::1
-
-# Resolve a peer
-hypermesh dns resolve alice
-
-# Ping a peer (bilateral PoS handshake RTT)
-hypermesh ping alice
-
-# View node status
-hypermesh status
+curl -sSfL https://raw.githubusercontent.com/hypermesh-online/hypermesh/main/scripts/install.sh | sudo bash
+hypermesh --gateway trust.hypermesh.online:8443 connect public
+hypermesh store letter.txt --privacy private
 ```
 
-## Build Prerequisites
+[How to connect](docs/guides/ONBOARDING.md) goes on from there: getting the file back, giving it to somebody, what you lend. [Installing](docs/guides/INSTALL.md) has the other ways, and how to check our signature.
 
-Requires **clang + lld** (not gcc). Configured in `.cargo/config.toml`.
+**[Break it](docs/guides/BREAK_IT.md).** Nobody outside the project has reviewed it yet. There are targets on the public node for you to attack.
 
-| Required | Purpose |
-|----------|---------|
-| Rust (stable) | `rustup` — compiler toolchain |
-| clang | C compiler + linker |
-| lld | LLVM linker (`-fuse-ld=lld`) |
-| pkg-config | Native dependency discovery |
+## What it is
 
-**Not required**: gcc, openssl/libssl (all crypto is pure Rust), cmake, Docker.
+Eight rules. This table is the status: a rule holds when nodes that do what a user does show it, on every change ([`tests/e2e/run.sh`](tests/e2e/run.sh)).
 
-<details>
-<summary>Install commands by platform</summary>
+<!-- rules: written by scripts/quote-status.py from crate-status.toml -->
+| | | Holds | What to know |
+|---|---|---|---|
+| 1 | An asset is its content plus its own signed history. There is no central ledger. | yes | An asset can be up to about 335 MB. |
+| 2 | Every peer checks the proof itself. Nobody votes, and nobody has to be believed. | yes | That a forged history is refused is tested between two connections in one program, not yet between separate nodes. |
+| 3 | Nodes meet over one encrypted transport, and each proves who it is. | yes | Over IPv6 only: a home without it cannot join. |
+| 4 | Content is split and spread over peers, found again, and repaired when one of them is gone. | yes | While the owner is away nothing is repaired. |
+| 5 | The owner decides who can read an asset, and for how long. | yes | Who has read an asset can keep a copy: a key that ends stops the next reading, not the memory of the last. |
+| 6 | Names and certificates belong to the asset, not to a machine. | yes | A name is known to the peers who may know of the asset. There is no directory of the whole network. |
+| 7 | A network is defined by its first block, and joining it means adopting that block. | **not yet** | A network is a name today. Nodes that give the same name meet; there are no rules of the network to adopt. |
+| 8 | Traffic is checked at the port, before any program sees it, and what cannot be checked is dropped. | **not yet** | The kernel filter exists and is off: nodes do not yet send what it wants to see. The checks are made in the program instead. |
+<!-- /rules -->
 
-**Ubuntu / Debian**: `sudo apt install clang lld pkg-config`
+[VISION.md](VISION.md) says where this comes from and where it goes.
 
-**Fedora / RHEL**: `sudo dnf install clang lld pkg-config`
+## What you can do with it
 
-**Arch Linux**: `sudo pacman -S clang lld pkgconf`
+| | |
+|---|---|
+| Store and fetch | `hypermesh store`, `fetch`; private or public, for the network or this device only |
+| Share | `hypermesh share send`, for as long as you say; `share revoke` ends it |
+| Write to somebody | `hypermesh message send`, encrypted, to a node you are linked with |
+| Names and certificates | `hypermesh dns register`, `trustchain issue`: every node is the authority of its own assets |
+| Your own types | `hypermesh catalog publish` a JSON Schema, `asset write` values that are held to it |
+| Packages | `hypermesh package publish` a folder in versions, `package install` it with what it needs |
+| Payments | `hypermesh caesar`: the owner's own provider moves the money, HyperMesh holds nothing, and what was paid for what becomes a price ([guide](docs/guides/PAYMENTS.md)) |
+| A network of your own | [Private networks](docs/guides/PRIVATE_NETWORK.md) |
+| Write programs for it | [Rust SDK](docs/guides/SDK.md) |
 
-**macOS**: `xcode-select --install && brew install llvm pkg-config`
+## How it is put together
 
-For musl static builds (deployment): `rustup target add x86_64-unknown-linux-musl`
+| Folder | What it does |
+|---|---|
+| [node](node/) | The `hypermesh` program: starts everything below, and the commands |
+| [blockmatrix](blockmatrix/) | Assets and their histories, storing and spreading, peers, sharing, messages |
+| [stoq](stoq/) | The encrypted transport: QUIC over IPv6, and the handshake in which both sides prove who they are |
+| [trustchain](trustchain/) | Certificates, their log, and names |
+| [catalog](catalog/) | Types and packages |
+| [ngauge](ngauge/) | Splitting into pieces, and how busy nodes are |
+| [caesar](caesar/), [caesar-sdk](caesar-sdk/) | Payments and prices; what a provider has to answer |
+| [gateway](gateway/) | Lets new nodes in, and shows browsers how to connect |
+| [lib](lib/) | The types all of them share, and the proofs |
+| [hypermesh-sdk](hypermesh-sdk/), [hypermesh-ffi](hypermesh-ffi/) | For programs in Rust, and in C |
+| [hypermesh-ebpf](hypermesh-ebpf/), [base](base/) | Rule 8 and what is below it: not used by a node yet |
+| [ui](ui/), [desktop](desktop/), [mobile](mobile/), [sdk](sdk/) | Experiments, not part of the beta |
 
-</details>
+What protects what:
 
----
+| | |
+|---|---|
+| Who a node is, and every change it signs | FALCON-1024 |
+| Links between nodes | X25519 with ML-KEM-768, and no other |
+| Private files | Kyber-1024 and AES-256-GCM, before they leave your machine |
+| Handing over the key of a shared file | ML-KEM-1024, with a key used once |
+| Certificates for names | ECDSA P-256: the one part that a large quantum computer would break |
 
-## Architecture
+[Post-Quantum Key Distribution](docs/PQKD.md) has the details, and what none of this protects.
 
-### Crate Overview
+## Working on it
 
-| Crate | Description |
-|-------|-------------|
-| [hypermesh-lib](lib/) | Shared canonical types — single source of truth for all crates |
-| [stoq](stoq/) | QUIC/IPv6 transport with eBPF acceleration, post-quantum key exchange |
-| [hypermesh-ebpf](hypermesh-ebpf/) | Kernel-level XDP + AF_XDP zero-copy packet processing |
-| [trustchain](trustchain/) | FALCON-1024 CA, threshold Shamir SSS, federation, OCSP/CRL |
-| [blockmatrix](blockmatrix/) | Block-MATRIX node — topology, assets, pipeline, blockchain, IPC daemon |
-| [catalog](catalog/) | Asset type registry with DHT, type publishing, STOQ API |
-| [caesar](caesar/) | Gold-denominated Ephemeral Value Protocol |
-| [caesar-sdk](caesar-sdk/) | UPI adapter traits for Caesar payment rails |
-
-> Banking provider integrations (Stripe/Plaid/Square) are not yet live; the caesar-sdk UPI adapter trait is the integration point.
-| [gateway](gateway/) | HTTP/3 + STOQ gateway, DNS-over-HTTPS, domain routing |
-| [ngauge](ngauge/) | Analytics, capacity metrics, routing intelligence, marketplace |
-| [hypermesh-sdk](hypermesh-sdk/) | Typed Rust SDK for daemon IPC API |
-| [hypermesh-ffi](hypermesh-ffi/) | C FFI bindings for cross-language integration |
-| [ui](ui/) | React 19 dashboard — 55 connected components, zero mock data |
-
-Language SDKs: [TypeScript](sdk/typescript/) | [Python](sdk/python/) | [Go](sdk/go/) | [C#](sdk/csharp/) | [C++](sdk/cpp/)
-
-### Key Concepts
-
-**Proof of State** — Every asset requires four proofs: PoSpace (WHERE), PoStake (WHO), PoWork (WHAT), PoTime (WHEN). Bilateral verification — no voting, no quorum, no leader election. Something's either authentic or it isn't.
-
-**Block-MATRIX Topology** — Each node is a cell in a 3D geospatial matrix (x,y,z). Tensor operations drive routing, shard placement, and resource allocation.
-
-**Every Node = Own Blockchain** — Starts on boot with a unique genesis block. No network required. Network participation is optional (Device scope = local, Network scope = synced).
-
-**Privacy Model** — Two independent dimensions:
-- **PrivacyMode** (transport): Anonymous | Private | Public
-- **BlockchainScope** (state): Device | Network
-- Any combination is valid. Device + Anonymous = fully isolated. Network + Public = open ledger.
-
-**Asset Pipeline** — Compress → Encrypt → Shard → Distribute:
-- Compression: Zstd (large/binary), Brotli (small text), auto-skip (video/audio)
-- Encryption: Kyber-1024 KEM → BLAKE3-HKDF per-segment → AES-256-GCM
-- Sharding: Reed-Solomon adaptive erasure coding
-- Segment-oriented: supports torrent, streaming, and random-access byte range
-
-**Torrent-Model Propagation** — Blocks propagate to content-interested peers only:
-- Device scope: no propagation
-- Private: full replication to all peers
-- Public: reflectors + spatial neighbors + active consumers
-- Anonymous: consumers only
-
-**Post-Quantum Cryptography**:
-| Algorithm | Purpose |
-|-----------|---------|
-| FALCON-1024 | Signing (identity, handshake, share invites, messages) |
-| Kyber-1024 | Encryption (assets, messages, key wrapping) |
-| X25519MLKEM768 | QUIC key exchange (hybrid post-quantum) |
-| BLAKE3 | All content hashing |
-
-### P2P File Sharing
-
-Files are encrypted with Kyber-1024, sharded with Reed-Solomon, and distributed across the mesh. Share invitations are FALCON-1024 signed envelopes containing the shard map + a Kyber-wrapped decryption key — only the intended recipient can decrypt.
-
-### Private Messaging
-
-Messages are Kyber-1024 encrypted for the recipient, FALCON-1024 signed by the sender, and registered as blockchain assets. Threading via `reply_to`. All through CLI (`hypermesh message`) or the web dashboard.
-
-### Distributed CA
-
-TrustChain CA with Shamir Secret Sharing (3-of-5 threshold) for FALCON-1024 key splitting. Federation peers hold key shares. CRL/OCSP propagation across federated CAs.
-
-### Intelligence Loop
-
-ngauge monitors network health and feeds back into routing:
-- MetricsReporter → ngauge ingestion (every 30s)
-- SwarmDemandTracker → SwarmAnalytics (every 10s)
-- RoutingIntelligence → PropagationWeights (every 15s)
-- ReplicationTrigger checks against live analytics
-- 9-test simulation harness (10-50 nodes)
-
----
-
-## Deployment
-
-### Static Binary (musl)
+Rust (stable), clang, lld and pkg-config. [CONTRIBUTING.md](CONTRIBUTING.md) has the rules.
 
 ```bash
-cargo build --release --target x86_64-unknown-linux-musl -p blockmatrix --bin hypermesh
-# Produces ~11MB static-pie ELF with zero runtime dependencies
+tests/e2e/build.sh
+tests/e2e/run.sh target/debug/hypermesh     # real nodes, about a minute, no root needed
 ```
 
-### Deploy to Server
+`tests/e2e/two_host.py` does the same between machines. **14 workspace crates** | **1,191 Rust source files** | **301,413 lines of Rust** | **4,351 test functions**. What each crate can do, and what is being worked on, is noted in its `crate-status.toml`.
 
-```bash
-scp target/x86_64-unknown-linux-musl/release/hypermesh user@server:/usr/local/bin/
-# Copy systemd unit
-scp systemd/blockmatrix.service user@server:/etc/systemd/system/
-sudo systemctl enable --now blockmatrix
-```
-
-### trust.hypermesh.online
-
-The public bootstrap node at `35.208.78.211:9292` (GCP, Debian 12). Runs as a reflector with `--network-id trustnet-test`.
-
----
-
-## Project Status
-
-> Source of truth: each crate's `crate-status.toml`. Auto-synced via `./scripts/sync-status.sh`.
-
-### What Works
-
-- **P2P file sharing** with post-quantum encrypted invitations
-- **Private messaging** (Kyber encrypted, FALCON signed, threaded)
-- **Streaming asset pipeline** (segment-oriented, torrent/streaming/random-access)
-- **Torrent-model block propagation** (content-interested peers only)
-- **Intelligence loop** (ngauge → routing weights → replication triggers)
-- **Cross-network asset transfers** (blockchain lock/register/release entries)
-- **Threshold CA** (Shamir SSS for FALCON-1024 key splitting)
-- **Distributed CA** (federation key shares, CRL/OCSP propagation)
-- **Identity distribution** (key rotation via blockchain, split-brain detection)
-- **Browser namespace** (DNS-over-HTTPS, Host→DNS resolution, dynamic certs)
-- **Catalog type publishing** (Message, Invitation, Document types with JSON Schema)
-- **Web dashboard** (55 connected components, zero mock data, all real IPC hooks)
-- **Network sync** (block propagation, gossip, cross-genesis, E2E verified on trust.hypermesh.online)
-- **5 language SDKs** (TypeScript, Python, Go, C#, C++) + C FFI bindings
-
-### Remaining Work
-
-- CI/CD pipelines
-- ARM cross-compilation (aarch64-unknown-linux-musl)
-- Docker image + install script
-- Storybook stories + Vitest unit tests for UI
-- Multi-node E2E integration test suite
-- Production security audit
-
----
-
-## Contributing
-
-- Files < 500 lines, functions < 50 lines, nesting < 3 levels
-- No `.unwrap()` or `panic!()` in production code (enforced by pre-commit hook)
-- All shared types go in `hypermesh-lib` — no duplicate type definitions
-- IPv6-only networking throughout
-- BLAKE3 for all hashing (no SHA-256 except X.509 fingerprints)
-- Update `crate-status.toml` when feature status changes, then run `./scripts/sync-status.sh`
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for full guidelines.
+Holes in security: [SECURITY.md](SECURITY.md). Everything else: [issues](https://github.com/hypermesh-online/hypermesh/issues).
 
 ## License
 
-Business Source License 1.1 — See [LICENSE](LICENSE)
+Business Source License 1.1; it becomes the Apache License 2.0 on February 16, 2030. See [LICENSE](LICENSE).

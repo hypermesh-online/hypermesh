@@ -1,0 +1,436 @@
+// Copyright 2026 Hypermesh Foundation. All rights reserved.
+// Licensed under the Business Source License 1.1.
+// See the LICENSE file in the repository root for full license text.
+
+//! CLI argument structs for the BlockMatrix node binary.
+
+use clap::{Parser, Subcommand};
+use serde::{Deserialize, Serialize};
+
+use blockmatrix::bootstrap::PrivacyMode;
+use blockmatrix::light_client::LightMode;
+
+#[path = "cli_actions.rs"]
+mod cli_actions;
+pub use cli_actions::{
+    AssetAction, AssetControls, AssetPrivacy, AssetScope, ConfigCommand, DashboardAction,
+    GatewayAction, MessageAction, PeerAction, ShareAction,
+};
+
+#[cfg(test)]
+#[path = "tests/cli_bind.rs"]
+mod cli_bind_tests;
+
+/// Where the options stand in the help that say which node, and how it runs.
+const NODE: &str = "The node";
+
+/// The network a node belongs to unless told otherwise.
+pub const DEFAULT_NETWORK_ID: &str = "mesh";
+
+#[derive(Parser, Debug)]
+#[clap(name = "hypermesh")]
+#[clap(about = "A HyperMesh node, and the commands for it")]
+#[clap(version)]
+pub struct Cli {
+    /// Runs the owner's payment program for a confined node: `confine.rs`. Not an option.
+    #[clap(skip)]
+    pub teller: Option<std::sync::Arc<caesar_sdk::program::teller::Teller>>,
+
+    /// Enable debug logging
+    #[clap(short, long)]
+    pub debug: bool,
+
+    // A node's cell is derived from its identity (`MatrixCoordinate::derive_cell`). These three
+    // override it for somebody who needs a certain place.
+    /// The node's place in the matrix, instead of the one its identity gives it
+    #[clap(short = 'x', long, default_value = "0")]
+    pub coord_x: i64,
+
+    /// See --coord-x
+    #[clap(short = 'y', long, default_value = "0")]
+    pub coord_y: i64,
+
+    /// See --coord-x
+    #[clap(short = 'z', long, default_value = "0")]
+    pub coord_z: i64,
+
+    // The fingerprint is always recorded at genesis; the flag only enforces it. It must draw on
+    // two independent hardware sources at least.
+    /// Start only on the machine the node was made on
+    #[clap(long)]
+    pub require_hardware_auth: bool,
+
+    /// How the node runs, for those who do not give it after `connect`
+    #[clap(short, long, default_value = "private", hide = true)]
+    pub privacy: PrivacyModeArg,
+
+    /// Peers to keep a link to: [ipv6]:port, or <node id>@[ipv6]:port to accept
+    /// only that node there
+    #[clap(short = 'b', long, global = true, help_heading = NODE)]
+    pub bootstrap: Vec<String>,
+
+    /// Join a network through its gateway, such as trust.hypermesh.online:8443.
+    /// The next start goes back there by itself; `none` starts without
+    #[clap(long, value_name = "HOST:PORT", env = "HYPERMESH_GATEWAY", global = true, help_heading = NODE)]
+    pub gateway: Option<String>,
+
+    /// Trust this certificate (PEM), the gateway's own or its issuer's, instead
+    /// of the public certificate authorities
+    #[clap(long, value_name = "FILE", requires = "gateway", global = true, help_heading = NODE)]
+    pub gateway_cert: Option<std::path::PathBuf>,
+
+    /// Answer at this socket what the node tells anybody, and nothing else: for a
+    /// gateway that runs as another user
+    #[clap(long, value_name = "FILE", env = "HYPERMESH_PUBLIC_SOCK", help_heading = NODE)]
+    pub public_socket: Option<std::path::PathBuf>,
+
+    /// The node's port, UDP
+    #[clap(short = 's', long, default_value = "9292", global = true, help_heading = NODE)]
+    pub stoq_port: u16,
+
+    /// Listen on this address of the machine only
+    #[clap(long, default_value = "::")]
+    pub stoq_bind_address: std::net::Ipv6Addr,
+
+    /// EXPERIMENTAL: load the kernel packet filter. It drops other nodes' connections for now.
+    #[clap(long)]
+    pub kernel_filter: bool,
+
+    /// Tell peers of each other's assets too, and pass them on, as public nodes do
+    #[clap(long, global = true, help_heading = NODE)]
+    pub reflector: bool,
+
+    /// The network's name. Nodes of another one get nothing from yours
+    #[arg(long, default_value = DEFAULT_NETWORK_ID, global = true, help_heading = NODE)]
+    pub network_id: String,
+
+    /// Where the node lives
+    #[clap(long, default_value = "~/.blockmatrix", global = true, help_heading = NODE)]
+    pub data_dir: String,
+
+    /// Register this name for the node when it starts
+    #[clap(long, env = "HYPERMESH_NAME")]
+    pub name: Option<String>,
+
+    // K.1 has the flag and the `HeaderSyncManager` scaffolding; leaving out the shard store and
+    // the pipeline is still to be done.
+    /// Not finished: nodes that keep less
+    #[clap(long, default_value = "full", hide = true)]
+    pub mode: LightModeArg,
+
+    /// Output in JSON format
+    #[clap(long, global = true)]
+    pub json: bool,
+
+    /// Path to config file
+    #[clap(long, global = true)]
+    pub config: Option<std::path::PathBuf>,
+
+    #[clap(subcommand)]
+    pub command: Option<Commands>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum, Serialize, Deserialize)]
+pub enum PrivacyModeArg {
+    Private,
+    Anonymous,
+    P2P,
+    Public,
+}
+
+/// Phase K.1 — light-mode CLI selector.
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+pub enum LightModeArg {
+    /// Full block hosting + shard storage + asset pipeline (default).
+    Full,
+    /// Header-only sync, no shard hosting, no asset pipeline writes.
+    Light,
+    /// No local chain — connect to a remote daemon over capability-token SDK.
+    /// Reserved for K.2.
+    Thin,
+}
+
+impl From<LightModeArg> for LightMode {
+    fn from(arg: LightModeArg) -> Self {
+        match arg {
+            LightModeArg::Full => LightMode::Full,
+            LightModeArg::Light => LightMode::Light,
+            LightModeArg::Thin => LightMode::ThinClient,
+        }
+    }
+}
+
+impl From<PrivacyModeArg> for PrivacyMode {
+    fn from(arg: PrivacyModeArg) -> Self {
+        match arg {
+            PrivacyModeArg::Private => PrivacyMode::PRIVATE,
+            PrivacyModeArg::Anonymous => PrivacyMode::ANONYMOUS,
+            PrivacyModeArg::P2P => PrivacyMode::PRIVATE,
+            PrivacyModeArg::Public => PrivacyMode::PUBLIC,
+        }
+    }
+}
+
+#[derive(Subcommand, Debug)]
+pub enum Commands {
+    /// Start this node and connect it to the mesh. Runs until `disconnect` or Ctrl-C
+    Connect {
+        /// Privacy mode for network participation
+        #[clap(value_enum, default_value = "public")]
+        privacy: PrivacyModeArg,
+        /// Changes nothing: the node always runs in the foreground
+        #[clap(long)]
+        foreground: bool,
+    },
+
+    /// Disconnect from the mesh (stop daemon)
+    Disconnect,
+
+    /// Ping a remote HyperMesh node (STOQ handshake + RTT)
+    Ping {
+        /// Target: an IPv6 address or a hostname that has one, with optional :port (default 9292)
+        target: String,
+        /// Number of pings
+        #[clap(short = 'c', long, default_value = "1")]
+        count: u32,
+    },
+
+    /// What a confined node begins for itself: runs the owner's payment program for it
+    #[clap(hide = true)]
+    Teller { program: std::path::PathBuf },
+
+    /// [DEPRECATED] Use 'connect' instead
+    #[clap(hide = true)]
+    Start,
+
+    /// Show node status
+    Status,
+
+    /// Store a file as a distributed asset
+    Store {
+        /// Path to the file to store
+        path: std::path::PathBuf,
+        #[command(flatten)]
+        controls: AssetControls,
+    },
+
+    /// Fetch a distributed asset
+    Fetch {
+        /// Asset ID to fetch
+        asset_id: String,
+        /// Output path (default: stdout)
+        #[clap(short, long)]
+        output: Option<std::path::PathBuf>,
+    },
+
+    /// Write, read and list assets
+    Asset {
+        #[clap(subcommand)]
+        action: AssetAction,
+    },
+
+    /// Connect to peers and disconnect from them while the node runs
+    Peer {
+        #[clap(subcommand)]
+        action: PeerAction,
+    },
+
+    /// DNS operations -- register, resolve, or list names
+    Dns {
+        #[clap(subcommand)]
+        action: DnsAction,
+    },
+
+    /// Domain operations -- register, create sub-domains, invite peers
+    Domain {
+        #[clap(subcommand)]
+        action: DomainAction,
+    },
+
+    /// Not available yet: join a domain's network
+    Join {
+        /// Domain name (e.g., "home.persist.hypermesh")
+        network: String,
+        /// Invitation token (required for private domains)
+        #[clap(long)]
+        invite: Option<String>,
+    },
+
+    /// Manage configuration
+    Config {
+        #[clap(subcommand)]
+        action: ConfigCommand,
+    },
+
+    /// Dashboard operations
+    Dashboard {
+        #[clap(subcommand)]
+        action: DashboardAction,
+    },
+
+    /// Payments between nodes, and the prices they show
+    Caesar {
+        #[clap(subcommand)]
+        action: crate::commands::payments::CaesarAction,
+    },
+
+    /// Certificates for assets, names, and files signed by a node
+    Trustchain {
+        #[clap(subcommand)]
+        action: crate::commands::trustchain::TrustchainAction,
+    },
+
+    /// Measurements of this node and its peers
+    NGauge {
+        #[clap(subcommand)]
+        action: NGaugeAction,
+    },
+
+    /// Catalog registry operations
+    Catalog {
+        #[clap(subcommand)]
+        action: CatalogAction,
+    },
+
+    /// Publish folders of files, and install those of other nodes
+    Package {
+        #[clap(subcommand)]
+        action: crate::commands::packages::PackageAction,
+    },
+
+    /// Cross-scope asset transfer operations (Device <-> Network)
+    Gateway {
+        #[clap(subcommand)]
+        action: GatewayAction,
+    },
+
+    /// Share an asset with a peer
+    Share {
+        #[clap(subcommand)]
+        action: ShareAction,
+    },
+
+    /// Private messaging
+    Message {
+        #[clap(subcommand)]
+        action: MessageAction,
+    },
+
+    /// Delete this node: its identity, its files, its messages. The settings in
+    /// ~/.hypermesh/config.toml stay
+    Destroy {
+        /// Skip confirmation prompt
+        #[clap(long)]
+        chaotic: bool,
+    },
+
+    /// Install the newest release, if it is newer than this program and signed by its makers
+    Update {
+        /// This release instead of the newest, like v0.2.0
+        #[clap(long)]
+        version: Option<String>,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum DomainAction {
+    /// Register a new top-level domain in this node's BlockMatrix index
+    Register {
+        /// Domain name (e.g., "hypermesh")
+        name: String,
+        /// Privacy mode for the domain network
+        #[clap(long, value_enum, default_value = "private")]
+        privacy: PrivacyModeArg,
+    },
+    /// Create a sub-domain under an existing domain
+    Create {
+        /// Sub-domain name (e.g., "home.hypermesh")
+        name: String,
+        /// Privacy mode for the sub-domain network
+        #[clap(long, value_enum, default_value = "private")]
+        privacy: PrivacyModeArg,
+    },
+    /// List all registered domains
+    List,
+    /// Not available yet: show nodes in a domain's network
+    Nodes {
+        /// Domain name to query
+        domain: String,
+    },
+    /// Not available yet: invite a peer to a domain
+    Invite {
+        /// Domain name to invite to
+        domain: String,
+        /// Target peer node ID (or "open" for any node)
+        #[clap(long)]
+        peer: String,
+        /// Invitation validity in seconds
+        #[clap(long, default_value = "3600")]
+        ttl: u64,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum DnsAction {
+    /// Register a DNS name for this node (writes to local blockchain)
+    Register {
+        /// Domain name to register (e.g., "persist")
+        name: String,
+        /// IPv6 address to point to (default: ::1, which means something on this machine only)
+        #[clap(short, long)]
+        addr: Option<String>,
+        /// The asset the name stands for: a certificate for it may carry the name
+        #[clap(long)]
+        asset: Option<String>,
+    },
+    /// Resolve a name: this node's, or one a connected node has for an asset
+    Resolve {
+        name: String,
+        /// The only node whose word counts, if several have the name
+        #[clap(long)]
+        owner: Option<String>,
+    },
+    /// List all registered DNS names
+    List,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum NGaugeAction {
+    /// How busy this node and its peers are, and what they keep for others
+    Capacity,
+    /// What passes this machine's network and the links to its peers
+    Traffic,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum CatalogAction {
+    /// List every type this node knows
+    Browse,
+    /// Find types by name
+    Search {
+        /// Part of a type's name
+        query: String,
+    },
+    /// Show a type and its schema
+    Info {
+        /// Its name, name@<node id> for a peer's, or its hash
+        name: String,
+    },
+    /// Publish a type, or a new version of one, under this node's name
+    Publish {
+        /// The type's name
+        name: String,
+        /// File with the JSON Schema that values of the type must fit
+        #[clap(long, value_name = "FILE")]
+        schema: std::path::PathBuf,
+        /// Semantic version, higher than the last one published
+        #[clap(long, default_value = "1.0.0")]
+        version: String,
+        /// What the type is for
+        #[clap(long)]
+        description: Option<String>,
+        /// Hash of a type this one builds on (repeatable)
+        #[clap(long = "depends-on", value_name = "HASH")]
+        dependencies: Vec<String>,
+    },
+}

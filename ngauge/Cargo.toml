@@ -4,7 +4,8 @@ version.workspace = true
 edition = "2021"
 authors = ["HyperMesh Team"]
 description = "Work tracking, content receipts, and capacity metrics for HyperMesh"
-license = "MIT OR Apache-2.0"
+license.workspace = true
+publish = false
 
 [dependencies]
 hypermesh-lib = { path = "../lib" }

@@ -11,7 +11,8 @@ use blockmatrix::assets::core::{
 };
 use blockmatrix::blockchain::NodeBlockchain;
 use blockmatrix::matrix::coordinate::MatrixCoordinate;
-use trustchain::identity::{FalconIdentity, KeyRotationReason};
+use hypermesh_lib::sign::{changes, Algorithm, SigningKey};
+use trustchain::identity::{FalconIdentity, KeyRotationEntry};
 use trustchain::proof_of_state::StateProof;
 
 fn coord() -> MatrixCoordinate {
@@ -24,10 +25,9 @@ async fn d5_identity_and_key_rotation_walk_as_one_lineage() {
     let node = FalconIdentity::generate();
 
     // The node's identity, scoped to the node itself.
-    let fingerprint =
-        NetworkScope::Private(NodeFingerprint::from(hypermesh_lib::NodeId::from_public_key(
-            &node.public_key,
-        )));
+    let fingerprint = NetworkScope::Private(NodeFingerprint::from(
+        hypermesh_lib::NodeId::from_public_key(&node.public_key),
+    ));
     let identity_registration = AssetRegistration::from_asset_data(
         &AssetData {
             config: Vec::new(),
@@ -45,9 +45,11 @@ async fn d5_identity_and_key_rotation_walk_as_one_lineage() {
         .expect("test: register identity asset");
 
     // A key rotation extends the SAME asset.
-    let (rotation, _new_identity) = node
-        .rotate_keys(1, KeyRotationReason::Scheduled)
-        .expect("test: rotate keys");
+    let key = SigningKey::from_parts(node.public_key.clone(), node.secret_key_bytes().to_vec());
+    let next = key.and_then(|key| key.successor(Algorithm::Falcon1024));
+    let next = next.expect("test: next key");
+    let change = &changes(next.public_key())[0];
+    let rotation = KeyRotationEntry::of(change, &node.kyber_public_key, 1);
     chain
         .add_key_rotation_block(
             &rotation,

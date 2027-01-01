@@ -305,7 +305,10 @@ impl IfrResourceManager {
         tokio::time::sleep(Duration::from_millis(1)).await;
 
         // Mock traditional lookup result
-        Ok(vec![NodeId::from_public_key(b"node-1"), NodeId::from_public_key(b"node-2")])
+        Ok(vec![
+            NodeId::from_public_key(b"node-1"),
+            NodeId::from_public_key(b"node-2"),
+        ])
     }
 
     /// Allocate resources on a node
@@ -335,7 +338,7 @@ impl IfrResourceManager {
 
         let mut allocations = self.resource_allocations.write().await;
         allocations
-            .entry(node_id.clone())
+            .entry(*node_id)
             .or_insert_with(HashMap::new)
             .insert(allocation_id.clone(), allocation);
 
@@ -506,7 +509,7 @@ impl IfrResourceManager {
     ) -> Result<()> {
         let mut constraints = self.resource_constraints.write().await;
         constraints
-            .entry(node_id.clone())
+            .entry(*node_id)
             .or_insert_with(Vec::new)
             .push(constraint);
 

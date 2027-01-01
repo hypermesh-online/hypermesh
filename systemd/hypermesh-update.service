@@ -1,0 +1,25 @@
+[Unit]
+Description=Update HyperMesh, if there is a newer signed release
+Documentation=https://github.com/hypermesh-online/hypermesh
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/hypermesh/install.sh --update --prefix /usr/local
+
+# It is root's and fetches from the network, so it gets no more than it writes.
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/usr/local -/etc/hypermesh -/etc/systemd/system -/var/lib/hypermesh -/var/log/hypermesh
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native

@@ -3,28 +3,23 @@
 // See the LICENSE file in the repository root for full license text.
 
 //! P2P Distribution Integration Tests
-//!
-//! Gated: references modules and types not yet implemented.
-#![cfg(feature = "future-tests")]
 
 mod common;
 
 use catalog::assets::AssetPackage;
-use catalog::distribution::{
-    DistributionConfig, P2PDistribution, TransferDirection, TransferStatus,
-};
+use catalog::distribution::{DistributionConfig, P2PDistribution};
+use catalog::registry::{CatalogRegistry, RegistryConfig, TrustPolicy};
+use hypermesh_lib::PrivacyMode;
 use std::sync::Arc;
 use tempfile::TempDir;
-use tokio;
 
 /// Test basic P2P distribution creation and initialization
 #[tokio::test]
 async fn test_p2p_distribution_creation() {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = DistributionConfig::default();
-    config.storage_dir = temp_dir.path().to_path_buf();
+    let config = local_config(&temp_dir);
 
-    let distribution = P2PDistribution::new(config).await;
+    let distribution = P2PDistribution::new(create_test_registry(), config).await;
     assert!(
         distribution.is_ok(),
         "Failed to create P2P distribution: {:?}",
@@ -43,11 +38,12 @@ async fn test_p2p_distribution_creation() {
 #[tokio::test]
 async fn test_package_publishing() {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = DistributionConfig::default();
-    config.storage_dir = temp_dir.path().to_path_buf();
+    let mut config = local_config(&temp_dir);
     config.auto_seed = false; // Disable auto-seeding for test
 
-    let distribution = P2PDistribution::new(config).await.unwrap();
+    let distribution = P2PDistribution::new(create_test_registry(), config)
+        .await
+        .unwrap();
 
     // Create a test package
     let package = create_test_package("test-package", "1.0.0");
@@ -77,10 +73,11 @@ async fn test_package_publishing() {
 #[tokio::test]
 async fn test_package_search() {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = DistributionConfig::default();
-    config.storage_dir = temp_dir.path().to_path_buf();
+    let config = local_config(&temp_dir);
 
-    let distribution = P2PDistribution::new(config).await.unwrap();
+    let distribution = P2PDistribution::new(create_test_registry(), config)
+        .await
+        .unwrap();
 
     // Create and publish test packages
     let package1 = create_test_package("search-test-1", "1.0.0");
@@ -101,10 +98,11 @@ async fn test_package_search() {
 #[tokio::test]
 async fn test_transfer_status() {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = DistributionConfig::default();
-    config.storage_dir = temp_dir.path().to_path_buf();
+    let config = local_config(&temp_dir);
 
-    let distribution = P2PDistribution::new(config).await.unwrap();
+    let distribution = P2PDistribution::new(create_test_registry(), config)
+        .await
+        .unwrap();
 
     let package = create_test_package("status-test", "1.0.0");
     let package_id = package.get_package_id();
@@ -178,13 +176,14 @@ async fn test_dht_node_id() {
 #[tokio::test]
 async fn test_bandwidth_management() {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = DistributionConfig::default();
-    config.storage_dir = temp_dir.path().to_path_buf();
+    let mut config = local_config(&temp_dir);
     config.enable_bandwidth_management = true;
     config.max_upload_bandwidth = Some(1024 * 1024); // 1MB/s
     config.max_download_bandwidth = Some(2 * 1024 * 1024); // 2MB/s
 
-    let distribution = P2PDistribution::new(config).await.unwrap();
+    let distribution = P2PDistribution::new(create_test_registry(), config)
+        .await
+        .unwrap();
 
     // Create and publish a package
     let package = create_test_package("bandwidth-test", "1.0.0");
@@ -216,29 +215,17 @@ async fn test_incremental_updates() {
 #[tokio::test]
 async fn test_nat_traversal() {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = DistributionConfig::default();
-    config.storage_dir = temp_dir.path().to_path_buf();
+    let mut config = local_config(&temp_dir);
     config.nat_traversal.enable_upnp = true;
     config.nat_traversal.enable_stun = true;
     config.nat_traversal.enable_relay = true;
 
-    let distribution = P2PDistribution::new(config).await.unwrap();
+    let _distribution = P2PDistribution::new(create_test_registry(), config)
+        .await
+        .unwrap();
 
     // NAT traversal should be configured
     // Actual traversal would happen during peer connections
-}
-
-/// Test peer discovery mechanisms
-#[tokio::test]
-async fn test_peer_discovery() {
-    use catalog::distribution::peer_discovery::{PeerCapability, PeerDiscovery};
-
-    let temp_dir = TempDir::new().unwrap();
-    let mut config = DistributionConfig::default();
-    config.storage_dir = temp_dir.path().to_path_buf();
-
-    // Note: In a real test, we'd need to set up mock transport and DHT
-    // For now, just verify the structure compiles and basic operations work
 }
 
 /// Test package integrity verification
@@ -260,6 +247,28 @@ async fn test_package_integrity() {
 
 // Helper functions
 
+/// Listens on a free port, keeps its files in `folder` and calls nobody.
+fn local_config(folder: &TempDir) -> DistributionConfig {
+    let mut config = DistributionConfig {
+        listen_port: 0,
+        storage_dir: folder.path().to_path_buf(),
+        bootstrap_nodes: vec![],
+        ..Default::default()
+    };
+    config.nat_traversal.enable_upnp = false;
+    config.nat_traversal.enable_stun = false;
+    config.nat_traversal.enable_relay = false;
+    config
+}
+
+fn create_test_registry() -> Arc<CatalogRegistry> {
+    Arc::new(CatalogRegistry::new(
+        PrivacyMode::PRIVATE,
+        TrustPolicy::default(),
+        RegistryConfig::default(),
+    ))
+}
+
 fn create_test_package(name: &str, version: &str) -> AssetPackage {
     common::create_test_package(name, version)
 }
@@ -268,11 +277,14 @@ fn create_test_package(name: &str, version: &str) -> AssetPackage {
 #[tokio::test]
 async fn test_concurrent_operations() {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = DistributionConfig::default();
-    config.storage_dir = temp_dir.path().to_path_buf();
+    let mut config = local_config(&temp_dir);
     config.max_concurrent_transfers = 5;
 
-    let distribution = Arc::new(P2PDistribution::new(config).await.unwrap());
+    let distribution = Arc::new(
+        P2PDistribution::new(create_test_registry(), config)
+            .await
+            .unwrap(),
+    );
 
     // Spawn multiple publish operations
     let mut handles = vec![];
@@ -295,7 +307,7 @@ async fn test_concurrent_operations() {
     let metrics = distribution.get_metrics();
     assert!(
         metrics
-            .successful_transfers
+            .bytes_uploaded
             .load(std::sync::atomic::Ordering::Relaxed)
             > 0
     );

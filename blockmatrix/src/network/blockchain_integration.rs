@@ -24,7 +24,7 @@ use crate::blockchain::node_chain::NodeBlockchain;
 use crate::matrix::coordinate::MatrixCoordinate;
 use trustchain::proof_of_state::validation::{ErrorCode, ProofType, ProofValidation};
 use trustchain::proof_of_state::{
-    StateProof, StateRequirements, SpaceProof, StakeProof, TimeProof, WorkProof,
+    SpaceProof, StakeProof, StateProof, StateRequirements, TimeProof, WorkProof,
 };
 
 /// Matrix position registration on blockchain
@@ -447,7 +447,6 @@ impl MatrixPositionValidator {
     }
 
     /// Calculate VDF delay for a matrix position
-
     fn calculate_vdf_delay(&self, coordinate: &MatrixCoordinate) -> u64 {
         // Central positions require longer VDF
         let distance_from_origin = coordinate.euclidean_distance(&MatrixCoordinate::origin());

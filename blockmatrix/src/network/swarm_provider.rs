@@ -8,12 +8,14 @@
 //! locally and announces availability. This makes the consumer a provider,
 //! creating self-scaling distribution where popularity drives replication.
 
+use parking_lot::Mutex;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 use tokio::sync::RwLock;
 
-use hypermesh_lib::{ContentHash, NetworkId, DEFAULT_NETWORK};
+use super::shard_store::ShardStore;
+use hypermesh_lib::{ContentHash, NetworkId};
 
 /// Default provider-record lifetime (P6). Mirrors the DNS TTL cache
 /// (`dns/cache.rs`): a provider learned via `TAG_SHARD_ANNOUNCE` is trusted
@@ -24,12 +26,15 @@ use hypermesh_lib::{ContentHash, NetworkId, DEFAULT_NETWORK};
 /// analytics window.
 pub const DEFAULT_PROVIDER_TTL: Duration = Duration::from_secs(300);
 
+/// So many shards one node may be known to have: what it says is kept in memory. Announced are the
+/// shards of what a node has just fetched, and no file has more than 112.
+const SHARDS_OF_ONE: usize = 10_000;
+
 /// A single provider record with TTL bookkeeping.
 ///
 /// Mirrors `dns::cache::CacheEntry` (`registered_at`/`expires_at` + an
 /// `is_expired` check) so the shard-location cache ages exactly like the DNS
 /// cache instead of accumulating stale providers forever.
-#[derive(Clone, Debug)]
 struct ProviderEntry {
     /// When this provider was first learned or last refreshed. Used for
     /// oldest-first tie-breaking during introspection (`age`), mirroring the
@@ -37,6 +42,7 @@ struct ProviderEntry {
     registered_at: SystemTime,
     /// When this location hint should be considered stale.
     expires_at: SystemTime,
+    mirror_hold: Option<(Arc<ShardStore>, ContentHash)>,
 }
 
 impl ProviderEntry {
@@ -45,6 +51,7 @@ impl ProviderEntry {
         Self {
             registered_at: now,
             expires_at: now + ttl,
+            mirror_hold: None,
         }
     }
 
@@ -67,6 +74,17 @@ impl ProviderEntry {
     }
 }
 
+impl Drop for ProviderEntry {
+    fn drop(&mut self) {
+        if let Some((store, shard_id)) = &self.mirror_hold {
+            store.release_mirror(shard_id);
+        }
+    }
+}
+
+/// Who provides a shard: node id -> TTL record.
+type Providers = HashMap<String, ProviderEntry>;
+
 /// Index mapping shard hashes to the node IDs that provide them, each with a
 /// TTL (P6). Populated from `TAG_SHARD_ANNOUNCE` announcements received from
 /// peers and from local consumer-becomes-provider fetches.
@@ -79,7 +97,9 @@ pub struct ShardLocationIndex {
     /// `(network, shard)` -> provider node id -> TTL record. With a single
     /// default network, every key's network is [`DEFAULT_NETWORK`] and lookup /
     /// iteration is identical to the flat `ContentHash`-keyed map.
-    locations: Arc<RwLock<HashMap<(NetworkId, ContentHash), HashMap<String, ProviderEntry>>>>,
+    locations: Arc<RwLock<HashMap<(NetworkId, ContentHash), Providers>>>,
+    /// How many shards each node is known to have. Changed only while `locations` is locked.
+    announced: Mutex<HashMap<String, usize>>,
     /// TTL applied to newly-registered / refreshed provider records.
     ttl: Duration,
 }
@@ -94,16 +114,9 @@ impl ShardLocationIndex {
     pub fn with_ttl(ttl: Duration) -> Self {
         Self {
             locations: Arc::new(RwLock::new(HashMap::new())),
+            announced: Mutex::default(),
             ttl,
         }
-    }
-
-    /// Register a node as a provider of the given shards in [`DEFAULT_NETWORK`],
-    /// stamping (or refreshing) a TTL on each record. Re-registration from a
-    /// fresh `TAG_SHARD_ANNOUNCE` extends the record's lifetime rather than
-    /// resetting `registered_at`.
-    pub async fn register_provider(&self, node_id: &str, shard_ids: &[ContentHash]) {
-        self.register_provider_with_ttl(node_id, shard_ids, self.ttl).await;
     }
 
     /// Register a node as a provider within a specific network.
@@ -117,18 +130,6 @@ impl ShardLocationIndex {
             .await;
     }
 
-    /// Register with an explicit TTL in [`DEFAULT_NETWORK`] (used by tests to force
-    /// fast expiry).
-    pub async fn register_provider_with_ttl(
-        &self,
-        node_id: &str,
-        shard_ids: &[ContentHash],
-        ttl: Duration,
-    ) {
-        self.register_provider_in_network_with_ttl(DEFAULT_NETWORK, node_id, shard_ids, ttl)
-            .await;
-    }
-
     /// Register with an explicit TTL within a specific network.
     pub async fn register_provider_in_network_with_ttl(
         &self,
@@ -138,13 +139,110 @@ impl ShardLocationIndex {
         ttl: Duration,
     ) {
         let mut locs = self.locations.write().await;
+        let mut announced = self.announced.lock();
+        let count = announced.entry(node_id.to_string()).or_default();
         for shard_id in shard_ids {
-            let providers = locs.entry((network_id, *shard_id)).or_default();
-            providers
-                .entry(node_id.to_string())
-                .and_modify(|e| e.refresh(ttl))
-                .or_insert_with(|| ProviderEntry::new(ttl));
+            let key = (network_id, *shard_id);
+            if let Some(known) = locs.get_mut(&key).and_then(|p| p.get_mut(node_id)) {
+                known.refresh(ttl);
+            } else if *count < SHARDS_OF_ONE {
+                let providers = locs.entry(key).or_default();
+                providers.insert(node_id.to_string(), ProviderEntry::new(ttl));
+                *count += 1;
+            }
         }
+    }
+
+    /// Atomically claim serve bytes and register one local mirror provider hint.
+    /// Lock order: index write → synchronous store lock; no await while locked.
+    pub(crate) async fn register_mirror_provider_in_network(
+        &self,
+        network_id: NetworkId,
+        node_id: &str,
+        shard_id: ContentHash,
+        store: Arc<ShardStore>,
+        data: &[u8],
+    ) -> bool {
+        let mut locs = self.locations.write().await;
+        self.insert_mirror_entry(&mut locs, network_id, node_id, shard_id, store, data)
+    }
+
+    fn insert_mirror_entry(
+        &self,
+        locs: &mut HashMap<(NetworkId, ContentHash), HashMap<String, ProviderEntry>>,
+        network_id: NetworkId,
+        node_id: &str,
+        shard_id: ContentHash,
+        store: Arc<ShardStore>,
+        data: &[u8],
+    ) -> bool {
+        let key = (network_id, shard_id);
+        if let Some(entry) = locs.get_mut(&key).and_then(|p| p.get_mut(node_id)) {
+            return self.refresh_mirror_entry(entry, shard_id, store, data);
+        }
+        if !store.claim_mirror(shard_id, data) {
+            return false;
+        }
+        let mut entry = ProviderEntry::new(self.ttl);
+        entry.mirror_hold = Some((store, shard_id));
+        locs.entry(key)
+            .or_default()
+            .insert(node_id.to_string(), entry);
+        true
+    }
+
+    fn refresh_mirror_entry(
+        &self,
+        entry: &mut ProviderEntry,
+        shard_id: ContentHash,
+        store: Arc<ShardStore>,
+        data: &[u8],
+    ) -> bool {
+        if let Some((held, _)) = &entry.mirror_hold {
+            if !Arc::ptr_eq(held, &store) || !store.mirror_bytes_match(&shard_id, data) {
+                return false;
+            }
+            entry.refresh(self.ttl);
+            return true;
+        }
+        if !store.claim_mirror(shard_id, data) {
+            return false;
+        }
+        entry.mirror_hold = Some((store, shard_id));
+        entry.refresh(self.ttl);
+        true
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn register_mirror_with_hook<F: FnOnce() + Send>(
+        &self,
+        network_id: NetworkId,
+        node_id: &str,
+        shard_id: ContentHash,
+        store: Arc<ShardStore>,
+        data: &[u8],
+        hook: F,
+    ) -> bool {
+        let mut locs = self.locations.write().await;
+        hook();
+        self.insert_mirror_entry(&mut locs, network_id, node_id, shard_id, store, data)
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn expire_provider_for_test(
+        &self,
+        network_id: NetworkId,
+        node_id: &str,
+        shard_id: ContentHash,
+    ) {
+        let mut locs = self.locations.write().await;
+        let Some(entry) = locs
+            .get_mut(&(network_id, shard_id))
+            .and_then(|providers| providers.get_mut(node_id))
+        else {
+            return;
+        };
+        entry.expires_at = SystemTime::UNIX_EPOCH;
     }
 
     /// Remove a node from all shard provider sets across all networks (e.g., on
@@ -155,20 +253,16 @@ impl ShardLocationIndex {
             providers.remove(node_id);
         }
         locs.retain(|_, providers| !providers.is_empty());
+        self.announced.lock().remove(node_id);
     }
 
-    /// Get all known, non-expired providers for a shard, freshest-first.
+    /// Get all known, non-expired providers for a shard within a specific network,
+    /// freshest-first.
     ///
     /// Expired location hints are filtered out (but not reclaimed — call
     /// [`cleanup_expired`] on a cadence to free memory). Ordering is by record
     /// age (most-recently registered/refreshed first) so callers that take the
     /// head of the list prefer the freshest announcement.
-    pub async fn get_providers(&self, shard_id: &ContentHash) -> Vec<String> {
-        self.get_providers_in_network(DEFAULT_NETWORK, shard_id).await
-    }
-
-    /// Get all known, non-expired providers for a shard within a specific network
-    ///, freshest-first.
     pub async fn get_providers_in_network(
         &self,
         network_id: NetworkId,
@@ -200,6 +294,11 @@ impl ShardLocationIndex {
             removed += before - providers.len();
         }
         locs.retain(|_, providers| !providers.is_empty());
+        let mut left = HashMap::new();
+        for node in locs.values().flat_map(HashMap::keys) {
+            *left.entry(node.clone()).or_default() += 1;
+        }
+        *self.announced.lock() = left;
         removed
     }
 
@@ -227,6 +326,40 @@ impl ShardLocationIndex {
 impl Default for ShardLocationIndex {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Test-only ergonomic wrappers keyed on [`hypermesh_lib::DEFAULT_NETWORK`].
+///
+/// Production code MUST name a shard's network explicitly via the `*_in_network`
+/// methods — a shard belongs to its network and can never silently flatten to
+/// the default. These `#[cfg(test)]` helpers keep the large single-network test
+/// suite terse without reintroducing a production flattening path.
+#[cfg(test)]
+impl ShardLocationIndex {
+    pub(crate) async fn register_provider(&self, node_id: &str, shard_ids: &[ContentHash]) {
+        self.register_provider_in_network(hypermesh_lib::DEFAULT_NETWORK, node_id, shard_ids)
+            .await;
+    }
+
+    pub(crate) async fn register_provider_with_ttl(
+        &self,
+        node_id: &str,
+        shard_ids: &[ContentHash],
+        ttl: Duration,
+    ) {
+        self.register_provider_in_network_with_ttl(
+            hypermesh_lib::DEFAULT_NETWORK,
+            node_id,
+            shard_ids,
+            ttl,
+        )
+        .await;
+    }
+
+    pub(crate) async fn get_providers(&self, shard_id: &ContentHash) -> Vec<String> {
+        self.get_providers_in_network(hypermesh_lib::DEFAULT_NETWORK, shard_id)
+            .await
     }
 }
 
@@ -336,279 +469,5 @@ pub fn parse_shard_locate_response(data: &[u8]) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn hash(seed: u8) -> ContentHash {
-        ContentHash([seed; 32])
-    }
-
-    #[tokio::test]
-    async fn test_swarm_provider_register_and_get() {
-        let index = ShardLocationIndex::new();
-        let h1 = hash(0xAA);
-        let h2 = hash(0xBB);
-
-        index.register_provider("node-a", &[h1, h2]).await;
-
-        let providers = index.get_providers(&h1).await;
-        assert_eq!(providers.len(), 1);
-        assert!(providers.contains(&"node-a".to_string()));
-
-        let providers = index.get_providers(&h2).await;
-        assert_eq!(providers.len(), 1);
-    }
-
-    #[tokio::test]
-    async fn test_swarm_provider_multiple_providers() {
-        let index = ShardLocationIndex::new();
-        let h1 = hash(0xCC);
-
-        index.register_provider("node-a", &[h1]).await;
-        index.register_provider("node-b", &[h1]).await;
-
-        let providers = index.get_providers(&h1).await;
-        assert_eq!(providers.len(), 2);
-        assert!(providers.contains(&"node-a".to_string()));
-        assert!(providers.contains(&"node-b".to_string()));
-    }
-
-    #[tokio::test]
-    async fn test_swarm_provider_remove() {
-        let index = ShardLocationIndex::new();
-        let h1 = hash(0xDD);
-        let h2 = hash(0xEE);
-
-        index.register_provider("node-a", &[h1, h2]).await;
-        index.register_provider("node-b", &[h1]).await;
-
-        index.remove_provider("node-a").await;
-
-        // h1 still has node-b
-        let providers = index.get_providers(&h1).await;
-        assert_eq!(providers.len(), 1);
-        assert!(providers.contains(&"node-b".to_string()));
-
-        // h2 had only node-a, so it should be removed entirely
-        let providers = index.get_providers(&h2).await;
-        assert!(providers.is_empty());
-        assert_eq!(index.shard_count().await, 1);
-    }
-
-    #[tokio::test]
-    async fn test_swarm_provider_shard_count() {
-        let index = ShardLocationIndex::new();
-        assert_eq!(index.shard_count().await, 0);
-
-        index.register_provider("n1", &[hash(1), hash(2), hash(3)]).await;
-        assert_eq!(index.shard_count().await, 3);
-    }
-
-    #[tokio::test]
-    async fn test_swarm_provider_provider_count() {
-        let index = ShardLocationIndex::new();
-        assert_eq!(index.provider_count().await, 0);
-
-        index.register_provider("n1", &[hash(1)]).await;
-        index.register_provider("n2", &[hash(1), hash(2)]).await;
-        index.register_provider("n3", &[hash(3)]).await;
-
-        assert_eq!(index.provider_count().await, 3);
-    }
-
-    #[tokio::test]
-    async fn test_swarm_provider_get_unknown_shard() {
-        let index = ShardLocationIndex::new();
-        let providers = index.get_providers(&hash(0xFF)).await;
-        assert!(providers.is_empty());
-    }
-
-    #[tokio::test]
-    async fn test_swarm_provider_duplicate_register() {
-        let index = ShardLocationIndex::new();
-        let h1 = hash(0x11);
-
-        // Registering same node twice should not duplicate
-        index.register_provider("node-a", &[h1]).await;
-        index.register_provider("node-a", &[h1]).await;
-
-        let providers = index.get_providers(&h1).await;
-        assert_eq!(providers.len(), 1);
-    }
-
-    // -- P6 TTL-expiry tests -----------------------------------------------
-
-    #[tokio::test]
-    async fn test_provider_ttl_expires_from_get() {
-        use std::time::Duration;
-        let index = ShardLocationIndex::new();
-        let h1 = hash(0x55);
-
-        // Register with an already-elapsed TTL so the record is born stale.
-        index
-            .register_provider_with_ttl("node-a", &[h1], Duration::from_millis(0))
-            .await;
-        // Ensure SystemTime has advanced past expires_at.
-        std::thread::sleep(Duration::from_millis(5));
-
-        let providers = index.get_providers(&h1).await;
-        assert!(
-            providers.is_empty(),
-            "expired provider must not be handed out as a source"
-        );
-        // provider_count also filters expired.
-        assert_eq!(index.provider_count().await, 0);
-    }
-
-    #[tokio::test]
-    async fn test_provider_ttl_refresh_keeps_alive() {
-        use std::time::Duration;
-        let index = ShardLocationIndex::new();
-        let h1 = hash(0x56);
-
-        // Short TTL, then refresh with a long TTL before it expires.
-        index
-            .register_provider_with_ttl("node-a", &[h1], Duration::from_millis(30))
-            .await;
-        index
-            .register_provider_with_ttl("node-a", &[h1], Duration::from_secs(300))
-            .await;
-        std::thread::sleep(Duration::from_millis(50));
-
-        let providers = index.get_providers(&h1).await;
-        assert_eq!(
-            providers.len(),
-            1,
-            "a re-announced provider must stay alive past the original TTL"
-        );
-    }
-
-    #[tokio::test]
-    async fn test_cleanup_expired_reclaims_records() {
-        use std::time::Duration;
-        let index = ShardLocationIndex::new();
-        let h1 = hash(0x57);
-        let h2 = hash(0x58);
-
-        // node-a stale on both shards; node-b fresh on h1.
-        index
-            .register_provider_with_ttl("node-a", &[h1, h2], Duration::from_millis(0))
-            .await;
-        index
-            .register_provider_with_ttl("node-b", &[h1], Duration::from_secs(300))
-            .await;
-        std::thread::sleep(Duration::from_millis(5));
-
-        let removed = index.cleanup_expired().await;
-        assert_eq!(removed, 2, "both stale node-a records reclaimed");
-
-        // h1 keeps node-b; h2 is emptied and dropped entirely.
-        assert_eq!(index.get_providers(&h1).await, vec!["node-b".to_string()]);
-        assert!(index.get_providers(&h2).await.is_empty());
-        assert_eq!(index.shard_count().await, 1);
-    }
-
-    #[test]
-    fn test_build_shard_announce_payload_empty() {
-        let payload = build_shard_announce_payload(&[]);
-        assert_eq!(payload.len(), 5);
-        assert_eq!(payload[0], 0x04); // TAG_SHARD_ANNOUNCE
-        assert_eq!(u32::from_le_bytes([payload[1], payload[2], payload[3], payload[4]]), 0);
-    }
-
-    #[test]
-    fn test_build_shard_announce_payload_wire_format() {
-        let h1 = hash(0xAA);
-        let h2 = hash(0xBB);
-        let payload = build_shard_announce_payload(&[h1, h2]);
-
-        // tag(1) + count(4) + 2*hash(32) = 69
-        assert_eq!(payload.len(), 69);
-        assert_eq!(payload[0], 0x04);
-        assert_eq!(u32::from_le_bytes([payload[1], payload[2], payload[3], payload[4]]), 2);
-
-        // First hash
-        assert_eq!(&payload[5..37], &[0xAA; 32]);
-        // Second hash
-        assert_eq!(&payload[37..69], &[0xBB; 32]);
-    }
-
-    #[test]
-    fn test_build_shard_announce_payload_roundtrip() {
-        let shards = vec![hash(0x01), hash(0x02), hash(0x03)];
-        let payload = build_shard_announce_payload(&shards);
-
-        // Parse it back
-        assert_eq!(payload[0], 0x04);
-        let count = u32::from_le_bytes([payload[1], payload[2], payload[3], payload[4]]) as usize;
-        assert_eq!(count, 3);
-
-        for i in 0..count {
-            let offset = 5 + i * 32;
-            let mut h = [0u8; 32];
-            h.copy_from_slice(&payload[offset..offset + 32]);
-            assert_eq!(ContentHash(h), shards[i]);
-        }
-    }
-
-    // -- A2 shard-locate codec tests ---------------------------------------
-
-    #[test]
-    fn test_shard_locate_request_roundtrip() {
-        let ch = hash(0x9A);
-        let req = build_shard_locate_request(&ch);
-        assert_eq!(req.len(), 33);
-        assert_eq!(req[0], TAG_SHARD_LOCATE);
-        assert_eq!(parse_shard_locate_request(&req), Some(ch));
-    }
-
-    #[test]
-    fn test_shard_locate_request_rejects_malformed() {
-        // Too short.
-        assert_eq!(parse_shard_locate_request(&[TAG_SHARD_LOCATE, 0x01]), None);
-        // Wrong tag.
-        let mut wrong = build_shard_locate_request(&hash(0x01));
-        wrong[0] = 0xFF;
-        assert_eq!(parse_shard_locate_request(&wrong), None);
-    }
-
-    #[test]
-    fn test_shard_locate_response_roundtrip() {
-        let ids = vec![
-            "9f4fc6ed4ba7".to_string(),
-            "deadbeefcafe0011".to_string(),
-        ];
-        let resp = build_shard_locate_response(&ids);
-        assert_eq!(resp[0], TAG_SHARD_LOCATE_RESPONSE);
-        let parsed = parse_shard_locate_response(&resp);
-        assert_eq!(parsed, ids);
-    }
-
-    #[test]
-    fn test_shard_locate_response_empty() {
-        let resp = build_shard_locate_response(&[]);
-        assert_eq!(resp.len(), 5);
-        assert!(parse_shard_locate_response(&resp).is_empty());
-    }
-
-    #[test]
-    fn test_shard_locate_response_truncated_is_lenient() {
-        // A count claiming 2 ids but with the second truncated yields only
-        // the intact first id (garbled upstream answer == fewer providers).
-        let mut resp = build_shard_locate_response(&["abc".to_string()]);
-        // Bump count to 2 without adding the second id.
-        resp[1] = 2;
-        let parsed = parse_shard_locate_response(&resp);
-        assert_eq!(parsed, vec!["abc".to_string()]);
-    }
-
-    #[test]
-    fn test_shard_locate_response_rejects_oversized_count_no_alloc() {
-        // A malicious upstream answers with a 5-byte response claiming u32::MAX
-        // providers. `count` must be capped to what the buffer can hold so we do
-        // NOT pre-allocate ~103 GB (a remote SIGABRT). Empty buffer → 0 count.
-        let resp = [TAG_SHARD_LOCATE_RESPONSE, 0xFF, 0xFF, 0xFF, 0xFF];
-        let parsed = parse_shard_locate_response(&resp);
-        assert!(parsed.is_empty());
-    }
-}
+#[path = "tests/swarm_provider.rs"]
+mod tests;

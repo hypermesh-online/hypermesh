@@ -24,7 +24,10 @@ mod connection_tests {
         let actual_addr = server.local_addr().unwrap();
 
         // Setup client
-        let client_config = TransportConfig::default();
+        let client_config = TransportConfig {
+            port: 0,
+            ..Default::default()
+        };
         let client = Arc::new(StoqTransport::new(client_config).await.unwrap());
 
         // Server accept task
@@ -66,8 +69,8 @@ mod connection_tests {
         let server = Arc::new(StoqTransport::new(server_config).await.unwrap());
         let server_addr = server.local_addr().unwrap();
 
-        // Barrier for synchronization
-        let barrier = Arc::new(Barrier::new(NUM_CONNECTIONS + 1));
+        // Both ends of every connection meet here
+        let barrier = Arc::new(Barrier::new(2 * NUM_CONNECTIONS));
 
         // Server accept loop
         let server_barrier = barrier.clone();
@@ -75,7 +78,7 @@ mod connection_tests {
         let server_handle = tokio::spawn(async move {
             let mut handles = Vec::new();
 
-            for i in 0..NUM_CONNECTIONS {
+            for _ in 0..NUM_CONNECTIONS {
                 let server = Arc::clone(&server_clone);
                 let barrier_clone = server_barrier.clone();
 
@@ -87,23 +90,25 @@ mod connection_tests {
                     let data = stream.receive().await.unwrap();
                     let client_id: usize = String::from_utf8_lossy(&data).parse().unwrap();
 
-                    assert_eq!(client_id, i);
-
                     // Wait for all connections
                     barrier_clone.wait().await;
 
                     // Echo response
                     let response = format!("ACK: {client_id}");
                     stream.send(response.as_bytes()).await.unwrap();
+                    client_id
                 });
 
                 handles.push(handle);
             }
 
-            // Wait for all server handlers
+            // Every client is served once; they arrive in any order.
+            let mut served = Vec::new();
             for handle in handles {
-                handle.await.unwrap();
+                served.push(handle.await.unwrap());
             }
+            served.sort_unstable();
+            assert_eq!(served, (0..NUM_CONNECTIONS).collect::<Vec<_>>());
         });
 
         // Create multiple clients
@@ -114,7 +119,10 @@ mod connection_tests {
             let endpoint = Endpoint::new(Ipv6Addr::LOCALHOST, server_addr.port());
 
             let handle = tokio::spawn(async move {
-                let client_config = TransportConfig::default();
+                let client_config = TransportConfig {
+                    port: 0,
+                    ..Default::default()
+                };
                 let client = StoqTransport::new(client_config).await.unwrap();
                 let conn = client.connect(&endpoint).await.unwrap();
                 let mut stream = conn.open_stream().await.unwrap();
@@ -156,7 +164,10 @@ mod stream_management_tests {
         let server = Arc::new(StoqTransport::new(server_config).await.unwrap());
         let server_addr = server.local_addr().unwrap();
 
-        let client_config = TransportConfig::default();
+        let client_config = TransportConfig {
+            port: 0,
+            ..Default::default()
+        };
         let client = Arc::new(StoqTransport::new(client_config).await.unwrap());
 
         // Server task
@@ -302,7 +313,10 @@ mod integration_test_utils {
         let server = Arc::new(StoqTransport::new(server_config).await.unwrap());
         let server_addr = server.local_addr().unwrap();
 
-        let client_config = TransportConfig::default();
+        let client_config = TransportConfig {
+            port: 0,
+            ..Default::default()
+        };
         let client = Arc::new(StoqTransport::new(client_config).await.unwrap());
 
         let endpoint = Endpoint::new(Ipv6Addr::LOCALHOST, server_addr.port());

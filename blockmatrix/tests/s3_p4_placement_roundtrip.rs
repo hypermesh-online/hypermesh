@@ -18,7 +18,7 @@ use std::net::SocketAddr;
 
 use blockmatrix::assets::pipeline::{Asset, AssetPipeline, PipelineInputMetadata};
 use blockmatrix::matrix::MatrixCoordinate;
-use blockmatrix::network::placement::place_shards;
+use blockmatrix::network::placement::{place_shards, Held};
 use blockmatrix::network::NetworkNode;
 use hypermesh_lib::PrivacyMode;
 
@@ -29,6 +29,7 @@ fn peer(node_id: &str, x: i64, y: i64, z: i64) -> NetworkNode {
         node_id: node_id.to_string(),
         privacy_mode: PrivacyMode::PUBLIC,
         connection: None,
+        load: None,
     }
 }
 
@@ -76,8 +77,14 @@ async fn live_store_path_places_on_real_peers_and_round_trips() {
         .map(|p| (p.coordinate.x, p.coordinate.y, p.coordinate.z))
         .collect();
 
-    let placements =
-        place_shards(&peers, &processed.shards, &asset_id, PrivacyMode::PRIVATE).await;
+    let placements = place_shards(
+        &peers,
+        &processed.shards,
+        &Held::new(),
+        &asset_id,
+        PrivacyMode::PRIVATE,
+    )
+    .await;
 
     assert!(
         !placements.is_empty(),
@@ -98,7 +105,10 @@ async fn live_store_path_places_on_real_peers_and_round_trips() {
 
     // FETCH side: reconstruct through the reverse pipeline — content-addressing
     // and the store→fetch round trip must be byte-identical.
-    let reconstructed = pipeline.reconstruct_asset(&processed).await.expect("reconstruct");
+    let reconstructed = pipeline
+        .reconstruct_asset(&processed)
+        .await
+        .expect("reconstruct");
     assert_eq!(
         reconstructed, original,
         "store → fetch round trip must reproduce the original bytes exactly",
@@ -129,7 +139,14 @@ async fn cold_start_keeps_local_no_synthetic() {
         .await
         .expect("process");
 
-    let placements = place_shards(&[], &processed.shards, &asset_id, PrivacyMode::PUBLIC).await;
+    let placements = place_shards(
+        &[],
+        &processed.shards,
+        &Held::new(),
+        &asset_id,
+        PrivacyMode::PUBLIC,
+    )
+    .await;
     assert!(
         placements.is_empty(),
         "no peers → no remote placement (kept local), never fabricated positions",

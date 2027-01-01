@@ -8,6 +8,7 @@ members = [
     "caesar-sdk",
     "catalog",
     "blockmatrix",
+    "node",
     "hypermesh-ebpf",
     "gateway",
     "ngauge",
@@ -22,10 +23,11 @@ resolver = "2"
 # (`IPC_PROTOCOL_VERSION = env!("CARGO_PKG_VERSION")`) now resolves coherently to
 # this single value across the whole daemon.
 [workspace.package]
-version = "1.0.0"
+# The release's number: a node compares releases with it, and scripts/release/package.sh refuses another.
+version = "0.2.0-beta.1"
 edition = "2021"
 authors = ["HyperMesh Team"]
-license = "MIT OR Apache-2.0"
+license = "BUSL-1.1"
 
 # Unified dependency management for workspace
 [workspace.dependencies]
@@ -37,15 +39,19 @@ tokio-test = "0.4"
 async-trait = "0.1"
 futures = "0.3"
 
-# QUIC and networking
+# QUIC/TLS: Gateway HTTP/3 compatibility is the long-term owner. stoq,
+# trustchain, blockmatrix, catalog and the ngauge `server` feature keep them
+# only until the native STOQ transport replaces QUIC/TLS.
 quinn = "0.11"
-# Post-quantum QUIC: X25519MLKEM768 hybrid key exchange via aws-lc-rs
+# STOQ negotiates X25519MLKEM768 only (stoq/src/transport/pq_tls.rs). The HTTP/3
+# servers prefer it and still accept browsers that offer a classical group.
 rustls = { version = "0.23", features = ["aws_lc_rs", "prefer-post-quantum"] }
-rustls-pemfile = "2.2"
-rcgen = "0.13"
+rcgen = { version = "0.13", features = ["x509-parser"] }
+webpki-roots = "0.26"
+
+# Networking
 socket2 = "0.5"
 bytes = { version = "1.6", features = ["serde"] }
-webpki-roots = "0.26"
 # Substrate layer (core/base) — link/carrier/address management via netlink.
 # Declared now for the scaffold; consumed by the rtnetlink_linux adapter in Phase 1/2.
 # NOTE: verify musl-buildability before Phase 1 (deploy target builds musl static-pie).
@@ -56,7 +62,10 @@ netlink-packet-route = "0.19"
 # REMOVED: Legacy HTTP/REST frameworks (axum, tower, hyper, warp, reqwest, http, http-body-util)
 # HTTP/3 (QUIC) is still used by the Gateway crate for bootstrap + clearnet proxy.
 # Everything else is STOQ-only.
-# h3 / h3-quinn are not workspace deps — Gateway uses quinn directly for HTTP/3 framing.
+# HTTP/3: the gateway serves it, and a node asks a gateway for its entry with it.
+h3 = "0.0.8"
+h3-quinn = "0.0.10"
+http = "1.1"
 
 # Cryptography
 ring = "0.17"
@@ -72,20 +81,19 @@ ed25519-dalek = "2.0"
 aes-gcm = "0.10"
 
 # Post-quantum cryptography
-pqcrypto = "0.17"
-pqcrypto-falcon = "0.3"
 pqcrypto-kyber = "0.8"
 pqcrypto-traits = "0.3"
+# ML-KEM-1024 for one-time key exchanges; rustls already builds it for TLS.
+aws-lc-rs = { version = "1.16", default-features = false, features = ["aws-lc-sys"] }
 
 # Certificate handling
-x509-parser = "0.16"
+x509-parser = { version = "0.16", features = ["verify"] }
 der-parser = "9.0"
 pem = "3.0"
-der = "0.7"
 
-# DNS (trust-dns only — hickory is the renamed project, removed duplicate)
-trust-dns-client = "0.23"
-trust-dns-proto = "0.23"
+# DNS messages, and TrustChain's queries to resolvers outside
+hickory-net = { version = "0.26.2", default-features = false, features = ["tokio"] }
+hickory-proto = { version = "0.26.2", default-features = false }
 
 # Data structures
 dashmap = "6.0"
@@ -97,6 +105,8 @@ lock_api = "0.4"
 # Serialization
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+# No default features: they let a schema make the node load URLs and files.
+jsonschema = { version = "0.67", default-features = false }
 serde_yaml = "0.9"
 serde_bytes = "0.11"
 toml = "0.8"
@@ -125,7 +135,6 @@ clap = { version = "4.5", features = ["derive", "env"] }
 
 # Storage (BlockMatrix Asset-based, no traditional databases)
 # sled = "0.34"  # REMOVED: Zero usage in source code, unmaintained since 2021
-redis = { version = "0.25", features = ["tokio-comp", "connection-manager"] }  # For caching only
 
 # Testing
 criterion = { version = "0.5", features = ["async_tokio", "html_reports"] }
@@ -159,12 +168,13 @@ fastrand = "2.0"
 
 [package]
 name = "web3"
-version = "1.0.0"
+version.workspace = true
 edition = "2021"
 authors = ["HyperMesh Team"]
 description = "Web3 Ecosystem - Unified STOQ/HyperMesh/TrustChain/Caesar/Catalog Stack"
-license = "MIT OR Apache-2.0"
+license.workspace = true
 keywords = ["hypermesh", "protocol", "stoq", "trustchain", "proof-of-state"]
+publish = false
 
 [dependencies]
 # Use workspace dependencies
@@ -174,12 +184,9 @@ async-trait = { workspace = true }
 futures = { workspace = true }
 
 # STOQ Transport (embedded) - QUIC over IPv6 foundation
-quinn = { workspace = true }
-rustls = { workspace = true }
 socket2 = { workspace = true }
 bytes = { workspace = true }
 stoq = { path = "stoq" }  # Local STOQ protocol implementation
-caesar = { path = "caesar" }  # Local Caesar economic system
 
 # HTTP/3 Bridge for browser compatibility
 # h3 = ... # REMOVED: Never used, STOQ-only transport
@@ -193,23 +200,11 @@ arc-swap = { workspace = true }
 crossbeam = { workspace = true }
 parking_lot = { workspace = true }
 
-# TrustChain CA (embedded) - Certificate authority and DNS
-x509-parser = { workspace = true }
-der-parser = { workspace = true }
-rcgen = { workspace = true }
-ring = { workspace = true }
-pem = { workspace = true }
-der = { workspace = true }
-
 # Post-quantum cryptography (FALCON-1024 + Kyber)
-pqcrypto-falcon = { workspace = true }
 pqcrypto-kyber = { workspace = true }
 pqcrypto-traits = { workspace = true }
 aes-gcm = { workspace = true }
 
-# DNS resolution: trustchain uses trust-dns-client/proto directly
-# hickory-client = ... # REMOVED: hickory IS trust-dns renamed, zero usage in root
-# hickory-proto = ... # REMOVED: same
 
 # HyperMesh Assets (embedded) - Proof of State and asset management
 sha2 = { workspace = true }
@@ -323,4 +318,5 @@ inherits = "release"
 debug = true
 
 [workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage)"] }
 missing_docs = "allow"

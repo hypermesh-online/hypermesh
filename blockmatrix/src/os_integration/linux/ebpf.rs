@@ -26,7 +26,7 @@ impl LinuxAbstraction {
             return Err(anyhow::anyhow!("eBPF program is empty"));
         }
 
-        if program.len() % 8 != 0 {
+        if !program.len().is_multiple_of(8) {
             return Err(anyhow::anyhow!(
                 "eBPF program size must be multiple of 8 bytes (instruction size)"
             ));
@@ -51,7 +51,15 @@ impl LinuxAbstraction {
 
     /// Check CAP_BPF or CAP_SYS_ADMIN capability
     pub(super) fn check_bpf_permissions(&self) -> bool {
-        Path::new("/sys/kernel/debug/tracing").exists() || Path::new("/sys/kernel/tracing").exists()
+        const CAP_SYS_ADMIN: u32 = 21;
+        const CAP_BPF: u32 = 39;
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        let held = status
+            .lines()
+            .find_map(|line| line.strip_prefix("CapEff:"))
+            .and_then(|held| u64::from_str_radix(held.trim(), 16).ok())
+            .unwrap_or(0);
+        held & (1 << CAP_BPF | 1 << CAP_SYS_ADMIN) != 0
     }
 
     /// SIMULATION ONLY -- does not load real eBPF bytecode into the kernel.

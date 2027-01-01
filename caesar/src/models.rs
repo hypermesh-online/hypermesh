@@ -66,8 +66,8 @@ pub fn packet_from_record(record: &PacketRecord) -> crate::evp::CaesPacket {
         tier: record.tier,
         initial_value: record.initial_value,
         demurrage_rate: record.demurrage_rate,
-        sender: record.sender.clone(),
-        recipient: record.recipient.clone(),
+        sender: record.sender,
+        recipient: record.recipient,
         created_at: record.created_at,
         last_transition: record.updated_at,
         fee: GoldGrams::zero(), // fee already deducted at mint
@@ -278,7 +278,10 @@ mod tests {
         };
 
         assert_eq!(record.settlement_id, "settle-001");
-        assert_eq!(record.egress_node, NodeId::from_public_key(b"egress-node-42"));
+        assert_eq!(
+            record.egress_node,
+            NodeId::from_public_key(b"egress-node-42")
+        );
         assert_eq!(record.finality_type, "instant");
         assert_eq!(record.fee_collected.0, Decimal::new(250, 2));
     }

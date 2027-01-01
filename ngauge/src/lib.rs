@@ -14,7 +14,6 @@
 //! - [`organic_detection`] -- Organic vs speculative traffic pattern classification.
 //! - [`throttle`] -- Governor feedback signals (band/demurrage modifiers).
 //! - [`capacity`] -- Per-node capacity metrics (bytes served, compute, uptime).
-//! - [`metrics_source`] -- Real system metrics collection (MetricsSource trait).
 //! - [`ingestion`] -- MetricsIngestionPipeline for processing MetricsFrame payloads.
 //! - [`placement`] -- The identity/location boundary (`PlacementLease`): durable
 //!   identity vs elastic, demand-driven coordinate (VISION.md §5.5).
@@ -31,7 +30,6 @@ pub mod compliance;
 pub mod ingestion;
 pub mod marketplace;
 pub mod metrics;
-pub mod metrics_source;
 pub mod min_spec;
 pub mod node_metrics;
 pub mod organic_detection;
@@ -47,8 +45,8 @@ pub mod trust_signals;
 pub mod udp_ingest;
 
 // Re-export primary types at crate root for convenience.
-pub use capacity::{CapacityMetrics, CapacityReport, CapacityScore};
 pub use caesar_tracker::CaesarTracker;
+pub use capacity::{CapacityMetrics, CapacityReport, CapacityScore};
 pub use collective_intel::CollectiveIntelligence;
 pub use compliance::{AttestationLevel, ComplianceChecker, ComplianceResult, KycAttestation};
 pub use ingestion::MetricsIngestionPipeline;
@@ -56,7 +54,6 @@ pub use marketplace::{
     ContentPushManager, LeaseContract, LeaseManager, PricingEngine, ResourcePool,
 };
 pub use metrics::{ActivityScore, MetricsCollector, MetricsSnapshot};
-pub use metrics_source::{MetricsSource, MockMetricsSource, SystemMetricsSource};
 pub use min_spec::{MinSpecProfiler, ResourceUsage};
 pub use node_metrics::{
     assess_capacity, CapacityLevel, HardwareSummary, PeerMetrics, SelfMetrics, TransportSummary,
@@ -64,7 +61,11 @@ pub use node_metrics::{
 pub use organic_detection::{
     ClassifierConfig, TrafficClassification, TrafficClassifier, TrafficPattern,
 };
-pub use placement::{LocalityProvider, PeerProximity, PlacementLease};
+pub use placement::{
+    order_by_proximity, DmsDriver, DmsError, DmsPlan, FallbackStrategy, LocalityProvider,
+    MirrorAction, MirrorExecutor, PeerProximity, PlacementLease, ReflectAction, ReflectExecutor,
+    ReplicaCandidate, ReplicaSelector, SelectionCriteria, ShardCandidates,
+};
 pub use receipt::{ContentReceipt, ReceiptBundle, VerificationResult, WorkUnits};
 pub use routing_intel::{
     EbpfPolicyFeedback, EbpfPrivacyAction, EbpfRoutingRule, PathAdvisor, PathPolicyRecommendation,

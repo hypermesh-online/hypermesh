@@ -56,22 +56,14 @@ pub const ASSET_CHAIN_TAG: u8 = 0x55;
 
 /// Largest accepted `ASSET_CHAIN_TAG` payload.
 ///
-/// The accept path caps a chain at
-/// [`MAX_RECEIVED_CHAIN_ENTRIES`](crate::blockchain::MAX_RECEIVED_CHAIN_ENTRIES)
-/// (512) entries. A single entry carries its FALCON material TWICE (the
-/// `state_proof` and the `proof_bytes` the envelope signs) plus a ~1793-byte
-/// public key and a ~1280-byte signature; JSON-encoded as number arrays at
-/// roughly four bytes each, a generous honest maximum is ~64 KiB per entry — the
-/// same figure the whole mirror-attestation message is capped at, since an entry
-/// carries comparable crypto material. 512 × 64 KiB = 32 MiB, so 32 MiB is a
-/// legitimate maximum chain that still bounds a single message far below the
-/// received store's 64 MiB budget
-/// ([`MAX_RECEIVED_STORE_BYTES`](crate::blockchain::MAX_RECEIVED_STORE_BYTES)).
+/// What one peer message can carry. An entry is about 7 KB in memory and JSON
+/// writes its byte arrays at up to four characters a byte, so this holds a
+/// chain of several hundred entries.
 ///
 /// This is the FIRST line of defence; the accept path's own bounds (entry cap,
 /// store byte budget, reject-not-evict) are the authoritative flood protection
 /// now that the store is network-fed.
-pub const MAX_ASSET_CHAIN_WIRE_BYTES: usize = 32 * 1024 * 1024;
+pub const MAX_ASSET_CHAIN_WIRE_BYTES: usize = super::MAX_PEER_MESSAGE_BYTES - HEADER_LEN;
 
 /// Fixed header: tag byte + `u32` little-endian length.
 const HEADER_LEN: usize = 5;
@@ -130,7 +122,10 @@ impl std::fmt::Display for AssetChainWireError {
                 f,
                 "asset-chain payload declares {declared} bytes, limit is {limit}"
             ),
-            Self::LengthMismatch { declared, available } => write!(
+            Self::LengthMismatch {
+                declared,
+                available,
+            } => write!(
                 f,
                 "asset-chain payload declares {declared} bytes but {available} are present"
             ),
@@ -176,10 +171,12 @@ pub fn encode_presented_asset_chain(
 pub fn decode_presented_asset_chain(
     data: &[u8],
 ) -> Result<PresentedAssetChain, AssetChainWireError> {
-    let header = data.get(..HEADER_LEN).ok_or(AssetChainWireError::Truncated {
-        got: data.len(),
-        need: HEADER_LEN,
-    })?;
+    let header = data
+        .get(..HEADER_LEN)
+        .ok_or(AssetChainWireError::Truncated {
+            got: data.len(),
+            need: HEADER_LEN,
+        })?;
 
     if header[0] != ASSET_CHAIN_TAG {
         return Err(AssetChainWireError::WrongTag { got: header[0] });

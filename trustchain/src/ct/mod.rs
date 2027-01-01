@@ -9,7 +9,6 @@
 
 use anyhow::anyhow;
 use dashmap::DashMap;
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -19,9 +18,9 @@ use tracing::{debug, error, info, warn};
 
 #[allow(hidden_glob_reexports)]
 use crate::config::CTConfig;
-use crate::proof_of_state::{StateProofContext, StateProof};
 use crate::errors::{CTError, Result as TrustChainResult, TrustChainError};
 use crate::proof_of_state::StateProofOps;
+use crate::proof_of_state::{StateProof, StateProofContext};
 
 pub mod fingerprint_tracker;
 pub mod merkle_log;
@@ -29,8 +28,10 @@ pub mod sct_manager;
 // pub mod storage; // Temporarily disabled due to SQLx compile-time check issues
 pub mod certificate_transparency;
 pub mod federation_sync;
+pub mod log;
 pub mod simple_storage;
 pub mod stoq_ct_client;
+pub mod tree;
 
 pub use certificate_transparency::*;
 pub use federation_sync::{
@@ -41,6 +42,9 @@ pub use merkle_log::*;
 pub use sct_manager::*;
 pub use simple_storage::{SimpleCTStorage as CTStorage, StorageStats};
 pub use stoq_ct_client::*;
+
+mod entries;
+pub use entries::{CTLogStats, CTProof, LogEntry, ShardStats, SignedCertificateTimestamp};
 
 /// Certificate Transparency service
 pub struct CertificateTransparency {
@@ -60,80 +64,6 @@ pub struct CertificateTransparency {
     _state_proof_context: Arc<StateProofContext>,
     /// Background task handles
     task_handles: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>>,
-}
-
-/// Certificate log entry
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct LogEntry {
-    /// Entry sequence number
-    pub sequence_number: u64,
-    /// Certificate DER bytes
-    pub certificate_der: Vec<u8>,
-    /// Certificate fingerprint (SHA-256)
-    pub fingerprint: [u8; 32],
-    /// Timestamp when logged
-    pub timestamp: SystemTime,
-    /// Common name from certificate
-    pub common_name: String,
-    /// Issuer CA identifier
-    pub issuer_ca_id: String,
-    /// Associated state proof
-    pub state_proof: StateProof,
-    /// Entry ID (hash of entry data)
-    pub entry_id: [u8; 32],
-    /// Merkle tree leaf hash
-    pub leaf_hash: [u8; 32],
-}
-
-impl LogEntry {
-    pub fn hash(&self) -> [u8; 32] {
-        let mut hasher = Sha256::new();
-        hasher.update(self.sequence_number.to_be_bytes());
-        hasher.update(&self.certificate_der);
-        hasher.update(self.fingerprint);
-        // Use 0 if timestamp is before UNIX_EPOCH (should never happen in practice)
-        let timestamp_secs = self
-            .timestamp
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        hasher.update(timestamp_secs.to_be_bytes());
-        hasher.update(self.common_name.as_bytes());
-        hasher.update(self.issuer_ca_id.as_bytes());
-        hasher.finalize().into()
-    }
-}
-
-/// Signed Certificate Timestamp
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct SignedCertificateTimestamp {
-    /// SCT version
-    pub version: u8,
-    /// Log ID
-    pub log_id: [u8; 32],
-    /// Timestamp
-    pub timestamp: SystemTime,
-    /// SCT signature
-    pub signature: Vec<u8>,
-    /// Extensions
-    pub extensions: Vec<u8>,
-}
-
-/// Certificate Transparency proof
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct CTProof {
-    /// Log ID
-    pub log_id: String,
-    /// Entry sequence number
-    pub sequence_number: u64,
-    /// Merkle tree inclusion proof
-    pub inclusion_proof: Vec<[u8; 32]>,
-    /// Tree size at time of proof
-    pub tree_size: u64,
-    /// Root hash
-    pub root_hash: [u8; 32],
-    /// SCT for the entry
-    pub sct: SignedCertificateTimestamp,
 }
 
 impl CertificateTransparency {
@@ -540,106 +470,6 @@ impl CertificateTransparency {
     }
 }
 
-/// CT log statistics
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct CTLogStats {
-    pub log_id: String,
-    pub total_entries: u64,
-    pub shard_count: u64,
-    pub shard_stats: Vec<ShardStats>,
-    pub fingerprint_tracker_enabled: bool,
-    pub last_update: SystemTime,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct ShardStats {
-    pub shard_id: String,
-    pub entry_count: u64,
-    pub tree_size: u64,
-    pub root_hash: [u8; 32],
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::config::CTConfig;
-    use tempfile::TempDir;
-
-    async fn create_test_ct() -> (CertificateTransparency, TempDir) {
-        let temp_dir = TempDir::new().expect("test: temp dir creation");
-        let mut config = CTConfig::testing(); // Use testing config with port 0
-        config.storage_path = temp_dir.path().to_str().expect("test: expected success").to_string();
-
-        let ct = CertificateTransparency::new(config).await.expect("test: async operation");
-        (ct, temp_dir)
-    }
-
-    #[tokio::test]
-    async fn test_certificate_logging() {
-        let (ct, _temp_dir) = create_test_ct().await;
-
-        let test_cert = b"test certificate data";
-        let sct = ct.log_certificate(test_cert).await.expect("test: async operation");
-
-        assert_eq!(sct.version, 1);
-        assert!(!sct.signature.is_empty());
-    }
-
-    #[tokio::test]
-    async fn test_certificate_verification() {
-        let (ct, _temp_dir) = create_test_ct().await;
-
-        let test_cert = b"test certificate data";
-        ct.log_certificate(test_cert).await.expect("test: async operation");
-
-        let is_verified = ct.verify_certificate_in_logs(test_cert).await.expect("test: async operation");
-        assert!(is_verified);
-
-        let not_logged_cert = b"not logged certificate";
-        let is_not_verified = ct
-            .verify_certificate_in_logs(not_logged_cert)
-            .await
-            .expect("test: expected success");
-        assert!(!is_not_verified);
-    }
-
-    #[tokio::test]
-    async fn test_inclusion_proof() {
-        let (ct, _temp_dir) = create_test_ct().await;
-
-        let test_cert = b"test certificate for inclusion proof";
-        ct.log_certificate(test_cert).await.expect("test: async operation");
-
-        let proof = ct.get_inclusion_proof(test_cert).await.expect("test: async operation");
-        assert_eq!(proof.log_id, ct.log_id);
-        assert_eq!(proof.sequence_number, 0); // First entry
-    }
-
-    #[tokio::test]
-    async fn test_log_stats() {
-        let (ct, _temp_dir) = create_test_ct().await;
-
-        let test_cert = b"test certificate for stats";
-        ct.log_certificate(test_cert).await.expect("test: async operation");
-
-        let stats = ct.get_log_stats().await.expect("test: async operation");
-        assert_eq!(stats.total_entries, 1);
-        assert_eq!(stats.shard_count, 1);
-    }
-
-    #[tokio::test]
-    async fn test_get_entries_range() {
-        let (ct, _temp_dir) = create_test_ct().await;
-
-        // Log multiple certificates
-        for i in 0..5 {
-            let cert_data = format!("test certificate {i}");
-            ct.log_certificate(cert_data.as_bytes()).await.expect("test: async operation");
-        }
-
-        let entries = ct.get_entries(0, 3).await.expect("test: async operation");
-        assert_eq!(entries.len(), 3);
-        assert_eq!(entries[0].sequence_number, 0);
-        assert_eq!(entries[2].sequence_number, 2);
-    }
-}
+#[path = "tests/ct.rs"]
+mod tests;

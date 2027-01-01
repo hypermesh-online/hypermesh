@@ -4,8 +4,8 @@ Thank you for your interest in contributing to the HyperMesh Web3 ecosystem. Thi
 
 ## Prerequisites
 
-- **Rust**: Nightly toolchain (`rustup default nightly`)
-- **Node.js**: 20+ (for `ui/` frontend only)
+- **Rust**: Stable toolchain (`rustup default stable`); CI builds on stable and the code uses no nightly features
+- **Node.js**: 20+ (for the `ui/` frontend, the `mobile/` shell and `sdk/typescript/`)
 - **cargo-criterion**: For benchmarks (`cargo install cargo-criterion`)
 - **Linux**: Required for eBPF features (kernel 5.15+)
 
@@ -22,13 +22,13 @@ cargo test --workspace
 cargo build --workspace --release
 
 # Lint (must pass with zero warnings)
-cargo clippy --workspace -- -D warnings
+cargo clippy --workspace --all-targets --all-features -- -D warnings
 ```
 
 ## Code Style
 
 - **Formatting**: `cargo fmt --all` using default rustfmt configuration
-- **Linting**: `cargo clippy --workspace -- -D warnings` must produce zero warnings
+- **Linting**: `cargo clippy --workspace --all-targets --all-features -- -D warnings` must produce zero warnings
 - **File size**: Maximum 500 lines per file. Split into modules if exceeded.
 - **Function size**: Maximum 50 lines per function. Extract subfunctions if exceeded.
 - **Nesting**: Maximum 3 levels of indentation. Abstract into functions or modules.
@@ -37,7 +37,7 @@ cargo clippy --workspace -- -D warnings
 
 ## Pre-commit Hook
 
-The repository includes a pre-commit hook that enforces production code safety:
+A pre-commit hook enforces production code safety. It lives in `.git/hooks/pre-commit`, is not tracked, and no script installs it, so a fresh clone does not have it:
 
 - **Blocked**: `.unwrap()` and `panic!()` in production Rust code (exit code 1)
 - **Warned**: `.expect()` in production code (non-blocking)
@@ -66,7 +66,7 @@ cd ui/frontend && npm test
 HyperMesh components are **system-level daemons** (similar to DHCP or DNS services), not containerized applications. The following are firm constraints:
 
 - **No Docker, Kubernetes, or cloud-native PRs.** See `systemd/` for service unit files.
-- **No HTTP/REST APIs.** All communication uses the STOQ protocol (QUIC + eBPF).
+- **No HTTP/REST APIs.** Nodes communicate over the STOQ protocol (QUIC + eBPF). The only HTTP/3 listeners are the clearnet entry points: `gateway` and `trustchain-http3-server`.
 - **IPv6 only.** No IPv4 support in the transport layer.
 - **System-level deployment.** Components run as native processes managed by systemd.
 
@@ -89,6 +89,7 @@ Do not introduce SHA-256, RSA, Ed25519, or other non-quantum-resistant primitive
 | Crate | Description |
 |-------|-------------|
 | `lib` | Shared types (canonical source of truth) |
+| `base` | Substrate layer: sovereign addressing, link/carrier management |
 | `blockmatrix` | Block-MATRIX node, asset system, blockchain |
 | `stoq` | QUIC transport with eBPF integration |
 | `trustchain` | FALCON-1024 certificate authority |
@@ -98,6 +99,8 @@ Do not introduce SHA-256, RSA, Ed25519, or other non-quantum-resistant primitive
 | `gateway` | HTTP/3 + STOQ dual-listener gateway |
 | `ngauge` | Analytics, streaming metrics, marketplace |
 | `hypermesh-ebpf` | XDP packet processing with AF_XDP |
+| `hypermesh-sdk` | Rust SDK for the daemon |
+| `hypermesh-ffi` | C FFI bindings for the SDK |
 | `ui` | TypeScript/React frontend |
 
 ## Branch Naming
@@ -117,4 +120,4 @@ Do not introduce SHA-256, RSA, Ed25519, or other non-quantum-resistant primitive
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under the Business Source License 1.1 (BSL-1.1). See `LICENSE` for details.
+By contributing, you agree that your contributions will be licensed under the Business Source License 1.1 (BUSL-1.1), which becomes the Apache License 2.0 on the change date. See `LICENSE` for details.

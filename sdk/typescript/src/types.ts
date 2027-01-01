@@ -215,39 +215,71 @@ export interface CaesarGovernorParams {
 // ── TrustChain ──
 
 export interface TrustChainCertificate {
-  id: string;
-  subject: string;
-  scope: string;
-  valid_from: string;
-  valid_to: string;
-  pem: string;
+  serial: string;
+  asset: string;
+  /** Node ID of the asset's owner. */
+  issuer: string;
+  /** Node ID of who holds its key. */
+  node: string;
+  names: string[];
+  addresses: string[];
+  /** Unix time. */
+  not_before: number;
+  not_after: number;
 }
 
-export interface TrustChainCertificateList {
-  count: number;
-  certificates: TrustChainCertificate[];
+export interface TrustChainRevocation {
+  serial: string;
+  /** Milliseconds since 1970. */
+  at: number;
+  reason: string;
 }
 
-export interface TrustChainValidationResult {
-  valid: boolean;
-  errors: string[];
-  chain_valid: boolean;
+export interface TrustChainStatus {
+  node_id: string;
+  /** PEM. */
+  root: string;
+  log_size: number;
 }
 
-export interface TrustChainRevokeResult {
-  revoked: boolean;
-  cert_id: string;
+export type TrustChainLogEntry =
+  | { issued: TrustChainCertificate }
+  | { revoked: TrustChainRevocation }
+  /** Something about an asset that is not public: its hash. */
+  | { hidden: string };
+
+export interface TrustChainLogPage {
+  owner: string;
+  size: number;
+  root: string | null;
+  signature: string | null;
+  entries: TrustChainLogEntry[];
 }
 
-export interface TrustChainDnsZone {
+export interface TrustChainFoundCertificate {
+  certificate: TrustChainCertificate;
+  revoked: TrustChainRevocation | null;
+}
+
+export interface TrustChainName {
   name: string;
-  records: number;
-  [key: string]: unknown;
+  address: string;
+  asset: string | null;
+  owner: string;
 }
 
-export interface TrustChainDnsZoneList {
-  count: number;
-  zones: TrustChainDnsZone[];
+/** A certificate this node holds, in files that a TLS server can read. */
+export interface TrustChainHeldCertificate extends TrustChainCertificate {
+  certificate_file: string;
+  key_file: string;
+  /** What a client has to trust. */
+  root_file: string;
+}
+
+export interface TrustChainVerdict {
+  valid: boolean;
+  reason: string | null;
+  certificate: TrustChainCertificate;
 }
 
 // ── NGauge ──

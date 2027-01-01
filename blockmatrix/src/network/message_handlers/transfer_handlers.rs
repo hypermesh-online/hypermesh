@@ -42,12 +42,8 @@ use trustchain::proof_of_state::StateProofOps;
 /// Informational on the receiver side: the originating chain holds the
 /// canonical lock entry. Logging is enough; coordinator reflection is
 /// not required because the source broadcasts independently.
-pub(super) async fn handle_transfer_lock(
-    data: &[u8],
-    peer_node_id: &str,
-    _ctx: &PeerContext,
-) {
-    let short_id = &peer_node_id[..8.min(peer_node_id.len())];
+pub(super) async fn handle_transfer_lock(data: &[u8], peer_node_id: &str, _ctx: &PeerContext) {
+    let short_id = hypermesh_lib::shorten(peer_node_id, 8);
     let msg: TransferLockMessage = match serde_json::from_slice(data) {
         Ok(m) => m,
         Err(e) => {
@@ -57,11 +53,7 @@ pub(super) async fn handle_transfer_lock(
     };
     info!(
         "TAG_TRANSFER_LOCK {} from {}: asset={} (src={} → tgt={})",
-        msg.transfer_id,
-        short_id,
-        msg.asset_id,
-        msg.source_chain_id,
-        msg.target_chain_id,
+        msg.transfer_id, short_id, msg.asset_id, msg.source_chain_id, msg.target_chain_id,
     );
 }
 
@@ -69,7 +61,7 @@ pub(super) async fn handle_transfer_lock(
 ///
 /// Phase G.2: when `ctx.transfer_coordinator` is `Some`, dispatches the
 /// request through the coordinator (which writes the registration entry
-/// + receipt to the local chain) and writes the resulting ack back over
+/// and receipt to the local chain) and writes the resulting ack back over
 /// the same stream as the request was received on.
 ///
 /// When the coordinator is absent (alpha-default), logs and drops.
@@ -79,14 +71,11 @@ pub(super) async fn handle_transfer_register_req(
     peer_node_id: &str,
     ctx: &PeerContext,
 ) {
-    let short_id = &peer_node_id[..8.min(peer_node_id.len())];
+    let short_id = hypermesh_lib::shorten(peer_node_id, 8);
     let req: TransferRegisterRequest = match serde_json::from_slice(data) {
         Ok(r) => r,
         Err(e) => {
-            warn!(
-                "Invalid TAG_TRANSFER_REGISTER_REQ from {}: {}",
-                short_id, e
-            );
+            warn!("Invalid TAG_TRANSFER_REGISTER_REQ from {}: {}", short_id, e);
             return;
         }
     };
@@ -200,14 +189,11 @@ pub(super) async fn handle_transfer_register_ack(
     peer_node_id: &str,
     ctx: &PeerContext,
 ) {
-    let short_id = &peer_node_id[..8.min(peer_node_id.len())];
+    let short_id = hypermesh_lib::shorten(peer_node_id, 8);
     let ack: TransferRegisterAck = match serde_json::from_slice(data) {
         Ok(a) => a,
         Err(e) => {
-            warn!(
-                "Invalid TAG_TRANSFER_REGISTER_ACK from {}: {}",
-                short_id, e
-            );
+            warn!("Invalid TAG_TRANSFER_REGISTER_ACK from {}: {}", short_id, e);
             return;
         }
     };
@@ -232,12 +218,8 @@ pub(super) async fn handle_transfer_register_ack(
 ///
 /// Informational: receiver's chain already records the registration +
 /// receipt; the originating chain holds the canonical release.
-pub(super) async fn handle_transfer_release(
-    data: &[u8],
-    peer_node_id: &str,
-    _ctx: &PeerContext,
-) {
-    let short_id = &peer_node_id[..8.min(peer_node_id.len())];
+pub(super) async fn handle_transfer_release(data: &[u8], peer_node_id: &str, _ctx: &PeerContext) {
+    let short_id = hypermesh_lib::shorten(peer_node_id, 8);
     let rel: TransferRelease = match serde_json::from_slice(data) {
         Ok(r) => r,
         Err(e) => {
@@ -256,12 +238,8 @@ pub(super) async fn handle_transfer_release(
 /// Informational: the receiver did not write a registration entry yet
 /// (or did, in which case the source-side rollback is the operational
 /// signal that target-side cleanup should follow).
-pub(super) async fn handle_transfer_rollback(
-    data: &[u8],
-    peer_node_id: &str,
-    _ctx: &PeerContext,
-) {
-    let short_id = &peer_node_id[..8.min(peer_node_id.len())];
+pub(super) async fn handle_transfer_rollback(data: &[u8], peer_node_id: &str, _ctx: &PeerContext) {
+    let short_id = hypermesh_lib::shorten(peer_node_id, 8);
     let rb: TransferRollback = match serde_json::from_slice(data) {
         Ok(r) => r,
         Err(e) => {

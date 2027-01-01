@@ -4,7 +4,8 @@ version.workspace = true
 edition = "2021"
 authors = ["Caesar Economic System"]
 description = "Gold-denominated Ephemeral Value Protocol for HyperMesh"
-license = "MIT OR Apache-2.0"
+license.workspace = true
+publish = false
 
 [lints]
 workspace = true
@@ -26,9 +27,6 @@ async-trait = { workspace = true }
 # axum = ... # REMOVED: STOQ-only transport
 # tower = ... # REMOVED: STOQ-only transport (HTTP middleware)
 # tower-http = ... # REMOVED: STOQ-only transport
-
-# Storage (using BlockMatrix assets, not traditional databases)
-redis = { workspace = true }  # For caching only
 
 # Serialization
 serde = { workspace = true }
@@ -52,7 +50,8 @@ num-traits = "0.2"
 chrono = { workspace = true }
 uuid = { workspace = true }
 rand = { workspace = true }
-hex = { workspace = true }
+hex = { workspace = true, features = ["serde"] }
+blake3 = { workspace = true }
 sha2 = { workspace = true }
 
 # Error handling and logging
@@ -76,14 +75,14 @@ ngauge = { path = "../ngauge", optional = true }
 # Performance monitoring
 
 [dev-dependencies]
+trustchain = { path = "../trustchain" }
 tempfile = { workspace = true }
 bytes = { workspace = true }
 
 [features]
 default = ["production"]
-production = ["redis-cache"]
+production = []
 development = []
-redis-cache = []
 hypermesh = []
 ngauge = ["dep:ngauge"]
 ethereum = ["dep:ethers", "dep:primitive-types"]

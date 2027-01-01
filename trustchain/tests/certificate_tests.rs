@@ -9,7 +9,7 @@
 //! network (STOQ transport) and is only exercised in end-to-end tests.
 
 use std::time::Duration;
-use trustchain::ca::{create_certificate_manager, CertificateConfig, CertificateMode};
+use stoq::transport::certificates::{CertificateConfig, CertificateManager, CertificateMode};
 use trustchain::ca::{CAConfig, CertificateRequest, TrustChainCA};
 use trustchain::proof_of_state::StateProof;
 
@@ -57,7 +57,7 @@ async fn test_certificate_rotation() {
         network_type: None,
     };
 
-    let manager = create_certificate_manager(config).await;
+    let manager = CertificateManager::new(config).await;
     assert!(
         manager.is_ok(),
         "Certificate manager creation should succeed"

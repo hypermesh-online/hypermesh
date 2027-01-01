@@ -4,6 +4,9 @@
 
 //! D3 — receive and send presented asset chains over STOQ.
 //!
+//! The receiver answers with a [`Receipt`], so a presentation that arrives
+//! before the peer has admitted the connection is not mistaken for a kept one.
+//!
 //! # One gate, not two
 //!
 //! S3.3's blocking QA finding was a SECOND, parallel list of structural checks
@@ -30,89 +33,99 @@
 //! The received store is now fed by the network, so its bounds are what protect
 //! against a flood: the 64 MiB
 //! [`MAX_RECEIVED_STORE_BYTES`](crate::blockchain::MAX_RECEIVED_STORE_BYTES)
-//! budget and the
-//! [`MAX_RECEIVED_CHAINS`](crate::blockchain::MAX_RECEIVED_CHAINS) /
+//! budget, an eighth of it for each author, and the
 //! [`MAX_RECEIVED_CHAIN_ENTRIES`](crate::blockchain::MAX_RECEIVED_CHAIN_ENTRIES)
-//! guards, all reject-not-evict — a full store refuses newcomers rather than
+//! guard, all reject-not-evict — a full store refuses newcomers rather than
 //! displacing verified history. `accept_asset_chain` judges every bound (and the
 //! entry cap) BEFORE any signature work, and adopts under one write lock after
 //! all judgement passes, so a refused chain leaves the store byte-for-byte where
 //! it was.
 
-use tracing::{info, warn};
+use anyhow::{anyhow, Result};
+use tracing::{debug, info, warn};
 
-use crate::blockchain::PresentedAssetChain;
+use crate::blockchain::present::is_public;
+use crate::blockchain::{NodeBlockchain, PresentedAssetChain};
 
-use super::super::asset_chain_wire::{
-    decode_presented_asset_chain, encode_presented_asset_chain,
-};
-use super::super::PeerContext;
+use super::super::asset_chain_wire::{decode_presented_asset_chain, encode_presented_asset_chain};
+use super::super::receipt::{for_others, is_full, Receipt};
+use super::super::received_files::ReceivedChainFiles;
 
-/// Handle a received `ASSET_CHAIN_TAG` message (tag 0x55).
+/// Handle a received `ASSET_CHAIN_TAG` message (tag 0x55) and answer it.
 ///
 /// `data` is the WHOLE message including the tag byte, matching
-/// `handle_mirror_attestation` and `handle_block_announce`.
-///
-/// Returns `true` when the chain was adopted. Failures are logged and swallowed
-/// — this is a fire-and-forget presentation, and a peer learns nothing from our
-/// silence that it could not learn by re-reading the rules.
+/// `handle_mirror_attestation`.
 pub(super) async fn handle_asset_chain(
     data: &[u8],
+    stream: &mut stoq::Stream,
     peer_node_id: &str,
-    ctx: &PeerContext,
-) -> bool {
-    let short_id = &peer_node_id[..8.min(peer_node_id.len())];
-
-    let chain = match decode_presented_asset_chain(data) {
-        Ok(chain) => chain,
-        Err(e) => {
-            warn!("Asset chain from {short_id} could not be decoded: {e}");
-            return false;
+    blockchain: &NodeBlockchain,
+    files: &ReceivedChainFiles,
+) {
+    let receipt = match adopt(data, peer_node_id, blockchain).await {
+        Ok(asset) => {
+            // The peer presents a chain until it is acknowledged and not again
+            // after a restart of this node, so the chain has to be on disk first.
+            match files.keep(blockchain, asset).await {
+                Ok(()) => Receipt::Accepted,
+                // It is asked again on the next connection. Until then more of them would only fill
+                // the log, which may be on the same disk.
+                Err(e) if is_full(&e) => Receipt::Refused(for_others(&e, String::new())),
+                Err(e) => {
+                    warn!(
+                        "Could not keep a received asset chain, so it is not acknowledged: {e:#}"
+                    );
+                    return;
+                }
+            }
         }
+        Err(refused) => Receipt::Refused(refused.to_string()),
     };
+    receipt.send(stream, peer_node_id).await;
+}
 
-    let asset = hex::encode(chain.asset_hash);
-    let asset_short = &asset[..16.min(asset.len())];
-
+async fn adopt(data: &[u8], peer_node_id: &str, blockchain: &NodeBlockchain) -> Result<[u8; 32]> {
+    let refuse = |why: String| {
+        warn!("Refused an asset chain from peer {peer_node_id}: {why}");
+        anyhow!(why)
+    };
+    let chain = decode_presented_asset_chain(data).map_err(|e| refuse(e.to_string()))?;
+    // Of anything else this node should not have been told.
+    if !chain.entries.iter().all(is_public) {
+        return Err(refuse("the asset is not public".into()));
+    }
     // The ONE gate: internal lineage, every signer's FALCON envelope, the
     // already-on-spine refusal and the bounded received store — all of it inside
     // `accept_asset_chain`, none of it restated here.
-    match ctx.blockchain.accept_asset_chain(chain).await {
-        Ok(receipt) => {
-            info!(
-                asset = %asset_short,
-                entries = receipt.entries,
-                added = receipt.added,
-                "D3: adopted a presented asset chain submitted by peer {short_id}"
-            );
-            true
-        }
-        Err(e) => {
-            warn!("Asset chain {asset_short} from {short_id} REJECTED: {e}");
-            false
-        }
+    let accepted = blockchain.accept_asset_chain(chain).await;
+    let receipt = accepted.map_err(|refused| match refused.is_routine() {
+        true => anyhow!("{refused}"),
+        false => refuse(refused.to_string()),
+    })?;
+    let asset = hex::encode(receipt.asset_hash);
+    let (entries, added) = (receipt.entries, receipt.added);
+    // A peer shows everything again whenever it links.
+    match added {
+        0 => debug!(
+            asset,
+            entries, "Peer {peer_node_id} showed an asset chain again"
+        ),
+        _ => info!(
+            asset,
+            entries, added, "Received an asset chain from peer {peer_node_id}"
+        ),
     }
+    Ok(receipt.asset_hash)
 }
 
-/// Present one asset chain to a connected peer.
+/// Present one asset chain to a connected peer and wait for its answer.
 ///
-/// The producing half of the surface: a holder offers an asset's verified
-/// sub-chain to a peer that may adopt it. Fire-and-forget — the stream is
-/// opened, written and dropped, exactly as `send_mirror_attestation` does.
-pub async fn send_presented_asset_chain(
+/// An error means that nothing shows the peer has judged the chain.
+pub(in crate::network) async fn present_asset_chain(
     connection: &stoq::Connection,
     chain: &PresentedAssetChain,
-) -> Result<(), String> {
-    let payload = encode_presented_asset_chain(chain)
-        .map_err(|e| format!("failed to encode presented asset chain: {e}"))?;
-
-    let mut stream = connection
-        .open_stream()
-        .await
-        .map_err(|e| format!("failed to open stream for asset chain: {e}"))?;
-    stream
-        .send(&payload)
-        .await
-        .map_err(|e| format!("failed to send asset chain: {e}"))?;
-    Ok(())
+) -> Result<Receipt> {
+    let mut stream = connection.open_stream().await?;
+    stream.send(&encode_presented_asset_chain(chain)?).await?;
+    Receipt::read(&mut stream).await
 }

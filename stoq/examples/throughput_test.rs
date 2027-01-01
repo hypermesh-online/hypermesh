@@ -19,7 +19,7 @@ const DATA_CHUNK_SIZE: usize = 1024 * 1024; // 1MB chunks
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Initialize crypto provider
-    if rustls::crypto::ring::default_provider()
+    if rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .is_err()
     {

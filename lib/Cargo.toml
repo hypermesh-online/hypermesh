@@ -2,7 +2,9 @@
 name = "hypermesh-lib"
 version.workspace = true
 edition = "2021"
+license.workspace = true
 description = "HyperMesh shared types and traits"
+publish = false
 
 [lints]
 workspace = true
@@ -15,19 +17,27 @@ uuid = { workspace = true }
 chrono = { workspace = true }
 anyhow = { workspace = true }
 rust_decimal = { workspace = true }
+base64 = { workspace = true }
 blake3 = { workspace = true }
 bincode = { workspace = true }
 postcard = { workspace = true }
 async-trait = { workspace = true }
 serde_bytes = { workspace = true }
 hex = { workspace = true }
+getrandom = "0.2"
+zeroize = "1.8"
+walkdir = "2.5"
+# Exactly this version: later ones follow the drafts of FIPS 206 and hash differently (src/sign.rs).
+fn-dsa = "=0.3.0"
+rand_core = { version = "0.6", features = ["getrandom"] }
 
 [features]
 test-utils = []
+# A second signature algorithm for the gate, to change over to. No released program has it.
+trial-algorithm = []
 
 [dev-dependencies]
-pqcrypto-falcon = { workspace = true }
-pqcrypto-traits = { workspace = true }
+tempfile = { workspace = true }
 
 [lib]
 name = "hypermesh_lib"

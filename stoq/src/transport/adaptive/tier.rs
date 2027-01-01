@@ -8,7 +8,7 @@ pub fn congestion_control_for_tier(tier: &NetworkTier) -> CongestionControl {
     match tier {
         NetworkTier::Performance { .. }
         | NetworkTier::Enterprise { .. }
-        | NetworkTier::DataCenter { .. } => CongestionControl::Bbr2,
+        | NetworkTier::DataCenter { .. } => CongestionControl::Sparing,
         NetworkTier::Standard { .. } | NetworkTier::Home { .. } => CongestionControl::Cubic,
         NetworkTier::MinSpec { .. } | NetworkTier::Slow { .. } => CongestionControl::NewReno,
     }
@@ -50,7 +50,7 @@ mod tests {
     fn test_cc_tier_mapping() {
         assert!(matches!(
             congestion_control_for_tier(&NetworkTier::DataCenter { gbps: 40.0 }),
-            CongestionControl::Bbr2
+            CongestionControl::Sparing
         ));
         assert!(matches!(
             congestion_control_for_tier(&NetworkTier::Standard { gbps: 1.0 }),

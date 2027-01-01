@@ -8,19 +8,28 @@
 
 use crate::ipc::handler::RequestHandler;
 use crate::ipc::protocol::{
-    self, protocol_versions_compatible, RpcRequest, RpcResponse, IPC_PROTOCOL_VERSION,
-    INTERNAL_ERROR, PROTOCOL_VERSION_MISMATCH,
+    self, protocol_versions_compatible, RpcRequest, RpcResponse, INVALID_PARAMS, INVALID_REQUEST,
+    IPC_PROTOCOL_VERSION, PARSE_ERROR, PROTOCOL_VERSION_MISMATCH,
 };
 use anyhow::{Context, Result};
-use std::path::PathBuf;
-use std::sync::Arc;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use nix::sys::stat::{umask, Mode};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
-use tokio::sync::watch;
+use tokio::sync::{watch, Semaphore};
+
+/// What anybody on this machine may take up, at a socket that is open to all.
+const MOST_AT_ONCE: usize = 64;
+const LONGEST_QUESTION: u64 = 64 * 1024;
+const TIME_TO_ASK: Duration = Duration::from_secs(10);
 
 /// IPC server that listens on a Unix domain socket.
 #[derive(Debug)]
 pub struct IpcServer {
+    /// `None` if only the node's own user and root are let in.
+    open_to_all: Option<Arc<Semaphore>>,
     socket_path: PathBuf,
     handler: Arc<RequestHandler>,
     shutdown_tx: watch::Sender<bool>,
@@ -30,20 +39,24 @@ pub struct IpcServer {
 impl IpcServer {
     /// Create a new server using the default socket path.
     pub fn new(handler: Arc<RequestHandler>) -> Result<Self> {
-        let socket_path = protocol::socket_path();
-        let (shutdown_tx, shutdown_rx) = watch::channel(false);
+        Self::with_path(handler, protocol::socket_path())
+    }
+
+    /// One for every user of this machine, so `handler` must know only what anybody may ask.
+    pub fn open_to_all(handler: Arc<RequestHandler>, socket_path: PathBuf) -> Result<Self> {
+        let open_to_all = Some(Arc::new(Semaphore::new(MOST_AT_ONCE)));
+        let server = Self::with_path(handler, socket_path)?;
         Ok(Self {
-            socket_path,
-            handler,
-            shutdown_tx,
-            shutdown_rx,
+            open_to_all,
+            ..server
         })
     }
 
-    /// Create a server bound to a specific socket path (for testing).
+    /// Create a server bound to a specific socket path.
     pub fn with_path(handler: Arc<RequestHandler>, socket_path: PathBuf) -> Result<Self> {
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         Ok(Self {
+            open_to_all: None,
             socket_path,
             handler,
             shutdown_tx,
@@ -51,18 +64,34 @@ impl IpcServer {
         })
     }
 
-    /// Run the server, accepting connections until shutdown is signalled.
+    /// Listen, and answer until shutdown is signalled.
     pub async fn run(&self) -> Result<()> {
-        self.prepare_socket_path()
-            .context("failed to prepare socket path")?;
+        self.answer(self.listen()?).await;
+        Ok(())
+    }
 
-        let listener = UnixListener::bind(&self.socket_path)
-            .context("failed to bind unix socket")?;
+    /// Open the socket. An error if somebody else answers there.
+    pub fn listen(&self) -> Result<UnixListener> {
+        let path = &self.socket_path;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).context("failed to create socket directory")?;
+        }
+        if std::os::unix::net::UnixStream::connect(path).is_ok() {
+            anyhow::bail!("another node answers at {} already", path.display());
+        }
+        // One that was killed leaves its socket behind.
+        let _ = std::fs::remove_file(path);
+        let listener = match self.open_to_all {
+            Some(_) => bind_for_all(path),
+            None => UnixListener::bind(path),
+        };
+        let listener = listener.with_context(|| format!("cannot listen at {}", path.display()))?;
+        tracing::info!(path = %path.display(), "IPC server listening");
+        Ok(listener)
+    }
 
-        self.write_pid_file()?;
-
-        tracing::info!(path = %self.socket_path.display(), "IPC server listening");
-
+    /// Answer who asks at `listener`, until shutdown is signalled.
+    pub async fn answer(&self, listener: UnixListener) {
         let mut shutdown_rx = self.shutdown_rx.clone();
 
         loop {
@@ -70,13 +99,7 @@ impl IpcServer {
                 accept_result = listener.accept() => {
                     match accept_result {
                         Ok((stream, _addr)) => {
-                            tracing::debug!("IPC client connected");
-                            let handler = Arc::clone(&self.handler);
-                            tokio::spawn(async move {
-                                if let Err(e) = handle_connection(stream, handler).await {
-                                    tracing::debug!(error = %e, "IPC connection ended");
-                                }
-                            });
+                            self.serve(stream);
                         }
                         Err(e) => {
                             tracing::warn!(error = %e, "failed to accept IPC connection");
@@ -92,8 +115,29 @@ impl IpcServer {
             }
         }
 
-        self.cleanup();
-        Ok(())
+        let _ = std::fs::remove_file(&self.socket_path);
+    }
+
+    fn serve(&self, stream: tokio::net::UnixStream) {
+        let handler = Arc::clone(&self.handler);
+        let place = match self.open_to_all.clone().map(Semaphore::try_acquire_owned) {
+            Some(Err(_)) => return tracing::debug!("too many ask at once"),
+            Some(Ok(place)) => Some(place),
+            None => None,
+        };
+        tokio::spawn(async move {
+            let ended = match place {
+                None => handle_connection(stream, handler, u64::MAX).await,
+                Some(_place) => {
+                    let asked = handle_connection(stream, handler, LONGEST_QUESTION);
+                    let in_time = tokio::time::timeout(TIME_TO_ASK, asked).await;
+                    in_time.unwrap_or_else(|_| Err(anyhow::anyhow!("it took too long")))
+                }
+            };
+            if let Err(e) = ended {
+                tracing::debug!(error = %e, "IPC connection ended");
+            }
+        });
     }
 
     /// Signal the server to shut down.
@@ -105,66 +149,25 @@ impl IpcServer {
     pub fn socket_path(&self) -> &PathBuf {
         &self.socket_path
     }
+}
 
-    /// Compute the PID file path as a sibling to the socket path.
-    fn pid_path(&self) -> PathBuf {
-        let mut p = self.socket_path.clone();
-        p.set_file_name("daemon.pid");
-        p
-    }
-
-    /// Ensure the parent directory exists and remove stale socket files.
-    fn prepare_socket_path(&self) -> Result<()> {
-        if let Some(parent) = self.socket_path.parent() {
-            std::fs::create_dir_all(parent)
-                .context("failed to create socket directory")?;
-        }
-
-        if self.socket_path.exists() {
-            let pid_path = self.pid_path();
-            let stale = if pid_path.exists() {
-                let pid_str = std::fs::read_to_string(&pid_path).unwrap_or_default();
-                let pid: u32 = pid_str.trim().parse().unwrap_or(0);
-                pid == 0 || !process_alive(pid)
-            } else {
-                true
-            };
-
-            if stale {
-                tracing::debug!("removing stale socket file");
-                let _ = std::fs::remove_file(&self.socket_path);
-                let _ = std::fs::remove_file(&pid_path);
-            } else {
-                anyhow::bail!(
-                    "socket already exists and owning process is alive: {}",
-                    self.socket_path.display()
-                );
-            }
-        }
-
-        Ok(())
-    }
-
-    /// Write current process PID to the pid file.
-    fn write_pid_file(&self) -> Result<()> {
-        let pid_path = self.pid_path();
-        std::fs::write(&pid_path, std::process::id().to_string())
-            .context("failed to write PID file")?;
-        Ok(())
-    }
-
-    /// Remove socket and PID files on shutdown.
-    fn cleanup(&self) {
-        let _ = std::fs::remove_file(&self.socket_path);
-        let _ = std::fs::remove_file(&self.pid_path());
-        tracing::debug!("IPC socket and PID file cleaned up");
-    }
+/// The rights of a socket are what the process leaves to others of whatever it makes. What other
+/// threads make meanwhile is in the data folder, which is closed as a whole. The right to enter it
+/// must stay with the owner, or a folder made at that moment could never be used.
+fn bind_for_all(path: &Path) -> std::io::Result<UnixListener> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _until_restored = ONE_AT_A_TIME.lock();
+    let before = umask(Mode::from_bits_truncate(0o011));
+    let listener = UnixListener::bind(path);
+    umask(before);
+    listener
 }
 
 /// Handle a single client connection: read lines, dispatch, write responses.
 async fn handle_connection(
     stream: tokio::net::UnixStream,
     handler: Arc<RequestHandler>,
+    longest: u64,
 ) -> Result<()> {
     let (reader, mut writer) = stream.into_split();
     let mut buf_reader = BufReader::new(reader);
@@ -172,10 +175,12 @@ async fn handle_connection(
 
     loop {
         line.clear();
-        let bytes_read = buf_reader
+        let mut question = (&mut buf_reader).take(longest);
+        let bytes_read = question
             .read_line(&mut line)
             .await
             .context("failed to read from IPC client")?;
+        anyhow::ensure!((bytes_read as u64) < longest, "the question is too long");
 
         if bytes_read == 0 {
             tracing::debug!("IPC client disconnected");
@@ -187,55 +192,77 @@ async fn handle_connection(
             continue;
         }
 
-        let response = match serde_json::from_str::<RpcRequest>(trimmed) {
-            Ok(request) => {
-                // Phase J.1 — gate on major-version compatibility. Old
-                // clients without `protocol_version` are accepted
-                // (forward-compat with pre-J.1 nodes); new clients with
-                // a mismatched major version are rejected with a
-                // helpful upgrade hint.
-                if let Some(ref client_v) = request.protocol_version {
-                    if !protocol_versions_compatible(client_v, IPC_PROTOCOL_VERSION) {
-                        let msg = format!(
-                            "incompatible CLI protocol version: client {} vs daemon {} (major \
-                             versions differ; run `hypermesh update` to upgrade the client)",
-                            client_v, IPC_PROTOCOL_VERSION
-                        );
-                        RpcResponse::error(request.id, PROTOCOL_VERSION_MISMATCH, msg)
-                    } else {
-                        handler.dispatch(request).await
-                    }
-                } else {
-                    handler.dispatch(request).await
+        let (response, file) = match serde_json::from_str::<RpcRequest>(trimmed) {
+            Ok(request) => match refused(&request, &handler) {
+                Some(refusal) if request.bytes.is_some() => {
+                    // Its file would be taken for the next request.
+                    write(&mut writer, &refusal, &[]).await?;
+                    break;
                 }
+                Some(refusal) => (refusal, Vec::new()),
+                None => {
+                    let file = read_file(&mut buf_reader, request.bytes.unwrap_or(0)).await?;
+                    handler.carry(request, file).await
+                }
+            },
+            Err(e) => {
+                let code = if e.is_data() {
+                    INVALID_REQUEST
+                } else {
+                    PARSE_ERROR
+                };
+                let nobodys = serde_json::Value::Null;
+                let said = format!("not a request: {e}");
+                (RpcResponse::error(nobodys, code, said), Vec::new())
             }
-            Err(e) => RpcResponse::error(0, INTERNAL_ERROR, format!("parse error: {e}")),
         };
-
-        let mut response_bytes =
-            serde_json::to_vec(&response).context("failed to serialize response")?;
-        response_bytes.push(b'\n');
-        writer
-            .write_all(&response_bytes)
-            .await
-            .context("failed to write response")?;
+        write(&mut writer, &response, &file).await?;
     }
 
     Ok(())
 }
 
-/// Check whether a process with the given PID is alive.
-fn process_alive(pid: u32) -> bool {
-    #[cfg(unix)]
+/// Phase J.1 — gate on major-version compatibility. Old clients without `protocol_version` are
+/// accepted (forward-compat with pre-J.1 nodes); new clients with a mismatched major version are
+/// rejected with a helpful upgrade hint. So is a file that the method has no use for.
+fn refused(request: &RpcRequest, handler: &RequestHandler) -> Option<RpcResponse> {
+    let theirs = request.protocol_version.as_deref();
+    if let Some(theirs) = theirs.filter(|v| !protocol_versions_compatible(v, IPC_PROTOCOL_VERSION))
     {
-        // SAFETY: kill(pid, 0) only checks process existence, sends no signal
-        unsafe { libc::kill(pid as i32, 0) == 0 }
+        let said = format!(
+            "incompatible CLI protocol version: client {theirs} vs daemon {IPC_PROTOCOL_VERSION} \
+             (major versions differ; run `hypermesh update` to upgrade the client)"
+        );
+        let code = PROTOCOL_VERSION_MISMATCH;
+        return Some(RpcResponse::error(request.id.clone(), code, said));
     }
-    #[cfg(not(unix))]
-    {
-        let _ = pid;
-        false
+    if request.bytes.is_some() && !handler.takes_bytes(&request.method) {
+        let said = format!("{} takes no file", request.method);
+        return Some(RpcResponse::error(request.id.clone(), INVALID_PARAMS, said));
     }
+    None
+}
+
+async fn read_file(from: &mut (impl AsyncReadExt + Unpin), size: u64) -> Result<Vec<u8>> {
+    let mut file = Vec::new();
+    from.take(size).read_to_end(&mut file).await?;
+    anyhow::ensure!(file.len() as u64 == size, "the file ended too soon");
+    Ok(file)
+}
+
+async fn write(
+    to: &mut (impl AsyncWriteExt + Unpin),
+    response: &RpcResponse,
+    file: &[u8],
+) -> Result<()> {
+    let mut line = serde_json::to_vec(response).context("failed to serialize response")?;
+    line.push(b'\n');
+    for part in [&line, file] {
+        to.write_all(part)
+            .await
+            .context("failed to write response")?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -273,7 +300,11 @@ mod tests {
             }
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
-        assert!(path.exists(), "test: socket did not appear within timeout: {}", path.display());
+        assert!(
+            path.exists(),
+            "test: socket did not appear within timeout: {}",
+            path.display()
+        );
     }
 
     #[tokio::test]
@@ -282,9 +313,8 @@ mod tests {
         let sock = test_socket_path(&tmp);
 
         let handler = make_ping_handler();
-        let server = Arc::new(
-            IpcServer::with_path(handler, sock.clone()).expect("test: create server"),
-        );
+        let server =
+            Arc::new(IpcServer::with_path(handler, sock.clone()).expect("test: create server"));
 
         let server_clone = Arc::clone(&server);
         let server_handle = tokio::spawn(async move {
@@ -314,9 +344,8 @@ mod tests {
         let sock = test_socket_path(&tmp);
 
         let handler = make_ping_handler();
-        let server = Arc::new(
-            IpcServer::with_path(handler, sock.clone()).expect("test: create server"),
-        );
+        let server =
+            Arc::new(IpcServer::with_path(handler, sock.clone()).expect("test: create server"));
 
         let server_clone = Arc::clone(&server);
         let run_handle = tokio::spawn(async move {
@@ -329,7 +358,80 @@ mod tests {
         server.shutdown();
         let _ = run_handle.await;
 
-        assert!(!sock.exists(), "test: socket should be removed after shutdown");
+        assert!(
+            !sock.exists(),
+            "test: socket should be removed after shutdown"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_dead_nodes_socket_is_taken_over_and_a_living_ones_is_not() {
+        let tmp = TempDir::new().expect("test: tempdir");
+        let sock = test_socket_path(&tmp);
+        // What a killed node leaves behind, in a folder where another one lives.
+        drop(std::os::unix::net::UnixListener::bind(&sock).expect("test: bind"));
+        std::fs::write(
+            tmp.path().join("daemon.pid"),
+            std::process::id().to_string(),
+        )
+        .expect("test: pid");
+        let server = || IpcServer::with_path(make_ping_handler(), sock.clone());
+        let first = server().expect("test: create server");
+        let _listener = first.listen().expect("test: the dead node's socket");
+        let second = server().expect("test: create server").listen();
+        assert!(second.is_err_and(|e| e.to_string().contains("another node")));
+    }
+
+    #[test]
+    fn a_folder_made_while_a_socket_is_opened_can_be_used() {
+        let tmp = TempDir::new().expect("test: tempdir");
+        let runtime = tokio::runtime::Runtime::new().expect("test: runtime");
+        let _inside = runtime.enter();
+        std::thread::scope(|threads| {
+            let opened = threads.spawn(|| {
+                let _inside = runtime.enter();
+                for n in 0..2000 {
+                    let path = tmp.path().join(format!("{n}.sock"));
+                    drop(bind_for_all(&path).expect("test: bind"));
+                }
+            });
+            for n in 0.. {
+                if opened.is_finished() {
+                    break;
+                }
+                let folder = tmp.path().join(format!("folder-{n}"));
+                std::fs::create_dir(&folder).expect("test: folder");
+                std::fs::write(folder.join("file"), "x").expect("test: file in it");
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn one_open_to_all_answers_its_own_questions_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = TempDir::new().expect("test: tempdir");
+        let sock = test_socket_path(&tmp);
+        let mut handler = RequestHandler::new();
+        for method in ["ping", "shutdown"] {
+            let done = |_| Box::pin(async { Ok(serde_json::json!("done")) }) as _;
+            handler.register(method, Arc::new(done));
+        }
+        let handler = Arc::new(handler.only(&["ping"]));
+        let server = IpcServer::open_to_all(handler, sock.clone()).expect("test: create server");
+        let listener = server.listen().expect("test: listen");
+        let mode = std::fs::metadata(&sock)
+            .expect("test: socket")
+            .permissions();
+        assert_eq!(mode.mode() & 0o777, 0o766);
+        tokio::spawn(async move { server.answer(listener).await });
+
+        let client = IpcClient::with_path(sock);
+        let asked = client.call("ping", serde_json::json!({})).await;
+        assert!(asked.expect("test: an answer").error.is_none());
+        let asked = client.call("shutdown", serde_json::json!({})).await;
+        assert!(asked.expect("test: an answer").error.is_some());
+        let long = "x".repeat(LONGEST_QUESTION as usize);
+        assert!(client.call("ping", long.into()).await.is_err());
     }
 
     #[tokio::test]

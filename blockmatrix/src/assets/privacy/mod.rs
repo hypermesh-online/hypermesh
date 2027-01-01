@@ -15,30 +15,14 @@
 
 pub mod advanced_config;
 pub mod allocation_types;
-pub mod config;
-pub mod core;
-pub mod enforcement;
-pub mod keys;
 pub mod manager;
 pub mod retention;
-pub mod rewards;
 
 pub use manager::{
     CaesarRewardPreferences, PrivacyManager, PrivacyManagerConfig, RewardOptimizationPreferences,
 };
 // Import from modular config system
-pub use allocation_types::{
-    AllocationTypeConfig, AllocationTypeConstraints, PrivacyAllocationType, PrivacyTransition,
-    TransitionValidation,
-};
-pub use config::{
-    AdvancedPrivacyOptions, PrivacyConstraints, PrivacyPreset, PrivacySettings, PrivacyTemplate,
-    PrivacyValidationRules, ResourcePrivacySettings, UserPrivacyConfig,
-};
-pub use enforcement::{
-    AccessControlResult, EnforcementAction, PrivacyAuditLog, PrivacyEnforcer, PrivacyViolation,
-};
-pub use rewards::{CaesarRewardCalculator, RewardConfiguration, RewardTier};
+pub use allocation_types::{AllocationTypeConstraints, PrivacyAllocationType};
 
 use crate::assets::core::{AssetRegistration, PrivacyMode};
 use serde::{Deserialize, Serialize};
@@ -64,9 +48,6 @@ pub struct PrivacyAllocationResult {
 
     /// State proof requirements for this allocation
     pub state_requirements: StateProofRequirementConfig,
-
-    /// CAESAR reward configuration
-    pub reward_config: CaesarRewardConfig,
 
     /// Remote proxy configuration
     pub proxy_config: ProxyConfiguration,

@@ -3,13 +3,19 @@
 
 //! JSON-RPC 2.0 protocol types and wire format for HyperMesh IPC.
 //!
-//! Wire protocol: newline-delimited JSON (`<json>\n`) over Unix domain sockets.
+//! Wire protocol: newline-delimited JSON (`<json>\n`) over Unix domain sockets. A request that
+//! brings a file and an answer that has one say so in `bytes`; that many follow the line as they
+//! are. The node opens no file that somebody names: whoever asks has opened it.
 
+use hypermesh_lib::Why;
 use serde::{Deserialize, Serialize};
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 // JSON-RPC 2.0 standard error codes
+pub const PARSE_ERROR: i64 = -32700;
+pub const INVALID_REQUEST: i64 = -32600;
 pub const METHOD_NOT_FOUND: i64 = -32601;
 pub const INVALID_PARAMS: i64 = -32602;
 pub const INTERNAL_ERROR: i64 = -32603;
@@ -45,8 +51,7 @@ pub fn major_version(version: &str) -> Option<u64> {
 /// True when `client_version` and `daemon_version` share the same
 /// major-version component (or both are unparseable, treated as 0).
 pub fn protocol_versions_compatible(client_version: &str, daemon_version: &str) -> bool {
-    major_version(client_version).unwrap_or(0)
-        == major_version(daemon_version).unwrap_or(0)
+    major_version(client_version).unwrap_or(0) == major_version(daemon_version).unwrap_or(0)
 }
 
 /// Global request ID counter for client-side auto-increment.
@@ -62,8 +67,11 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 pub struct RpcRequest {
     pub jsonrpc: String,
     pub method: String,
+    #[serde(default)]
     pub params: serde_json::Value,
-    pub id: u64,
+    /// A number or a text; the answer carries the same.
+    #[serde(default)]
+    pub id: serde_json::Value,
     /// Caller's IPC protocol version (semver).  Optional for
     /// backwards-compat with pre-J.1 clients.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -77,6 +85,9 @@ pub struct RpcRequest {
     /// (alpha-default inert behavior).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capability_token: Option<String>,
+    /// How many bytes of a file follow this line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<u64>,
 }
 
 impl RpcRequest {
@@ -88,9 +99,10 @@ impl RpcRequest {
             jsonrpc: JSONRPC_VERSION.to_string(),
             method: method.to_string(),
             params,
-            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed).into(),
             protocol_version: Some(IPC_PROTOCOL_VERSION.to_string()),
             capability_token: None,
+            bytes: None,
         }
     }
 
@@ -106,9 +118,10 @@ impl RpcRequest {
             jsonrpc: JSONRPC_VERSION.to_string(),
             method: method.to_string(),
             params,
-            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed).into(),
             protocol_version: Some(IPC_PROTOCOL_VERSION.to_string()),
             capability_token: Some(capability_token),
+            bytes: None,
         }
     }
 
@@ -121,9 +134,10 @@ impl RpcRequest {
             jsonrpc: JSONRPC_VERSION.to_string(),
             method: method.to_string(),
             params,
-            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed).into(),
             protocol_version: None,
             capability_token: None,
+            bytes: None,
         }
     }
 }
@@ -140,48 +154,70 @@ pub struct RpcResponse {
     pub result: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<RpcError>,
-    pub id: u64,
+    pub id: serde_json::Value,
     /// Daemon's IPC protocol version (semver). Always populated by
     /// the daemon; old daemons that don't set it appear as `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protocol_version: Option<String>,
+    /// How many bytes of a file follow this line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<u64>,
 }
 
 impl RpcResponse {
     /// Construct a success response.
-    pub fn success(id: u64, result: serde_json::Value) -> Self {
+    pub fn success(id: impl Into<serde_json::Value>, result: serde_json::Value) -> Self {
         Self {
             jsonrpc: JSONRPC_VERSION.to_string(),
             result: Some(result),
             error: None,
-            id,
+            id: id.into(),
             protocol_version: Some(IPC_PROTOCOL_VERSION.to_string()),
+            bytes: None,
         }
     }
 
     /// Construct an error response.
-    pub fn error(id: u64, code: i64, message: impl Into<String>) -> Self {
+    pub fn error(id: impl Into<serde_json::Value>, code: i64, message: impl Into<String>) -> Self {
+        let error = RpcError {
+            code,
+            message: message.into(),
+            data: None,
+        };
+        Self::refusal(id, error)
+    }
+
+    /// The same for an error that a handler returned.
+    pub fn refusal(id: impl Into<serde_json::Value>, error: RpcError) -> Self {
         Self {
             jsonrpc: JSONRPC_VERSION.to_string(),
             result: None,
-            error: Some(RpcError {
-                code,
-                message: message.into(),
-                data: None,
-            }),
-            id,
+            error: Some(error),
+            id: id.into(),
             protocol_version: Some(IPC_PROTOCOL_VERSION.to_string()),
+            bytes: None,
         }
     }
 }
 
 /// JSON-RPC 2.0 error object.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, thiserror::Error)]
+#[error("{message}")]
 pub struct RpcError {
     pub code: i64,
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data: Option<serde_json::Value>,
+}
+
+impl From<anyhow::Error> for RpcError {
+    fn from(error: anyhow::Error) -> Self {
+        Self {
+            code: Why::of(&error).map_or(INTERNAL_ERROR, Why::code),
+            message: format!("{error:#}"),
+            data: None,
+        }
+    }
 }
 
 /// Resolve the Unix socket path for the daemon control channel.
@@ -205,11 +241,17 @@ pub fn socket_path() -> PathBuf {
         .join("ctl.sock")
 }
 
-/// Resolve the PID file path (sibling to the socket).
-pub fn pid_file_path() -> PathBuf {
-    let mut path = socket_path();
-    path.set_file_name("daemon.pid");
-    path
+/// Where the node of `systemd/blockmatrix.service` answers.
+const SERVICE_SOCKET: &str = "/run/hypermesh/ctl.sock";
+
+/// Where to ask for a node: one that runs at [`socket_path`], or else the machine's service.
+pub fn client_socket_path() -> PathBuf {
+    let (own, service) = (socket_path(), PathBuf::from(SERVICE_SOCKET));
+    let named = std::env::var_os("HYPERMESH_SOCK").is_some();
+    if named || !service.exists() || UnixStream::connect(&own).is_ok() {
+        return own;
+    }
+    service
 }
 
 #[cfg(test)]

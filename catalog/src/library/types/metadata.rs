@@ -33,7 +33,7 @@ impl LibraryAssetPackage {
         &self.version
     }
 
-    pub fn metadata(&self) -> PackageMetadataView {
+    pub fn metadata(&self) -> PackageMetadataView<'_> {
         PackageMetadataView {
             name: &self.name,
             version: &self.version,

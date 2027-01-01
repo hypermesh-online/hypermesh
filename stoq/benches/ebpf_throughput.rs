@@ -12,7 +12,7 @@ use tokio::runtime::Runtime;
 fn setup_transport_with_ebpf(rt: &Runtime) -> StoqTransport {
     rt.block_on(async {
         // Initialize crypto
-        if rustls::crypto::ring::default_provider()
+        if rustls::crypto::aws_lc_rs::default_provider()
             .install_default()
             .is_err()
         {
@@ -36,7 +36,7 @@ fn setup_transport_with_ebpf(rt: &Runtime) -> StoqTransport {
 fn setup_transport_without_ebpf(rt: &Runtime) -> StoqTransport {
     rt.block_on(async {
         // Initialize crypto
-        if rustls::crypto::ring::default_provider()
+        if rustls::crypto::aws_lc_rs::default_provider()
             .install_default()
             .is_err()
         {

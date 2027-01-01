@@ -100,20 +100,15 @@ pub enum LightClientError {
 /// - `ThinClient` — reserved for K.2: zero local chain state, all
 ///   reads/writes flow through a remote daemon via capability-token
 ///   authenticated SDK.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum LightMode {
     /// Default: full block hosting + shard storage + pipeline.
+    #[default]
     Full,
     /// Header-only sync, no shard or asset state.
     Light,
     /// Reserved for K.2 — no local chain, remote daemon via SDK.
     ThinClient,
-}
-
-impl Default for LightMode {
-    fn default() -> Self {
-        Self::Full
-    }
 }
 
 impl std::fmt::Display for LightMode {
@@ -171,10 +166,7 @@ impl HeaderSyncManager {
     /// - If a header at the same index already exists, it must have the
     ///   identical hash; otherwise a [`LightClientError::Conflict`] is
     ///   returned (defends against malicious peers).
-    pub async fn ingest_header(
-        &self,
-        header: BlockHeader,
-    ) -> Result<(), LightClientError> {
+    pub async fn ingest_header(&self, header: BlockHeader) -> Result<(), LightClientError> {
         let mut tip = self.chain_tip.write().await;
         let mut headers = self.headers.write().await;
 
@@ -202,7 +194,7 @@ impl HeaderSyncManager {
                 }
                 info!(
                     "light client: ingested genesis header (hash={})",
-                    &header.hash[..16.min(header.hash.len())]
+                    hypermesh_lib::shorten(&header.hash, 16)
                 );
             }
             Some(current_tip) => {
@@ -222,7 +214,7 @@ impl HeaderSyncManager {
                 debug!(
                     "light client: ingested header #{} (hash={})",
                     header.index,
-                    &header.hash[..16.min(header.hash.len())]
+                    hypermesh_lib::shorten(&header.hash, 16)
                 );
             }
         }
@@ -318,10 +310,7 @@ impl WitnessedProofVerifier {
     /// Verify the proof against the *tip* header. Convenience wrapper for
     /// callers that just want "did this proof commit to the latest known
     /// state".
-    pub async fn verify_proof_at_tip(
-        &self,
-        proof_hash: &[u8],
-    ) -> Result<bool, LightClientError> {
+    pub async fn verify_proof_at_tip(&self, proof_hash: &[u8]) -> Result<bool, LightClientError> {
         let tip = self
             .sync_manager
             .chain_tip()
@@ -352,17 +341,30 @@ mod tests {
 
     #[test]
     fn light_mode_parses() {
-        assert_eq!("full".parse::<LightMode>().expect("test: parse full"), LightMode::Full);
-        assert_eq!("light".parse::<LightMode>().expect("test: parse light"), LightMode::Light);
-        assert_eq!("thin".parse::<LightMode>().expect("test: parse thin"), LightMode::ThinClient);
+        assert_eq!(
+            "full".parse::<LightMode>().expect("test: parse full"),
+            LightMode::Full
+        );
+        assert_eq!(
+            "light".parse::<LightMode>().expect("test: parse light"),
+            LightMode::Light
+        );
+        assert_eq!(
+            "thin".parse::<LightMode>().expect("test: parse thin"),
+            LightMode::ThinClient
+        );
         assert!("nope".parse::<LightMode>().is_err());
     }
 
     #[tokio::test]
     async fn ingest_genesis_then_one() {
         let mgr = HeaderSyncManager::new();
-        mgr.ingest_header(fake_header(0, "g", "0")).await.expect("test: genesis");
-        mgr.ingest_header(fake_header(1, "h1", "g")).await.expect("test: ingest 1");
+        mgr.ingest_header(fake_header(0, "g", "0"))
+            .await
+            .expect("test: genesis");
+        mgr.ingest_header(fake_header(1, "h1", "g"))
+            .await
+            .expect("test: ingest 1");
         let tip = mgr.chain_tip().await.expect("test: tip");
         assert_eq!(tip.index, 1);
         assert_eq!(tip.hash, "h1");

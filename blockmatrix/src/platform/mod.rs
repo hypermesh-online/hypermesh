@@ -10,10 +10,7 @@
 
 pub mod user_contribution;
 
-pub use user_contribution::{
-    ContributionId, ContributionSession, HardwareConfiguration, PlatformMetrics,
-    SharingPreferences, UserContributionPlatform, UserId, UserProfile,
-};
+pub use user_contribution::{ContributionId, ContributionSession, SharingPreferences, UserId};
 
 /// Platform-wide configuration and constants
 pub mod config {
@@ -30,31 +27,4 @@ pub mod config {
 
     /// Platform version
     pub const PLATFORM_VERSION: &str = "1.0.0";
-}
-
-/// Platform initialization and management
-pub struct HyperMeshPlatform {
-    contribution_platform: user_contribution::UserContributionPlatform,
-}
-
-impl HyperMeshPlatform {
-    /// Initialize the complete HyperMesh platform
-    pub async fn initialize() -> anyhow::Result<Self> {
-        let asset_manager = std::sync::Arc::new(crate::assets::core::AssetManager::new());
-
-        let platform_config = user_contribution::PlatformConfig::default();
-
-        let contribution_platform =
-            user_contribution::UserContributionPlatform::new(asset_manager, platform_config)
-                .await?;
-
-        Ok(Self {
-            contribution_platform,
-        })
-    }
-
-    /// Get the user contribution platform
-    pub fn contribution_platform(&self) -> &user_contribution::UserContributionPlatform {
-        &self.contribution_platform
-    }
 }

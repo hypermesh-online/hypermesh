@@ -11,10 +11,10 @@ use crate::handle::{borrow_handle, HypermeshClientHandle};
 use crate::{json_to_cstring, ptr_to_str};
 use std::os::raw::c_char;
 
-/// Browse catalog packages. Returns JSON with paginated results.
+/// The types this node knows, as JSON: up to 1,000 at once.
 ///
-/// `query` is an optional search filter (may be NULL for unfiltered).
-/// `page` is the zero-based page number.
+/// `query` keeps those whose name or description has it (NULL for all).
+/// `page` is not used.
 ///
 /// # Safety
 ///
@@ -26,22 +26,23 @@ pub unsafe extern "C" fn hypermesh_catalog_browse(
     query: *const c_char,
     page: u32,
 ) -> *mut c_char {
+    let _ = page;
     let h = match borrow_handle(client) {
         Some(h) => h,
         None => return std::ptr::null_mut(),
     };
-    let query_val = if query.is_null() {
-        serde_json::Value::Null
+    let query = if query.is_null() {
+        ""
     } else {
         match ptr_to_str(query, "query") {
-            Some(s) => serde_json::Value::String(s.to_owned()),
+            Some(s) => s,
             None => return std::ptr::null_mut(),
         }
     };
-    let params = serde_json::json!({"query": query_val, "page": page});
+    let params = serde_json::json!({"query": query, "limit": 1000});
     match h
         .runtime
-        .block_on(h.client.raw_call("catalog.browse", params))
+        .block_on(h.client.raw_call("catalog.search", params))
     {
         Ok(val) => json_to_cstring(&val),
         Err(e) => {
@@ -83,7 +84,7 @@ pub unsafe extern "C" fn hypermesh_catalog_search(
     }
 }
 
-/// Get detailed info about a specific catalog package. Returns JSON.
+/// Every version of a package, as JSON. `name` is its name, or `name@<node id>` for another node's.
 ///
 /// # Safety
 ///
@@ -102,10 +103,10 @@ pub unsafe extern "C" fn hypermesh_catalog_package_info(
         Some(s) => s,
         None => return std::ptr::null_mut(),
     };
-    let params = serde_json::json!({"name": name_str});
+    let params = serde_json::json!({"package": name_str});
     match h
         .runtime
-        .block_on(h.client.raw_call("catalog.package_info", params))
+        .block_on(h.client.raw_call("package.info", params))
     {
         Ok(val) => json_to_cstring(&val),
         Err(e) => {
@@ -115,7 +116,7 @@ pub unsafe extern "C" fn hypermesh_catalog_package_info(
     }
 }
 
-/// Fetch catalog registry statistics. Returns JSON.
+/// Reserved: no node answers this yet, so it returns NULL with "method not found".
 ///
 /// # Safety
 ///
@@ -128,10 +129,10 @@ pub unsafe extern "C" fn hypermesh_catalog_registry_stats(
         Some(h) => h,
         None => return std::ptr::null_mut(),
     };
-    match h
-        .runtime
-        .block_on(h.client.raw_call("catalog.registry_stats", serde_json::json!({})))
-    {
+    match h.runtime.block_on(
+        h.client
+            .raw_call("catalog.registry_stats", serde_json::json!({})),
+    ) {
         Ok(val) => json_to_cstring(&val),
         Err(e) => {
             error_state::set_last_error(e.to_string());

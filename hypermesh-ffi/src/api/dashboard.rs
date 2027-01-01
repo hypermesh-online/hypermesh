@@ -5,6 +5,9 @@ use crate::error_state;
 use crate::handle::{borrow_handle, HypermeshClientHandle};
 use crate::{json_to_cstring, ptr_to_str};
 use std::os::raw::c_char;
+use std::path::Path;
+
+use super::to_json_ptr;
 
 /// List deployed dashboards as a JSON array.
 ///
@@ -31,7 +34,7 @@ pub unsafe extern "C" fn hypermesh_dashboard_list(
     }
 }
 
-/// Deploy a dashboard from the given path. Returns result as JSON.
+/// Deploy the folder at `path`, which holds a `dashboard.toml`. Returns its hash and block as JSON.
 ///
 /// # Safety
 ///
@@ -50,12 +53,11 @@ pub unsafe extern "C" fn hypermesh_dashboard_deploy(
         Some(s) => s,
         None => return std::ptr::null_mut(),
     };
-    let params = serde_json::json!({"path": path_str});
     match h
         .runtime
-        .block_on(h.client.raw_call("dashboard.deploy", params))
+        .block_on(h.client.dashboard().deploy_folder(Path::new(path_str)))
     {
-        Ok(val) => json_to_cstring(&val),
+        Ok(dashboard) => to_json_ptr(&dashboard),
         Err(e) => {
             error_state::set_last_error(e.to_string());
             std::ptr::null_mut()

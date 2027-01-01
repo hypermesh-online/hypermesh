@@ -17,7 +17,6 @@ use bytes::{Buf, Bytes};
 use h3_quinn::quinn;
 use http::{HeaderMap, Method, Request, StatusCode};
 use quinn::{ClientConfig, Endpoint, TransportConfig};
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
@@ -25,23 +24,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tracing::{debug, error, info, warn, Level};
 use tracing_subscriber::FmtSubscriber;
-
-/// API Response wrapper format used by all endpoints
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct ApiResponse<T> {
-    success: bool,
-    data: Option<T>,
-    error: Option<ErrorInfo>,
-    request_id: String,
-    timestamp: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct ErrorInfo {
-    code: String,
-    message: String,
-    details: Option<Value>,
-}
 
 /// Test result for a single endpoint
 #[derive(Debug, Clone)]
@@ -109,16 +91,19 @@ impl EndpointTestClient {
 
     async fn new_with_port(port: u16) -> Result<Option<Self>> {
         // Initialize rustls crypto provider
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
         // Server address (defaults to BlockMatrix backend at 8446, gateway would be 8443)
         let gateway_addr = SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), port);
 
         // Create self-signed cert acceptance config
-        let mut tls_config = rustls::ClientConfig::builder()
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(AcceptAllCerts))
-            .with_no_client_auth();
+        let mut tls_config = rustls::ClientConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(AcceptAllCerts))
+        .with_no_client_auth();
 
         // Use STOQ ALPN protocol to match server configuration
         // STOQ servers advertise "stoq/1.0" not standard "h3"

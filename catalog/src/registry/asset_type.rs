@@ -12,12 +12,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 
 // Import BlockMatrix asset types directly
+use blockmatrix::assets::core::{AssetCategory, AssetData, NetworkScope, NodeFingerprint};
 use blockmatrix::assets::{AssetRegistration, StateProof};
 use hypermesh_lib::ContentHash;
 
 /// Asset Type Definition - defines schema and validation for a type of asset
 ///
-/// This itself IS a BlockMatrix Asset (type: AssetType::Dns)
+/// This itself IS a BlockMatrix Asset
 /// Examples: "Vehicle", "CarInsurance", "HealthRecord", "LoanAgreement"
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssetTypeDefinition {
@@ -29,9 +30,6 @@ pub struct AssetTypeDefinition {
 
     /// JSON schema defining the structure
     pub schema: JsonValue,
-
-    /// Validation rules for this type
-    pub validation_rules: Vec<ValidationRule>,
 
     /// Execution templates (references to contract/script assets)
     pub execution_templates: Vec<AssetRegistration>,
@@ -53,6 +51,20 @@ pub struct AssetTypeDefinition {
 
     /// Canonical asset kind (UserDefined with type_name + schema hash).
     pub asset_kind: hypermesh_lib::AssetKind,
+}
+
+impl AssetTypeDefinition {
+    /// Whether a publisher gave the same for both.
+    pub(super) fn says_the_same_as(&self, other: &Self) -> bool {
+        let (ours, theirs) = (&self.metadata, &other.metadata);
+        self.type_name == other.type_name
+            && self.schema == other.schema
+            && self.dependencies == other.dependencies
+            && ours.version == theirs.version
+            && ours.description == theirs.description
+            && ours.tags == theirs.tags
+            && ours.license == theirs.license
+    }
 }
 
 /// Type metadata
@@ -84,54 +96,21 @@ pub struct TypeMetadata {
     pub version_count: u32,
 }
 
-/// Validation rule for asset type
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ValidationRule {
-    /// Rule name
-    pub name: String,
-
-    /// Rule type (schema, regex, custom)
-    pub rule_type: ValidationRuleType,
-
-    /// Rule definition
-    pub definition: JsonValue,
-
-    /// Error message if validation fails
-    pub error_message: String,
-}
-
-/// Validation rule types
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ValidationRuleType {
-    /// JSON Schema validation
-    Schema,
-    /// Regular expression validation
-    Regex,
-    /// Custom validation (references to validator asset)
-    Custom,
-    /// Range validation
-    Range,
-    /// Enum validation
-    Enum,
-}
-
 impl AssetTypeDefinition {
-    /// Create a new asset type definition
-    pub fn new(type_name: String, schema: JsonValue, state_proof: StateProof) -> Self {
-        // Create AssetRegistration from type definition data
-        let asset_data = blockmatrix::assets::core::AssetData {
+    /// A type is one asset however many versions it has, so its identity is its
+    /// name and scope, not its schema.
+    fn registration(type_name: &str, scope: NetworkScope) -> AssetRegistration {
+        let data = AssetData {
             config: type_name.as_bytes().to_vec(),
             definition: b"catalog_asset_type".to_vec(),
             metadata: b"{}".to_vec(),
         };
-        let asset_id = AssetRegistration::from_asset_data(
-            &asset_data,
-            blockmatrix::assets::core::NetworkScope::Global,
-            blockmatrix::assets::core::AssetCategory::BaseSystem(
-                blockmatrix::assets::core::BaseSystemType::Storage,
-            ),
-        );
+        AssetRegistration::from_asset_data(&data, scope, AssetCategory::type_definition())
+    }
+
+    /// Create a new asset type definition
+    pub fn new(type_name: String, schema: JsonValue, state_proof: StateProof) -> Self {
+        let asset_id = Self::registration(&type_name, NetworkScope::Global);
 
         // Compute UserAssetKind hash from type_name + schema (BLAKE3)
         let mut kind_hasher = blake3::Hasher::new();
@@ -148,7 +127,6 @@ impl AssetTypeDefinition {
             asset_id,
             type_name,
             schema,
-            validation_rules: Vec::new(),
             execution_templates: Vec::new(),
             dependencies: Vec::new(),
             state_proof,
@@ -166,10 +144,12 @@ impl AssetTypeDefinition {
         }
     }
 
-    /// Add validation rule
-    pub fn add_validation_rule(&mut self, rule: ValidationRule) {
-        self.validation_rules.push(rule);
-        self.metadata.updated_at = chrono::Utc::now();
+    /// The same definition, published by `node`: two nodes may each publish a
+    /// type of this name, and they are two assets.
+    pub fn published_by(mut self, node: NodeFingerprint) -> Self {
+        self.metadata.author = Some(hex::encode(node.0));
+        self.asset_id = Self::registration(&self.type_name, NetworkScope::Private(node));
+        self
     }
 
     /// Add a dependency by its content-addressed typedef hash.
@@ -184,60 +164,13 @@ impl AssetTypeDefinition {
         self.metadata.updated_at = chrono::Utc::now();
     }
 
-    /// Validate instance data against this type definition
+    /// Whether `instance_data` is a value of this type.
     pub fn validate_instance(&self, instance_data: &JsonValue) -> Result<TypeValidationResult> {
-        let mut errors = Vec::new();
-
-        // Validate against JSON schema
-        if let Err(e) = self.validate_schema(instance_data) {
-            errors.push(format!("Schema validation failed: {e}"));
-        }
-
-        // Apply validation rules
-        for rule in &self.validation_rules {
-            if let Err(e) = self.apply_validation_rule(rule, instance_data) {
-                errors.push(format!("Rule '{}' failed: {}", rule.name, e));
-            }
-        }
-
+        let errors = super::payload_check::problems(&self.schema, instance_data)?;
         Ok(TypeValidationResult {
             valid: errors.is_empty(),
             errors,
         })
-    }
-
-    /// Validate against JSON schema
-    fn validate_schema(&self, instance_data: &JsonValue) -> Result<()> {
-        // STUB: Phase 4b - JSON schema validation implementation
-        // For now, basic type checking
-        if instance_data.is_object() {
-            Ok(())
-        } else {
-            Err(anyhow::anyhow!("Expected object, got {instance_data:?}"))
-        }
-    }
-
-    /// Apply validation rule
-    fn apply_validation_rule(&self, rule: &ValidationRule, data: &JsonValue) -> Result<()> {
-        match rule.rule_type {
-            ValidationRuleType::Schema => self.validate_schema(data),
-            ValidationRuleType::Regex => {
-                // STUB: Phase 4b - Regex validation
-                Ok(())
-            }
-            ValidationRuleType::Custom => {
-                // STUB: Phase 4b - Custom validation
-                Ok(())
-            }
-            ValidationRuleType::Range => {
-                // STUB: Phase 4b - Range validation
-                Ok(())
-            }
-            ValidationRuleType::Enum => {
-                // STUB: Phase 4b - Enum validation
-                Ok(())
-            }
-        }
     }
 
     /// Convert to storage format (JSON)
@@ -276,8 +209,11 @@ mod tests {
 
         let stake_proof = StakeProof::new("test-holder".to_string(), "test-id".to_string());
         let space_proof = SpaceProof::new("test-node".to_string(), "/test".to_string(), 1024);
-        let work_proof =
-            WorkProof::from_work("test-owner".to_string(), "test-workload".to_string(), b"work");
+        let work_proof = WorkProof::from_work(
+            "test-owner".to_string(),
+            "test-workload".to_string(),
+            b"work",
+        );
         let time_proof = TimeProof::new(Duration::from_secs(10));
 
         StateProof::new(stake_proof, time_proof, space_proof, work_proof)
@@ -324,7 +260,9 @@ mod tests {
             "model": "Accord"
         });
 
-        let result = type_def.validate_instance(&instance).expect("test: validation");
+        let result = type_def
+            .validate_instance(&instance)
+            .expect("test: validation");
         assert!(result.valid);
     }
 }

@@ -10,7 +10,7 @@
 //! evicted once the ledger's caps are reached (see [`BoundedAuditLedger`]).
 //!
 //! FUTURE: durable on-chain placement-audit persistence, if ever wanted, is a
-//! separate feature — it would append these records to the node's blockchain
+//! separate feature — it would index these records in the node's BlockMatrix storage container
 //! and require a real on-chain consumer. It is deliberately NOT built here:
 //! no production code reads the audit today, so building chain persistence now
 //! would be speculative decorative code.

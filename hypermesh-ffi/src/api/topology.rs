@@ -3,7 +3,7 @@
 
 use crate::error_state;
 use crate::handle::{borrow_handle, HypermeshClientHandle};
-use super::to_json_ptr;
+use crate::json_to_cstring;
 use std::os::raw::c_char;
 
 /// Get this node's topology info as a JSON string.
@@ -19,8 +19,11 @@ pub unsafe extern "C" fn hypermesh_topology_info(
         Some(h) => h,
         None => return std::ptr::null_mut(),
     };
-    match h.runtime.block_on(h.client.topology().info()) {
-        Ok(info) => to_json_ptr(&info),
+    match h
+        .runtime
+        .block_on(h.client.raw_call("topology.info", serde_json::json!({})))
+    {
+        Ok(info) => json_to_cstring(&info),
         Err(e) => {
             error_state::set_last_error(e.to_string());
             std::ptr::null_mut()

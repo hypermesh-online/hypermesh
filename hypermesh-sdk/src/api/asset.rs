@@ -1,166 +1,262 @@
 // Copyright 2026 Hypermesh Foundation. All rights reserved.
 // Licensed under the Business Source License 1.1.
 
-//! Asset storage and retrieval API.
+//! Assets: writing them, sending them into the matrix, and reading them.
 
-use crate::client::HyperMeshClient;
-use crate::error::SdkError;
+use std::path::Path;
 
-/// Zero-cost wrapper providing asset operations.
-#[derive(Debug)]
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tokio::io::AsyncWrite;
+
+use super::topology::Coordinate;
+use crate::client::{parse, to_json, HyperMeshClient};
+use crate::error::{if_known, SdkError};
+
+/// Who can read an asset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Privacy {
+    /// Encrypted. Others need its key, which [`super::share::ShareApi::send`]
+    /// gives them.
+    Private,
+    /// In the clear: whoever learns of it can read it.
+    Public,
+}
+
+/// Who learns of an asset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Scope {
+    /// Connected peers hold its shards. They learn that it exists if it is public.
+    Network,
+    /// It stays on this device.
+    Device,
+}
+
+/// The two choices made for every asset, independent of each other.
+///
+/// `Controls::default()` leaves both to the node: as private as the node runs,
+/// and on the network.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct Controls {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub privacy: Option<Privacy>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scope: Option<Scope>,
+}
+
+impl Controls {
+    /// Encrypted, on the network.
+    pub fn private() -> Self {
+        Self {
+            privacy: Some(Privacy::Private),
+            scope: Some(Scope::Network),
+        }
+    }
+
+    /// In the clear, on the network.
+    pub fn public() -> Self {
+        Self {
+            privacy: Some(Privacy::Public),
+            scope: Some(Scope::Network),
+        }
+    }
+
+    /// The same, but the asset stays on this device.
+    pub fn on_this_device(self) -> Self {
+        Self {
+            scope: Some(Scope::Device),
+            ..self
+        }
+    }
+}
+
+/// What became of a written asset.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Stored {
+    /// BLAKE3 (hex) of its content.
+    pub asset_id: String,
+    pub privacy: Privacy,
+    pub scope: Scope,
+    /// It was here already, with the same controls, and nothing was written.
+    pub already_stored: bool,
+    pub original_size: u64,
+    pub shard_count: usize,
+    pub shard_hashes: Vec<String>,
+    /// The block of this node's chain that records it.
+    pub registered_block: u64,
+    /// Where in the matrix its shards went. This node keeps all of them too.
+    pub placements: Vec<Placement>,
+    pub distributed: Distributed,
+    /// How many linked nodes know of it by now. Until one does, nobody else can find it. Nobody is
+    /// told of a private asset.
+    #[serde(default)]
+    pub known_by: usize,
+    /// That others may not find it, although it was stored: no other node knows of it yet, or
+    /// their nodes no longer list all of yours.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
+}
+
+/// An asset that was put together again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fetched {
+    pub asset_id: String,
+    pub size: u64,
+    /// Shards that this node had, and those that peers gave it.
+    pub local_shards: usize,
+    pub fetched_shards: usize,
+}
+
+/// How many shards the peers they were for keep now.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Distributed {
+    pub sent: usize,
+    pub failed: usize,
+    /// What the peers said that did not take a shard, such as that they lend no more storage.
+    pub reasons: Vec<String>,
+}
+
+/// Where one shard went.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Placement {
+    pub shard: usize,
+    pub node_id: String,
+    pub coordinate: Coordinate,
+    /// Whether that node has it now.
+    pub sent: bool,
+}
+
+/// A value together with its type.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Typed<T> {
+    /// `name@<node id of its publisher>`.
+    #[serde(rename = "type")]
+    pub type_name: String,
+    /// BLAKE3 (hex) of the type's schema.
+    pub type_hash: String,
+    pub payload: T,
+    /// Whether the value fits the type; `None` if this node does not know it.
+    pub fits_type: Option<bool>,
+    /// Why it does not fit.
+    pub problem: Option<String>,
+}
+
+/// An asset this node wrote, or learned of from a peer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KnownAsset {
+    pub asset_id: String,
+    /// What it was stored as, here or by who shared it with this node. The network does not
+    /// learn names.
+    pub name: Option<String>,
+    pub content_hash: String,
+    /// The node that recorded it.
+    pub owner: String,
+    /// A peer presented it.
+    pub received: bool,
+    /// The block of this node's chain that records it, unless received.
+    pub block_index: Option<u64>,
+    /// `Storage` for a file or a private value, `Application` for a public
+    /// value or a type, `Cpu`, `Memory` and so on for hardware.
+    pub category: String,
+    /// The type of a public value.
+    #[serde(rename = "type")]
+    pub type_name: Option<String>,
+    pub privacy: Privacy,
+    pub scope: Scope,
+    /// What was measured, for hardware.
+    pub payload: Option<Value>,
+}
+
+/// See [`HyperMeshClient::asset`].
+#[derive(Debug, Clone, Copy)]
 pub struct AssetApi<'a> {
     pub(crate) client: &'a HyperMeshClient,
 }
 
-/// Summary of a stored asset.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct AssetInfo {
-    /// Content-addressed asset identifier.
-    pub asset_id: String,
-    /// Size in bytes.
-    pub size: u64,
-    /// BLAKE3 content hash (hex).
-    pub content_hash: String,
-    /// Number of Reed-Solomon shards.
-    pub shard_count: u32,
-}
-
-/// Result of a store operation.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct StoreResult {
-    /// The asset ID assigned to the stored content.
-    pub asset_id: String,
-}
-
-/// Result of an `asset.register` call.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct AssetRegistrationResult {
-    /// Content-hash based asset identifier (hex).
-    pub asset_id: String,
-    /// Block index the asset was registered in (`null` for local-only).
-    pub block_index: Option<u64>,
-    /// Registration status: "registered" or "registered_local".
-    pub status: String,
-}
-
-impl<'a> AssetApi<'a> {
-    /// Store a file from the given path and return its asset ID.
-    pub async fn store(&self, path: &str) -> Result<StoreResult, SdkError> {
-        let val = self
-            .client
-            .raw_call("asset.store", serde_json::json!({"path": path}))
-            .await?;
-        serde_json::from_value(val).map_err(|e| SdkError::Serialization(e.to_string()))
-    }
-
-    /// Fetch an asset by ID and write it to the given output path.
-    pub async fn fetch(&self, asset_id: &str, output: &str) -> Result<(), SdkError> {
-        self.client
-            .raw_call(
-                "asset.fetch",
-                serde_json::json!({"asset_id": asset_id, "output": output}),
-            )
-            .await?;
-        Ok(())
-    }
-
-    /// List all assets stored on this node.
-    pub async fn list(&self) -> Result<Vec<AssetInfo>, SdkError> {
-        let val = self
-            .client
-            .raw_call("asset.list", serde_json::json!({}))
-            .await?;
-        serde_json::from_value(val).map_err(|e| SdkError::Serialization(e.to_string()))
-    }
-
-    /// Get detailed info about a specific asset.
-    pub async fn info(&self, asset_id: &str) -> Result<AssetInfo, SdkError> {
-        let val = self
-            .client
-            .raw_call("asset.info", serde_json::json!({"asset_id": asset_id}))
-            .await?;
-        serde_json::from_value(val).map_err(|e| SdkError::Serialization(e.to_string()))
-    }
-
-    /// Register a new asset on the blockchain.
+impl AssetApi<'_> {
+    /// Write a value of a published type.
     ///
-    /// # Arguments
-    /// * `category` - "system" or "application"
-    /// * `type_name` - e.g. "Dns", "Message", "Dashboard"
-    /// * `content` - raw asset data bytes
-    /// * `type_hash` - optional Catalog type hash (hex, for application assets)
-    /// * `metadata` - optional JSON metadata
-    pub async fn register(
-        &self,
-        category: &str,
+    /// `type_name` is the type's name, `name@<node id>` for one of a peer, or
+    /// the hash of its schema. A value that does not fit is refused.
+    pub async fn write(
+        self,
         type_name: &str,
-        content: &[u8],
-        type_hash: Option<&str>,
-        metadata: Option<serde_json::Value>,
-    ) -> Result<AssetRegistrationResult, SdkError> {
-        let params = serde_json::json!({
-            "category": category,
-            "type_name": type_name,
-            "content": hex::encode(content),
-            "type_hash": type_hash.unwrap_or(""),
-            "metadata": metadata.unwrap_or_else(|| serde_json::json!({})),
-        });
-        let val = self.client.raw_call("asset.register", params).await?;
-        serde_json::from_value(val).map_err(|e| SdkError::Serialization(e.to_string()))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn deserialize_asset_info() {
-        let json = serde_json::json!({
-            "asset_id": "asset-001",
-            "size": 1048576,
-            "content_hash": "abcdef1234567890",
-            "shard_count": 14
-        });
-        let info: AssetInfo = serde_json::from_value(json).expect("test: deserialize AssetInfo");
-        assert_eq!(info.asset_id, "asset-001");
-        assert_eq!(info.size, 1048576);
-        assert_eq!(info.shard_count, 14);
+        payload: &impl Serialize,
+        controls: Controls,
+    ) -> Result<Stored, SdkError> {
+        let mut params = to_json(&controls)?;
+        params["type"] = type_name.into();
+        params["payload"] = to_json(payload)?;
+        self.client.call("asset.write", params).await
     }
 
-    #[test]
-    fn deserialize_store_result() {
-        let json = serde_json::json!({"asset_id": "asset-002"});
-        let result: StoreResult =
-            serde_json::from_value(json).expect("test: deserialize StoreResult");
-        assert_eq!(result.asset_id, "asset-002");
+    /// Read a value: one this node wrote, one shared with it, or a public one
+    /// it learned of.
+    pub async fn read<T: DeserializeOwned>(self, asset_id: &str) -> Result<Typed<T>, SdkError> {
+        let params = json!({ "asset_id": asset_id });
+        self.client.call("asset.read", params).await
     }
 
-    #[test]
-    fn deserialize_registration_result() {
-        let json = serde_json::json!({
-            "asset_id": "abc123",
-            "block_index": 5,
-            "status": "registered"
-        });
-        let result: AssetRegistrationResult =
-            serde_json::from_value(json).expect("test: deserialize AssetRegistrationResult");
-        assert_eq!(result.asset_id, "abc123");
-        assert_eq!(result.block_index, Some(5));
-        assert_eq!(result.status, "registered");
+    /// Store a file. The node sees its bytes and its name, not where it is.
+    pub async fn store(self, path: &Path, controls: Controls) -> Result<Stored, SdkError> {
+        let failed = |e: std::io::Error| SdkError::File(format!("read {}: {e}", path.display()));
+        let mut params = to_json(&controls)?;
+        let name = path.file_name().unwrap_or_default();
+        params["name"] = name.to_string_lossy().into();
+        let file = tokio::fs::File::open(path).await.map_err(failed)?;
+        let about = file.metadata().await.map_err(failed)?;
+        if !about.is_file() {
+            return Err(SdkError::File(format!("{} is no file", path.display())));
+        }
+        parse(
+            self.client
+                .raw_send("store", params, file, about.len())
+                .await?,
+        )
     }
 
-    #[test]
-    fn deserialize_registration_result_local() {
-        let json = serde_json::json!({
-            "asset_id": "def456",
-            "block_index": null,
-            "status": "registered_local"
-        });
-        let result: AssetRegistrationResult =
-            serde_json::from_value(json).expect("test: deserialize local result");
-        assert_eq!(result.asset_id, "def456");
-        assert_eq!(result.block_index, None);
-        assert_eq!(result.status, "registered_local");
+    /// The bytes of an asset.
+    pub async fn fetch(self, asset_id: &str) -> Result<Vec<u8>, SdkError> {
+        let mut bytes = Vec::new();
+        self.fetch_into(asset_id, || Ok(&mut bytes)).await?;
+        Ok(bytes)
+    }
+
+    /// Write an asset to a file. Returns its size.
+    pub async fn fetch_to(self, asset_id: &str, output: &Path) -> Result<u64, SdkError> {
+        let create = || std::fs::File::create(output).map(tokio::fs::File::from_std);
+        let fetched = self.fetch_into(asset_id, create).await?;
+        Ok(fetched.size)
+    }
+
+    /// Fetch an asset. Once the node has it, `open` says where its bytes go.
+    pub async fn fetch_into<W: AsyncWrite + Unpin>(
+        self,
+        asset_id: &str,
+        open: impl FnOnce() -> std::io::Result<W>,
+    ) -> Result<Fetched, SdkError> {
+        let params = json!({ "asset_id": asset_id, "raw": true });
+        parse(self.client.raw_receive("fetch", params, open).await?)
+    }
+
+    /// Every asset this node wrote or learned of.
+    pub async fn list(self) -> Result<Vec<KnownAsset>, SdkError> {
+        self.client
+            .call_list("asset.list", json!({}), "assets")
+            .await
+    }
+
+    /// The entries of the assets whose id, or part of it, is `asset_id`.
+    pub async fn find(self, asset_id: &str) -> Result<Vec<KnownAsset>, SdkError> {
+        #[derive(Deserialize)]
+        struct Found {
+            entries: Vec<KnownAsset>,
+        }
+        let params = json!({ "asset_id": asset_id });
+        let found = if_known(self.client.call::<Found>("asset.info", params).await)?;
+        Ok(found.map(|found| found.entries).unwrap_or_default())
     }
 }

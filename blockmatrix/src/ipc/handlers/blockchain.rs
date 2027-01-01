@@ -8,6 +8,7 @@ use std::sync::Arc;
 use crate::ipc::handler::RequestHandler;
 use crate::ipc::protocol::{RpcError, INVALID_PARAMS};
 use crate::ipc::state::DaemonState;
+use hypermesh_lib::Why;
 
 /// Register blockchain-related IPC methods.
 pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
@@ -50,10 +51,7 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                             "previous_hash": block.previous_hash,
                             "asset_count": block.asset_count(),
                         })),
-                        None => Ok(serde_json::json!({
-                            "index": index,
-                            "error": "block not found",
-                        })),
+                        None => Err(Why::NotFound.says(format!("no block {index}")).into()),
                     }
                 })
             }),
@@ -163,16 +161,15 @@ mod tests {
             shard_transport: None,
             coordinate: coord,
             node_id: "bc-test".into(),
-            data_dir: PathBuf::from("/tmp"),
-            privacy_mode: "Private".into(),
+            network_id: "mesh".into(),
+            data_dir: crate::ipc::handlers::tests::unused_data_dir(),
+            privacy_mode: hypermesh_lib::PrivacyMode::PRIVATE,
             started_at: Instant::now(),
             shutdown_tx,
             dns_resolver: DnsResolver::default(),
-            dns_popularity_tracker: None,
             shard_location_index: None,
             consumer_provider_manager: None,
-            #[cfg(feature = "caesar")]
-            caesar: None,
+            payments: None,
             #[cfg(feature = "intelligence")]
             ngauge_bridge: None,
             #[cfg(feature = "intelligence")]
@@ -192,6 +189,8 @@ mod tests {
             light_sync_manager: None,
             catalog_registry: None,
             inbox_store: None,
+            message_store: None,
+            certificates: None,
         })
     }
 
@@ -215,10 +214,7 @@ mod tests {
         let mut handler = RequestHandler::new();
         register(&mut handler, &state);
 
-        let req = RpcRequest::new(
-            "blockchain.block",
-            serde_json::json!({"index": 0}),
-        );
+        let req = RpcRequest::new("blockchain.block", serde_json::json!({"index": 0}));
         let resp = handler.dispatch(req).await;
         assert!(resp.error.is_none());
         let result = resp.result.expect("test: result");

@@ -29,7 +29,7 @@ declare -A COMPONENTS=(
 )
 
 # Base directory for Web3 ecosystem
-BASE_DIR="/home/persist/repos/projects/web3"
+BASE_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 TEMP_DIR="/tmp/web3-sync"
 
 DRY_RUN=false

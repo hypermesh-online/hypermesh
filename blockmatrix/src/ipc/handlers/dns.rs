@@ -6,11 +6,14 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::certificates::enquiry::who_has;
+use crate::dns::local_names::{LocalNames, NameFile};
 use crate::dns::FoundationGrant;
 use crate::ipc::handler::RequestHandler;
-use crate::ipc::protocol::{INTERNAL_ERROR, INVALID_PARAMS, RpcError};
+use crate::ipc::protocol::{RpcError, INTERNAL_ERROR, INVALID_PARAMS};
 use crate::ipc::state::DaemonState;
-use hypermesh_lib::NodeSigner;
+use hypermesh_lib::{NodeSigner, Why};
+use trustchain::proof_of_state::{StateProof, StateProofOps};
 
 /// Register DNS-related IPC methods.
 pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
@@ -21,33 +24,19 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
             "dns.resolve",
             Arc::new(move |params| {
                 let s = s.clone();
-                Box::pin(async move {
-                    let name = params
-                        .get("name")
-                        .and_then(|v| v.as_str())
-                        .ok_or_else(|| crate::ipc::protocol::RpcError {
-                            code: INVALID_PARAMS,
-                            message: "missing 'name' parameter".into(),
-                            data: None,
-                        })?;
+                Box::pin(async move { handle_resolve(params, &s).await })
+            }),
+        );
+    }
 
-                    // Record resolution for popularity tracking (ngauge).
-                    if let Some(ref tracker) = s.dns_popularity_tracker {
-                        tracker.record_resolution(name).await;
-                    }
-
-                    match s.dns_resolver.resolve(name).await {
-                        Some(addr) => Ok(serde_json::json!({
-                            "name": name,
-                            "address": addr.to_string(),
-                        })),
-                        None => Ok(serde_json::json!({
-                            "name": name,
-                            "address": null,
-                            "error": "not found",
-                        })),
-                    }
-                })
+    // dns.register — register a name on this node
+    {
+        let s = state.clone();
+        handler.register(
+            "dns.register",
+            Arc::new(move |params| {
+                let s = s.clone();
+                Box::pin(async move { handle_register(params, &s).await })
             }),
         );
     }
@@ -114,9 +103,8 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                         None => {
                             return Err(RpcError {
                                 code: INTERNAL_ERROR,
-                                message:
-                                    "foundation root key not configured (alpha-default inert)"
-                                        .into(),
+                                message: "foundation root key not configured (alpha-default inert)"
+                                    .into(),
                                 data: None,
                             });
                         }
@@ -171,8 +159,7 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                         .get("dues_paid_until_secs")
                         .and_then(|v| v.as_u64())
                         .unwrap_or(valid_until_secs);
-                    let dues_paid_until =
-                        UNIX_EPOCH + Duration::from_secs(dues_paid_until_secs);
+                    let dues_paid_until = UNIX_EPOCH + Duration::from_secs(dues_paid_until_secs);
 
                     // Build unsigned grant, sign canonical payload.
                     let mut grant = FoundationGrant::new_unsigned(
@@ -195,12 +182,11 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
                     // catalog crate; for alpha we return the serialized
                     // grant + verifier metadata so the operator can
                     // distribute the grant out-of-band and audit later.
-                    let grant_json =
-                        serde_json::to_value(&grant).map_err(|e| RpcError {
-                            code: INTERNAL_ERROR,
-                            message: format!("serialize grant: {e}"),
-                            data: None,
-                        })?;
+                    let grant_json = serde_json::to_value(&grant).map_err(|e| RpcError {
+                        code: INTERNAL_ERROR,
+                        message: format!("serialize grant: {e}"),
+                        data: None,
+                    })?;
                     let issued_at_secs = grant
                         .issued_at
                         .duration_since(UNIX_EPOCH)
@@ -221,6 +207,104 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
     // Suppress unused-import warning when the only use of `SystemTime`
     // is in tests below.
     let _ = SystemTime::now;
+}
+
+/// What a name stands for: on this node, or else on the peers' word.
+///
+/// Params:
+///   - `name` (string, required)
+///   - `owner` (string): the only node whose word counts
+async fn handle_resolve(
+    params: serde_json::Value,
+    state: &DaemonState,
+) -> Result<serde_json::Value, RpcError> {
+    let name = params["name"]
+        .as_str()
+        .ok_or_else(|| invalid("missing 'name' parameter".into()))?;
+    let owner = params["owner"].as_str();
+    let counts = |node: &str| owner.is_none_or(|owner| owner == node);
+    let own = state.dns_resolver.resolve(name).await;
+    if let Some(addr) = own.filter(|_| counts(&state.node_id)) {
+        let names = NameFile::of_node(&state.data_dir, &state.node_id);
+        let asset = names
+            .read()
+            .ok()
+            .and_then(|mut all| all.remove(name)?.asset);
+        return Ok(serde_json::json!({
+            "name": name,
+            "address": addr.to_string(),
+            "asset": asset,
+            "owner": state.node_id,
+        }));
+    }
+    let mut found = match &state.network {
+        // Nobody has been given one of the foundation's names yet.
+        Some(network) if !crate::dns::is_reserved(name) => who_has(network, name).await,
+        _ => Vec::new(),
+    };
+    found.retain(|(node, _)| counts(node));
+    // Two nodes can give the same name; choosing is up to the user.
+    if found.len() > 1 {
+        let nodes: Vec<_> = found.into_iter().map(|(node, _)| node).collect();
+        let nodes = nodes.join(", ");
+        return Err(invalid(format!(
+            "several nodes have a {name}: say which of {nodes}"
+        )));
+    }
+    let unknown = || Why::NotFound.says(format!("neither this node nor a linked one has {name:?}"));
+    let (node, named) = found.pop().ok_or_else(unknown)?;
+    Ok(serde_json::json!({
+        "name": name,
+        "address": named.address,
+        "asset": named.asset,
+        "owner": node,
+    }))
+}
+
+fn invalid(message: String) -> RpcError {
+    RpcError {
+        code: INVALID_PARAMS,
+        message,
+        data: None,
+    }
+}
+
+/// Params:
+///   - `name` (string, required)
+///   - `addr` (string, optional): IP address, default `::1`
+///   - `asset` (string, optional): the asset it stands for. Whoever may know
+///     of the asset can ask this node for its names; other names stay here
+async fn handle_register(
+    params: serde_json::Value,
+    state: &DaemonState,
+) -> Result<serde_json::Value, RpcError> {
+    let name = params["name"]
+        .as_str()
+        .ok_or_else(|| invalid("missing 'name' parameter".into()))?;
+    let addr = params["addr"].as_str().unwrap_or("::1");
+    let addr = addr
+        .parse()
+        .map_err(|e| invalid(format!("invalid address {addr}: {e}")))?;
+    let asset = params["asset"].as_str();
+
+    let registered = async {
+        let proof = StateProof::generate_from_network(&state.node_id).await?;
+        LocalNames::new(&state.dns_resolver, &state.data_dir, &state.node_id)
+            .register(&state.blockchain, &proof, name, addr, asset)
+            .await
+    };
+    let block = registered.await.map_err(|e| RpcError {
+        code: INTERNAL_ERROR,
+        message: format!("could not register {name}: {e:#}"),
+        data: None,
+    })?;
+    Ok(serde_json::json!({
+        "name": name,
+        "address": addr.to_string(),
+        "asset": asset,
+        "block": block.index,
+        "block_hash": block.hash,
+    }))
 }
 
 #[cfg(test)]
@@ -257,16 +341,15 @@ mod tests {
             shard_transport: None,
             coordinate: coord,
             node_id: "dns-test".into(),
-            data_dir: PathBuf::from("/tmp"),
-            privacy_mode: "Private".into(),
+            network_id: "mesh".into(),
+            data_dir: crate::ipc::handlers::tests::unused_data_dir(),
+            privacy_mode: hypermesh_lib::PrivacyMode::PRIVATE,
             started_at: Instant::now(),
             shutdown_tx,
             dns_resolver: dns,
-            dns_popularity_tracker: None,
             shard_location_index: None,
             consumer_provider_manager: None,
-            #[cfg(feature = "caesar")]
-            caesar: None,
+            payments: None,
             #[cfg(feature = "intelligence")]
             ngauge_bridge: None,
             #[cfg(feature = "intelligence")]
@@ -286,6 +369,8 @@ mod tests {
             light_sync_manager: None,
             catalog_registry: None,
             inbox_store: None,
+            message_store: None,
+            certificates: None,
         })
     }
 
@@ -295,14 +380,10 @@ mod tests {
         let mut handler = RequestHandler::new();
         register(&mut handler, &state);
 
-        let req = RpcRequest::new(
-            "dns.resolve",
-            serde_json::json!({"name": "nonexistent"}),
-        );
+        let req = RpcRequest::new("dns.resolve", serde_json::json!({"name": "nonexistent"}));
         let resp = handler.dispatch(req).await;
-        assert!(resp.error.is_none());
-        let result = resp.result.expect("test: result");
-        assert!(result["address"].is_null());
+        let error = resp.error.expect("test: error");
+        assert_eq!(error.code, Why::NotFound.code());
     }
 
     #[tokio::test]
@@ -320,10 +401,7 @@ mod tests {
         let mut handler = RequestHandler::new();
         register(&mut handler, &state);
 
-        let req = RpcRequest::new(
-            "dns.resolve",
-            serde_json::json!({"name": "mynode"}),
-        );
+        let req = RpcRequest::new("dns.resolve", serde_json::json!({"name": "mynode"}));
         let resp = handler.dispatch(req).await;
         assert!(resp.error.is_none());
         let result = resp.result.expect("test: result");

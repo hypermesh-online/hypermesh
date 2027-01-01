@@ -29,7 +29,7 @@ fn ensure_crypto_provider() {
     use std::sync::Once;
     static INIT: Once = Once::new();
     INIT.call_once(|| {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     });
 }
 
@@ -42,9 +42,12 @@ impl TestClient {
             roots.add(cert)?;
         }
 
-        let mut tls_config = rustls::ClientConfig::builder()
-            .with_root_certificates(roots)
-            .with_no_client_auth();
+        let mut tls_config = rustls::ClientConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
 
         tls_config.alpn_protocols = vec![b"h3".to_vec()];
 
@@ -274,9 +277,10 @@ fn test_configuration_loading() {
     assert_eq!(config.listen_addr.to_string(), "[::]:8443");
     assert_eq!(config.trustchain_addr.to_string(), "[::1]:8444");
     assert_eq!(config.blockmatrix_addr.to_string(), "[::1]:9292");
-    assert_eq!(config.pool.max_connections, 10);
+    assert_eq!(config.limits.connections, 32);
     assert_eq!(config.retry.max_attempts, 3);
-    assert!(config.cors.allow_credentials);
+    // No other website may use a visitor's credentials here.
+    assert!(!config.cors.allow_credentials);
 }
 
 #[test]
@@ -285,12 +289,10 @@ fn test_cors_configuration() {
 
     let cors = CorsConfig::default();
 
-    assert!(cors
-        .allowed_origins
-        .contains(&"http://localhost:5173".to_string()));
+    // Nobody, until gateway.toml names a website.
+    assert!(cors.allowed_origins.is_empty());
     assert!(cors.allowed_methods.contains(&"GET".to_string()));
     assert!(cors.allowed_methods.contains(&"POST".to_string()));
     assert!(cors.allowed_headers.contains(&"Content-Type".to_string()));
-    assert!(cors.allowed_headers.contains(&"X-Request-ID".to_string()));
     assert_eq!(cors.max_age, 3600);
 }

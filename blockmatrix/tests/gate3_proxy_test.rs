@@ -7,13 +7,14 @@
 //! Tests for critical infrastructure components:
 //! - ProxyAddress system (IPv6-like global addressing)
 //!
-//! Gated: references types (GlobalAddressType) not in current API.
+//! Feature-gated local proxy/NAT and privacy-policy fixtures.
 #![cfg(feature = "future-tests")]
 //! - NATTranslator (NAT-like memory addressing)
 //! - RemoteMemoryTransport (RDMA-style operations)
-//! - ProxyRouter (trust-based routing)
 
+use blockmatrix::assets::core::privacy::privacy_priority;
 use blockmatrix::assets::core::{AssetRegistration, AssetType, PrivacyMode};
+use blockmatrix::assets::proxy::nat_translation::GlobalAddressType;
 use blockmatrix::assets::proxy::*;
 
 #[tokio::test]
@@ -179,83 +180,16 @@ async fn test_gate3_memory_permissions() {
 }
 
 #[tokio::test]
-async fn test_gate3_proxy_routing() {
-    println!("\n=== Gate 3: Proxy Routing Test ===");
+async fn test_gate3_privacy_ordering_policy() {
+    println!("\n=== Gate 3: Privacy-Ordering Policy Test ===");
 
-    use blockmatrix::assets::core::{ProxyCapabilities, ProxyNodeInfo};
-    use std::time::SystemTime;
+    // Public production policy also used by the private router wrapper.
+    // This tests policy ordering, not route creation or end-to-end selection.
+    assert!(privacy_priority(&PrivacyMode::PUBLIC) >= privacy_priority(&PrivacyMode::PRIVATE));
+    assert!(privacy_priority(&PrivacyMode::PRIVATE) >= privacy_priority(&PrivacyMode::PRIVATE));
+    assert!(!(privacy_priority(&PrivacyMode::PRIVATE) >= privacy_priority(&PrivacyMode::PUBLIC)));
 
-    // Create proxy router
-    let router = ProxyRouter::new().await.unwrap();
-
-    // Add test proxy nodes
-    let node1 = ProxyNodeInfo {
-        node_id: "proxy-node-1".to_string(),
-        network_address: "192.168.1.100".to_string(),
-        capabilities: ProxyCapabilities {
-            http_proxy: true,
-            socks5_proxy: true,
-            tcp_forwarding: true,
-            vpn_tunnel: false,
-            max_connections: 1000,
-            bandwidth_mbps: 1000,
-            protocols: vec!["HTTP".to_string(), "QUIC".to_string()],
-        },
-        is_authenticated: true,
-        last_heartbeat: SystemTime::now(),
-        certificate_fingerprint: "node1-cert-fingerprint".to_string(),
-    };
-
-    let node2 = ProxyNodeInfo {
-        node_id: "proxy-node-2".to_string(),
-        network_address: "192.168.1.101".to_string(),
-        capabilities: ProxyCapabilities {
-            http_proxy: true,
-            socks5_proxy: true,
-            tcp_forwarding: true,
-            vpn_tunnel: true,
-            max_connections: 2000,
-            bandwidth_mbps: 2000,
-            protocols: vec!["HTTP".to_string(), "QUIC".to_string(), "STOQ".to_string()],
-        },
-        is_authenticated: true,
-        last_heartbeat: SystemTime::now(),
-        certificate_fingerprint: "node2-cert-fingerprint".to_string(),
-    };
-
-    router.add_proxy_node(&node1).await.unwrap();
-    router.add_proxy_node(&node2).await.unwrap();
-
-    println!("Added proxy nodes:");
-    println!(
-        "  - {:?} (authenticated: {}, bandwidth: {} Mbps)",
-        node1.node_id, node1.is_authenticated, node1.capabilities.bandwidth_mbps
-    );
-    println!(
-        "  - {:?} (authenticated: {}, bandwidth: {} Mbps)",
-        node2.node_id, node2.is_authenticated, node2.capabilities.bandwidth_mbps
-    );
-
-    println!("✓ Proxy routing working correctly");
-}
-
-#[tokio::test]
-async fn test_gate3_privacy_aware_routing() {
-    println!("\n=== Gate 3: Privacy-Aware Routing Test ===");
-
-    let router = ProxyRouter::new().await.unwrap();
-
-    // Test privacy level compatibility
-    assert!(router.privacy_levels_compatible(&PrivacyMode::PUBLIC, &PrivacyMode::PRIVATE));
-    assert!(router.privacy_levels_compatible(&PrivacyMode::PRIVATE, &PrivacyMode::PRIVATE));
-    assert!(!router.privacy_levels_compatible(&PrivacyMode::PRIVATE, &PrivacyMode::PUBLIC));
-
-    println!("Privacy level compatibility:");
-    println!("  ✓ PUBLIC compatible with PRIVATE: OK");
-    println!("  ✓ PRIVATE compatible with PRIVATE: OK");
-    println!("  ✓ PRIVATE NOT compatible with PUBLIC: OK");
-
-    println!("✓ Privacy-aware routing working correctly");
+    println!("✓ Public privacy-ordering policy assertions passed (not route selection)");
 }
 
 #[tokio::test]

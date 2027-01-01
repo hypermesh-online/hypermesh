@@ -13,7 +13,7 @@
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use tracing::{debug, error, info, warn};
+use tracing::{debug, info, warn};
 
 pub mod certificate;
 pub mod falcon;
@@ -28,8 +28,8 @@ pub use hybrid::*;
 pub use kyber::*;
 pub use threshold::{KeyShare, SecretShare, ThresholdConfig, ThresholdScheme, ThresholdSigner};
 pub use threshold_coordinator::{
-    FederationTransport, MockFederationTransport, SignRequest, SignResponse,
-    ThresholdError, ThresholdSignCoordinator,
+    FederationTransport, MockFederationTransport, SignRequest, SignResponse, ThresholdError,
+    ThresholdSignCoordinator,
 };
 
 /// Post-quantum cryptographic key pair for FALCON-1024
@@ -37,7 +37,7 @@ pub use threshold_coordinator::{
 pub struct FalconKeyPair {
     /// FALCON-1024 public key (897 bytes)
     pub public_key: FalconPublicKey,
-    /// FALCON-1024 private key (1281 bytes)
+    /// FALCON-1024 private key
     pub private_key: FalconPrivateKey,
     /// Key generation timestamp
     pub created_at: std::time::SystemTime,
@@ -50,7 +50,7 @@ pub struct FalconKeyPair {
 /// FALCON-1024 public key wrapper
 #[derive(Clone, Serialize, Deserialize)]
 pub struct FalconPublicKey {
-    /// Raw FALCON-1024 public key bytes (897 bytes)
+    /// As `hypermesh_lib::sign` writes it
     pub key_bytes: Vec<u8>,
     /// Key fingerprint (SHA-256 of key_bytes)
     pub fingerprint: [u8; 32],
@@ -59,7 +59,7 @@ pub struct FalconPublicKey {
 /// FALCON-1024 private key wrapper
 #[derive(Clone, Serialize, Deserialize)]
 pub struct FalconPrivateKey {
-    /// Raw FALCON-1024 private key bytes (1281 bytes)
+    /// As `hypermesh_lib::sign` writes it
     pub key_bytes: Vec<u8>,
     /// Key derivation salt (for key strengthening)
     pub salt: [u8; 32],
@@ -68,7 +68,7 @@ pub struct FalconPrivateKey {
 /// Post-quantum signature created with FALCON-1024
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct FalconSignature {
-    /// FALCON-1024 signature bytes (variable length, ~700 bytes average)
+    /// As `hypermesh_lib::sign` writes it
     pub signature_bytes: Vec<u8>,
     /// Signature algorithm identifier
     pub algorithm: String,
@@ -478,91 +478,5 @@ impl Default for PostQuantumCrypto {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn test_post_quantum_crypto_initialization() {
-        let pqc = PostQuantumCrypto::new().expect("test: creation");
-
-        // Verify quantum resistance validation
-        assert!(pqc
-            .validate_quantum_resistance(&PQCAlgorithm::Falcon1024)
-            .expect("test: expected success"));
-        assert!(pqc
-            .validate_quantum_resistance(&PQCAlgorithm::Kyber1024)
-            .expect("test: expected success"));
-    }
-
-    #[tokio::test]
-    async fn test_falcon_keypair_generation() {
-        let pqc = PostQuantumCrypto::new().expect("test: creation");
-
-        let ca_keypair = pqc.generate_ca_keypair("test-ca").await.expect("test: async operation");
-        assert_eq!(ca_keypair.key_usage, KeyUsage::CertificateAuthority);
-        assert_eq!(ca_keypair.ca_id, Some("test-ca".to_string()));
-
-        let asset_keypair = pqc.generate_asset_keypair().await.expect("test: async operation");
-        assert_eq!(asset_keypair.key_usage, KeyUsage::AssetAuthentication);
-    }
-
-    #[tokio::test]
-    async fn test_falcon_sign_verify() {
-        let pqc = PostQuantumCrypto::new().expect("test: creation");
-        let keypair = pqc.generate_ca_keypair("test-ca").await.expect("test: async operation");
-
-        let test_data = b"Hello, Post-Quantum World!";
-        let signature = pqc
-            .sign_with_falcon(test_data, &keypair.private_key)
-            .await
-            .expect("test: expected success");
-
-        let is_valid = pqc
-            .verify_falcon_signature(test_data, &signature, &keypair.public_key)
-            .await
-            .expect("test: expected success");
-
-        assert!(is_valid);
-
-        // Test with tampered data
-        let tampered_data = b"Hello, Tampered World!";
-        let is_invalid = pqc
-            .verify_falcon_signature(tampered_data, &signature, &keypair.public_key)
-            .await
-            .expect("test: expected success");
-
-        assert!(!is_invalid);
-    }
-
-    #[tokio::test]
-    async fn test_kyber_encrypt_decrypt() {
-        let pqc = PostQuantumCrypto::new().expect("test: creation");
-        let keypair = pqc.generate_encryption_keypair().await.expect("test: async operation");
-
-        let test_data = b"Secret quantum-resistant message";
-        let ciphertext = pqc
-            .encrypt_with_kyber(test_data, &keypair.public_key)
-            .await
-            .expect("test: expected success");
-
-        let decrypted = pqc
-            .decrypt_with_kyber(&ciphertext, &keypair.private_key)
-            .await
-            .expect("test: expected success");
-
-        assert_eq!(test_data, decrypted.as_slice());
-    }
-
-    #[tokio::test]
-    async fn test_algorithm_info() {
-        let pqc = PostQuantumCrypto::new().expect("test: creation");
-
-        let falcon_info = pqc.get_algorithm_info(&PQCAlgorithm::Falcon1024);
-        assert!(falcon_info.contains("FALCON-1024"));
-        assert!(falcon_info.contains("Lattice-based"));
-
-        let kyber_info = pqc.get_algorithm_info(&PQCAlgorithm::Kyber1024);
-        assert!(kyber_info.contains("Kyber-1024"));
-        assert!(kyber_info.contains("NIST PQC"));
-    }
-}
+#[path = "tests/crypto.rs"]
+mod tests;

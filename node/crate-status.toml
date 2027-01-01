@@ -1,0 +1,35 @@
+[crate]
+name = "HyperMesh Node"
+id = "node"
+description = "The hypermesh program: puts BlockMatrix, Catalog, STOQ and TrustChain together, start-up and command line"
+phase = "beta"
+
+[features.working]
+items = [
+    # Changed 2026-12-27: beta gate tests/e2e/run.sh on the uncommitted tree over d12a44f2
+    "[integrated] First start — genesis, then the system types, then identity and measured hardware as assets of those types, with no network; a node that cannot write its types does not start (tests/e2e/run.sh types, startup)",
+    "[integrated] Joining through a gateway — connect --gateway host:port with the gateway's certificate checked against public authorities or --gateway-cert; another network, another certificate or another node than the one named is refused; the last answer is kept for a start without the gateway (tests/e2e/run.sh gateway)",
+    "[integrated] Commands for assets, types, sharing and peers — store, fetch, asset write/read/list, catalog publish/browse/info/search, package publish/install/info/list, share, message, peer list/connect/disconnect through the daemon; answers go to standard output and the log to standard error (tests/e2e/run.sh write, peers, share, types, package)",
+    "[integrated] Service commands — caesar request/pay/cancel/list/show/prices/overview, the six of trustchain and the two of n-gauge, through the daemon (tests/e2e/run.sh payment, certificate, load)",
+    # Added 2026-12-28; set-privacy, which changed nothing, was removed
+    "[integrated] One node per folder — a node locks its data folder; commands ask the running daemon and open the folder only when none runs, waiting for one that is starting or stopping. Until 2026-12-28 every command opened the running node's folder a second time, and 19 to 82 of 300 writes were lost beside a loop of status commands (tests/e2e/run.sh clients)",
+    "[integrated] domain, dns and dashboard commands — the same JSON answers with a daemon and without (tests/e2e/run.sh clients, share)",
+    "[integrated] store and fetch without a daemon — for this device only; asking for the network is refused (tests/e2e/run.sh offline)",
+    "[integrated] Key folders closed to other users of the machine — the data folder, the identity folder and the certificate cache are set to owner-only on every start; until 2026-12-27 any local user could read the node's secret keys (tests/e2e/run.sh startup)",
+    "[integrated] Stop and restart — SIGTERM ends the node cleanly; chain, assets, messages, invites, names, keys and dropped peers are still there afterwards; a stored asset also survives a kill right after the reply (tests/e2e/run.sh restart, crash, keys, peers)",
+    # Added 2026-12-30
+    "[integrated] update — installs a newer release that its makers signed and restarts the service; an older, unsigned or foreign one is refused, and if the new node does not stay up the old programs are put back; the same from a timer (tests/e2e/installer.sh, on a machine of its own)",
+    "[integrated] A public node that makes itself — a bare Debian machine fetches the signed release, makes its identity and certificate, puts up its targets, publishes the release as a package and updates itself, with nobody logging in (tests/e2e/public_node.sh, with stand-ins for GitHub, Google and the certificate authority)",
+]
+
+[features.in_development]
+items = [
+    "Start-up services left inert — the CA discovery loop has no federation manager; the older block-sync loops run and carry no blocks",
+    # Changed 2026-12-27: beta gate tests/e2e/run.sh on the uncommitted tree over d12a44f2
+    "3-node subprocess mirror E2E (gated) — tests/a6_mirror_e2e.rs is #[ignore] and returns early unless HM_RUN_SUBPROCESS_HARNESS=1, so it never runs in CI and no run is recorded on this branch; distributed retrieval between installations is not demonstrated",
+]
+
+[features.planned]
+items = [
+    "--mode light|thin (W2-89) — accepted and silently ignored; runs a full node with no warning",
+]

@@ -4,11 +4,12 @@
 
 //! HyperMesh Matrix Chain Architecture
 //!
-//! Individual blockchain chains per entity with cross-chain validation.
-//! Each entity (DMV, Dealer, Insurance, Bank, Manufacturer, etc.) operates
-//! their own blockchain while enabling privacy-preserving cross-chain validation.
+//! Sovereign blockchains per asset and entity with cross-chain validation.
+//! In HyperMesh, assets have blockchains (the car-title model), carried across
+//! participating entities (DMV, Dealer, Insurance, Bank, Manufacturer, etc.)
+//! while nodes maintain BlockMatrix indices that they cache, validate, and sign.
 
-pub use super::blockchain::{AssetRecordType, HyperMeshAssetRecord};
+pub use super::asset_record::{AssetRecordType, HyperMeshAssetRecord};
 use crate::assets::core::asset_id::AssetRegistration;
 use crate::proof_of_state::StateProof;
 use hypermesh_lib::PrivacyMode;
@@ -326,14 +327,22 @@ impl EntityBlockchain {
             state_proof: StateProof::new(
                 // TODO: Generate real state proofs
                 // Order: StakeProof, TimeProof, SpaceProof, WorkProof
-                crate::proof_of_state::proof::StakeProof::new(config.network_domain.clone(), "genesis-node".to_string()),
+                crate::proof_of_state::proof::StakeProof::new(
+                    config.network_domain.clone(),
+                    "genesis-node".to_string(),
+                ),
                 crate::proof_of_state::proof::TimeProof::new(Duration::from_secs(0)),
                 crate::proof_of_state::proof::SpaceProof::new(
                     "genesis-node".to_string(),
                     "/genesis".to_string(),
                     0,
                 ),
-                crate::proof_of_state::proof::WorkProof::new("genesis-owner".to_string(), "genesis-workload".to_string(), *blake3::hash(format!("{}:{}", "genesis-owner".to_string(), "genesis-workload".to_string()).as_bytes()).as_bytes()),
+                crate::proof_of_state::proof::WorkProof::new(
+                    "genesis-owner".to_string(),
+                    "genesis-workload".to_string(),
+                    *blake3::hash(format!("{}:{}", "genesis-owner", "genesis-workload").as_bytes())
+                        .as_bytes(),
+                ),
             ),
             hash: [0u8; 32], // Would be calculated
             entity_signature: vec![],

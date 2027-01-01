@@ -16,7 +16,7 @@ use tokio::runtime::Runtime;
 
 // Initialize crypto provider for Rustls
 fn init_crypto() {
-    if rustls::crypto::ring::default_provider()
+    if rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .is_err()
     {

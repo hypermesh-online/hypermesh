@@ -8,6 +8,7 @@
 //! handling package definitions, versioning, and distribution.
 
 pub mod integration;
+pub mod package;
 pub mod peer_client;
 pub mod provider;
 
@@ -15,8 +16,9 @@ pub use integration::{
     BridgeConfiguration, CatalogAssetType, CatalogDeploymentResult, CatalogDeploymentSpec,
     CatalogHyperMeshBridge, DeploymentStrategy,
 };
+pub use package::{CatalogPackage, PackageDraft, PackageWish, PackagesConfig};
 pub use peer_client::{CatalogPeerClient, PeerSearchError, PeerSearchResult};
 pub use provider::{
     CatalogDependencyGraph, CatalogDependencyNode, CatalogProvider, CatalogProviderError,
-    CatalogTypeInfo,
+    CatalogType, CatalogTypeDraft, CatalogTypeInfo,
 };

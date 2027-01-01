@@ -459,7 +459,7 @@ class SecurityTestSuite:
             return 1
 
 async def main():
-    project_root = "/home/persist/repos/projects/web3"
+    project_root = str(Path(__file__).resolve().parents[2])
     suite = SecurityTestSuite(project_root)
     return await suite.run_all_tests()
 

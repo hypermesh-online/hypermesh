@@ -68,31 +68,6 @@ fn test_publisher_types() {
 }
 
 #[test]
-fn test_signature_algorithms() {
-    use catalog::security::signing::SignatureAlgorithm;
-
-    let algorithms = vec![
-        SignatureAlgorithm::Falcon1024,
-        SignatureAlgorithm::Ed25519,
-        SignatureAlgorithm::HybridFalconEd25519,
-    ];
-
-    for algo in algorithms {
-        match algo {
-            SignatureAlgorithm::Falcon1024 => {
-                assert_eq!(format!("{algo:?}"), "Falcon1024");
-            }
-            SignatureAlgorithm::Ed25519 => {
-                assert_eq!(format!("{algo:?}"), "Ed25519");
-            }
-            SignatureAlgorithm::HybridFalconEd25519 => {
-                assert_eq!(format!("{algo:?}"), "HybridFalconEd25519");
-            }
-        }
-    }
-}
-
-#[test]
 fn test_distribution_config_with_security() {
     use catalog::distribution::DistributionConfig;
 
@@ -160,51 +135,6 @@ async fn test_binary_publisher_verification() {
 // ===========================================================================
 // Sprint 23 security tests -- FALCON signing, TrustChain, scanners
 // ===========================================================================
-
-#[test]
-fn test_falcon_1024_keypair_generation_and_signing() {
-    use pqcrypto_falcon::falcon1024;
-
-    // Generate keypair
-    let (pk, sk) = falcon1024::keypair();
-
-    // Sign test data
-    let data = b"catalog package content for signing verification";
-    let signed_msg = falcon1024::sign(data, &sk);
-    assert!(
-        signed_msg.len() > data.len(),
-        "Signed message should be larger than original"
-    );
-
-    // Verify signature
-    let opened = falcon1024::open(&signed_msg, &pk);
-    assert!(
-        opened.is_ok(),
-        "FALCON-1024 signature verification should succeed"
-    );
-
-    let recovered = opened.unwrap();
-    assert_eq!(
-        recovered.as_slice(),
-        data,
-        "Recovered data should match original"
-    );
-}
-
-#[test]
-fn test_falcon_1024_wrong_key_fails_verification() {
-    use pqcrypto_falcon::falcon1024;
-
-    let (_, sk1) = falcon1024::keypair();
-    let (pk2, _) = falcon1024::keypair();
-
-    let data = b"signed with key 1";
-    let signed_msg = falcon1024::sign(data, &sk1);
-
-    // Verify with wrong public key should fail
-    let result = falcon1024::open(&signed_msg, &pk2);
-    assert!(result.is_err(), "Verification with wrong key should fail");
-}
 
 #[tokio::test]
 async fn test_trustchain_integration_creation() {
@@ -364,15 +294,19 @@ async fn test_vulnerability_scanner_detects_credentials() {
 
     let scanner = StaticSecurityScanner::new();
 
-    // Create a test package with hardcoded credentials in content
-    let package = common::create_test_package("cred-test", "1.0.0");
-    // The default test package has clean content, so score should be 100
+    let mut package = common::create_test_package("cred-test", "1.0.0");
+    let hash = blake3::hash(package.content.main_content.as_bytes());
+    package.package_hash = hash.to_hex().to_string();
     let result = scanner.scan(&package).await.unwrap();
-    assert_eq!(result.score, 100, "Clean package should have score 100");
+    assert_eq!(result.score, 100, "{result:?}");
     assert!(
         result.rule_failures.is_empty(),
         "Clean package should have no rule failures"
     );
+
+    package.content.main_content = "password = \"hunter2\"".to_string();
+    let result = scanner.scan(&package).await.unwrap();
+    assert_eq!(result.rule_failures.len(), 1, "{result:?}");
 }
 
 #[tokio::test]

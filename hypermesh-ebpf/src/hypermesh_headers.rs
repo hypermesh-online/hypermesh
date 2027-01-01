@@ -165,12 +165,13 @@ impl WirePosHeader {
         b
     }
 
-    /// Deserialize from the 40-byte C layout. Returns `None` if too short.
-    ///
-    /// The reserved word at `[4..8]` is ignored on read — nothing in the
-    /// protocol derives meaning from it.
+    /// Deserialize from the 40-byte C layout. Returns `None` if too short
+    /// or if reserved bytes are non-zero.
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
         if bytes.len() < Self::SIZE {
+            return None;
+        }
+        if bytes[Self::RESERVED_RANGE].iter().any(|&b| b != 0) {
             return None;
         }
         let mut hash = [0u8; 32];
@@ -281,11 +282,7 @@ impl ProofOfStateHeader {
 
         // Proof cannot be too old (24 hours)
         let max_age = 24 * 60 * 60 * 1_000_000; // 24 hours in microseconds
-        if now.saturating_sub(self.when) > max_age {
-            return false;
-        }
-
-        true
+        now.saturating_sub(self.when) <= max_age
     }
 }
 
@@ -714,5 +711,21 @@ mod tests {
         assert_eq!(privacy_mode_from_u8(99), None);
 
         assert_eq!(PrivacyMode::PRIVATE.to_ebpf_u8(), 2);
+    }
+
+    #[test]
+    fn test_proof_of_state_validate_timestamps() {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("test: epoch")
+            .as_micros() as u64;
+        let (day, min) = (24 * 60 * 60 * 1_000_000, 60_000_000);
+        let ok = |when| {
+            let mut h = ProofOfStateHeader::from_bytes(&[0u8; 88]).expect("test: hdr");
+            h.when = when;
+            h.validate_timestamps()
+        };
+        assert!(ok(now + min) && ok(now.saturating_sub(day - min)));
+        assert!(!ok(now + 10 * min) && !ok(now.saturating_sub(day + min)));
     }
 }

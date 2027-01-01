@@ -90,7 +90,7 @@ pub struct FalconSigFrame {
 pub struct FalconKeyFrame {
     pub key_data: Vec<u8>,
     pub key_id: String,
-    pub variant: u8, // 0 = Falcon512, 1 = Falcon1024
+    pub variant: u8, // 1 = Falcon1024
 }
 
 impl StoqFrame {

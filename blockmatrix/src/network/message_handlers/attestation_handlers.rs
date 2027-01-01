@@ -59,7 +59,7 @@ use super::super::PeerContext;
 /// Handle a received `TAG_MIRROR_ATTEST` message (tag 0x54).
 ///
 /// `data` is the WHOLE message including the tag byte, matching
-/// `handle_shard_announce` and `handle_block_announce`.
+/// `handle_shard_announce`.
 ///
 /// Returns `true` when the attestation was recorded. Failures are logged and
 /// swallowed — this is a fire-and-forget announcement, and a peer learns
@@ -69,7 +69,7 @@ pub(super) async fn handle_mirror_attestation(
     peer_node_id: &str,
     ctx: &PeerContext,
 ) -> bool {
-    let short_id = &peer_node_id[..8.min(peer_node_id.len())];
+    let short_id = hypermesh_lib::shorten(peer_node_id, 8);
 
     let attestation = match decode_mirror_attestation(data) {
         Ok(attestation) => attestation,

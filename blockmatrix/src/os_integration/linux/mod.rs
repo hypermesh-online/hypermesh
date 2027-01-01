@@ -22,6 +22,7 @@
 
 mod ebpf;
 mod hardware;
+mod usage;
 
 use super::types::*;
 use super::OsAbstraction;
@@ -41,6 +42,9 @@ pub struct LinuxAbstraction {
 
     /// Kernel version for feature detection
     kernel_version: (u32, u32, u32),
+
+    /// How busy the machine is, between two questions
+    meter: usage::Meter,
 }
 
 /// State of an active eBPF program
@@ -61,6 +65,7 @@ impl LinuxAbstraction {
             next_handle: Arc::new(AtomicU64::new(1)),
             ebpf_programs: Arc::new(std::sync::Mutex::new(HashMap::new())),
             kernel_version,
+            meter: usage::Meter::default(),
         })
     }
 
@@ -135,6 +140,10 @@ impl OsAbstraction for LinuxAbstraction {
 
     fn detect_storage(&self) -> Result<Vec<StorageInfo>> {
         self.detect_storage_devices()
+    }
+
+    fn storage_of(&self, folder: &std::path::Path) -> Option<StorageInfo> {
+        self.storage_below(folder)
     }
 
     fn get_resource_usage(&self) -> Result<ResourceUsage> {
@@ -277,15 +286,13 @@ mod tests {
 
         let program = vec![0x95, 0, 0, 0, 0, 0, 0, 0];
 
-        let handle = linux.load_ebpf_program(&program);
-
-        if handle.is_err() {
-            println!("Skipping eBPF load test: insufficient permissions");
-            println!("Error: {}", handle.unwrap_err());
-            return;
-        }
-
-        let handle = handle.expect("test: load ebpf program");
+        let handle = match linux.load_ebpf_program(&program) {
+            Ok(handle) => handle,
+            Err(e) => {
+                println!("Skipping eBPF load test: {e}");
+                return;
+            }
+        };
         println!("Loaded eBPF program: {handle:?}");
 
         let attach_result = linux.attach_ebpf_monitor(
@@ -296,8 +303,8 @@ mod tests {
             },
         );
 
-        if attach_result.is_err() {
-            println!("Skipping eBPF attach test: {}", attach_result.unwrap_err());
+        if let Err(e) = attach_result {
+            println!("Skipping eBPF attach test: {e}");
         } else {
             println!("Attached eBPF program successfully");
 

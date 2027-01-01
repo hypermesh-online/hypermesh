@@ -19,11 +19,6 @@ Console.WriteLine("\nRegistering domain 'testapp' with Private privacy...");
 var reg = await client.Domain.RegisterAsync("testapp", "Private");
 Console.WriteLine($"Registered: {reg.Name} success={reg.Success}");
 
-// Join a domain
-Console.WriteLine("\nJoining domain 'testapp'...");
-var join = await client.Domain.JoinAsync("testapp");
-Console.WriteLine($"Joined: {join.Name} success={join.Success}");
-
 // Dashboard and config
 var info = await client.Dashboard.InfoAsync();
 Console.WriteLine($"\nDashboard info: {info}");

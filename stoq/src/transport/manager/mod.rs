@@ -22,11 +22,18 @@ use crate::protocol::{handshake::StoqHandshakeExtension, StoqPosIntegration, Sto
 
 use super::ebpf::StoqEbpfTransport;
 
+mod accept;
 mod connections;
+mod construction;
 mod constructors;
+mod homes;
+mod kernel_acceleration;
 mod monitoring;
-mod pos;
 mod trait_impl;
+
+#[cfg(test)]
+#[path = "tests/accept_lifecycle.rs"]
+mod accept_lifecycle_tests;
 
 // Global initialization for crypto provider
 pub(crate) static CRYPTO_INIT: std::sync::Once = std::sync::Once::new();
@@ -35,7 +42,11 @@ pub(crate) static CRYPTO_INIT: std::sync::Once = std::sync::Once::new();
 pub struct StoqTransport {
     pub(crate) config: TransportConfig,
     pub(crate) endpoint: Arc<quinn::Endpoint>,
+    /// Without what differs from caller to caller, see [`Self::accept_next`]
+    for_callers: quinn::ServerConfig,
     pub(crate) connections: Arc<DashMap<String, Arc<Connection>>>,
+    pub(crate) handshakes: accept::Handshakes,
+    pub(crate) homes: homes::Homes,
     pub(crate) connection_pool: Arc<DashMap<String, Vec<Arc<Connection>>>>,
     pub cert_manager: Arc<CertificateManager>,
     pub(crate) metrics: Arc<TransportMetrics>,
@@ -85,7 +96,10 @@ impl Clone for StoqTransport {
         Self {
             config: self.config.clone(),
             endpoint: self.endpoint.clone(),
+            for_callers: self.for_callers.clone(),
             connections: self.connections.clone(),
+            handshakes: self.handshakes.clone(),
+            homes: self.homes.clone(),
             connection_pool: self.connection_pool.clone(),
             cert_manager: self.cert_manager.clone(),
             metrics: self.metrics.clone(),

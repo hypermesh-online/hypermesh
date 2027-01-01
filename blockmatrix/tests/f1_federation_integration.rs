@@ -7,18 +7,15 @@
 //! Spins up an in-process `FederationManager` with a 2-of-3 threshold
 //! configuration backed by a `MockFederationTransport`.  The test
 //! reconstructs and signs over the federation, then verifies the
-//! signature with the original FALCON-1024 public key.  This is the
-//! end-to-end path that `trustchain.request_cert` will follow when
-//! threshold mode is enabled — minus the IPC layer.
+//! signature with the original FALCON-1024 public key.  No IPC method
+//! reaches it yet: a node signs for its own assets alone.
 
 #![cfg(feature = "intelligence")]
 
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use pqcrypto_falcon::falcon1024;
-use pqcrypto_traits::sign::PublicKey as PkTrait;
-use pqcrypto_traits::sign::{DetachedSignature, SecretKey as SkTrait};
+use hypermesh_lib::sign::{self, SigningKey};
 use sha2::{Digest, Sha256};
 
 use trustchain::ca::federation::{
@@ -32,10 +29,8 @@ use trustchain::crypto::threshold_coordinator::{
 #[tokio::test]
 async fn end_to_end_2_of_3_federation_signs_csr() {
     // Generate the federation root key.
-    let (pk, sk) = falcon1024::keypair();
-    let pk_bytes = PkTrait::as_bytes(&pk).to_vec();
-    let sk_bytes = SkTrait::as_bytes(&sk).to_vec();
-    let ca_fp: [u8; 32] = Sha256::digest(&pk_bytes).into();
+    let key = SigningKey::generate();
+    let ca_fp: [u8; 32] = Sha256::digest(key.public_key()).into();
 
     // Split into 2-of-3 shares.
     let signer = ThresholdSigner::new(ThresholdConfig {
@@ -44,7 +39,7 @@ async fn end_to_end_2_of_3_federation_signs_csr() {
     })
     .expect("test: signer config");
     let shares = signer
-        .split_signing_key(&sk_bytes, ca_fp)
+        .split_signing_key(key.secret_bytes(), ca_fp)
         .expect("test: split");
 
     // Federation: A and B both run as federated CAs (the local node
@@ -106,16 +101,13 @@ async fn end_to_end_2_of_3_federation_signs_csr() {
     transport.set_share(fp_a, shares[1].clone());
     transport.set_share(fp_b, shares[2].clone());
 
-    // Enable threshold mode (so the IPC handler would route here).
+    // Enable threshold mode (what a caller would have to ask for first).
     fed.set_threshold_mode(true).await;
     assert!(fed.threshold_mode_enabled().await);
 
-    let coordinator =
-        ThresholdSignCoordinator::new(fed.clone(), transport.clone() as Arc<_>);
+    let coordinator = ThresholdSignCoordinator::new(fed.clone(), transport.clone() as Arc<_>);
 
-    // C requests a certificate signed over a CSR blob.  We sign
-    // directly here; in production the IPC handler `trustchain.request_cert`
-    // does the same dispatch.
+    // C requests a signature over a CSR blob.
     let csr_bytes = b"-----BEGIN CSR-----test phase F1 csr blob-----END CSR-----";
     let signature = coordinator
         .sign(ca_fp, csr_bytes, 2, Duration::from_secs(2))
@@ -126,9 +118,7 @@ async fn end_to_end_2_of_3_federation_signs_csr() {
     let mut hasher = Sha256::new();
     hasher.update(csr_bytes);
     let digest: [u8; 32] = hasher.finalize().into();
-    let sig = falcon1024::DetachedSignature::from_bytes(&signature)
-        .expect("test: parse sig");
-    let verify = falcon1024::verify_detached_signature(&sig, &digest, &pk);
+    let verify = sign::check(key.public_key(), &digest, &signature);
     assert!(
         verify.is_ok(),
         "federation-signed CSR must verify against the root public key"

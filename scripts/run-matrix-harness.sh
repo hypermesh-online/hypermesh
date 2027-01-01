@@ -12,8 +12,8 @@
 # and NODE_COUNT defaults to 20.
 #
 # Prereqs:
-#   - cargo build --release -p blockmatrix --bin hypermesh --features
-#     caesar,intelligence
+#   - cargo build --release -p hypermesh-node --bin hypermesh --features
+#     caesar
 #   - GLIBC matches the local environment (do NOT use musl for local
 #     loopback runs; use musl only for trust.hypermesh.online deployment).
 #
@@ -38,7 +38,7 @@ PORT_BASE="${HM_HARNESS_PORT_BASE:-19000}"
 WAIT_SECONDS="${HM_HARNESS_WAIT_SECONDS:-15}"
 
 if [[ ! -x "$BIN" ]]; then
-    echo "{\"status\":\"error\",\"reason\":\"binary not found\",\"path\":\"$BIN\",\"hint\":\"cargo build --release -p blockmatrix --bin hypermesh --features caesar,intelligence\"}"
+    echo "{\"status\":\"error\",\"reason\":\"binary not found\",\"path\":\"$BIN\",\"hint\":\"cargo build --release -p hypermesh-node --bin hypermesh\"}"
     exit 1
 fi
 

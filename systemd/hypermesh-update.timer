@@ -1,0 +1,10 @@
+[Unit]
+Description=Look for a newer signed release of HyperMesh a few times a day
+
+[Timer]
+OnCalendar=00/6:00
+RandomizedDelaySec=2h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

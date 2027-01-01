@@ -136,31 +136,27 @@ pub enum FilterAction {
 // -----------------------------------------------------------------------
 
 /// XDP attach mode
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum XdpAttachMode {
     /// Native mode (fastest, requires driver support)
     Native,
     /// Generic/SKB mode (slower, works everywhere)
+    #[default]
     Generic,
     /// Offloaded to NIC hardware (if supported)
     Offload,
 }
 
 /// Policy for handling XDP hardware offload
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OffloadPolicy {
     /// Never attempt hardware offload (default)
+    #[default]
     Disabled,
     /// Try hardware offload, fall back to native XDP if unavailable
     Opportunistic,
     /// Require hardware offload, fail if NIC doesn't support it
     Required,
-}
-
-impl Default for OffloadPolicy {
-    fn default() -> Self {
-        Self::Disabled
-    }
 }
 
 /// XDP program statistics aggregated from kernel maps.
@@ -203,6 +199,19 @@ impl Default for XdpFilterConfig {
 // Attached program tracking
 // -----------------------------------------------------------------------
 
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct XdpKernelAttachment {
+    pub object_path: std::path::PathBuf,
+    pub prog_name: String,
+    pub prog_id: u32,
+    pub prog_type: u32,
+    pub prog_tag: String,
+    pub interface: String,
+    pub ifindex: u32,
+    pub attach_mode: XdpAttachMode,
+    pub map_ids: Vec<u32>,
+}
+#[derive(Default)]
 pub(crate) struct AttachedProgram {
     pub _interface: String,
     pub _attach_mode: XdpAttachMode,
@@ -218,4 +227,70 @@ pub enum XdpAction {
     Pass = 2,
     /// Redirect packet to AF_XDP socket
     Redirect = 3,
+}
+
+// -----------------------------------------------------------------------
+// Binding gate ABI v2: mirrors programs/hm_binding.h, which is authoritative
+// -----------------------------------------------------------------------
+
+pub const HM_BINDING_ABI_VERSION: u32 = 2;
+pub const HMESH_HDR_BINDING: u8 = 0x05;
+pub const HM_MAP_BINDING: &str = "hm_binding_map";
+pub const HM_MAP_BOOTSTRAP: &str = "hm_bootstrap";
+pub const HM_MAP_STATS: &str = "hm_gate_stats";
+/// `hm_gate_stats` indices; every gated packet increments exactly one.
+pub const HM_CTR_EQUILIBRIUM: usize = 0;
+pub const HM_CTR_BOOTSTRAP_ADMIT: usize = 1;
+pub const HM_CTR_DEVIATION: usize = 2;
+pub const HM_CTR_CONTEXT: usize = 3;
+pub const HM_CTR_BOOTSTRAP_DENY: usize = 4;
+pub const HM_CTR_MALFORMED: usize = 5;
+pub const HM_CTR_COUNT: usize = 6;
+/// Wire claim after its 4-byte header, map key, map value, bootstrap entry.
+pub const HM_CLAIM_LEN: usize = 88;
+pub const HM_KEY_LEN: usize = 72;
+pub const HM_VALUE_LEN: usize = 24;
+pub const HM_BOOTSTRAP_LEN: usize = 16;
+/// Gate maps as the kernel must report them: (type, key, value, max_entries, flags), with
+/// HASH 1, ARRAY 2, PERCPU_ARRAY 6 and BPF_F_RDONLY_PROG 0x80.
+pub const HM_GATE_MAPS: [(&str, (u32, u32, u32, u32, u32)); 3] = [
+    (HM_MAP_BINDING, (1, 72, 24, 4096, 0x80)),
+    (HM_MAP_BOOTSTRAP, (2, 4, 16, 1, 0)),
+    (HM_MAP_STATS, (6, 4, 8, 6, 0)),
+];
+/// Largest budget one explicit replenish may grant; every verified attach sets 0.
+pub const MAX_BOOTSTRAP_GRANT: u64 = 64;
+/// Authorization scope of a binding: session, commitment and direction, never an address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BindingKey {
+    pub session_id: [u8; 32],
+    pub commitment: [u8; 32],
+    pub direction: hypermesh_lib::authz::Direction,
+}
+/// A point (epoch, re, im): expected state y in the map, or claim x on the wire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BindingState {
+    pub epoch: u64,
+    pub re: i32,
+    pub im: i32,
+}
+/// Bootstrap budget and spend, and the gate counters summed over CPUs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct GateAccounting {
+    pub budget: u64,
+    pub spent: u64,
+    pub counters: [u64; HM_CTR_COUNT],
+}
+/// Why a binding operation left the kernel untouched.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum EnforcementError {
+    #[error("binding enforcement unsupported: built without kernel-attach")]
+    Unsupported,
+    #[error("binding enforcement absent: no verified XDP attachment")]
+    NotAttached,
+    /// Sticky until a fresh verified attach.
+    #[error("binding enforcement lost: {0}")]
+    Lost(String),
+    #[error("binding request rejected: {0}")]
+    Rejected(String),
 }

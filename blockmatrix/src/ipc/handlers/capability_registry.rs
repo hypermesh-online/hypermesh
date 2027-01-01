@@ -51,18 +51,22 @@ pub fn required_capability(method: &str) -> Capability {
         | "blockchain.block"
         | "blockchain.validate"
         // Caesar reads
-        | "caesar.balance"
-        | "caesar.transactions"
         | "caesar.overview"
+        | "caesar.list"
+        | "caesar.show"
+        | "caesar.prices"
         // NGauge reads
         | "ngauge.capacity"
         | "ngauge.traffic"
-        | "ngauge.routing"
-        | "ngauge.throttle"
+        | "ngauge.public"
+        | "node.public"
         // TrustChain reads
         | "trustchain.identity"
         | "trustchain.status"
         | "trustchain.certs"
+        | "trustchain.validate"
+        | "trustchain.log"
+        | "trustchain.public"
         | "trustchain.federation"
         // Identity (read-only views of pubkey)
         | "identity.pubkey"
@@ -70,7 +74,6 @@ pub fn required_capability(method: &str) -> Capability {
         // STOQ stats
         | "stoq.stats"
         | "stoq.connections"
-        | "stoq.performance"
         // DNS / asset / dashboard / share / message reads
         | "dns.resolve"
         | "dns.list"
@@ -78,6 +81,9 @@ pub fn required_capability(method: &str) -> Capability {
         | "asset.info"
         | "dashboard.list"
         | "dashboard.info"
+        | "package.list"
+        | "package.info"
+        | "share.list"
         | "share.inbox"
         | "message.inbox"
         | "message.history"
@@ -101,22 +107,27 @@ pub fn required_capability(method: &str) -> Capability {
             => Capability::ViewOnly,
 
         // ---- Wallet operations ----------------------------------------
-        "caesar.transfer"
-        | "caesar.staking"
-        | "caesar.rewards"
+        "caesar.request"
+        | "caesar.pay"
+        | "caesar.cancel"
             => Capability::Wallet,
 
         // ---- Asset-write operations -----------------------------------
         "asset.register"
         | "store"
         | "fetch"
+        | "package.publish"
+        | "package.resolve"
         | "share.send"
+        | "share.revoke"
         | "share.accept"
         | "share.reject"
         | "message.send"
         | "message.read"
         | "dashboard.deploy"
         | "dns.register"
+        | "trustchain.issue"
+        | "trustchain.revoke"
         | "domain.register"
         | "domain.join"
         | "domain.create"
@@ -125,12 +136,9 @@ pub fn required_capability(method: &str) -> Capability {
 
         // ---- Admin-only operations ------------------------------------
         "shutdown"
-        | "config.set"
         | "dns.foundation_grant"
         | "auth.create_session"
         | "auth.revoke_session"
-        | "system.apply_update"
-        | "trustchain.request_cert"
         | "gateway.initiate_transfer"
         | "identity.rotate"
             => Capability::Admin,
@@ -167,8 +175,8 @@ mod tests {
             "ping",
             "blockchain.height",
             "blockchain.block",
-            "caesar.balance",
-            "caesar.transactions",
+            "caesar.list",
+            "caesar.prices",
             "ngauge.capacity",
             "trustchain.identity",
             "stoq.stats",
@@ -176,6 +184,7 @@ mod tests {
             "asset.list",
             "asset.info",
             "topology.info",
+            "share.list",
             "share.inbox",
             "message.inbox",
             "system.check_update",
@@ -193,11 +202,7 @@ mod tests {
 
     #[test]
     fn wallet_methods_map_to_wallet() {
-        for m in &[
-            "caesar.transfer",
-            "caesar.staking",
-            "caesar.rewards",
-        ] {
+        for m in &["caesar.request", "caesar.pay", "caesar.cancel"] {
             assert_eq!(
                 required_capability(m),
                 Capability::Wallet,
@@ -212,7 +217,10 @@ mod tests {
             "asset.register",
             "store",
             "fetch",
+            "package.publish",
+            "package.resolve",
             "share.send",
+            "share.revoke",
             "share.accept",
             "message.send",
             "dashboard.deploy",
@@ -233,11 +241,9 @@ mod tests {
     fn admin_methods_map_to_admin() {
         for m in &[
             "shutdown",
-            "config.set",
             "dns.foundation_grant",
             "auth.create_session",
             "auth.revoke_session",
-            "system.apply_update",
             "trustchain.request_cert",
             "gateway.initiate_transfer",
         ] {
@@ -251,7 +257,10 @@ mod tests {
 
     #[test]
     fn unknown_method_defaults_to_admin() {
-        assert_eq!(required_capability("totally.fake.method"), Capability::Admin);
+        assert_eq!(
+            required_capability("totally.fake.method"),
+            Capability::Admin
+        );
         assert_eq!(required_capability(""), Capability::Admin);
         assert_eq!(required_capability("future.experiment"), Capability::Admin);
     }

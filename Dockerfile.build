@@ -29,7 +29,7 @@ ENV RUSTFLAGS="-C target-cpu=x86-64 -C force-frame-pointers=yes"
 RUN cargo build --release \
     -p gateway \
     -p trustchain \
-    -p blockmatrix \
+    -p hypermesh-node \
     -p catalog
 
 # Package stage — collect artifacts

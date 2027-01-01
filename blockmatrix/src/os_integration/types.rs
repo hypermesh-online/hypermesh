@@ -238,7 +238,10 @@ impl DeviceFingerprint {
             (b"product_uuid".as_slice(), ids.product_uuid.as_deref()),
             (b"board_serial".as_slice(), ids.board_serial.as_deref()),
             (b"product_serial".as_slice(), ids.product_serial.as_deref()),
-            (b"disk_serial".as_slice(), ids.primary_disk_serial.as_deref()),
+            (
+                b"disk_serial".as_slice(),
+                ids.primary_disk_serial.as_deref(),
+            ),
             (b"mac".as_slice(), ids.primary_mac.as_deref()),
         ] {
             if let Some(v) = value {
@@ -273,8 +276,8 @@ impl DeviceFingerprint {
 /// Real-time Resource Usage
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ResourceUsage {
-    /// CPU usage percentage (0-100)
-    pub cpu_usage_percent: f64,
+    /// CPU usage percentage (0-100) since the call before; `None` when not measured
+    pub cpu_usage_percent: Option<f64>,
 
     /// Memory usage percentage (0-100)
     pub memory_usage_percent: f64,
@@ -420,7 +423,7 @@ impl Default for MemoryInfo {
 impl Default for ResourceUsage {
     fn default() -> Self {
         Self {
-            cpu_usage_percent: 0.0,
+            cpu_usage_percent: None,
             memory_usage_percent: 0.0,
             load_average: None,
             network_rx_bytes_per_sec: None,

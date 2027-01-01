@@ -58,7 +58,8 @@ fn test_ipv6_enforcement() {
     let config = TransportConfig::default();
 
     // Check default is IPv6
-    assert_eq!(config.bind_address, Ipv6Addr::LOCALHOST, "Default not IPv6");
+    // A node is reachable from other machines unless it is told otherwise.
+    assert_eq!(config.bind_address, Ipv6Addr::UNSPECIFIED);
     println!("✓ Default bind: IPv6 ({:?})", config.bind_address);
 
     // Test endpoint creation
@@ -87,18 +88,16 @@ fn test_falcon_crypto_implementation() {
     // Test signing
     let test_data = b"Test message for FALCON signature";
     let signature = engine.sign(&private_key, test_data).unwrap();
-    assert_eq!(signature.signature_data.len(), 1330, "Wrong signature size");
+    // The length of a FALCON signature varies; 1462 bytes is the most for FALCON-1024.
+    assert!((1..=1462).contains(&signature.signature_data.len()));
     println!(
         "✓ FALCON Signing: {} byte signature",
         signature.signature_data.len()
     );
 
-    // Test verification (NOTE: This is mock implementation)
+    // Test verification
     let valid = engine.verify(&public_key, &signature, test_data).unwrap();
-    println!(
-        "✓ FALCON Verification: {}",
-        if valid { "MOCK VALID" } else { "FAILED" }
-    );
+    assert!(valid, "Should accept its own signature");
 
     // Test with wrong data
     let invalid = engine
@@ -106,8 +105,6 @@ fn test_falcon_crypto_implementation() {
         .unwrap();
     assert!(!invalid, "Should reject wrong data");
     println!("✓ Wrong Data Rejection: WORKING");
-
-    println!("⚠ NOTE: FALCON is MOCK IMPLEMENTATION - not real quantum-resistant crypto!");
 }
 
 #[test]
@@ -157,14 +154,17 @@ async fn test_transport_creation_failure() {
     println!("\n=== Testing Transport Creation ===");
 
     // Initialize crypto
-    if rustls::crypto::ring::default_provider()
+    if rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .is_err()
     {
         // Already installed
     }
 
-    let config = TransportConfig::default();
+    let config = TransportConfig {
+        port: 0,
+        ..Default::default()
+    };
     let result = StoqTransport::new(config).await;
 
     // Check if transport creates (with self-signed certs)

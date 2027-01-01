@@ -30,7 +30,7 @@ With a custom `HttpClient`:
 
 ```csharp
 var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
-using var client = new HyperMeshClient("https://localhost:8443", httpClient);
+using var client = new HyperMeshClient("https://localhost:8443", httpClient: httpClient);
 ```
 
 ## API Reference
@@ -46,7 +46,7 @@ NodeStatus status = await client.Node.StatusAsync();
 
 // Ping the node
 PingResponse pong = await client.Node.PingAsync();
-// Properties: Pong (bool)
+// Properties: Status (string), Timestamp (long)
 ```
 
 ### Blockchain
@@ -85,7 +85,7 @@ DnsRegisterResponse resp = await client.Dns.RegisterAsync("mynode.hypermesh", ":
 ```csharp
 // List all registered assets
 AssetList assets = await client.Asset.ListAsync();
-// Properties: Count, Assets (List<AssetEntry>)
+// Properties: Count, Assets (List<AssetInfo>)
 ```
 
 ### Domain
@@ -99,10 +99,7 @@ DomainList domains = await client.Domain.ListAsync();
 // Register a new domain
 DomainRegisterResponse reg = await client.Domain.RegisterAsync("myapp", "Private");
 
-// Join an existing domain
-DomainJoinResponse join = await client.Domain.JoinAsync("myapp");
-// With invitation token:
-DomainJoinResponse joinPrivate = await client.Domain.JoinAsync("myapp", "token-here");
+// client.Domain.JoinAsync: refused, because a domain has no network of its own yet
 ```
 
 ### Dashboard
@@ -110,7 +107,7 @@ DomainJoinResponse joinPrivate = await client.Domain.JoinAsync("myapp", "token-h
 ```csharp
 // List available dashboards
 DashboardList dashboards = await client.Dashboard.ListAsync();
-// Properties: Count, Dashboards (List<DashboardEntry>)
+// Properties: Count, Dashboards (List<DashboardSummary>)
 
 // Get dashboard info
 DashboardInfo info = await client.Dashboard.InfoAsync();

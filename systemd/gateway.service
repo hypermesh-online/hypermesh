@@ -1,12 +1,9 @@
 [Unit]
 Description=HyperMesh HTTP/3 Gateway
-Documentation=https://github.com/hypermesh-online/core
-# F9: the single trustchain.service was retired for the dual-CA split. The
-# gateway bridges to the CA at [::1]:8444 (gateway.toml trustchain_addr), now
-# served by trustchain-http3.service.
-After=network-online.target trustchain-http3.service
-Wants=network-online.target
-Requires=trustchain-http3.service
+Documentation=https://github.com/hypermesh-online/hypermesh
+# It asks the node on this machine who it is, and what TrustChain holds of its assets.
+After=network-online.target blockmatrix.service
+Wants=network-online.target blockmatrix.service
 
 [Service]
 Type=simple
@@ -14,17 +11,38 @@ ExecStart=/usr/local/bin/gateway --config /etc/hypermesh/gateway.toml
 WorkingDirectory=/var/lib/hypermesh/gateway
 Restart=on-failure
 RestartSec=5
-User=hypermesh
-Group=hypermesh
+# Not the node's user: neither can read the other's keys.
+User=hypermesh-gateway
+Group=hypermesh-gateway
 LimitNOFILE=65536
 Environment=RUST_LOG=info
+
+# For web_addr = "[::]:443": ports below 1024 are not open to every program.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 
 # Security hardening
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/hypermesh/gateway /var/log/hypermesh /etc/hypermesh/certs
+ReadWritePaths=/var/lib/hypermesh/gateway
 PrivateTmp=true
 NoNewPrivileges=true
+ProtectProc=invisible
+ProtectHostname=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RemoveIPC=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target

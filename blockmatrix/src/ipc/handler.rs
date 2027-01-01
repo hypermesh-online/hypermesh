@@ -8,14 +8,14 @@
 use crate::auth::{Capability, CapabilityToken, CapabilityTokenIssuer, RevocationRegistry};
 use crate::ipc::handlers::auth::CAPABILITY_DENIED;
 use crate::ipc::handlers::capability_registry;
-use crate::ipc::protocol::{
-    RpcError, RpcRequest, RpcResponse, IPC_PROTOCOL_VERSION, METHOD_NOT_FOUND,
-};
+use crate::ipc::params;
+use crate::ipc::protocol::{RpcError, RpcRequest, RpcResponse, METHOD_NOT_FOUND};
 use base64::Engine;
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use tracing::warn;
 
 /// Async handler function signature.
 ///
@@ -24,6 +24,18 @@ pub type HandlerFn = Arc<
     dyn Fn(
             serde_json::Value,
         ) -> Pin<Box<dyn Future<Output = Result<serde_json::Value, RpcError>> + Send>>
+        + Send
+        + Sync,
+>;
+
+/// The same for a method that moves a file: it gets the bytes that came after the request, and
+/// returns those that go after its answer.
+pub type CarrierFn = Arc<
+    dyn Fn(
+            serde_json::Value,
+            Vec<u8>,
+        )
+            -> Pin<Box<dyn Future<Output = Result<(serde_json::Value, Vec<u8>), RpcError>> + Send>>
         + Send
         + Sync,
 >;
@@ -60,11 +72,7 @@ impl CapabilityContext {
     /// Returns `Ok(())` when the token is signed by the daemon, not
     /// expired, not revoked, and grants `required`. Returns
     /// [`CAPABILITY_DENIED`] [`RpcError`] on any failure.
-    pub async fn validate(
-        &self,
-        token_b64: &str,
-        required: Capability,
-    ) -> Result<(), RpcError> {
+    pub async fn validate(&self, token_b64: &str, required: Capability) -> Result<(), RpcError> {
         // Decode base64 → JSON bytes → CapabilityToken.
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(token_b64)
@@ -73,12 +81,11 @@ impl CapabilityContext {
                 message: format!("capability_token base64 decode failed: {e}"),
                 data: None,
             })?;
-        let token: CapabilityToken =
-            serde_json::from_slice(&bytes).map_err(|e| RpcError {
-                code: CAPABILITY_DENIED,
-                message: format!("capability_token JSON decode failed: {e}"),
-                data: None,
-            })?;
+        let token: CapabilityToken = serde_json::from_slice(&bytes).map_err(|e| RpcError {
+            code: CAPABILITY_DENIED,
+            message: format!("capability_token JSON decode failed: {e}"),
+            data: None,
+        })?;
 
         // Signature.
         if !token.verify(&self.daemon_pubkey) {
@@ -126,6 +133,7 @@ impl CapabilityContext {
 #[derive(Default)]
 pub struct RequestHandler {
     handlers: HashMap<String, HandlerFn>,
+    carriers: HashMap<String, CarrierFn>,
     /// Phase K.2 — optional capability enforcement. When `Some`, every
     /// dispatch consults [`capability_registry::required_capability`]
     /// for the method and validates the request's `capability_token`.
@@ -137,11 +145,8 @@ pub struct RequestHandler {
 impl std::fmt::Debug for RequestHandler {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RequestHandler")
-            .field("methods", &self.handlers.keys().collect::<Vec<_>>())
-            .field(
-                "capability_enforcement",
-                &self.capability_context.is_some(),
-            )
+            .field("methods", &self.methods())
+            .field("capability_enforcement", &self.capability_context.is_some())
             .finish()
     }
 }
@@ -155,6 +160,24 @@ impl RequestHandler {
     /// Register a handler for the given method name.
     pub fn register(&mut self, method: &str, handler: HandlerFn) {
         self.handlers.insert(method.to_string(), handler);
+    }
+
+    /// Register a handler for a method that moves a file.
+    pub fn register_carrier(&mut self, method: &str, carrier: CarrierFn) {
+        self.carriers.insert(method.to_string(), carrier);
+    }
+
+    /// Forget every method but these.
+    pub fn only(mut self, methods: &[&str]) -> Self {
+        let stays = |name: &String| methods.contains(&name.as_str());
+        self.handlers.retain(|name, _| stays(name));
+        self.carriers.retain(|name, _| stays(name));
+        self
+    }
+
+    /// Whether a file may come with a request for `method`.
+    pub fn takes_bytes(&self, method: &str) -> bool {
+        self.carriers.contains_key(method)
     }
 
     /// Phase K.2 — install capability enforcement. After this, every
@@ -172,67 +195,85 @@ impl RequestHandler {
 
     /// Return the names of all registered methods.
     pub fn methods(&self) -> Vec<&str> {
-        self.handlers.keys().map(|k| k.as_str()).collect()
+        let methods = self.handlers.keys().chain(self.carriers.keys());
+        methods.map(String::as_str).collect()
     }
 
-    /// Dispatch a request to the matching handler, returning an `RpcResponse`.
+    /// Answer a request that comes with no file and wants none.
+    pub async fn dispatch(&self, request: RpcRequest) -> RpcResponse {
+        self.carry(request, Vec::new()).await.0
+    }
+
+    /// Answer a request and the bytes that came after it; returns those that go after the answer.
     ///
     /// When capability enforcement is enabled, the request's
     /// `capability_token` is validated *before* the handler is invoked.
-    pub async fn dispatch(&self, request: RpcRequest) -> RpcResponse {
-        // Phase K.2 — capability enforcement (alpha-default inert).
-        if let Some(ctx) = self.capability_context.as_ref() {
-            if !capability_registry::always_public(&request.method) {
-                let required = capability_registry::required_capability(&request.method);
-                let token_b64 = match request.capability_token.as_deref() {
-                    Some(t) => t,
-                    None => {
-                        return RpcResponse {
-                            jsonrpc: "2.0".to_string(),
-                            result: None,
-                            error: Some(RpcError {
-                                code: CAPABILITY_DENIED,
-                                message: format!(
-                                    "method '{}' requires capability {:?} but no \
-                                     capability_token was supplied",
-                                    request.method, required
-                                ),
-                                data: None,
-                            }),
-                            id: request.id,
-                            protocol_version: Some(IPC_PROTOCOL_VERSION.to_string()),
-                        };
-                    }
-                };
-                if let Err(rpc_err) = ctx.validate(token_b64, required).await {
-                    return RpcResponse {
-                        jsonrpc: "2.0".to_string(),
-                        result: None,
-                        error: Some(rpc_err),
-                        id: request.id,
-                        protocol_version: Some(IPC_PROTOCOL_VERSION.to_string()),
-                    };
-                }
+    pub async fn carry(&self, request: RpcRequest, bytes: Vec<u8>) -> (RpcResponse, Vec<u8>) {
+        let id = request.id.clone();
+        match self.answer(request, bytes).await {
+            Ok((result, bytes)) => {
+                let mut response = RpcResponse::success(id, result);
+                response.bytes = (!bytes.is_empty()).then_some(bytes.len() as u64);
+                (response, bytes)
             }
+            Err(refused) => (RpcResponse::refusal(id, plainly(refused)), Vec::new()),
         }
+    }
 
-        match self.handlers.get(&request.method) {
-            Some(handler) => match handler(request.params).await {
-                Ok(result) => RpcResponse::success(request.id, result),
-                Err(rpc_err) => RpcResponse {
-                    jsonrpc: "2.0".to_string(),
-                    result: None,
-                    error: Some(rpc_err),
-                    id: request.id,
-                    protocol_version: Some(IPC_PROTOCOL_VERSION.to_string()),
-                },
-            },
-            None => RpcResponse::error(
-                request.id,
-                METHOD_NOT_FOUND,
-                format!("method not found: {}", request.method),
-            ),
+    async fn answer(
+        &self,
+        request: RpcRequest,
+        bytes: Vec<u8>,
+    ) -> Result<(serde_json::Value, Vec<u8>), RpcError> {
+        let method = request.method.as_str();
+        self.check_capability(method, request.capability_token.as_deref())
+            .await?;
+        if let Some(carrier) = self.carriers.get(method) {
+            params::check(method, &request.params)?;
+            return carrier(request.params, bytes).await;
         }
+        let handler = self.handlers.get(method).ok_or_else(|| RpcError {
+            code: METHOD_NOT_FOUND,
+            message: format!("method not found: {method}"),
+            data: None,
+        })?;
+        params::check(method, &request.params)?;
+        Ok((handler(request.params).await?, Vec::new()))
+    }
+
+    /// Phase K.2 — capability enforcement (alpha-default inert).
+    async fn check_capability(&self, method: &str, token: Option<&str>) -> Result<(), RpcError> {
+        let Some(context) = &self.capability_context else {
+            return Ok(());
+        };
+        if capability_registry::always_public(method) {
+            return Ok(());
+        }
+        let required = capability_registry::required_capability(method);
+        let token = token.ok_or_else(|| RpcError {
+            code: CAPABILITY_DENIED,
+            message: format!(
+                "method '{method}' requires capability {required:?} but no capability_token was \
+                 supplied"
+            ),
+            data: None,
+        })?;
+        context.validate(token, required).await
+    }
+}
+
+/// What the system says when there is no room: on the disk, or in its owner's share of it.
+const DISK_FULL: [&str; 2] = ["(os error 28)", "(os error 122)"];
+
+/// A full disk can show at any file. Whoever asked needs to hear what to do, not at which.
+fn plainly(refused: RpcError) -> RpcError {
+    if !DISK_FULL.iter().any(|sign| refused.message.contains(sign)) {
+        return refused;
+    }
+    warn!("The disk is full: {}", refused.message);
+    RpcError {
+        message: "the disk of this node is full: make room on it, then try again".to_string(),
+        ..refused
     }
 }
 
@@ -246,9 +287,7 @@ mod tests {
         let mut handler = RequestHandler::new();
         handler.register(
             "ping",
-            Arc::new(|_params| {
-                Box::pin(async { Ok(serde_json::json!("pong")) })
-            }),
+            Arc::new(|_params| Box::pin(async { Ok(serde_json::json!("pong")) })),
         );
 
         let req = RpcRequest::new("ping", serde_json::json!(null));
@@ -292,5 +331,19 @@ mod tests {
         let err = resp.error.expect("test: error present");
         assert_eq!(err.code, INVALID_PARAMS);
         assert_eq!(err.message, "bad params");
+    }
+
+    #[test]
+    fn a_full_disk_is_named_and_not_the_file_it_showed_at() {
+        let full = std::io::Error::from_raw_os_error(28);
+        let of = |message: String| RpcError {
+            code: INVALID_PARAMS,
+            message,
+            data: None,
+        };
+        let told = plainly(of(format!("store: write /var/lib/x/shard: {full}")));
+        assert!(told.message.starts_with("the disk of this node is full"));
+        assert_eq!(told.code, INVALID_PARAMS);
+        assert_eq!(plainly(of("no such asset".into())).message, "no such asset");
     }
 }

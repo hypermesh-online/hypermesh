@@ -170,8 +170,7 @@ mod tests {
 
         let cs = unsafe { std::ffi::CStr::from_ptr(ptr) };
         let parsed: serde_json::Value =
-            serde_json::from_str(cs.to_str().expect("test: UTF-8"))
-                .expect("test: parse JSON");
+            serde_json::from_str(cs.to_str().expect("test: UTF-8")).expect("test: parse JSON");
         assert_eq!(parsed["height"], 42);
 
         unsafe { hypermesh_free_string(ptr) };
@@ -198,9 +197,8 @@ mod tests {
         error_state::clear_last_error();
         let method = CString::new("test").expect("test: CString");
         let params = CString::new("{}").expect("test: CString");
-        let result = unsafe {
-            hypermesh_call(std::ptr::null_mut(), method.as_ptr(), params.as_ptr())
-        };
+        let result =
+            unsafe { hypermesh_call(std::ptr::null_mut(), method.as_ptr(), params.as_ptr()) };
         assert!(result.is_null());
     }
 
@@ -236,12 +234,13 @@ mod tests {
             assert!(hypermesh_config_show(null).is_null());
             assert!(hypermesh_config_get(null, p).is_null());
             // Caesar
-            assert!(hypermesh_caesar_wallet(null).is_null());
-            assert!(hypermesh_caesar_balance(null).is_null());
-            assert!(hypermesh_caesar_transactions(null, 10).is_null());
-            assert!(hypermesh_caesar_rewards(null).is_null());
-            assert!(hypermesh_caesar_route_packet(null, p, 1.0).is_null());
-            assert!(hypermesh_caesar_governor_params(null).is_null());
+            assert!(hypermesh_caesar_overview(null).is_null());
+            assert!(hypermesh_caesar_request(null, p, p, p, p, false).is_null());
+            assert!(hypermesh_caesar_pay(null, p).is_null());
+            assert!(hypermesh_caesar_cancel(null, p).is_null());
+            assert!(hypermesh_caesar_list(null).is_null());
+            assert!(hypermesh_caesar_show(null, p).is_null());
+            assert!(hypermesh_caesar_prices(null, p, 10).is_null());
             // TrustChain
             assert!(hypermesh_trustchain_certificates(null).is_null());
             assert!(hypermesh_trustchain_issue(null, p, p).is_null());

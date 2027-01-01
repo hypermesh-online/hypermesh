@@ -7,6 +7,9 @@ on:
     branches: [main, develop]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 env:
   RUST_BACKTRACE: 1
   CARGO_TERM_COLOR: always
@@ -17,7 +20,6 @@ env:
   MIN_TEST_COVERAGE: 60
   MAX_SECURITY_ISSUES: 0
   PERFORMANCE_REGRESSION_THRESHOLD: 20
-  BUILD_TIMEOUT_MINUTES: 10
   MAX_CLIPPY_WARNINGS: 0
 
 jobs:
@@ -25,7 +27,8 @@ jobs:
   compilation-gate:
     name: Compilation Gate
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Without a cache, a check and a release build of all crates; a run that is cut off saves no cache.
+    timeout-minutes: 40
     outputs:
       status: ${{ steps.compile.outcome }}
     steps:
@@ -69,7 +72,7 @@ jobs:
           {
             "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
             "result": "${{ steps.compile.outcome }}",
-            "components": ["hypermesh-lib", "stoq", "trustchain", "catalog", "caesar-sdk", "caesar", "blockmatrix", "hypermesh-ebpf", "gateway", "ngauge"],
+            "components": ["hypermesh-lib", "base", "stoq", "trustchain", "catalog", "caesar-sdk", "caesar", "blockmatrix", "hypermesh-node", "hypermesh-sdk", "hypermesh-ffi", "hypermesh-ebpf", "gateway", "ngauge"],
             "rust_version": "$(rustc --version)",
             "commit": "${{ github.sha }}"
           }
@@ -106,16 +109,13 @@ jobs:
       - name: Install security tools
         run: |
           cargo install cargo-audit --locked
-          cargo install cargo-deny --locked || true
 
       - name: Run workspace dependency audit
         id: audit
         run: |
           echo "::group::Running cargo-audit on workspace"
-          CRITICAL_COUNT=0
-          if ! cargo audit --json > audit-workspace.json; then
-            CRITICAL_COUNT=$(jq '.vulnerabilities.list | map(select(.advisory.severity == "critical")) | length' audit-workspace.json || echo "0")
-          fi
+          cargo audit --json > audit-workspace.json || true
+          CRITICAL_COUNT=$(jq -e '.vulnerabilities.list | length' audit-workspace.json)
           echo "critical_count=$CRITICAL_COUNT" >> $GITHUB_OUTPUT
           echo "::endgroup::"
 
@@ -263,34 +263,71 @@ jobs:
             performance-report.json
             *-perf.txt
 
+  # ========== WHAT THE END-TO-END GATE RUNS ==========
+  end-to-end-coverage:
+    name: End-to-End Coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container: # as the Beta Gate of ci.yml; rust and llvm are of one LLVM version here
+      image: archlinux:latest
+      options: --privileged
+    steps:
+      - name: Install tools
+        run: pacman -Syu --noconfirm --needed base-devel clang curl git iproute2 lld llvm nftables openssl python rust
+
+      - uses: actions/checkout@v4
+
+      - name: Run every scenario with instrumented programs
+        # In memory: this machine's disk is so slow that nodes seem not to answer.
+        run: |
+          mount -t tmpfs -o size=6g tmpfs /var/tmp
+          tests/e2e/coverage.sh gate.lcov gate-logs
+
+      - name: Upload the lines it ran
+        uses: actions/upload-artifact@v4
+        with:
+          name: end-to-end-coverage
+          path: gate.lcov
+
+      - name: Keep the logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: end-to-end-coverage-logs
+          path: gate-logs
+
   # ========== TEST COVERAGE GATE ==========
   coverage-gate:
     name: Test Coverage Gate
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    needs: compilation-gate
+    timeout-minutes: 60 # builds the tool and all crates, then runs every test
+    needs: [compilation-gate, end-to-end-coverage]
     steps:
       - uses: actions/checkout@v4
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools
 
       - name: Install coverage tools
         run: |
           cargo install cargo-tarpaulin --locked
 
+      - name: Fetch what the end-to-end gate ran
+        uses: actions/download-artifact@v4
+        with:
+          name: end-to-end-coverage
+
       - name: Run workspace test coverage
+        run: cargo tarpaulin --workspace --engine llvm --out Json --output-dir . --skip-clean --timeout 300
+
+      - name: Join both
         id: coverage
         run: |
-          echo "::group::Measuring test coverage"
-          if cargo tarpaulin --workspace --out Json --skip-clean --timeout 300 > coverage.json 2>/dev/null; then
-            COVERAGE=$(jq '.files[].covered_percent' coverage.json 2>/dev/null | awk '{s+=$1; c++} END {if(c>0) print s/c; else print 0}')
-            echo "Workspace coverage: ${COVERAGE}%"
-            echo "average_coverage=$COVERAGE" >> $GITHUB_OUTPUT
-          else
-            echo "average_coverage=0" >> $GITHUB_OUTPUT
-          fi
-          echo "::endgroup::"
+          set -o pipefail
+          scripts/coverage.py tarpaulin-report.json gate.lcov | tee coverage.txt
+          echo "average_coverage=$(tail -1 coverage.txt)" >> $GITHUB_OUTPUT # lines a test or the gate ran, of all that can run
 
       - name: Check coverage threshold
         run: |
@@ -299,7 +336,7 @@ jobs:
 
           if (( $(echo "$AVG_COVERAGE < $MIN_COVERAGE" | bc -l) )); then
             echo "COVERAGE GATE FAILED"
-            echo "Average coverage: ${AVG_COVERAGE}%"
+            echo "Coverage: ${AVG_COVERAGE}%"
             echo "Required minimum: ${MIN_COVERAGE}%"
             exit 1
           fi
@@ -311,7 +348,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: coverage-report
-          path: coverage.json
+          path: |
+            tarpaulin-report.json
+            coverage.txt
 
   # ========== DOCUMENTATION GATE ==========
   documentation-gate:
@@ -364,32 +403,34 @@ jobs:
 
       - name: Download all reports
         uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           path: reports
 
       - name: Generate consolidated report
+        if: always()
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GATE_COMPILATION: ${{ needs.compilation-gate.result }}
+          GATE_SECURITY: ${{ needs.security-gate.result }}
+          GATE_PERFORMANCE: ${{ needs.performance-gate.result }}
+          GATE_COVERAGE: ${{ needs.coverage-gate.result }}
+          GATE_DOCUMENTATION: ${{ needs.documentation-gate.result }}
         run: |
-          cat > quality-gate-summary.json << EOF
-          {
-            "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-            "commit": "${{ github.sha }}",
-            "pull_request": "${{ github.event.pull_request.number }}",
-            "gates": {
-              "compilation": "${{ needs.compilation-gate.result }}",
-              "security": "${{ needs.security-gate.result }}",
-              "performance": "${{ needs.performance-gate.result }}",
-              "coverage": "${{ needs.coverage-gate.result }}",
-              "documentation": "${{ needs.documentation-gate.result }}"
-            },
-            "overall_status": "${{ contains(needs.*.result, 'failure') && 'failed' || 'passed' }}"
-          }
-          EOF
+          jq -n --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
+            {compilation:(env.GATE_COMPILATION//""),security:(env.GATE_SECURITY//""),performance:(env.GATE_PERFORMANCE//""),
+             coverage:(env.GATE_COVERAGE//""),documentation:(env.GATE_DOCUMENTATION//"")} as $g |
+            {timestamp:$ts,commit:(env.COMMIT_SHA//""),event:(env.EVENT_NAME//""),pull_request:(if (env.PR_NUMBER//"")=="" then null else env.PR_NUMBER end),
+             gates:($g|with_entries(.value|=if .=="" then "unknown" else . end)),
+             overall_status:(if ($g|to_entries|all(.value=="success")) then "passed" else "failed" end)}
+          ' > quality-gate-summary.json
 
-      - name: Comment on PR
-        if: github.event_name == 'pull_request'
-        uses: actions/github-script@v7
-        with:
-          script: |
+      - name: Write job summary
+        if: always()
+        run: |
+          node - <<'EOF'
             const fs = require('fs');
             const summary = JSON.parse(fs.readFileSync('quality-gate-summary.json', 'utf8'));
 
@@ -406,33 +447,33 @@ jobs:
             **Time:** ${summary.timestamp}
 
             ### Gate Results:
-            - ${statusIcon[summary.gates.compilation]} **Compilation:** ${summary.gates.compilation}
-            - ${statusIcon[summary.gates.security]} **Security:** ${summary.gates.security}
-            - ${statusIcon[summary.gates.performance]} **Performance:** ${summary.gates.performance}
-            - ${statusIcon[summary.gates.coverage]} **Test Coverage:** ${summary.gates.coverage}
-            - ${statusIcon[summary.gates.documentation]} **Documentation:** ${summary.gates.documentation}
+            - ${statusIcon[summary.gates.compilation] || 'UNKNOWN'} **Compilation:** ${summary.gates.compilation}
+            - ${statusIcon[summary.gates.security] || 'UNKNOWN'} **Security:** ${summary.gates.security}
+            - ${statusIcon[summary.gates.performance] || 'UNKNOWN'} **Performance:** ${summary.gates.performance}
+            - ${statusIcon[summary.gates.coverage] || 'UNKNOWN'} **Test Coverage:** ${summary.gates.coverage}
+            - ${statusIcon[summary.gates.documentation] || 'UNKNOWN'} **Documentation:** ${summary.gates.documentation}
 
             ### Overall Status: ${summary.overall_status === 'passed' ? '**PASSED**' : '**FAILED**'}
 
-            ${summary.overall_status === 'failed' ? '> This PR cannot be merged until all quality gates pass.' : '> All quality gates passed. Ready for review.'}
+            ${summary.overall_status === 'passed' ? '> All required quality gates passed.' : '> Quality gates failed. All required gates must pass.'}
             `;
 
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-              body: comment
-            });
+            const md = comment.replace(/^  /gm, '').trimEnd() + '\n';
+            if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md);
+            else process.stdout.write(md);
+          EOF
 
       - name: Upload final report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: quality-gate-summary
           path: quality-gate-summary.json
 
       - name: Fail if any gate failed
-        if: contains(needs.*.result, 'failure')
+        if: always()
         run: |
+          if [ "$(jq -r '.overall_status // "failed"' quality-gate-summary.json 2>/dev/null || true)" = "passed" ]; then exit 0; fi
           echo "QUALITY GATES FAILED"
           echo "One or more quality gates did not pass."
           echo "Check the individual gate reports for details."

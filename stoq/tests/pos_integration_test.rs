@@ -8,25 +8,31 @@
 //! privacy tier enforcement, and shard addressing.
 
 use anyhow::Result;
-use hypermesh_lib::PrivacyMode;
-use std::time::{Duration, SystemTime};
+use hypermesh_lib::{sign::SigningKey, PrivacyMode};
+use sha2::{Digest, Sha256};
+use std::time::Duration;
 use stoq::protocol::{
-    MatrixPosition, MatrixPositionExt, PosToken, SpaceProof, StakeProof, StateProof,
-    StoqPosIntegration, TimeProof, WorkProof,
+    MatrixPosition, MatrixPositionExt, PosToken, PosTokenValidator, SpaceProof, StakeProof,
+    StateProof, StoqPosIntegration, TimeProof, WorkProof,
 };
 use stoq::transport::certificate_strategy::NetworkType;
 
-/// Create test PoS token
+/// A token signed by the key it names.
 fn create_test_pos_token() -> PosToken {
-    PosToken::for_identity(
-        vec![1, 2, 3, 4],
-        vec![25, 26, 27, 28],
+    let key = SigningKey::generate();
+    let mut token = PosToken::for_identity(
+        blake3::hash(key.public_key()).as_bytes().to_vec(),
+        key.public_key().to_vec(),
         canonical_test_proof(),
         (10, 20, 30),
         1,
         vec![17, 18, 19, 20],
         Duration::from_secs(3600),
-    )
+    );
+    let signed = PosTokenValidator::new(Duration::ZERO).serialize_token_for_signing(&token);
+    let digest: [u8; 32] = Sha256::digest(&signed).into();
+    token.signature = key.sign(&digest).expect("test: sign");
+    token
 }
 
 /// Build a canonical four-proof set for tests.
@@ -53,7 +59,6 @@ fn canonical_test_proof() -> StateProof {
         ),
     )
 }
-
 
 #[tokio::test]
 async fn test_anonymous_network_validation() -> Result<()> {

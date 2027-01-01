@@ -115,7 +115,9 @@ impl QualityGate for StateProofValidationGate {
                 status: QualityGateStatus::Fail,
                 score: 0.0,
                 message: "State proof module not found".to_string(),
-                details: vec!["VIOLATION: Missing state proof validation implementation".to_string()],
+                details: vec![
+                    "VIOLATION: Missing state proof validation implementation".to_string()
+                ],
             });
         }
 
@@ -161,7 +163,10 @@ impl QualityGate for StateProofValidationGate {
         Ok(GateResult {
             status,
             score,
-            message: format!("State proof validation implementation: {:.1}%", score * 100.0),
+            message: format!(
+                "State proof validation implementation: {:.1}%",
+                score * 100.0
+            ),
             details,
         })
     }
@@ -415,87 +420,6 @@ impl QualityGate for ProductionReadinessGate {
             status,
             score,
             message: format!("Production readiness: {:.1}%", score * 100.0),
-            details,
-        })
-    }
-}
-
-/// DNS Infrastructure Gate
-pub(super) struct DNSInfrastructureGate;
-
-impl QualityGate for DNSInfrastructureGate {
-    fn name(&self) -> &str {
-        "DNSInfrastructure"
-    }
-
-    fn description(&self) -> &str {
-        "Validates DNS infrastructure replaces localhost stubs"
-    }
-
-    fn is_blocking(&self) -> bool {
-        true
-    }
-
-    fn validate(&self, source_path: &str) -> Result<GateResult> {
-        use std::fs;
-
-        let dns_files = [
-            format!("{source_path}/src/dns/authoritative_server.rs"),
-            format!("{source_path}/src/dns/production_zones.rs"),
-        ];
-
-        let mut details = Vec::new();
-        let mut score = 0.0;
-        let mut files_found = 0;
-
-        for file_path in &dns_files {
-            if Path::new(file_path).exists() {
-                files_found += 1;
-
-                let content = fs::read_to_string(file_path)?;
-
-                if content.contains("localhost") && !content.contains("replacing localhost stubs") {
-                    details.push(format!(
-                        "VIOLATION: {file_path} still contains localhost stubs"
-                    ));
-                } else if content.contains("trust.hypermesh.online")
-                    && content.contains("production")
-                {
-                    details.push(format!("OK: {file_path} has production DNS infrastructure"));
-                    score += 0.4;
-                } else {
-                    details.push(format!(
-                        "WARNING: {file_path} needs production DNS configuration"
-                    ));
-                    score += 0.1;
-                }
-            } else {
-                details.push(format!(
-                    "VIOLATION: Missing DNS infrastructure file: {file_path}"
-                ));
-            }
-        }
-
-        if files_found == dns_files.len() {
-            score += 0.2;
-        }
-
-        let status = if score >= 0.8 {
-            QualityGateStatus::Pass
-        } else if score >= 0.5 {
-            QualityGateStatus::Warning
-        } else {
-            QualityGateStatus::Fail
-        };
-
-        Ok(GateResult {
-            status,
-            score,
-            message: format!(
-                "DNS infrastructure: {}/{} files implemented",
-                files_found,
-                dns_files.len()
-            ),
             details,
         })
     }

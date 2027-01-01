@@ -6,19 +6,18 @@
 //!
 //! CRITICAL ARCHITECTURE: TrustChain and BlockMatrix are ONE SYSTEM, not separate components.
 //! Every node starts with:
-//! 1. Unique genesis block (own blockchain)
+//! 1. Unique genesis block (registers a `BaseSystem(Blockchain)` marker asset in the BlockMatrix index)
 //! 2. Self-signed localhost certificate
 //! 3. DNS initialized with localhost → self
 //! 4. Privacy mode determines network participation
 
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 use tokio::sync::RwLock;
-use tracing::{info, warn};
+use tracing::info;
 
 use crate::blockchain::block::Block;
 use crate::blockchain::node_chain::NodeBlockchain;
@@ -34,27 +33,12 @@ use stoq::transport::{
     AnonymousCertificateStrategy, AuthenticatedCertificateStrategy, CertificateStrategy,
 };
 
-// ---------------------------------------------------------------------------
-// Well-known local service endpoints
-// ---------------------------------------------------------------------------
-
-/// A local service DNS entry mapping a name to an IPv6 loopback port.
-pub struct ServiceEntry {
-    /// Service name (used as DNS key, e.g. "catalog")
-    pub name: &'static str,
-    /// Port the service binds on [::1]
-    pub port: u16,
-}
-
-/// Default local service DNS entries. Every node registers these
-/// in bootstrap DNS so that `dns.resolve("catalog")` returns `::1`.
-pub const LOCAL_SERVICES: &[ServiceEntry] = &[
-    ServiceEntry { name: "blockmatrix", port: 9292 },
-    ServiceEntry { name: "caesar", port: 9294 },
-    ServiceEntry { name: "catalog", port: 9295 },
-    ServiceEntry { name: "trust", port: 8444 },
-    ServiceEntry { name: "ngauge", port: 9296 },
-];
+mod local_services;
+mod state_dir;
+pub use local_services::{DnsResolver, ServiceEntry, LOCAL_SERVICES};
+pub use state_dir::{
+    adopt_legacy_identity, adopt_legacy_state_dir, identity_dir, node_id, state_dir_key,
+};
 
 // ---------------------------------------------------------------------------
 // Certificate strategy selection
@@ -119,52 +103,6 @@ pub struct LocalhostCertificate {
     pub certificate_data: Vec<u8>,
 }
 
-/// DNS resolver for node
-#[derive(Debug, Clone)]
-pub struct DnsResolver {
-    /// DNS records (name → IP)
-    records: Arc<RwLock<HashMap<String, IpAddr>>>,
-}
-
-impl Default for DnsResolver {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl DnsResolver {
-    /// Create new DNS resolver
-    pub fn new() -> Self {
-        Self {
-            records: Arc::new(RwLock::new(HashMap::new())),
-        }
-    }
-
-    /// Register DNS record
-    pub async fn register(&self, name: String, addr: IpAddr) {
-        info!("DNS registered: {} → {}", name, addr);
-        self.records.write().await.insert(name, addr);
-    }
-
-    /// Resolve DNS name
-    pub async fn resolve(&self, name: &str) -> Option<IpAddr> {
-        self.records.read().await.get(name).copied()
-    }
-
-    /// Resolve service name to socket address (IP + port).
-    /// Uses well-known port table for local services.
-    pub async fn resolve_service(&self, name: &str) -> Option<std::net::SocketAddr> {
-        let ip = self.resolve(name).await?;
-        let port = LOCAL_SERVICES.iter().find(|s| s.name == name).map(|s| s.port)?;
-        Some(std::net::SocketAddr::new(ip, port))
-    }
-
-    /// Get all records
-    pub async fn all_records(&self) -> HashMap<String, IpAddr> {
-        self.records.read().await.clone()
-    }
-}
-
 /// Node bootstrap state
 pub struct NodeBootstrap {
     /// Unique genesis block for THIS node
@@ -187,120 +125,6 @@ pub struct NodeBootstrap {
 
     /// Bootstrap timestamp
     bootstrapped_at: SystemTime,
-}
-
-/// Legacy coordinate-derived data-dir key (`node_{x}_{y}_{z}`).
-///
-/// D5: this is the MIGRATION-WINDOW alias only. A node's state used to live
-/// under `data_dir/node_{x}_{y}_{z}/`, keyed by the matrix coordinate string.
-/// The canonical key is now the device identity ([`state_dir_key`]); this
-/// function survives ONLY to locate a pre-migration data dir so an existing
-/// install can be adopted (see [`adopt_legacy_state_dir`]). It touches no chain
-/// bytes — it was always a filesystem path key.
-pub fn node_id(coord: &MatrixCoordinate) -> String {
-    format!("node_{}_{}_{}", coord.x, coord.y, coord.z)
-}
-
-/// The coordinate-INDEPENDENT identity directory for a data dir.
-///
-/// D5: the device identity (`BLAKE3(falcon_pubkey)`) is what keys the data dir,
-/// so the identity itself cannot live UNDER that key without a chicken-and-egg.
-/// It lives at a fixed `data_dir/identity/` instead — loadable before the key
-/// is known, and shared by every command that needs the node's keypair.
-pub fn identity_dir(data_dir: &std::path::Path) -> std::path::PathBuf {
-    data_dir.join("identity")
-}
-
-/// The canonical data-dir key: the device identity hex (`BLAKE3(falcon_pubkey)`).
-///
-/// D5 "node ≡ asset ≡ index": the node's on-disk state is keyed by WHO the node
-/// is, not WHERE it sits in the matrix. Passed to `PersistenceManager` as the
-/// storage sub-directory and used as the runtime node-id string.
-pub fn state_dir_key(device_node_id: &str) -> String {
-    device_node_id.to_string()
-}
-
-/// D5 Part 1 — adopt a pre-migration in-tree identity directory.
-///
-/// Resolves the coordinate-independent [`identity_dir`] and, if it does not yet
-/// exist while a legacy `data_dir/{legacy_key}/identity` does, migrates the
-/// legacy identity up so the device keypair (and therefore the derived data-dir
-/// key) is unchanged across the upgrade. A fresh node has neither directory and
-/// this is a no-op — `load_or_create` then creates the new location directly.
-///
-/// Idempotent: once the new location exists it is used as-is; the legacy copy is
-/// never allowed to clobber it.
-pub fn adopt_legacy_identity(
-    data_dir: &std::path::Path,
-    legacy_key: &str,
-) -> Result<std::path::PathBuf> {
-    let new_identity = identity_dir(data_dir);
-    if new_identity.exists() {
-        return Ok(new_identity);
-    }
-    let legacy_identity = data_dir.join(legacy_key).join("identity");
-    if legacy_identity.exists() {
-        if let Some(parent) = new_identity.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| {
-                anyhow!("failed to create data dir {}: {e}", parent.display())
-            })?;
-        }
-        std::fs::rename(&legacy_identity, &new_identity).map_err(|e| {
-            anyhow!(
-                "failed to adopt legacy identity {} -> {}: {e}",
-                legacy_identity.display(),
-                new_identity.display()
-            )
-        })?;
-        info!(
-            "Adopted legacy identity {} -> {} (D5 data-dir migration)",
-            legacy_identity.display(),
-            new_identity.display()
-        );
-    }
-    Ok(new_identity)
-}
-
-/// D5 Part 1 — adopt pre-migration coordinate-keyed chain state.
-///
-/// If the identity-keyed state dir (`data_dir/{state_key}`) does not exist while
-/// a legacy `data_dir/{legacy_key}` does, the legacy directory is renamed onto
-/// the new key so the node keeps its persisted chain, certificate, matrix state
-/// and shards. [`adopt_legacy_identity`] must run FIRST so the legacy identity
-/// has already been moved to its own location and does not travel with the
-/// rename. A fresh node (no legacy dir) is a no-op — the state dir is created
-/// under the new key by the persistence manager.
-///
-/// Idempotent and fail-safe: an already-migrated node (new dir present) is left
-/// untouched, and a legacy key equal to the new key is skipped.
-pub fn adopt_legacy_state_dir(
-    data_dir: &std::path::Path,
-    legacy_key: &str,
-    state_key: &str,
-) -> Result<()> {
-    if legacy_key == state_key {
-        return Ok(());
-    }
-    let new_dir = data_dir.join(state_key);
-    if new_dir.exists() {
-        return Ok(());
-    }
-    let legacy_dir = data_dir.join(legacy_key);
-    if legacy_dir.is_dir() {
-        std::fs::rename(&legacy_dir, &new_dir).map_err(|e| {
-            anyhow!(
-                "failed to adopt legacy state dir {} -> {}: {e}",
-                legacy_dir.display(),
-                new_dir.display()
-            )
-        })?;
-        info!(
-            "Adopted legacy chain state {} -> {} (D5 data-dir migration)",
-            legacy_dir.display(),
-            new_dir.display()
-        );
-    }
-    Ok(())
 }
 
 impl NodeBootstrap {
@@ -466,7 +290,10 @@ impl NodeBootstrap {
             )
             .await;
         }
-        info!("Registered {} local service DNS entries", LOCAL_SERVICES.len());
+        info!(
+            "Registered {} local service DNS entries",
+            LOCAL_SERVICES.len()
+        );
 
         // 5. Default to Private mode (localhost only)
         let privacy_mode = Arc::new(RwLock::new(PrivacyMode::PRIVATE));
@@ -534,36 +361,12 @@ impl NodeBootstrap {
             // Enable ephemeral connections (no DNS registration)
             info!("Anonymous mode: ephemeral connections enabled, no DNS registration");
         } else if mode == PrivacyMode::PUBLIC {
-            // Register DNS as blockchain asset
-            // Connect to network head
-            // Participate in state proof validation
-            info!("Public mode: registering with network");
-            self.register_with_network().await?;
+            info!("Public mode: open to every node of the network");
         } else {
             info!("Custom privacy mode: {:?}", mode);
         }
 
         *self.privacy_mode.write().await = mode;
-        Ok(())
-    }
-
-    /// Register with network (Public mode only)
-    async fn register_with_network(&self) -> Result<()> {
-        info!("Registering node with network");
-
-        // 1. Register DNS name as blockchain asset
-        // DNS registration requires full Proof of State:
-        // - PoSpace (WHERE): Node's matrix position + storage commitment
-        // - PoStake (WHO): Ownership, economic stake in the name
-        // - PoWork (WHAT): Computational proof of registration work
-        // - PoTime (WHEN): Temporal ordering, prevents replay attacks
-
-        // TODO: Implement DNS-as-Asset registration
-        // TODO: Connect to network head
-        // TODO: Enable state proof participation
-        // TODO: Start CAESAR rewards
-
-        warn!("Network registration not yet implemented");
         Ok(())
     }
 
@@ -637,150 +440,5 @@ impl NodeBootstrap {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn test_node_bootstrap_initialization() {
-        let coord = MatrixCoordinate::new(1, 2, 3).expect("test: valid coordinate");
-        let bootstrap = NodeBootstrap::initialize(coord).await.expect("test: async operation");
-
-        // Verify genesis block
-        assert_eq!(bootstrap.genesis_block().index, 0);
-        assert!(bootstrap.genesis_block().belongs_to_node(&coord));
-
-        // Verify localhost certificate
-        let cert = bootstrap.localhost_certificate();
-        assert_eq!(cert.subject, "localhost");
-        assert!(cert.is_self_signed);
-
-        // Verify DNS
-        let localhost = bootstrap.dns().resolve("localhost").await;
-        assert_eq!(localhost, Some(IpAddr::from([0, 0, 0, 0, 0, 0, 0, 1])));
-
-        // Verify privacy mode
-        assert_eq!(bootstrap.privacy_mode().await, PrivacyMode::PRIVATE);
-    }
-
-    /// Regression test for the double-genesis chain integrity bug:
-    /// `bootstrap.genesis_block` is persisted to disk while
-    /// `bootstrap.blockchain.head` is used to compute block 1's
-    /// `previous_hash`. If the two diverge (because `Block::genesis` is
-    /// non-deterministic via TimeProof's SystemTime+nonce), reload after
-    /// restart fails with "Chain integrity violation at block 1".
-    #[tokio::test]
-    async fn genesis_in_bootstrap_matches_blockchain_head() {
-        let coord = MatrixCoordinate::new(0, 0, 0).expect("test: coord");
-        let bootstrap = NodeBootstrap::initialize(coord)
-            .await
-            .expect("test: initialize");
-
-        let head = bootstrap
-            .blockchain()
-            .get_head()
-            .await
-            .expect("test: head must exist immediately after initialize");
-
-        assert_eq!(
-            bootstrap.genesis_block().hash,
-            head.hash,
-            "bootstrap.genesis_block.hash must equal blockchain.head.hash; \
-             otherwise block 1 will be persisted with previous_hash that \
-             disagrees with the on-disk genesis, breaking restart replay"
-        );
-    }
-
-    #[tokio::test]
-    async fn test_privacy_mode_transitions() {
-        let coord = MatrixCoordinate::new(0, 0, 0).expect("test: valid coordinate");
-        let bootstrap = NodeBootstrap::initialize(coord).await.expect("test: async operation");
-
-        // Start in Private mode
-        assert_eq!(bootstrap.privacy_mode().await, PrivacyMode::PRIVATE);
-
-        // Transition to Anonymous
-        bootstrap
-            .set_privacy_mode(PrivacyMode::ANONYMOUS)
-            .await
-            .expect("test: expected success");
-        assert_eq!(bootstrap.privacy_mode().await, PrivacyMode::ANONYMOUS);
-
-        // Transition to Public (network registration)
-        bootstrap
-            .set_privacy_mode(PrivacyMode::PUBLIC)
-            .await
-            .expect("test: expected success");
-        assert_eq!(bootstrap.privacy_mode().await, PrivacyMode::PUBLIC);
-
-        // Transition back to Private
-        bootstrap
-            .set_privacy_mode(PrivacyMode::PRIVATE)
-            .await
-            .expect("test: expected success");
-        assert_eq!(bootstrap.privacy_mode().await, PrivacyMode::PRIVATE);
-    }
-
-    #[tokio::test]
-    async fn test_node_self_sufficiency() {
-        let coord = MatrixCoordinate::new(5, 5, 5).expect("test: valid coordinate");
-        let bootstrap = NodeBootstrap::initialize(coord).await.expect("test: async operation");
-
-        // Verify self-sufficiency
-        bootstrap.verify_self_sufficient().await.expect("test: async operation");
-    }
-
-    #[test]
-    fn test_select_certificate_strategy_anonymous() {
-        let strategy = select_certificate_strategy(
-            &PrivacyMode::ANONYMOUS,
-            "node-1",
-            "localhost",
-            vec![std::net::Ipv6Addr::LOCALHOST],
-        );
-        assert_eq!(strategy.strategy_name(), "Anonymous");
-        assert!(!strategy.requires_certificate());
-    }
-
-    #[test]
-    fn test_select_certificate_strategy_private() {
-        let strategy = select_certificate_strategy(
-            &PrivacyMode::PRIVATE,
-            "node-1",
-            "localhost",
-            vec![std::net::Ipv6Addr::LOCALHOST],
-        );
-        assert_eq!(strategy.strategy_name(), "Private");
-        assert!(strategy.requires_certificate());
-    }
-
-    #[test]
-    fn test_select_certificate_strategy_public() {
-        let strategy = select_certificate_strategy(
-            &PrivacyMode::PUBLIC,
-            "node-1",
-            "localhost",
-            vec![std::net::Ipv6Addr::LOCALHOST],
-        );
-        assert_eq!(strategy.strategy_name(), "Public");
-        assert!(strategy.requires_certificate());
-    }
-
-    #[tokio::test]
-    async fn test_unique_genesis_per_node() {
-        let coord1 = MatrixCoordinate::new(1, 1, 1).expect("test: valid coordinate");
-        let coord2 = MatrixCoordinate::new(2, 2, 2).expect("test: valid coordinate");
-
-        let bootstrap1 = NodeBootstrap::initialize(coord1).await.expect("test: async operation");
-        let bootstrap2 = NodeBootstrap::initialize(coord2).await.expect("test: async operation");
-
-        // Each node has unique genesis block
-        assert_ne!(
-            bootstrap1.genesis_block().hash,
-            bootstrap2.genesis_block().hash
-        );
-
-        // Each genesis belongs to its node
-        assert!(bootstrap1.genesis_block().belongs_to_node(&coord1));
-        assert!(bootstrap2.genesis_block().belongs_to_node(&coord2));
-    }
-}
+#[path = "tests/bootstrap.rs"]
+mod tests;

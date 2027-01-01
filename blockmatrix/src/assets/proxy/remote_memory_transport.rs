@@ -724,7 +724,7 @@ mod tests {
     #[tokio::test]
     async fn test_operation_id_generation() {
         // Install crypto provider for rustls (idempotent)
-        rustls::crypto::ring::default_provider()
+        rustls::crypto::aws_lc_rs::default_provider()
             .install_default()
             .ok();
 
@@ -738,7 +738,10 @@ mod tests {
         let cert_der = rustls::pki_types::CertificateDer::from(cert.der().to_vec());
         let key_der = rustls::pki_types::PrivateKeyDer::Pkcs8(cert_key.serialize_der().into());
 
-        let server_crypto = rustls::ServerConfig::builder()
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let server_crypto = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .expect("test: protocol versions")
             .with_no_client_auth()
             .with_single_cert(vec![cert_der], key_der)
             .expect("test: server config");
@@ -748,8 +751,11 @@ mod tests {
                 .expect("test: quic server config"),
         ));
 
-        let endpoint = quinn::Endpoint::server(server_config, "127.0.0.1:0".parse().expect("test: valid parse"))
-            .expect("test: endpoint creation");
+        let endpoint = quinn::Endpoint::server(
+            server_config,
+            "127.0.0.1:0".parse().expect("test: valid parse"),
+        )
+        .expect("test: endpoint creation");
 
         let transport = RemoteMemoryTransport::new(endpoint, TransportConfig::default())
             .await

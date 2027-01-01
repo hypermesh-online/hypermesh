@@ -10,12 +10,11 @@
 //!
 //! Transport: messages are serialized as JSON and sent over STOQ streams.
 
-use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::RwLock;
-use tracing::{debug, info, warn};
+use tracing::{debug, info};
 
 use crate::matrix::coordinate::MatrixCoordinate;
 
@@ -24,6 +23,16 @@ const GOSSIP_FANOUT: usize = 3;
 
 /// Gossip round interval in seconds.
 const GOSSIP_INTERVAL_SECS: u64 = 15;
+
+/// So many nodes are known by gossip. Peers tell of nodes nobody has checked, so there must be an
+/// end to it.
+const MOST_NODES: usize = 4096;
+
+/// The longest text, and the longest list, in an entry.
+const LONGEST: usize = 100;
+
+/// How far a peer's clock may be ahead. An entry from the future would never grow old.
+const AHEAD_SECS: u64 = 60;
 
 /// A versioned piece of node state shared via gossip.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -42,6 +51,17 @@ pub struct GossipEntry {
     pub privacy_mode: String,
     /// Unix timestamp of last update
     pub updated_at: u64,
+}
+
+impl GossipEntry {
+    fn is_plausible(&self, now: u64) -> bool {
+        let short = |text: &String| text.len() <= LONGEST;
+        self.updated_at <= now.saturating_add(AHEAD_SECS)
+            && short(&self.node_id)
+            && short(&self.privacy_mode)
+            && self.available_assets.len() <= LONGEST
+            && self.available_assets.iter().all(short)
+    }
 }
 
 /// Gossip message exchanged between peers.
@@ -93,11 +113,7 @@ impl GossipState {
     }
 
     /// Update the local node's entry (increments version).
-    pub fn update_local(
-        &mut self,
-        coordinate: MatrixCoordinate,
-        available_assets: Vec<String>,
-    ) {
+    pub fn update_local(&mut self, coordinate: MatrixCoordinate, available_assets: Vec<String>) {
         self.local_version += 1;
 
         if let Some(entry) = self.entries.get_mut(&self.local_node_id) {
@@ -113,13 +129,16 @@ impl GossipState {
     /// Returns the number of entries that were updated.
     pub fn merge(&mut self, incoming: &[GossipEntry]) -> usize {
         let mut updated = 0;
+        let now = current_timestamp();
 
-        for entry in incoming {
-            let dominated = self
-                .entries
-                .get(&entry.node_id)
-                .map(|existing| entry.version > existing.version)
-                .unwrap_or(true);
+        // Nobody else knows better what this node is.
+        let others = incoming.iter().filter(|e| e.node_id != self.local_node_id);
+        let heard: Vec<_> = others.filter(|entry| entry.is_plausible(now)).collect();
+        for entry in heard {
+            let dominated = match self.entries.get(&entry.node_id) {
+                Some(existing) => entry.version > existing.version,
+                None => self.entries.len() < MOST_NODES,
+            };
 
             if dominated {
                 self.entries.insert(entry.node_id.clone(), entry.clone());
@@ -228,11 +247,7 @@ impl GossipProtocol {
     }
 
     /// Update local state (coordinate and assets).
-    pub async fn update_local(
-        &self,
-        coordinate: MatrixCoordinate,
-        available_assets: Vec<String>,
-    ) {
+    pub async fn update_local(&self, coordinate: MatrixCoordinate, available_assets: Vec<String>) {
         self.state
             .write()
             .await
@@ -298,185 +313,5 @@ fn current_timestamp() -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn test_coord(x: i64, y: i64, z: i64) -> MatrixCoordinate {
-        MatrixCoordinate::new(x, y, z).expect("test: valid coordinate")
-    }
-
-    #[test]
-    fn test_gossip_state_creation() {
-        let state = GossipState::new(
-            "node1".to_string(),
-            test_coord(10, 20, 30),
-            9292,
-            "Public".to_string(),
-        );
-
-        assert_eq!(state.entries.len(), 1);
-        assert_eq!(state.local_version, 1);
-
-        let entry = state.entries.get("node1").expect("test: entry should exist");
-        assert_eq!(entry.stoq_port, 9292);
-    }
-
-    #[test]
-    fn test_gossip_merge_newer() {
-        let mut state = GossipState::new(
-            "node1".to_string(),
-            test_coord(0, 0, 0),
-            9292,
-            "Public".to_string(),
-        );
-
-        // Merge an entry for a new node
-        let remote_entry = GossipEntry {
-            node_id: "node2".to_string(),
-            version: 5,
-            coordinate: test_coord(10, 10, 10),
-            stoq_port: 9292,
-            available_assets: vec!["asset1".to_string()],
-            privacy_mode: "Private".to_string(),
-            updated_at: current_timestamp(),
-        };
-
-        let updated = state.merge(&[remote_entry]);
-        assert_eq!(updated, 1);
-        assert_eq!(state.entries.len(), 2);
-    }
-
-    #[test]
-    fn test_gossip_merge_older_ignored() {
-        let mut state = GossipState::new(
-            "node1".to_string(),
-            test_coord(0, 0, 0),
-            9292,
-            "Public".to_string(),
-        );
-
-        // Insert a remote entry at version 10
-        let entry_v10 = GossipEntry {
-            node_id: "node2".to_string(),
-            version: 10,
-            coordinate: test_coord(5, 5, 5),
-            stoq_port: 9292,
-            available_assets: vec![],
-            privacy_mode: "Public".to_string(),
-            updated_at: current_timestamp(),
-        };
-        state.merge(&[entry_v10]);
-
-        // Try to merge an older version (should be ignored)
-        let entry_v5 = GossipEntry {
-            node_id: "node2".to_string(),
-            version: 5,
-            coordinate: test_coord(99, 99, 99),
-            stoq_port: 9999,
-            available_assets: vec![],
-            privacy_mode: "Private".to_string(),
-            updated_at: current_timestamp(),
-        };
-
-        let updated = state.merge(&[entry_v5]);
-        assert_eq!(updated, 0);
-
-        // State should still have version 10
-        let entry = state.entries.get("node2").expect("test: entry exists");
-        assert_eq!(entry.version, 10);
-        assert_eq!(entry.stoq_port, 9292);
-    }
-
-    #[tokio::test]
-    async fn test_gossip_protocol_roundtrip() {
-        let proto1 = GossipProtocol::new(
-            "node1".to_string(),
-            test_coord(0, 0, 0),
-            9292,
-            "Public".to_string(),
-        );
-
-        let proto2 = GossipProtocol::new(
-            "node2".to_string(),
-            test_coord(10, 10, 10),
-            9294,
-            "Private".to_string(),
-        );
-
-        // Node1 sends gossip to Node2
-        let msg1 = proto1.build_outgoing_message().await;
-        let updated = proto2.process_incoming(msg1).await;
-        assert_eq!(updated, 1); // Node2 learns about Node1
-
-        // Node2 sends gossip to Node1
-        let msg2 = proto2.build_outgoing_message().await;
-        let updated = proto1.process_incoming(msg2).await;
-        assert_eq!(updated, 1); // Node1 learns about Node2
-
-        // Both nodes now know about each other
-        assert_eq!(proto1.peer_count().await, 1);
-        assert_eq!(proto2.peer_count().await, 1);
-    }
-
-    #[tokio::test]
-    async fn test_gossip_update_local() {
-        let proto = GossipProtocol::new(
-            "node1".to_string(),
-            test_coord(0, 0, 0),
-            9292,
-            "Public".to_string(),
-        );
-
-        proto
-            .update_local(
-                test_coord(5, 5, 5),
-                vec!["asset-a".to_string(), "asset-b".to_string()],
-            )
-            .await;
-
-        let msg = proto.build_outgoing_message().await;
-        let local_entry = msg
-            .entries
-            .iter()
-            .find(|e| e.node_id == "node1")
-            .expect("test: local entry should exist");
-
-        assert_eq!(local_entry.version, 2);
-        assert_eq!(local_entry.available_assets.len(), 2);
-        assert_eq!(local_entry.coordinate, test_coord(5, 5, 5));
-    }
-
-    #[tokio::test]
-    async fn test_gossip_prune_stale() {
-        let proto = GossipProtocol::new(
-            "node1".to_string(),
-            test_coord(0, 0, 0),
-            9292,
-            "Public".to_string(),
-        );
-
-        // Add a stale entry
-        let stale = GossipEntry {
-            node_id: "stale-node".to_string(),
-            version: 1,
-            coordinate: test_coord(99, 99, 99),
-            stoq_port: 1234,
-            available_assets: vec![],
-            privacy_mode: "Public".to_string(),
-            updated_at: 1, // Ancient timestamp
-        };
-
-        proto
-            .process_incoming(GossipMessage {
-                sender: "stale-node".to_string(),
-                entries: vec![stale],
-            })
-            .await;
-
-        assert_eq!(proto.peer_count().await, 1);
-
-        // Prune with short threshold
-        proto.prune_stale(60).await;
-        assert_eq!(proto.peer_count().await, 0);
-    }
-}
+#[path = "tests/gossip.rs"]
+mod tests;

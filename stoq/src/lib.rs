@@ -15,10 +15,10 @@
 
 pub mod api;
 pub mod config;
-pub mod error_utils;
 pub mod errors;
 pub mod extensions;
-pub mod network_isolation;
+#[cfg(feature = "garble")]
+pub mod garble;
 pub mod protocol;
 pub mod transport;
 
@@ -50,17 +50,8 @@ pub use transport::{Connection, Endpoint, NetworkTier, StoqTransport, Stream, Tr
 // Re-export API layer for application protocol
 pub use api::{ApiError, ApiHandler, ApiRequest, ApiResponse, StoqApiClient, StoqApiServer};
 
-// Re-export network isolation for multi-network support
-pub use network_isolation::{
-    IsolationConfig, IsolationViolation, NetworkIsolationManager, NetworkStack, NetworkTunnel,
-    TrafficType,
-};
-
 // Re-export multi-path QUIC connection management
 pub use transport::multipath::{MultiPathConnection, PathPolicy, PathScheduler};
-
-// Re-export reflector pool transport for Network-scope sync
-pub use transport::reflector::{ReflectorMessage, StoqBlockTransport, SyncProtocol};
 
 // Re-export bilateral handshake protocol (R11)
 pub use protocol::bilateral::{
@@ -198,7 +189,7 @@ mod tests {
     #[tokio::test]
     async fn test_stoq_builder() {
         // Initialize crypto provider
-        if rustls::crypto::ring::default_provider()
+        if rustls::crypto::aws_lc_rs::default_provider()
             .install_default()
             .is_err()
         {

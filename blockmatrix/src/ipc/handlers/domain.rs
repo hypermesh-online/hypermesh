@@ -1,199 +1,80 @@
 // Copyright 2026 Hypermesh Foundation. All rights reserved.
 // Licensed under the Business Source License 1.1.
 
-//! Domain IPC handlers: register, list, join.
+//! Domain IPC handlers: register, list, and why there is no joining.
 
 use std::sync::Arc;
 
+use super::put::{internal, invalid};
+use crate::bootstrap::PrivacyMode;
+use crate::dns::domain::{OwnDomains, NO_JOINING};
 use crate::ipc::handler::RequestHandler;
-use crate::ipc::protocol::INVALID_PARAMS;
+use crate::ipc::protocol::RpcError;
 use crate::ipc::state::DaemonState;
-use trustchain::proof_of_state::StateProofOps;
+use serde_json::{json, Value};
 
 /// Register domain-related IPC methods.
 pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
-    // domain.register — register a domain on the local blockchain
-    {
-        let s = state.clone();
-        handler.register(
-            "domain.register",
-            Arc::new(move |params| {
-                let s = s.clone();
-                Box::pin(async move {
-                    let name = params
-                        .get("name")
-                        .and_then(|v| v.as_str())
-                        .ok_or_else(|| crate::ipc::protocol::RpcError {
-                            code: INVALID_PARAMS,
-                            message: "missing 'name' parameter".into(),
-                            data: None,
-                        })?;
+    let s = state.clone();
+    handler.register(
+        "domain.register",
+        Arc::new(move |params| {
+            let s = s.clone();
+            Box::pin(async move { register_domain(&params, &s).await })
+        }),
+    );
+    let s = state.clone();
+    handler.register(
+        "domain.list",
+        Arc::new(move |_params| {
+            let s = s.clone();
+            Box::pin(async move { list(&s) })
+        }),
+    );
+    handler.register(
+        "domain.join",
+        Arc::new(|_params| Box::pin(async { Err(invalid(NO_JOINING)) })),
+    );
+}
 
-                    let privacy_str = params
-                        .get("privacy")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("Private");
+async fn register_domain(params: &Value, state: &DaemonState) -> Result<Value, RpcError> {
+    let name = params["name"].as_str();
+    let name = name.ok_or_else(|| invalid("missing 'name' parameter"))?;
+    let privacy = params["privacy"].as_str().unwrap_or("Private");
+    let mode = match privacy {
+        "Public" => PrivacyMode::PUBLIC,
+        "Anonymous" => PrivacyMode::ANONYMOUS,
+        _ => PrivacyMode::PRIVATE,
+    };
+    let domains = OwnDomains::new(&state.data_dir, &state.node_id);
+    let registered = domains.register(&state.blockchain, name, mode).await;
+    let (domain, block) = registered.map_err(internal)?;
+    Ok(json!({
+        "domain": name,
+        "network_id": domain.network_id,
+        "parent_network_id": domain.parent_network_id,
+        "privacy": privacy,
+        "owner": state.node_id,
+        "block": block.index,
+        "status": "registered",
+    }))
+}
 
-                    let privacy_mode = match privacy_str {
-                        "Public" => crate::bootstrap::PrivacyMode::PUBLIC,
-                        "Anonymous" => crate::bootstrap::PrivacyMode::ANONYMOUS,
-                        _ => crate::bootstrap::PrivacyMode::PRIVATE,
-                    };
-
-                    // Load existing domains and check for duplicate
-                    let domains_path = s
-                        .data_dir
-                        .join(&s.node_id)
-                        .join("domain_registrations.json");
-                    let mut domains =
-                        crate::dns::domain::load_domains(&domains_path).unwrap_or_default();
-
-                    if domains.iter().any(|d| d.domain_name == name) {
-                        return Err(crate::ipc::protocol::RpcError {
-                            code: INVALID_PARAMS,
-                            message: format!("domain '{}' already registered", name),
-                            data: None,
-                        });
-                    }
-
-                    let reg = crate::dns::domain::DomainRegistration::new(
-                        name,
-                        privacy_mode,
-                        s.node_id.clone(),
-                    );
-
-                    // Register as blockchain asset (DNS-as-asset, R10)
-                    let dns_data_str = format!("DOMAIN:REGISTER:{name}");
-                    let asset_data = crate::assets::core::AssetData {
-                        config: dns_data_str.as_bytes().to_vec(),
-                        definition: format!("domain-registration:{name}").into_bytes(),
-                        metadata: format!(
-                            "network_id={},privacy={privacy_str}",
-                            reg.network_id
-                        )
-                        .into_bytes(),
-                    };
-                    let registration =
-                        crate::assets::core::AssetRegistration::from_asset_data(
-                            &asset_data,
-                            crate::assets::core::NetworkScope::Global,
-                            crate::assets::core::AssetCategory::BaseSystem(
-                                crate::assets::core::BaseSystemType::Dns,
-                            ),
-                        );
-                    let state_proof =
-                        trustchain::proof_of_state::StateProof::generate_from_network(&s.node_id)
-                            .await
-                            .map_err(|e| crate::ipc::protocol::RpcError {
-                                code: -32603,
-                                message: format!("PoS proof generation failed: {e}"),
-                                data: None,
-                            })?;
-
-                    let block = s
-                        .blockchain
-                        .register_asset_record(registration, &state_proof)
-                        .await
-                        .map_err(|e| crate::ipc::protocol::RpcError {
-                            code: -32603,
-                            message: format!("blockchain write failed: {e}"),
-                            data: None,
-                        })?;
-
-                    // Persist to disk
-                    domains.push(reg.clone());
-                    if let Some(parent) = domains_path.parent() {
-                        let _ = std::fs::create_dir_all(parent);
-                    }
-                    if let Err(e) =
-                        crate::dns::domain::save_domains(&domains, &domains_path)
-                    {
-                        tracing::warn!("Failed to persist domain registration: {e}");
-                    }
-
-                    Ok(serde_json::json!({
-                        "domain": name,
-                        "network_id": reg.network_id,
-                        "privacy": privacy_str,
-                        "owner": s.node_id,
-                        "block": block.index,
-                        "status": "registered",
-                    }))
-                })
-            }),
-        );
-    }
-
-    // domain.list — list domain registrations known to this node
-    {
-        let s = state.clone();
-        handler.register(
-            "domain.list",
-            Arc::new(move |_params| {
-                let s = s.clone();
-                Box::pin(async move {
-                    // Load from disk
-                    let path = s
-                        .data_dir
-                        .join(&s.node_id)
-                        .join("domain_registrations.json");
-                    let domains = if path.exists() {
-                        crate::dns::domain::load_domains(&path).unwrap_or_default()
-                    } else {
-                        Vec::new()
-                    };
-
-                    let entries: Vec<serde_json::Value> = domains
-                        .iter()
-                        .map(|d| {
-                            serde_json::json!({
-                                "domain": d.domain_name,
-                                "network_id": d.network_id,
-                                "owner": d.owner_node_id,
-                                "privacy": format!("{:?}", d.privacy_mode),
-                            })
-                        })
-                        .collect();
-
-                    Ok(serde_json::json!({
-                        "count": entries.len(),
-                        "domains": entries,
-                    }))
-                })
-            }),
-        );
-    }
-
-    // domain.join — join a domain network
-    {
-        let s = state.clone();
-        handler.register(
-            "domain.join",
-            Arc::new(move |params| {
-                let s = s.clone();
-                Box::pin(async move {
-                    let domain = params
-                        .get("domain")
-                        .and_then(|v| v.as_str())
-                        .ok_or_else(|| crate::ipc::protocol::RpcError {
-                            code: INVALID_PARAMS,
-                            message: "missing 'domain' parameter".into(),
-                            data: None,
-                        })?;
-
-                    let network_id = crate::dns::domain::derive_network_id(domain);
-
-                    Ok(serde_json::json!({
-                        "domain": domain,
-                        "network_id": network_id,
-                        "node_id": s.node_id,
-                        "status": "join_recorded",
-                        "note": "connect daemon to sync with network peers",
-                    }))
-                })
-            }),
-        );
-    }
+fn list(state: &DaemonState) -> Result<Value, RpcError> {
+    let domains = OwnDomains::new(&state.data_dir, &state.node_id).all();
+    let domains: Vec<_> = domains
+        .map_err(internal)?
+        .iter()
+        .map(|d| {
+            json!({
+                "domain": d.domain_name,
+                "network_id": d.network_id,
+                "owner": d.owner_node_id,
+                "privacy": d.privacy_mode.to_string(),
+            })
+        })
+        .collect();
+    Ok(json!({ "count": domains.len(), "domains": domains }))
 }
 
 #[cfg(test)]
@@ -204,63 +85,26 @@ mod tests {
     use crate::ipc::protocol::RpcRequest;
     use crate::matrix::coordinate::MatrixCoordinate;
     use crate::persistence::{PersistenceConfig, PersistenceManager};
-    use std::time::Instant;
 
     async fn test_state() -> (Arc<DaemonState>, tempfile::TempDir) {
         let tmp = tempfile::tempdir().expect("test: create tempdir");
         let data_dir = tmp.path().to_path_buf();
-        let coord = MatrixCoordinate::new(0, 0, 0).expect("test: coord");
-        let bc = Arc::new(NodeBlockchain::new(coord));
+        let coordinate = MatrixCoordinate::new(0, 0, 0).expect("test: coord");
         let config = PersistenceConfig {
             storage_dir: data_dir.clone(),
             ..PersistenceConfig::default()
         };
-        let persistence = Arc::new(
-            PersistenceManager::new(config, "domain-test".into())
-                .await
-                .expect("test: persistence"),
-        );
-        let (shutdown_tx, _rx) = tokio::sync::watch::channel(false);
-        let dns = DnsResolver::default();
-
-        let state = Arc::new(DaemonState {
-            blockchain: bc,
-            persistence,
-            network: None,
+        let persistence = PersistenceManager::new(config, "domain-test".into()).await;
+        let state = Arc::new(DaemonState::local(crate::ipc::state::LocalParts {
+            blockchain: Arc::new(NodeBlockchain::new(coordinate)),
+            persistence: Arc::new(persistence.expect("test: persistence")),
             shard_store: Arc::new(crate::network::shard_store::ShardStore::new()),
-            shard_transport: None,
-            coordinate: coord,
+            coordinate,
             node_id: "domain-test".into(),
+            network_id: "mesh".into(),
             data_dir,
-            privacy_mode: "Private".into(),
-            started_at: Instant::now(),
-            shutdown_tx,
-            dns_resolver: dns,
-            dns_popularity_tracker: None,
-            shard_location_index: None,
-            consumer_provider_manager: None,
-            #[cfg(feature = "caesar")]
-            caesar: None,
-            #[cfg(feature = "intelligence")]
-            ngauge_bridge: None,
-            #[cfg(feature = "intelligence")]
-            federation_manager: None,
-            #[cfg(feature = "intelligence")]
-            threshold_coordinator: None,
-
-            transfer_coordinator: None,
-            foundation_signing_key: None,
-            dns_registrar: None,
-            release_feed_subscriber: None,
-            receipt_validator: Arc::new(
-                crate::assets::cross_chain::CrossChainReceiptValidator::new(),
-            ),
-            capability_token_issuer: None,
-            revocation_registry: Arc::new(crate::auth::RevocationRegistry::new()),
-            light_sync_manager: None,
-            catalog_registry: None,
-            inbox_store: None,
-        });
+            dns_resolver: DnsResolver::default(),
+        }));
         (state, tmp)
     }
 
@@ -295,19 +139,29 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_domain_join() {
+    async fn a_domain_is_registered_once_and_listed() {
+        let (state, _tmp) = test_state().await;
+        let ask = |params| register_domain(params, &state);
+        let below = json!({"name": "home.test", "privacy": "Public"});
+        assert!(ask(&below).await.expect("test: taken")["parent_network_id"].is_string());
+        assert!(ask(&below).await.is_err());
+        assert!(ask(&json!({"name": " "})).await.is_err());
+        let known = list(&state).expect("test: list");
+        assert_eq!(known["domains"][0]["domain"], "home.test");
+        assert_eq!(known["count"], 1);
+    }
+
+    #[tokio::test]
+    async fn joining_is_refused_with_what_to_do_instead() {
         let (state, _tmp) = test_state().await;
         let mut handler = RequestHandler::new();
         register(&mut handler, &state);
-
-        let req = RpcRequest::new(
-            "domain.join",
-            serde_json::json!({"domain": "my.domain"}),
-        );
-        let resp = handler.dispatch(req).await;
-        assert!(resp.error.is_none());
-        let result = resp.result.expect("test: result");
-        assert_eq!(result["domain"], "my.domain");
-        assert_eq!(result["status"], "join_recorded");
+        let request = RpcRequest::new("domain.join", json!({"domain": "my.domain"}));
+        let refused = handler
+            .dispatch(request)
+            .await
+            .error
+            .expect("test: refused");
+        assert!(refused.message.contains("--gateway"));
     }
 }

@@ -67,10 +67,8 @@ server_id = "trustchain-dns-production"
 bind_address = "::"
 quic_port = 8853
 port = 53
-upstream_resolvers = [
-    "2001:4860:4860::8888",
-    "2606:4700:4700::1111",
-]
+# Servers to ask for names of the ordinary internet. None: such names are not found.
+upstream_resolvers = []
 enable_cert_validation = true
 trustchain_domains = [
     "hypermesh",

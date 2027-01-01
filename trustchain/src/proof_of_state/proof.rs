@@ -24,54 +24,45 @@ pub use hypermesh_lib::proof::{SpaceProof, StakeProof, TimeProof, WorkProof};
 // Hardware / clock assessment helpers (R1: assessed, not self-reported)
 // ---------------------------------------------------------------------------
 
+/// Fails if this machine's clock is not set. A node must not start then: all it signs says when.
+pub fn clock_is_set() -> Result<()> {
+    can_be_now(SystemTime::now()).map(drop)
+}
+
+/// The seconds since 1970 at `now`, if it is a time at which this program can run.
+fn can_be_now(now: SystemTime) -> Result<Duration> {
+    const FROM_2024: u64 = 1_704_067_200;
+    const TO_2035: u64 = 2_051_222_400;
+    let since = now
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default();
+    anyhow::ensure!(
+        (FROM_2024..TO_2035).contains(&since.as_secs()),
+        "this machine's clock says {}, which cannot be. Set it, and start the node again",
+        chrono::DateTime::<chrono::Utc>::from(now).format("%-d %B %Y")
+    );
+    Ok(since)
+}
+
 /// Verify the system clock is real and monotonic, returning a genuine
 /// wall-vs-monotonic drift reading (not a hardcoded constant).
 async fn perform_ntp_sync() -> Result<Duration> {
     let mono_start = std::time::Instant::now();
-    let wall = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map_err(|e| anyhow!("System clock before UNIX epoch: {e}"))?;
-
-    let year_2024 = 1_704_067_200u64; // 2024-01-01 UTC
-    let year_2035 = 2_051_222_400u64; // 2035-01-01 UTC
-    if wall.as_secs() <= year_2024 || wall.as_secs() >= year_2035 {
-        return Err(anyhow!(
-            "System clock {} outside plausible epoch window (2024..2035)",
-            wall.as_secs()
-        ));
-    }
+    let wall = can_be_now(SystemTime::now())?;
 
     let mono_elapsed = mono_start.elapsed();
     let offset = mono_elapsed + Duration::from_nanos(wall.subsec_nanos() as u64);
     Ok(offset.min(Duration::from_secs(1)))
 }
 
-/// Query real system storage capacity via `df`.
-async fn query_system_storage() -> Result<(u64, u64)> {
-    match std::process::Command::new("df")
-        .args(["--block-size=1", "--output=size,avail", "/"])
-        .output()
-    {
-        Ok(output) if output.status.success() => {
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            if let Some(line) = stdout.lines().nth(1) {
-                let parts: Vec<&str> = line.split_whitespace().collect();
-                if parts.len() >= 2 {
-                    let total: u64 = parts[0].parse().unwrap_or(0);
-                    let avail: u64 = parts[1].parse().unwrap_or(0);
-                    if total > 0 {
-                        return Ok((total, avail));
-                    }
-                }
-            }
-            Err(anyhow!("Failed to parse df output"))
-        }
-        Ok(output) => Err(anyhow!(
-            "df command failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        )),
-        Err(e) => Err(anyhow!("Failed to run df: {e}")),
-    }
+/// The size of the disk that the system is on, as the system says it.
+fn query_system_storage() -> Result<u64> {
+    let disk = nix::sys::statvfs::statvfs("/").map_err(|e| anyhow!("no size of the disk: {e}"))?;
+    // Their types differ from one system to another.
+    #[allow(clippy::unnecessary_cast)]
+    let total = disk.blocks() as u64 * disk.fragment_size() as u64;
+    anyhow::ensure!(total > 0, "the disk has no size");
+    Ok(total)
 }
 
 /// Generate storage commitment hash (BLAKE3).
@@ -194,12 +185,14 @@ pub async fn generate_time_with_ntp_sync() -> Result<TimeProof> {
 /// recorded descriptively — it is NOT gated against a minimum here. Device
 /// minimum-spec (R13) is an assessment-layer concern, not a proof-generation
 /// gate; the proof just binds this node to its storage location.
+///
+/// Whoever dials this node is shown the proof before saying who they are, so it tells only
+/// roughly how large the disk is: to the byte, it would tell one machine from all others.
 pub async fn generate_space_from_system(node_id: &str) -> Result<SpaceProof> {
-    let (total_storage, available_storage) = query_system_storage().await?;
+    let total_storage = 1 << query_system_storage()?.ilog2();
     let storage_path = format!("/hypermesh/storage/{node_id}");
     let file_hash = generate_storage_commitment(&storage_path).await?;
     let mut proof = SpaceProof::new(node_id.to_string(), storage_path, total_storage);
-    proof.total_size = total_storage - available_storage;
     proof.file_hash = file_hash;
     Ok(proof)
 }
@@ -230,8 +223,7 @@ pub fn test_space_proof() -> SpaceProof {
         100 * 1024 * 1024 * 1024,
     );
     p.total_size = 50 * 1024 * 1024 * 1024;
-    p.file_hash =
-        "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2".to_string();
+    p.file_hash = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2".to_string();
     p
 }
 
@@ -254,6 +246,15 @@ pub fn test_time_proof() -> TimeProof {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_clock_that_is_not_set_is_named() {
+        let boot = SystemTime::UNIX_EPOCH + Duration::from_secs(1007);
+        let said = can_be_now(boot).unwrap_err().to_string();
+        assert!(said.contains("1 January 1970"), "{said}");
+        assert!(can_be_now(boot + Duration::from_secs(4_000_000_000)).is_err());
+        assert!(can_be_now(SystemTime::now()).is_ok());
+    }
 
     #[test]
     fn test_stake_proof_validation() {

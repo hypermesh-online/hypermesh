@@ -22,7 +22,7 @@ use trustchain::{
 #[tokio::main]
 async fn main() -> Result<()> {
     // Install rustls crypto provider
-    rustls::crypto::ring::default_provider()
+    rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .ok(); // Ignore error if already installed
 

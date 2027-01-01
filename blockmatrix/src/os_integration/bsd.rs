@@ -432,7 +432,7 @@ fn get_resource_usage_bsd() -> Result<ResourceUsage> {
     let load_average = parse_load_average_bsd();
 
     Ok(ResourceUsage {
-        cpu_usage_percent: 0.0, // Proper calculation requires two kern.cp_time samples
+        cpu_usage_percent: None, // Proper calculation requires two kern.cp_time samples
         memory_usage_percent: memory.usage_percent,
         load_average,
         network_rx_bytes_per_sec: None,

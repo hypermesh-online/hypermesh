@@ -40,6 +40,9 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
+      - name: See that no file names somebody's computer
+        run: scripts/check-traces.sh
+
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
@@ -47,18 +50,24 @@ jobs:
     name: Test Suite
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false # one crate's failure must not hide what the others say
       matrix:
         component:
           - hypermesh-lib
+          - base
           - stoq
           - trustchain
           - catalog
           - caesar-sdk
           - caesar
           - blockmatrix
+          - hypermesh-node
+          - hypermesh-sdk
+          - hypermesh-ffi
           - hypermesh-ebpf
           - gateway
           - ngauge
+          - web3 # tests/, across the crates
     steps:
       - uses: actions/checkout@v4
 
@@ -79,8 +88,54 @@ jobs:
       - name: Run tests for ${{ matrix.component }}
         run: cargo test -p ${{ matrix.component }} --all-features --verbose
 
-      - name: Run doc tests for ${{ matrix.component }}
-        run: cargo test -p ${{ matrix.component }} --doc --all-features
+  # In one run: cargo refuses --doc for a package that has no library
+  doc-test:
+    name: Doc Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run doc tests
+        run: cargo test --workspace --doc --all-features
+
+  gate:
+    name: Beta Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Real nodes, each in a network namespace of its own. The scenarios need an openssl that speaks
+    # QUIC and ML-KEM and a curl that speaks HTTP/3; ubuntu-latest has neither.
+    container:
+      image: archlinux:latest
+      options: --privileged
+    steps:
+      - name: Install tools
+        run: pacman -Syu --noconfirm --needed base-devel clang curl git iproute2 lld nftables openssl python rust
+
+      - uses: actions/checkout@v4
+
+      - name: Build the programs
+        run: tests/e2e/build.sh
+
+      - name: Run every scenario in both privacy modes
+        # In memory: this machine's disk is so slow that nodes seem not to answer.
+        run: |
+          mount -t tmpfs -o size=6g tmpfs /var/tmp
+          tests/e2e/run.sh target/debug/hypermesh gate-logs
+
+      - name: Let many strangers join one public node at once
+        run: |
+          unshare -Urn --kill-child sh -c 'ip link set lo up && exec python3 -I "$@"' sh \
+            tests/e2e/newcomers.py target/debug/hypermesh /var/tmp/newcomers 70
+
+      - name: Keep the logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-logs
+          path: gate-logs
 
   security:
     name: Security Audit
@@ -95,23 +150,26 @@ jobs:
         run: cargo install cargo-audit
 
       - name: Run security audit
-        continue-on-error: true
-        run: cargo audit --ignore RUSTSEC-2024-0421 --ignore RUSTSEC-2025-0009
+        run: cargo audit  # What it passes over, and why: .cargo/audit.toml
 
   build:
     name: Build Components
     runs-on: ubuntu-latest
-    needs: [lint, test]
+    needs: [lint, test, doc-test, gate]
     strategy:
       matrix:
         component:
           - hypermesh-lib
+          - base
           - stoq
           - trustchain
           - catalog
           - caesar-sdk
           - caesar
           - blockmatrix
+          - hypermesh-node
+          - hypermesh-sdk
+          - hypermesh-ffi
           - hypermesh-ebpf
           - gateway
           - ngauge

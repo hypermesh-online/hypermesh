@@ -32,8 +32,6 @@ pub struct ResourceSharing {
     offers: Arc<RwLock<Vec<ResourceOffer>>>,
     /// Resource requests
     requests: Arc<RwLock<Vec<ResourceRequest>>>,
-    /// Sharing protocol
-    protocol: SharingProtocol,
     /// Pricing model
     pricing_model: PricingModel,
     /// Configuration
@@ -68,19 +66,6 @@ impl Default for SharingConfig {
             commission_rate: 0.05, // 5%
         }
     }
-}
-
-/// Resource sharing protocol
-#[derive(Clone, Debug)]
-pub enum SharingProtocol {
-    /// Direct peer-to-peer sharing
-    P2P,
-    /// Market-based trading
-    Market,
-    /// Auction-based allocation
-    Auction,
-    /// Cooperative sharing
-    Cooperative,
 }
 
 /// Resource pricing model
@@ -215,16 +200,11 @@ pub struct PerformanceMetrics {
 
 impl ResourceSharing {
     /// Create new resource sharing manager
-    pub fn new(
-        protocol: SharingProtocol,
-        pricing_model: PricingModel,
-        config: SharingConfig,
-    ) -> Self {
+    pub fn new(pricing_model: PricingModel, config: SharingConfig) -> Self {
         Self {
             agreements: Arc::new(RwLock::new(HashMap::new())),
             offers: Arc::new(RwLock::new(Vec::new())),
             requests: Arc::new(RwLock::new(Vec::new())),
-            protocol,
             pricing_model,
             config,
         }

@@ -2,11 +2,10 @@
 // Licensed under the Business Source License 1.1.
 // See the LICENSE file in the repository root for full license text.
 
-//! MessageStore -- blockchain-backed storage for direct messages.
+//! MessageStore -- storage for direct messages, on the chain if it is given one.
 //!
-//! Messages are registered as blockchain assets and persisted as YAML
-//! for human readability and backup, following the same pattern as
-//! [`crate::sharing::inbox::InboxStore`].
+//! Kept one to a file, like [`crate::sharing::inbox::InboxStore`]. The node opens it with `new`
+//! and puts no message on its chain.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -16,28 +15,30 @@ use tokio::sync::RwLock;
 use tracing::{info, warn};
 
 use super::message::DirectMessage;
-use crate::assets::core::asset_id::{
-    AssetCategory, AssetData, BaseSystemType, NetworkScope,
-};
+use crate::assets::core::asset_id::{AssetCategory, AssetData, NetworkScope};
 use crate::assets::core::AssetRegistration;
 use crate::blockchain::block::{BlockAssetEntry, StoragePointer};
 use crate::blockchain::chain::NodeBlockchain;
+use crate::fair_share::{NoRoom, Shares};
+use crate::persistence::record_files::RecordFiles;
 use trustchain::proof_of_state::StateProof;
 use trustchain::proof_of_state::StateProofOps;
+
+/// So much of what others wrote is kept, and an eighth of it from one sender.
+const ROOM: u64 = 64 * 1024 * 1024;
 
 /// Blockchain-backed message store.
 ///
 /// Operates in two modes:
-/// - **Standalone** (`new`): YAML-only persistence, no blockchain.
+/// - **Standalone** (`new`): files only, no blockchain.
 /// - **Blockchain-backed** (`with_blockchain`): Registers messages on-chain
-///   AND persists to YAML.
+///   AND keeps them in files.
 pub struct MessageStore {
-    /// Reference to the node's blockchain for asset registration.
+    /// Reference to the node's BlockMatrix storage container for asset registration.
     blockchain: Option<Arc<RwLock<NodeBlockchain>>>,
     /// In-memory cache of messages keyed by message_id.
     messages: Arc<RwLock<HashMap<String, DirectMessage>>>,
-    /// Data directory for YAML backup file.
-    data_dir: Option<PathBuf>,
+    files: RecordFiles,
 }
 
 impl MessageStore {
@@ -46,7 +47,7 @@ impl MessageStore {
         Self {
             blockchain: None,
             messages: Arc::new(RwLock::new(HashMap::new())),
-            data_dir,
+            files: RecordFiles::new(data_dir),
         }
     }
 
@@ -58,15 +59,35 @@ impl MessageStore {
         Self {
             blockchain: Some(blockchain),
             messages: Arc::new(RwLock::new(HashMap::new())),
-            data_dir,
+            files: RecordFiles::new(data_dir),
         }
+    }
+
+    /// Keep a message a peer sent us, if there is room for it.
+    pub async fn receive(&self, message: DirectMessage) -> anyhow::Result<()> {
+        self.room_for(&message).await?;
+        self.add(message).await
+    }
+
+    async fn room_for(&self, message: &DirectMessage) -> Result<(), NoRoom> {
+        let us = &message.recipient_node_id;
+        let charged = |m: &DirectMessage| m.kept_bytes();
+        let held: Shares = {
+            let map = self.messages.read().await;
+            let received = map.values().filter(|m| m.recipient_node_id == *us);
+            received
+                .map(|m| (m.sender_node_id.as_str(), charged(m)))
+                .collect()
+        };
+        let more = [(message.sender_node_id.as_str(), charged(message))];
+        held.admit(&more.into_iter().collect(), ROOM)
     }
 
     /// Add a message to the store.
     ///
     /// 1. Stores in memory cache.
     /// 2. Registers as blockchain asset (if blockchain available).
-    /// 3. Persists YAML backup.
+    /// 3. Writes its file.
     pub async fn add(&self, message: DirectMessage) -> anyhow::Result<()> {
         let id = message.message_id.clone();
         self.messages.write().await.insert(id, message.clone());
@@ -75,13 +96,12 @@ impl MessageStore {
             if let Err(e) = self.register_message_asset(&message, bc).await {
                 warn!(
                     message_id = %message.message_id,
-                    "Failed to register message on blockchain (continuing with YAML): {e}"
+                    "Failed to register message on blockchain (continuing with its file): {e}"
                 );
             }
         }
 
-        self.persist_yaml().await?;
-        Ok(())
+        self.files.write(&message.message_id, &message)
     }
 
     /// List messages where `recipient_node_id == node_id`, newest first.
@@ -92,17 +112,13 @@ impl MessageStore {
             .filter(|m| m.recipient_node_id == node_id)
             .cloned()
             .collect();
-        items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        items.sort_by_key(|message| std::cmp::Reverse(message.created_at));
         items
     }
 
     /// Return messages exchanged between `our_id` and `peer_id`, sorted
     /// by `created_at` ascending (oldest first, like a chat log).
-    pub async fn history_with_peer(
-        &self,
-        our_id: &str,
-        peer_id: &str,
-    ) -> Vec<DirectMessage> {
+    pub async fn history_with_peer(&self, our_id: &str, peer_id: &str) -> Vec<DirectMessage> {
         let map = self.messages.read().await;
         let mut items: Vec<DirectMessage> = map
             .values()
@@ -112,7 +128,7 @@ impl MessageStore {
             })
             .cloned()
             .collect();
-        items.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+        items.sort_by_key(|a| a.created_at);
         items
     }
 
@@ -126,54 +142,12 @@ impl MessageStore {
         self.messages.read().await.len()
     }
 
-    /// Persist current messages to YAML backup file.
-    pub async fn persist(&self) -> anyhow::Result<()> {
-        self.persist_yaml().await
-    }
-
-    /// Load messages from `{data_dir}/messages.yaml`, merging into state.
-    pub async fn load(&self) -> anyhow::Result<()> {
-        let dir = match &self.data_dir {
-            Some(d) => d,
-            None => return Ok(()),
-        };
-
-        let yaml_path = dir.join("messages.yaml");
-        if !yaml_path.exists() {
-            return Ok(());
-        }
-
-        let data = std::fs::read_to_string(&yaml_path)
-            .map_err(|e| anyhow::anyhow!("Failed to read messages YAML: {e}"))?;
-        let json_value: serde_json::Value = serde_yaml::from_str(&data)
-            .map_err(|e| anyhow::anyhow!("Failed to parse messages YAML: {e}"))?;
-        let items: Vec<DirectMessage> = serde_json::from_value(json_value)
-            .map_err(|e| anyhow::anyhow!("Failed to deserialize messages: {e}"))?;
+    /// Load the messages of an earlier run, merging into state.
+    pub async fn load(&self) {
         let mut map = self.messages.write().await;
-        for msg in items {
-            map.insert(msg.message_id.clone(), msg);
+        for message in self.files.read::<DirectMessage>() {
+            map.insert(message.message_id.clone(), message);
         }
-        Ok(())
-    }
-
-    /// Persist messages to `{data_dir}/messages.yaml`.
-    async fn persist_yaml(&self) -> anyhow::Result<()> {
-        let dir = match &self.data_dir {
-            Some(d) => d,
-            None => return Ok(()),
-        };
-        std::fs::create_dir_all(dir)
-            .map_err(|e| anyhow::anyhow!("Failed to create messages dir: {e}"))?;
-        let path = dir.join("messages.yaml");
-        let map = self.messages.read().await;
-        let items: Vec<&DirectMessage> = map.values().collect();
-        let json_value = serde_json::to_value(&items)
-            .map_err(|e| anyhow::anyhow!("Failed to serialize messages: {e}"))?;
-        let yaml = serde_yaml::to_string(&json_value)
-            .map_err(|e| anyhow::anyhow!("Failed to convert messages to YAML: {e}"))?;
-        std::fs::write(&path, yaml.as_bytes())
-            .map_err(|e| anyhow::anyhow!("Failed to write messages YAML: {e}"))?;
-        Ok(())
     }
 
     /// Register a message as a blockchain asset (BaseSystem(Message)).
@@ -304,34 +278,44 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_store_persistence_yaml() {
+    async fn a_store_opened_again_has_its_messages() {
         let dir = tempfile::tempdir().expect("test: tempdir");
-        let msg_dir = dir.path().join("messages");
+        let folder = dir.path().join("messages");
+        let store = MessageStore::new(Some(folder.clone()));
+        for (id, sender) in [("p1", "a"), ("p2", "c")] {
+            let message = make_message(id, sender, "b", 100);
+            store.add(message).await.expect("test: add");
+        }
 
-        let store1 = MessageStore::new(Some(msg_dir.clone()));
-        store1
-            .add(make_message("p1", "a", "b", 100))
-            .await
-            .expect("test: add");
-        store1
-            .add(make_message("p2", "c", "d", 200))
-            .await
-            .expect("test: add");
-        store1.persist().await.expect("test: persist");
+        let store = MessageStore::new(Some(folder));
+        store.load().await;
+        assert_eq!(store.count().await, 2);
+        assert!(store.get("p1").await.is_some());
+        assert!(store.get("p2").await.is_some());
+    }
 
-        let yaml_path = msg_dir.join("messages.yaml");
-        assert!(yaml_path.exists(), "YAML file must exist");
-        let content = std::fs::read_to_string(&yaml_path).expect("test: read yaml");
-        assert!(
-            content.contains("message_id:"),
-            "File must be YAML format, got: {content}"
-        );
-
-        let store2 = MessageStore::new(Some(msg_dir));
-        store2.load().await.expect("test: load");
-        assert_eq!(store2.count().await, 2);
-        assert!(store2.get("p1").await.is_some());
-        assert!(store2.get("p2").await.is_some());
+    #[tokio::test]
+    async fn one_sender_cannot_fill_the_mailbox() {
+        let store = MessageStore::new(None);
+        let large = |id: &str, sender: &str| DirectMessage {
+            encrypted_body: vec![0; 1024 * 1024],
+            ..make_message(id, sender, "us", 100)
+        };
+        for n in 0..7 {
+            let message = large(&n.to_string(), "a");
+            store.receive(message).await.expect("test: room");
+        }
+        let refused = store.receive(large("7", "a")).await;
+        let why = refused.expect_err("test: more than a's share").to_string();
+        assert!(why.contains("no more for you"), "{why}");
+        store.receive(large("8", "b")).await.expect("test: b's own");
+        // What we wrote ourselves is on nobody's account.
+        let ours = DirectMessage {
+            recipient_node_id: "b".into(),
+            ..large("9", "us")
+        };
+        store.add(ours).await.expect("test: ours");
+        assert_eq!(store.count().await, 9);
     }
 
     #[tokio::test]

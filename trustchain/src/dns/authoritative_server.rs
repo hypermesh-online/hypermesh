@@ -21,8 +21,8 @@ use tokio::net::UdpSocket;
 use tokio::sync::RwLock;
 use tracing::{debug, error, info, warn};
 
-use trust_dns_proto::op::ResponseCode;
-use trust_dns_proto::rr::{Name, RData, Record, RecordType};
+use hickory_proto::op::ResponseCode;
+use hickory_proto::rr::{Name, RData, Record, RecordType};
 
 use crate::errors::{Result as TrustChainResult, TrustChainError};
 
@@ -166,27 +166,27 @@ impl AuthoritativeDnsServer {
         let mut cache = dns_cache.write().await;
 
         // Add AAAA record for trust.hypermesh.online
-        let mut trust_record = Record::new();
-        trust_record.set_name(Name::from_ascii("trust.hypermesh.online").map_err(|e| anyhow!(e))?);
-        trust_record.set_record_type(RecordType::AAAA);
-        trust_record.set_ttl(config.primary_zone.default_ttl);
-        trust_record.set_data(Some(RData::AAAA(
-            config.primary_zone.primary_address.into(),
-        )));
+        let trust_record = Record::from_rdata(
+            Name::from_ascii("trust.hypermesh.online").map_err(|e| anyhow!(e))?,
+            config.primary_zone.default_ttl,
+            RData::AAAA(config.primary_zone.primary_address.into()),
+        );
         cache.insert("trust.hypermesh.online.AAAA".to_string(), trust_record);
 
         // Add SOA record for trust.hypermesh.online
-        let mut soa_record = Record::new();
-        soa_record.set_name(Name::from_ascii("trust.hypermesh.online").map_err(|e| anyhow!(e))?);
-        soa_record.set_record_type(RecordType::SOA);
-        soa_record.set_ttl(config.primary_zone.default_ttl);
+        let soa_record = Record::update0(
+            Name::from_ascii("trust.hypermesh.online").map_err(|e| anyhow!(e))?,
+            config.primary_zone.default_ttl,
+            RecordType::SOA,
+        );
         cache.insert("trust.hypermesh.online.SOA".to_string(), soa_record);
 
         // Add NS record for trust.hypermesh.online
-        let mut ns_record = Record::new();
-        ns_record.set_name(Name::from_ascii("trust.hypermesh.online").map_err(|e| anyhow!(e))?);
-        ns_record.set_record_type(RecordType::NS);
-        ns_record.set_ttl(config.primary_zone.default_ttl);
+        let ns_record = Record::update0(
+            Name::from_ascii("trust.hypermesh.online").map_err(|e| anyhow!(e))?,
+            config.primary_zone.default_ttl,
+            RecordType::NS,
+        );
         cache.insert("trust.hypermesh.online.NS".to_string(), ns_record);
 
         drop(cache);
@@ -422,11 +422,11 @@ impl AuthoritativeDnsServer {
         let mut cache = self.dns_cache.write().await;
         let cache_key = format!("{}.AAAA", network.domain);
 
-        let mut record = Record::new();
-        record.set_name(Name::from_ascii(&network.domain).map_err(|e| anyhow!(e))?);
-        record.set_record_type(RecordType::AAAA);
-        record.set_ttl(self.config.primary_zone.default_ttl);
-        record.set_data(Some(RData::AAAA(network.primary_address.into())));
+        let record = Record::from_rdata(
+            Name::from_ascii(&network.domain).map_err(|e| anyhow!(e))?,
+            self.config.primary_zone.default_ttl,
+            RData::AAAA(network.primary_address.into()),
+        );
 
         cache.insert(cache_key, record);
 
@@ -447,11 +447,11 @@ impl AuthoritativeDnsServer {
         // Update DNS cache with new zone data
         let mut cache = self.dns_cache.write().await;
 
-        let mut trust_record = Record::new();
-        trust_record.set_name(Name::from_ascii(&new_zone.zone_name).map_err(|e| anyhow!(e))?);
-        trust_record.set_record_type(RecordType::AAAA);
-        trust_record.set_ttl(new_zone.default_ttl);
-        trust_record.set_data(Some(RData::AAAA(new_zone.primary_address.into())));
+        let trust_record = Record::from_rdata(
+            Name::from_ascii(&new_zone.zone_name).map_err(|e| anyhow!(e))?,
+            new_zone.default_ttl,
+            RData::AAAA(new_zone.primary_address.into()),
+        );
 
         cache.insert(format!("{}.AAAA", new_zone.zone_name), trust_record);
 

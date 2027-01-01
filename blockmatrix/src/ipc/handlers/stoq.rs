@@ -1,7 +1,7 @@
 // Copyright 2026 Hypermesh Foundation. All rights reserved.
 // Licensed under the Business Source License 1.1.
 
-//! STOQ transport IPC handlers: stats, connections, performance.
+//! STOQ transport IPC handlers: stats, connections.
 //!
 //! Exposes STOQ transport state through the daemon IPC. Connection data comes
 //! from [`DaemonState::network`] which wraps the STOQ transport layer.
@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use crate::ipc::handler::RequestHandler;
 use crate::ipc::state::DaemonState;
+use crate::network::NetworkNode;
 
 /// Register STOQ-related IPC methods.
 pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
@@ -36,110 +37,57 @@ pub fn register(handler: &mut RequestHandler, state: &Arc<DaemonState>) {
             }),
         );
     }
+}
 
-    // stoq.performance -- latency and throughput per connection
-    {
-        let s = state.clone();
-        handler.register(
-            "stoq.performance",
-            Arc::new(move |_params| {
-                let s = s.clone();
-                Box::pin(async move { handle_performance(&s).await })
-            }),
-        );
+/// The peers this node is connected to.
+pub(super) async fn peers(state: &DaemonState) -> Vec<NetworkNode> {
+    match &state.network {
+        Some(network) => network.get_connected_nodes().await,
+        None => Vec::new(),
     }
 }
 
-/// Transport stats: connection count, bytes sent/received, transport status.
-async fn handle_stats(
-    state: &DaemonState,
-) -> Result<serde_json::Value, crate::ipc::protocol::RpcError> {
-    let (peer_count, peers) = match &state.network {
-        Some(net) => {
-            let nodes = net.get_connected_nodes().await;
-            (nodes.len(), nodes)
-        }
-        None => (0, vec![]),
-    };
-
-    let transport_active = state.shard_transport.is_some();
-    let uptime = state.started_at.elapsed().as_secs();
-
-    // Derive unique addresses from connected peers
-    let unique_addresses: std::collections::HashSet<String> =
-        peers.iter().map(|p| p.address.to_string()).collect();
-
-    Ok(serde_json::json!({
-        "node_id": state.node_id,
-        "connections": peer_count,
-        "unique_endpoints": unique_addresses.len(),
-        "transport_active": transport_active,
-        "shard_transport_active": state.shard_transport.is_some(),
-        "bytes_sent": 0,
-        "bytes_received": 0,
-        "protocol": "QUIC",
-        "privacy_mode": state.privacy_mode,
-        "uptime_secs": uptime,
+/// What QUIC has counted and measured on the connection to a peer.
+pub(super) fn link(peer: &NetworkNode) -> Option<serde_json::Value> {
+    let connection = peer.connection.as_ref()?;
+    let traffic = connection.traffic();
+    Some(serde_json::json!({
+        "node_id": peer.node_id,
+        "address": peer.address.to_string(),
+        "round_trip_ms": connection.rtt().as_secs_f64() * 1000.0,
+        "sent_bytes": traffic.sent_bytes,
+        "received_bytes": traffic.received_bytes,
+        "lost_packets": traffic.lost_packets,
     }))
 }
 
-/// List active QUIC connections with peer details.
+/// Transport stats: how many connections, and the bytes over those that are open now.
+async fn handle_stats(
+    state: &DaemonState,
+) -> Result<serde_json::Value, crate::ipc::protocol::RpcError> {
+    let peers = peers(state).await;
+    let links = peers.iter().filter_map(|peer| peer.connection.as_ref());
+    let traffic: Vec<_> = links.map(|connection| connection.traffic()).collect();
+    Ok(serde_json::json!({
+        "node_id": state.node_id,
+        "connections": peers.len(),
+        "transport_active": state.shard_transport.is_some(),
+        "bytes_sent": traffic.iter().map(|one| one.sent_bytes).sum::<u64>(),
+        "bytes_received": traffic.iter().map(|one| one.received_bytes).sum::<u64>(),
+        "protocol": "QUIC",
+        "privacy_mode": state.privacy_mode,
+        "uptime_secs": state.started_at.elapsed().as_secs(),
+    }))
+}
+
+/// Active QUIC connections, with what was measured on them.
 async fn handle_connections(
     state: &DaemonState,
 ) -> Result<serde_json::Value, crate::ipc::protocol::RpcError> {
-    match &state.network {
-        Some(net) => {
-            let nodes = net.get_connected_nodes().await;
-            let connections: Vec<serde_json::Value> = nodes
-                .iter()
-                .map(|n| {
-                    serde_json::json!({
-                        "node_id": n.node_id,
-                        "address": n.address.to_string(),
-                        "coordinate": {
-                            "x": n.coordinate.x,
-                            "y": n.coordinate.y,
-                            "z": n.coordinate.z,
-                        },
-                        "protocol": "QUIC",
-                    })
-                })
-                .collect();
-
-            Ok(serde_json::json!({
-                "count": connections.len(),
-                "connections": connections,
-            }))
-        }
-        None => Ok(serde_json::json!({
-            "count": 0,
-            "connections": [],
-            "note": "no network manager (private mode)",
-        })),
-    }
-}
-
-/// Performance metrics: latency, throughput estimates per connection.
-async fn handle_performance(
-    state: &DaemonState,
-) -> Result<serde_json::Value, crate::ipc::protocol::RpcError> {
-    let peer_count = match &state.network {
-        Some(net) => net.get_connected_nodes().await.len(),
-        None => 0,
-    };
-    let uptime = state.started_at.elapsed().as_secs();
-
+    let connections: Vec<_> = peers(state).await.iter().filter_map(link).collect();
     Ok(serde_json::json!({
-        "node_id": state.node_id,
-        "active_connections": peer_count,
-        "avg_latency_ms": 0.0,
-        "min_latency_ms": 0.0,
-        "max_latency_ms": 0.0,
-        "throughput_bps": 0.0,
-        "packet_loss_rate": 0.0,
-        "congestion_window": 0,
-        "uptime_secs": uptime,
-        "status": "alpha",
+        "count": connections.len(),
+        "connections": connections,
     }))
 }
 
@@ -178,22 +126,5 @@ mod tests {
 
         assert_eq!(result["count"], 0);
         assert!(result["connections"].is_array());
-    }
-
-    #[tokio::test]
-    async fn test_stoq_performance_returns_json() {
-        let state = super::super::tests::test_state().await;
-        let mut handler = RequestHandler::new();
-        register(&mut handler, &state);
-
-        let req = RpcRequest::new("stoq.performance", serde_json::json!({}));
-        let resp = handler.dispatch(req).await;
-        assert!(resp.error.is_none(), "unexpected error: {:?}", resp.error);
-        let result = resp.result.expect("test: result present");
-
-        assert_eq!(result["active_connections"], 0);
-        assert!(result["avg_latency_ms"].is_number());
-        assert!(result["throughput_bps"].is_number());
-        assert_eq!(result["status"], "alpha");
     }
 }

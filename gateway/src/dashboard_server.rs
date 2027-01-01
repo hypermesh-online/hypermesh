@@ -29,8 +29,8 @@ pub enum DashboardScope {
     Public,
     /// Authenticated but non-owner users.
     Private,
-    /// The node owner.
-    Admin,
+    /// The asset / node owner.
+    Owner,
 }
 
 impl DashboardScope {
@@ -40,14 +40,14 @@ impl DashboardScope {
         match self {
             Self::Public => "public",
             Self::Private => "private",
-            Self::Admin => "admin",
+            Self::Owner => "owner",
         }
     }
 
     /// Ordered fallback chain for the given scope.
     fn fallback_chain(self) -> &'static [&'static str] {
         match self {
-            Self::Admin => &["admin", "private", "public"],
+            Self::Owner => &["owner", "private", "public"],
             Self::Private => &["private", "public"],
             Self::Public => &["public"],
         }
@@ -64,9 +64,9 @@ pub struct CachedFile {
 /// Cache entry for a single domain's dashboard content.
 #[derive(Debug, Clone)]
 pub struct DashboardCache {
-    /// Files per scope directory: `"public"` / `"private"` / `"admin"` -> path -> file.
+    /// Files per scope directory: `"public"` / `"private"` / `"owner"` -> path -> file.
     pub scopes: HashMap<String, HashMap<String, CachedFile>>,
-    /// Identity string that maps to [`DashboardScope::Admin`].
+    /// Identity string that maps to [`DashboardScope::Owner`].
     pub owner_identity: String,
     /// Timestamp when this cache entry was loaded.
     pub loaded_at: Instant,
@@ -86,7 +86,7 @@ pub struct DashboardStatsSnapshot {
     pub cache_misses: u64,
     pub scope_public: u64,
     pub scope_private: u64,
-    pub scope_admin: u64,
+    pub scope_owner: u64,
     pub not_found: u64,
 }
 
@@ -97,7 +97,7 @@ pub struct DashboardServerStats {
     pub cache_misses: AtomicU64,
     pub scope_public: AtomicU64,
     pub scope_private: AtomicU64,
-    pub scope_admin: AtomicU64,
+    pub scope_owner: AtomicU64,
     pub not_found: AtomicU64,
 }
 
@@ -144,14 +144,14 @@ impl DashboardServer {
         owner_identity: &str,
         public_html: &str,
         private_html: &str,
-        admin_html: &str,
+        owner_html: &str,
     ) {
         let mut scopes: HashMap<String, HashMap<String, CachedFile>> = HashMap::new();
 
         for (scope_dir, html) in [
             ("public", public_html),
             ("private", private_html),
-            ("admin", admin_html),
+            ("owner", owner_html),
         ] {
             if html.is_empty() {
                 continue;
@@ -178,7 +178,7 @@ impl DashboardServer {
 
     /// Load dashboard files from a directory on disk.
     ///
-    /// Expects the directory to contain `public/`, `private/`, and/or `admin/`
+    /// Expects the directory to contain `public/`, `private/`, and/or `owner/`
     /// subdirectories. All files within those subdirectories are read and
     /// cached with content-types detected from their extensions.
     ///
@@ -193,7 +193,7 @@ impl DashboardServer {
         let mut scopes: HashMap<String, HashMap<String, CachedFile>> = HashMap::new();
         let mut total = 0usize;
 
-        for scope_dir in &["public", "private", "admin"] {
+        for scope_dir in &["public", "private", "owner"] {
             let scope_path = base_dir.join(scope_dir);
             if !scope_path.is_dir() {
                 continue;
@@ -288,6 +288,12 @@ impl DashboardServer {
         None
     }
 
+    /// Return the owner identity of a registered domain.
+    pub async fn owner_identity(&self, domain: &str) -> Option<String> {
+        let cache = self.cache.read().await;
+        cache.get(domain).map(|e| e.owner_identity.clone())
+    }
+
     /// Best-effort cache invalidation for `domain`.
     ///
     /// Spawns a background task so the caller is never blocked.
@@ -307,7 +313,7 @@ impl DashboardServer {
             cache_misses: self.stats.cache_misses.load(Ordering::Relaxed),
             scope_public: self.stats.scope_public.load(Ordering::Relaxed),
             scope_private: self.stats.scope_private.load(Ordering::Relaxed),
-            scope_admin: self.stats.scope_admin.load(Ordering::Relaxed),
+            scope_owner: self.stats.scope_owner.load(Ordering::Relaxed),
             not_found: self.stats.not_found.load(Ordering::Relaxed),
         }
     }
@@ -344,9 +350,14 @@ impl DashboardServer {
 
             match std::fs::read(&path) {
                 Ok(content) => {
-                    let content_type =
-                        detect_content_type(&key).to_string();
-                    out.insert(key, CachedFile { content, content_type });
+                    let content_type = detect_content_type(&key).to_string();
+                    out.insert(
+                        key,
+                        CachedFile {
+                            content,
+                            content_type,
+                        },
+                    );
                 }
                 Err(e) => {
                     warn!(
@@ -364,7 +375,7 @@ impl DashboardServer {
         match scope {
             DashboardScope::Public => self.stats.scope_public.fetch_add(1, Ordering::Relaxed),
             DashboardScope::Private => self.stats.scope_private.fetch_add(1, Ordering::Relaxed),
-            DashboardScope::Admin => self.stats.scope_admin.fetch_add(1, Ordering::Relaxed),
+            DashboardScope::Owner => self.stats.scope_owner.fetch_add(1, Ordering::Relaxed),
         };
     }
 }
@@ -378,12 +389,12 @@ impl DashboardServer {
 ///
 /// Phase 0 bootstrap pass-through: no authentication subsystem is wired into
 /// the gateway request pipeline. Requests without an identity fall back to
-/// the Public scope. When a PoS-validated identity is eventually plumbed
-/// through (Phase 2), pass `Some(identity)` to unlock Private/Admin.
+/// the Public scope. When a PoS-validated identity is plumbed through,
+/// pass `Some(identity)` to unlock Private/Owner.
 pub fn determine_scope(identity: Option<&str>, owner_identity: &str) -> DashboardScope {
     match identity {
         None => DashboardScope::Public,
-        Some(id) if id == owner_identity => DashboardScope::Admin,
+        Some(id) if id == owner_identity => DashboardScope::Owner,
         Some(_) => DashboardScope::Private,
     }
 }
@@ -414,381 +425,5 @@ pub fn detect_content_type(path: &str) -> &'static str {
 // ===========================================================================
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    // -- helpers -----------------------------------------------------------
-
-    /// Build a minimal `DashboardCache` with the given scope->file mappings.
-    fn make_cache(
-        owner: &str,
-        entries: &[(&str, &str, &[u8])], // (scope_dir, path, content)
-    ) -> DashboardCache {
-        let mut scopes: HashMap<String, HashMap<String, CachedFile>> = HashMap::new();
-        for &(scope_dir, path, content) in entries {
-            let ct = detect_content_type(path).to_string();
-            scopes
-                .entry(scope_dir.to_string())
-                .or_default()
-                .insert(
-                    path.to_string(),
-                    CachedFile {
-                        content: content.to_vec(),
-                        content_type: ct,
-                    },
-                );
-        }
-        DashboardCache {
-            scopes,
-            owner_identity: owner.to_string(),
-            loaded_at: Instant::now(),
-        }
-    }
-
-    // ===== Scope determination (3 tests) ==================================
-
-    #[test]
-    fn scope_none_identity_is_public() {
-        let scope = determine_scope(None, "owner");
-        assert_eq!(scope, DashboardScope::Public);
-    }
-
-    #[test]
-    fn scope_non_owner_identity_is_private() {
-        let scope = determine_scope(Some("alice"), "bob");
-        assert_eq!(scope, DashboardScope::Private);
-    }
-
-    #[test]
-    fn scope_owner_identity_is_admin() {
-        let scope = determine_scope(Some("owner-node"), "owner-node");
-        assert_eq!(scope, DashboardScope::Admin);
-    }
-
-    // ===== Content-type detection (8 tests) ===============================
-
-    #[test]
-    fn content_type_html() {
-        assert_eq!(detect_content_type("index.html"), "text/html; charset=utf-8");
-    }
-
-    #[test]
-    fn content_type_js() {
-        assert_eq!(detect_content_type("app.js"), "application/javascript");
-        assert_eq!(detect_content_type("module.mjs"), "application/javascript");
-    }
-
-    #[test]
-    fn content_type_css() {
-        assert_eq!(detect_content_type("style.css"), "text/css; charset=utf-8");
-    }
-
-    #[test]
-    fn content_type_json() {
-        assert_eq!(detect_content_type("data.json"), "application/json");
-    }
-
-    #[test]
-    fn content_type_png() {
-        assert_eq!(detect_content_type("logo.png"), "image/png");
-    }
-
-    #[test]
-    fn content_type_svg() {
-        assert_eq!(detect_content_type("icon.svg"), "image/svg+xml");
-    }
-
-    #[test]
-    fn content_type_wasm() {
-        assert_eq!(detect_content_type("module.wasm"), "application/wasm");
-    }
-
-    #[test]
-    fn content_type_unknown() {
-        assert_eq!(detect_content_type("archive.tar"), "application/octet-stream");
-        assert_eq!(detect_content_type("no-extension"), "application/octet-stream");
-    }
-
-    // ===== Serve behaviour (7 tests) ======================================
-
-    #[tokio::test]
-    async fn serve_returns_file_from_correct_scope() {
-        let server = DashboardServer::new(Duration::from_secs(300));
-        let cache = make_cache("owner", &[
-            ("public", "index.html", b"<h1>public</h1>"),
-            ("private", "index.html", b"<h1>private</h1>"),
-        ]);
-        server.register_dashboard("example.com", cache).await;
-
-        let result = server
-            .serve("example.com", "/index.html", DashboardScope::Private)
-            .await;
-        let file = result.expect("test: should find file");
-        assert_eq!(file.content, b"<h1>private</h1>");
-    }
-
-    #[tokio::test]
-    async fn serve_rejects_path_traversal() {
-        let server = DashboardServer::new(Duration::from_secs(300));
-        let cache = make_cache("owner", &[("public", "secret.html", b"secret")]);
-        server.register_dashboard("example.com", cache).await;
-
-        let result = server
-            .serve("example.com", "/../secret.html", DashboardScope::Public)
-            .await;
-        assert!(result.is_none(), "path traversal must be rejected");
-    }
-
-    #[tokio::test]
-    async fn serve_admin_falls_back_to_private_then_public() {
-        let server = DashboardServer::new(Duration::from_secs(300));
-        // Only public scope has the file.
-        let cache = make_cache("owner", &[("public", "shared.js", b"var x = 1;")]);
-        server.register_dashboard("example.com", cache).await;
-
-        let result = server
-            .serve("example.com", "/shared.js", DashboardScope::Admin)
-            .await;
-        let file = result.expect("test: should fall back to public");
-        assert_eq!(file.content, b"var x = 1;");
-    }
-
-    #[tokio::test]
-    async fn serve_spa_fallback_to_index_html() {
-        let server = DashboardServer::new(Duration::from_secs(300));
-        let cache = make_cache("owner", &[("public", "index.html", b"<h1>SPA</h1>")]);
-        server.register_dashboard("example.com", cache).await;
-
-        let result = server
-            .serve("example.com", "/some/deep/route", DashboardScope::Public)
-            .await;
-        let file = result.expect("test: SPA should serve index.html");
-        assert_eq!(file.content, b"<h1>SPA</h1>");
-    }
-
-    #[tokio::test]
-    async fn serve_unknown_domain_returns_none() {
-        let server = DashboardServer::new(Duration::from_secs(300));
-        let result = server
-            .serve("unknown.com", "/index.html", DashboardScope::Public)
-            .await;
-        assert!(result.is_none());
-    }
-
-    #[tokio::test]
-    async fn serve_expired_cache_returns_none() {
-        let server = DashboardServer::new(Duration::from_millis(1));
-        let cache = make_cache("owner", &[("public", "index.html", b"old")]);
-        server.register_dashboard("example.com", cache).await;
-
-        // Let the TTL expire.
-        tokio::time::sleep(Duration::from_millis(10)).await;
-
-        let result = server
-            .serve("example.com", "/index.html", DashboardScope::Public)
-            .await;
-        assert!(result.is_none(), "expired cache should return None");
-    }
-
-    #[tokio::test]
-    async fn serve_no_file_no_index_returns_none() {
-        let server = DashboardServer::new(Duration::from_secs(300));
-        // Register a scope with no index.html and no matching file.
-        let cache = make_cache("owner", &[("public", "other.css", b"body{}")]);
-        server.register_dashboard("example.com", cache).await;
-
-        let result = server
-            .serve("example.com", "/missing.js", DashboardScope::Public)
-            .await;
-        assert!(result.is_none());
-    }
-
-    // ===== Stats (2 tests) ================================================
-
-    #[tokio::test]
-    async fn stats_cache_hit_increments() {
-        let server = DashboardServer::new(Duration::from_secs(300));
-        let cache = make_cache("owner", &[("public", "index.html", b"hi")]);
-        server.register_dashboard("d.com", cache).await;
-
-        let _ = server.serve("d.com", "/index.html", DashboardScope::Public).await;
-        let snap = server.stats();
-        assert_eq!(snap.cache_hits, 1);
-        assert_eq!(snap.scope_public, 1);
-    }
-
-    #[tokio::test]
-    async fn stats_not_found_increments() {
-        let server = DashboardServer::new(Duration::from_secs(300));
-        // No dashboards registered → cache miss.
-        let _ = server.serve("none.com", "/x", DashboardScope::Public).await;
-        let snap = server.stats();
-        assert_eq!(snap.cache_misses, 1);
-    }
-
-    // ===== load_defaults (3 tests) ========================================
-
-    #[tokio::test]
-    async fn load_defaults_populates_all_scopes() {
-        let server = DashboardServer::new(Duration::from_secs(300));
-        server
-            .load_defaults("d.com", "owner", "<h1>pub</h1>", "<h1>priv</h1>", "<h1>adm</h1>")
-            .await;
-
-        let pub_file = server
-            .serve("d.com", "/index.html", DashboardScope::Public)
-            .await
-            .expect("test: public index");
-        assert_eq!(pub_file.content, b"<h1>pub</h1>");
-
-        let priv_file = server
-            .serve("d.com", "/index.html", DashboardScope::Private)
-            .await
-            .expect("test: private index");
-        assert_eq!(priv_file.content, b"<h1>priv</h1>");
-
-        let adm_file = server
-            .serve("d.com", "/index.html", DashboardScope::Admin)
-            .await
-            .expect("test: admin index");
-        assert_eq!(adm_file.content, b"<h1>adm</h1>");
-    }
-
-    #[tokio::test]
-    async fn load_defaults_skips_empty_scopes() {
-        let server = DashboardServer::new(Duration::from_secs(300));
-        server.load_defaults("d.com", "owner", "<h1>pub</h1>", "", "").await;
-
-        // Private scope has no index.html, so it falls back to public.
-        let result = server
-            .serve("d.com", "/index.html", DashboardScope::Private)
-            .await
-            .expect("test: should fall back to public");
-        assert_eq!(result.content, b"<h1>pub</h1>");
-    }
-
-    #[tokio::test]
-    async fn load_defaults_content_type_is_html() {
-        let server = DashboardServer::new(Duration::from_secs(300));
-        server.load_defaults("d.com", "owner", "<h1>hi</h1>", "", "").await;
-
-        let file = server
-            .serve("d.com", "/index.html", DashboardScope::Public)
-            .await
-            .expect("test: should find file");
-        assert_eq!(file.content_type, "text/html; charset=utf-8");
-    }
-
-    // ===== load_from_directory (3 tests) ===================================
-
-    #[tokio::test]
-    async fn load_from_directory_reads_files() {
-        let tmp = std::env::temp_dir().join("gw_test_load_dir");
-        let _ = std::fs::remove_dir_all(&tmp);
-        let pub_dir = tmp.join("public");
-        std::fs::create_dir_all(&pub_dir).expect("test: create dir");
-        std::fs::write(pub_dir.join("index.html"), b"<h1>hello</h1>").expect("test: write");
-        std::fs::write(pub_dir.join("app.js"), b"console.log(1)").expect("test: write");
-
-        let server = DashboardServer::new(Duration::from_secs(300));
-        let count = server
-            .load_from_directory("d.com", "owner", &tmp)
-            .await
-            .expect("test: load dir");
-        assert_eq!(count, 2);
-
-        let html = server
-            .serve("d.com", "/index.html", DashboardScope::Public)
-            .await
-            .expect("test: should find index");
-        assert_eq!(html.content, b"<h1>hello</h1>");
-
-        let js = server
-            .serve("d.com", "/app.js", DashboardScope::Public)
-            .await
-            .expect("test: should find js");
-        assert_eq!(js.content, b"console.log(1)");
-        assert_eq!(js.content_type, "application/javascript");
-
-        let _ = std::fs::remove_dir_all(&tmp);
-    }
-
-    #[tokio::test]
-    async fn load_from_directory_reads_nested_subdirs() {
-        let tmp = std::env::temp_dir().join("gw_test_load_nested");
-        let _ = std::fs::remove_dir_all(&tmp);
-        let nested = tmp.join("public").join("assets").join("css");
-        std::fs::create_dir_all(&nested).expect("test: create dir");
-        std::fs::write(nested.join("style.css"), b"body{}").expect("test: write");
-
-        let server = DashboardServer::new(Duration::from_secs(300));
-        let count = server
-            .load_from_directory("d.com", "owner", &tmp)
-            .await
-            .expect("test: load dir");
-        assert_eq!(count, 1);
-
-        let css = server
-            .serve("d.com", "/assets/css/style.css", DashboardScope::Public)
-            .await
-            .expect("test: should find nested css");
-        assert_eq!(css.content, b"body{}");
-        assert_eq!(css.content_type, "text/css; charset=utf-8");
-
-        let _ = std::fs::remove_dir_all(&tmp);
-    }
-
-    #[tokio::test]
-    async fn load_from_directory_skips_missing_scope_dirs() {
-        let tmp = std::env::temp_dir().join("gw_test_load_skip");
-        let _ = std::fs::remove_dir_all(&tmp);
-        // Only create admin dir — no public or private.
-        let admin_dir = tmp.join("admin");
-        std::fs::create_dir_all(&admin_dir).expect("test: create dir");
-        std::fs::write(admin_dir.join("index.html"), b"<h1>admin</h1>").expect("test: write");
-
-        let server = DashboardServer::new(Duration::from_secs(300));
-        let count = server
-            .load_from_directory("d.com", "owner", &tmp)
-            .await
-            .expect("test: load dir");
-        assert_eq!(count, 1);
-
-        // Public scope has nothing — should return None.
-        let result = server
-            .serve("d.com", "/index.html", DashboardScope::Public)
-            .await;
-        assert!(result.is_none());
-
-        // Admin scope has the file.
-        let adm = server
-            .serve("d.com", "/index.html", DashboardScope::Admin)
-            .await
-            .expect("test: admin index");
-        assert_eq!(adm.content, b"<h1>admin</h1>");
-
-        let _ = std::fs::remove_dir_all(&tmp);
-    }
-
-    // ===== DashboardScope helpers (2 tests) ===============================
-
-    #[test]
-    fn scope_as_str_values() {
-        assert_eq!(DashboardScope::Public.as_str(), "public");
-        assert_eq!(DashboardScope::Private.as_str(), "private");
-        assert_eq!(DashboardScope::Admin.as_str(), "admin");
-    }
-
-    #[test]
-    fn scope_fallback_chain_ordering() {
-        assert_eq!(
-            DashboardScope::Admin.fallback_chain(),
-            &["admin", "private", "public"]
-        );
-        assert_eq!(
-            DashboardScope::Private.fallback_chain(),
-            &["private", "public"]
-        );
-        assert_eq!(DashboardScope::Public.fallback_chain(), &["public"]);
-    }
-}
+#[path = "tests/dashboard_server.rs"]
+mod tests;

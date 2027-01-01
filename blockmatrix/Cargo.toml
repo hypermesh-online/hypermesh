@@ -3,10 +3,11 @@ name = "blockmatrix"
 version.workspace = true
 edition = "2021"
 authors = ["HyperMesh Team"]
-license = "MIT OR Apache-2.0"
-repository = "https://github.com/hypermesh/hypermesh"
+license.workspace = true
+repository = "https://github.com/hypermesh-online/hypermesh"
 description = "HyperMesh - Distributed Computing Platform with Proof of State"
 autobins = false
+publish = false
 
 [lints]
 workspace = true
@@ -14,18 +15,6 @@ workspace = true
 [lib]
 name = "blockmatrix"
 path = "src/lib.rs"
-
-[[bin]]
-name = "hypermesh"
-path = "src/bin/node/main.rs"
-
-[[example]]
-name = "car_purchase"
-path = "examples/car_purchase.rs"
-
-[[example]]
-name = "multi_network_coordinator"
-path = "examples/multi_network_coordinator.rs"
 
 [[bench]]
 name = "basic_benchmark"
@@ -36,15 +25,7 @@ name = "tensor_bench"
 harness = false
 
 [[bench]]
-name = "phase1_bench"
-harness = false
-
-[[bench]]
 name = "transfer_bench"
-harness = false
-
-[[bench]]
-name = "retrieval_bench"
 harness = false
 
 [dependencies]
@@ -95,8 +76,9 @@ hypermesh-ebpf = { path = "../hypermesh-ebpf", features = ["kernel-attach", "ebp
 # but the crate itself is always linked.
 ngauge = { path = "../ngauge" }
 
-# Caesar EVP (optional — economic layer)
-caesar = { path = "../caesar", optional = true }
+# Payments between nodes, through their owners' providers
+caesar = { path = "../caesar" }
+caesar-sdk = { path = "../caesar-sdk" }
 
 # Async runtime
 async-trait = { workspace = true }
@@ -108,11 +90,12 @@ x509-parser = { workspace = true }
 blake3 = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
+pem = { workspace = true }
 ed25519-dalek = { workspace = true }
 aes-gcm = { workspace = true }
-pqcrypto-falcon = { workspace = true }
 pqcrypto-kyber = { workspace = true }
 pqcrypto-traits = { workspace = true }
+aws-lc-rs = { workspace = true }
 argon2 = "0.5"
 chacha20poly1305 = "0.10"
 hmac = "0.12"
@@ -145,7 +128,6 @@ toml = { workspace = true }
 # Networking
 quinn = { workspace = true }
 rustls = { workspace = true }
-rustls-pemfile = { workspace = true }
 rcgen = { workspace = true }
 bytes = { workspace = true }
 socket2 = { workspace = true, features = ["all"] }
@@ -177,7 +159,7 @@ dirs = "5.0"  # User directories
 base64 = "0.22"  # Base64 encoding for IPC file transfer
 
 [target.'cfg(target_os = "linux")'.dependencies]
-nix = { version = "0.29", features = ["fs"] }  # statvfs for storage detection
+nix = { version = "0.29", features = ["feature", "fs", "hostname"] }  # the disk, the system, its name
 aya = { version = "0.12", features = ["async_tokio"] }  # Pure Rust eBPF library
 libc = "0.2"  # For kernel version checks
 
@@ -211,7 +193,7 @@ ctor = "0.2"  # Test initialization functions
 trustchain = { path = "../trustchain", default-features = false, features = ["ca", "ct", "dns", "proof-of-state", "localhost-testing"] }
 
 [features]
-default = ["proof-of-state", "assets", "intelligence", "caesar"]
+default = ["proof-of-state", "assets", "intelligence"]
 proof-of-state = []
 assets = []
 multi-node = []
@@ -219,7 +201,13 @@ future-tests = []
 # ngauge is always linked (sharding authority); this feature now only gates
 # the routing/swarm ANALYTICS surface that consumes ngauge's intelligence APIs.
 intelligence = []
-caesar = ["dep:caesar"]
+
+# For the gate only (tests/e2e/build.sh): makes odd things to send, stoq/src/garble.rs.
+garble = ["stoq/garble"]
+
+[[example]]
+name = "hostile_peer"
+required-features = ["garble"]
 
 # Explicit example entries for gated examples (require future-tests feature)
 [[example]]

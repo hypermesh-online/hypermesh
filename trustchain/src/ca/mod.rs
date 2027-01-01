@@ -12,8 +12,8 @@
 //! - `types`: certificate request / issued / status / metadata types
 //! - `trustchain_ca`: legacy `TrustChainCA` struct + `impl`
 
+pub mod asset;
 pub mod certificate_authority;
-pub mod certificate_manager;
 pub mod certificate_store;
 pub mod config;
 pub mod crl;
@@ -28,7 +28,6 @@ pub mod trust_provider;
 pub mod trustchain_ca;
 pub mod types;
 
-pub use certificate_manager::*;
 pub use certificate_store::{CertificateStore as CertStore, CertificateStoreMetrics};
 pub use config::{CAConfig, CAMetrics, CAMode};
 pub use field_bootstrap::{BootstrapState, FieldBootstrap, FieldBootstrapConfig};

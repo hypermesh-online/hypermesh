@@ -10,26 +10,24 @@ use anyhow::{anyhow, Result};
 use parking_lot::RwLock;
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Instant;
 
 use crate::capabilities::NicCapabilities;
 use crate::policy_maps::PolicyManager;
 use crate::validation::ProofOfStateValidator;
 
-#[cfg(feature = "kernel-attach")]
-use super::validation::{
-    asset_hash_entry_to_bytes, policy_to_bytes, pos_validation_to_bytes,
-};
-
 use super::types::*;
+
+mod kernel_maps;
 
 /// Read CLOCK_MONOTONIC in nanoseconds via `clock_gettime`, sharing the
 /// exact kernel clock base used by `bpf_ktime_get_ns()`. This makes the
 /// XDP program's `now - last_validated > ttl` TTL comparison meaningful
 /// across the userspace/kernel boundary (a process-relative `Instant`
 /// would NOT share the kernel base and would corrupt the TTL math).
-/// Falls back to 0 on error.
+/// Binding deadlines use it too. A failed read is an error, never a zero.
 #[cfg(feature = "kernel-attach")]
-fn monotonic_now_ns() -> u64 {
+fn monotonic_now_ns() -> Result<u64> {
     let mut ts = libc::timespec {
         tv_sec: 0,
         tv_nsec: 0,
@@ -38,11 +36,11 @@ fn monotonic_now_ns() -> u64 {
     // writes into it and returns 0 on success.
     let rc = unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
     if rc != 0 {
-        return 0;
+        return Err(std::io::Error::last_os_error().into());
     }
-    (ts.tv_sec as u64)
+    Ok((ts.tv_sec as u64)
         .saturating_mul(1_000_000_000)
-        .saturating_add(ts.tv_nsec as u64)
+        .saturating_add(ts.tv_nsec as u64))
 }
 
 // -----------------------------------------------------------------------
@@ -80,9 +78,19 @@ pub struct XdpManager {
     /// available at the point of the kernel write.
     #[cfg(feature = "kernel-attach")]
     bpf: Arc<parking_lot::Mutex<Option<aya::Bpf>>>,
+    pub(crate) kernel_attachment: Arc<RwLock<Option<XdpKernelAttachment>>>,
+    gate: Arc<BindingGate>,
 }
 
 impl XdpManager {
+    pub const DEFAULT_OBJECT_PATHS: [&str; 3] = [
+        "/sys/fs/bpf/hypermesh_xdp",
+        "target/bpf/hypermesh_xdp.o",
+        "target/bpf/stoq_xdp.o",
+    ];
+    pub fn default_object_paths() -> &'static [&'static str] {
+        &Self::DEFAULT_OBJECT_PATHS
+    }
     /// Create a new XDP manager
     pub fn new(policy_manager: PolicyManager) -> Result<Self> {
         let available = Self::check_xdp_support();
@@ -102,6 +110,8 @@ impl XdpManager {
             offload_policy: OffloadPolicy::Disabled,
             #[cfg(feature = "kernel-attach")]
             bpf: Arc::new(parking_lot::Mutex::new(None)),
+            kernel_attachment: Arc::new(RwLock::new(None)),
+            gate: Arc::default(),
         })
     }
 
@@ -211,7 +221,12 @@ impl XdpManager {
         tracing::info!(
             "XDP manager attached to {} ({} mode)",
             interface,
-            if self.available {
+            if self
+                .kernel_attachment
+                .read()
+                .as_ref()
+                .is_some_and(|k| k.interface == interface)
+            {
                 "kernel"
             } else {
                 "userspace"
@@ -221,71 +236,79 @@ impl XdpManager {
         Ok(())
     }
 
+    pub fn attach_with_object_required(
+        &mut self,
+        i: &str,
+        mode: XdpAttachMode,
+        obj: &std::path::Path,
+    ) -> Result<XdpKernelAttachment> {
+        #[cfg(feature = "kernel-attach")]
+        {
+            use aya::programs::{Xdp, XdpFlags};
+            anyhow::ensure!(self.kernel_attachment.read().is_none(), "already attached");
+            anyhow::ensure!(self.available && obj.is_file(), "no bpffs or obj");
+            let c_if = std::ffi::CString::new(i)?;
+            let ifindex = unsafe { libc::if_nametoindex(c_if.as_ptr()) }; // SAFETY: CString
+            anyhow::ensure!(ifindex != 0, "Unknown interface: {i}");
+            let mut bpf = aya::Bpf::load_file(obj)?;
+            let (hm, st) = ("hypermesh_xdp_filter", "stoq_xdp_filter");
+            let name = if bpf.program(hm).is_some() { hm } else { st };
+            let xdp =
+                <&mut Xdp>::try_from(bpf.program_mut(name).ok_or_else(|| anyhow!("no prog"))?)?;
+            xdp.load()?;
+            let flags = match mode {
+                XdpAttachMode::Native => XdpFlags::default(),
+                XdpAttachMode::Generic => XdpFlags::SKB_MODE,
+                XdpAttachMode::Offload => XdpFlags::HW_MODE,
+            };
+            xdp.attach(i, flags)?;
+            let info = kernel::program_info(std::os::fd::AsFd::as_fd(xdp.fd()?))?;
+            let att = XdpKernelAttachment {
+                object_path: obj.to_path_buf(),
+                prog_name: name.into(),
+                prog_id: info.id,
+                prog_type: info.prog_type,
+                prog_tag: info.tag,
+                interface: i.into(),
+                ifindex,
+                attach_mode: mode,
+                map_ids: info.map_ids,
+            };
+            *self.bpf.lock() = Some(bpf);
+            *self.kernel_attachment.write() = Some(att.clone());
+            self.attached.write().insert(i.into(), Default::default());
+            self.sync_policies_to_bpf()
+                .inspect_err(|_| drop(self.detach(i)))?;
+            self.gate
+                .start(att.clone(), Arc::clone(&self.bpf))
+                .inspect_err(|_| drop(self.detach(i)))?;
+            Ok(att)
+        }
+        #[cfg(not(feature = "kernel-attach"))]
+        Err(anyhow!("{i} ({mode:?}, {:?}) needs kernel-attach", obj))
+    }
     #[cfg(feature = "kernel-attach")]
     fn try_kernel_attach(&mut self, interface: &str, mode: XdpAttachMode) -> Result<()> {
-        use aya::programs::{Xdp, XdpFlags};
-
-        let bpf_paths = [
-            std::path::PathBuf::from("/sys/fs/bpf/hypermesh_xdp"),
-            std::path::PathBuf::from("target/bpf/hypermesh_xdp.o"),
-            std::path::PathBuf::from("target/bpf/stoq_xdp.o"),
-        ];
-
-        let load_path = bpf_paths.iter().find(|p| p.exists());
-
-        if let Some(path) = load_path {
-            match aya::Bpf::load_file(path) {
-                Ok(mut bpf) => {
-                    // Try hypermesh program name first, then stoq
-                    let prog_name = if bpf.program("hypermesh_xdp_filter").is_some() {
-                        "hypermesh_xdp_filter"
-                    } else {
-                        "stoq_xdp_filter"
-                    };
-
-                    if let Some(program) = bpf.program_mut(prog_name) {
-                        let xdp: &mut Xdp = program
-                            .try_into()
-                            .map_err(|e| anyhow!("Not an XDP program: {}", e))?;
-                        xdp.load()
-                            .map_err(|e| anyhow!("Failed to load XDP: {}", e))?;
-                        let flags = match mode {
-                            XdpAttachMode::Native => XdpFlags::default(),
-                            XdpAttachMode::Generic => XdpFlags::SKB_MODE,
-                            XdpAttachMode::Offload => XdpFlags::HW_MODE,
-                        };
-                        xdp.attach(interface, flags)
-                            .map_err(|e| anyhow!("Failed to attach XDP to {}: {}", interface, e))?;
-                        *self.bpf.lock() = Some(bpf);
-                        tracing::info!(
-                            "XDP program '{}' attached to {} from {:?}",
-                            prog_name,
-                            interface,
-                            path
-                        );
-                    } else {
-                        tracing::warn!(
-                            "No XDP filter program found in {:?}, using userspace",
-                            path
-                        );
-                    }
-                }
-                Err(e) => {
-                    tracing::warn!(
-                        "Failed to load eBPF from {:?}: {}. Userspace fallback.",
-                        path,
-                        e
-                    );
-                }
+        if let Some(p) = Self::default_object_paths()
+            .iter()
+            .map(std::path::Path::new)
+            .find(|p| p.is_file())
+        {
+            if let Err(e) = self.attach_with_object_required(interface, mode, p) {
+                tracing::warn!("XDP kernel attach failed ({}): {e}", p.display());
             }
-        } else {
-            tracing::info!(
-                "No compiled eBPF object found, userspace fallback for {}",
-                interface
-            );
         }
 
         Ok(())
+    }
+    pub fn kernel_attachment(&self) -> Option<XdpKernelAttachment> {
+        self.kernel_attachment.read().clone()
+    }
+    pub fn binding_gate(&self) -> &BindingGate {
+        &self.gate
+    }
+    pub fn has_attachments(&self) -> bool {
+        !self.attached.read().is_empty() || self.kernel_attachment.read().is_some()
     }
 
     /// Detach XDP program from a specific interface
@@ -293,12 +316,20 @@ impl XdpManager {
         if self.attached.write().remove(interface).is_some() {
             tracing::info!("XDP program detached from {}", interface);
         }
+        let mut a = self.kernel_attachment.write();
+        if a.take_if(|k| k.interface == interface).is_some() {
+            self.gate.stop();
+            #[cfg(feature = "kernel-attach")]
+            self.bpf.lock().take();
+        }
         Ok(())
     }
 
     /// Detach all XDP programs
     pub fn detach_all(&mut self) -> Result<()> {
+        self.gate.stop();
         self.attached.write().clear();
+        self.kernel_attachment.write().take();
 
         #[cfg(feature = "kernel-attach")]
         {
@@ -339,7 +370,7 @@ impl XdpManager {
                     match BpfHashMap::<_, [u8; 32], u32>::try_from(map) {
                         Ok(mut filter_map) => {
                             filter_map
-                                .insert(&key, &action_val, 0)
+                                .insert(key, action_val, 0)
                                 .map_err(|e| anyhow!("Failed to update filter map: {}", e))?;
                             tracing::debug!("Updated XDP filter rule");
                         }
@@ -388,226 +419,6 @@ impl XdpManager {
         Ok(())
     }
 
-    /// Sync all policies from the `PolicyManager` into the kernel `policy_map`.
-    ///
-    /// The kernel `policy_map` is keyed by the 16-byte IPv6 source address
-    /// (matching the C program's per-source lookup) with a 16-byte
-    /// `policy_value` (4x u32 LE). Connection IDs stored in the
-    /// `PolicyManager` are the low 8 bytes of a `NetworkId` /
-    /// source-derived key; here we zero-extend the u64 key to a 16-byte
-    /// address slot so the same policy applies to every source in that
-    /// network until a per-source override is written via
-    /// [`Self::update_policy_for_source`].
-    ///
-    /// When `kernel-attach` is not enabled this is a no-op returning `Ok(())`.
-    #[cfg(feature = "kernel-attach")]
-    pub fn sync_policies_to_bpf(&self) -> Result<()> {
-        let mut guard = self.bpf.lock();
-        let Some(ref mut bpf) = *guard else {
-            return Ok(());
-        };
-        use aya::maps::HashMap as BpfHashMap;
-
-        if let Some(map) = bpf.map_mut("policy_map") {
-            match BpfHashMap::<_, [u8; 16], [u8; 16]>::try_from(map) {
-                Ok(mut bpf_map) => {
-                    let policies = self.policy_manager.get_all_policies();
-                    for (conn_id, policy) in &policies {
-                        // Zero-extend the u64 policy key into a 16-byte
-                        // source-address slot (low 8 bytes = conn_id LE).
-                        let mut key = [0u8; 16];
-                        key[..8].copy_from_slice(&conn_id.to_le_bytes());
-                        let bytes = policy_to_bytes(policy);
-                        bpf_map.insert(&key, &bytes, 0).map_err(|e| {
-                            anyhow!("Failed to insert policy for conn {}: {}", conn_id, e)
-                        })?;
-                    }
-                    tracing::debug!("Synced {} policies to kernel BPF map", policies.len());
-                }
-                Err(e) => {
-                    tracing::warn!("Failed to access policy_map: {}", e);
-                }
-            }
-        }
-        Ok(())
-    }
-
-    #[cfg(not(feature = "kernel-attach"))]
-    pub fn sync_policies_to_bpf(&self) -> Result<()> {
-        tracing::debug!(
-            "kernel-attach not enabled; policy sync is userspace-only ({} policies)",
-            self.policy_manager.policy_count()
-        );
-        Ok(())
-    }
-
-    /// Write a per-source `policy_value` into the kernel `policy_map`.
-    ///
-    /// P5 unification: called when userspace authenticates a peer so the
-    /// kernel gate keys on the SAME IPv6 source P1 authorized. Under
-    /// `kernel-attach` this is a real aya map write; otherwise a no-op.
-    #[allow(unused_variables)]
-    pub fn update_policy_for_source(
-        &self,
-        src_ip: [u8; 16],
-        policy: &crate::policy_maps::ValidationPolicy,
-    ) -> Result<()> {
-        #[cfg(feature = "kernel-attach")]
-        {
-            let mut guard = self.bpf.lock();
-            if let Some(ref mut bpf) = *guard {
-                use aya::maps::HashMap as BpfHashMap;
-                if let Some(map) = bpf.map_mut("policy_map") {
-                    match BpfHashMap::<_, [u8; 16], [u8; 16]>::try_from(map) {
-                        Ok(mut m) => {
-                            let bytes = policy_to_bytes(policy);
-                            m.insert(&src_ip, &bytes, 0).map_err(|e| {
-                                anyhow!("Failed to write policy_map for source: {}", e)
-                            })?;
-                            tracing::debug!(
-                                "policy_map[src] requires_pos={} written",
-                                policy.requires_pos
-                            );
-                        }
-                        Err(e) => tracing::warn!("policy_map access failed: {}", e),
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Write an asset-hash registry entry into the kernel `asset_hash_map`.
-    ///
-    /// Keyed by the 32-byte BLAKE3 content hash — the SAME content address
-    /// P1's userspace gate registers — so the kernel can reject transfers
-    /// referencing unregistered assets at wire speed. Real aya write under
-    /// `kernel-attach`, no-op otherwise.
-    #[allow(unused_variables)]
-    pub fn update_asset_hash_map(
-        &self,
-        content_hash: [u8; 32],
-        shard_count: u32,
-        registered: bool,
-    ) -> Result<()> {
-        #[cfg(feature = "kernel-attach")]
-        {
-            let mut guard = self.bpf.lock();
-            if let Some(ref mut bpf) = *guard {
-                use aya::maps::HashMap as BpfHashMap;
-                if let Some(map) = bpf.map_mut("asset_hash_map") {
-                    match BpfHashMap::<_, [u8; 32], [u8; 40]>::try_from(map) {
-                        Ok(mut m) => {
-                            let value = asset_hash_entry_to_bytes(
-                                &content_hash,
-                                shard_count,
-                                registered,
-                            );
-                            m.insert(&content_hash, &value, 0).map_err(|e| {
-                                anyhow!("Failed to write asset_hash_map: {}", e)
-                            })?;
-                            tracing::debug!(
-                                "asset_hash_map[{}] registered={}",
-                                hex::encode(&content_hash[..8]),
-                                registered
-                            );
-                        }
-                        Err(e) => tracing::warn!("asset_hash_map access failed: {}", e),
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Write a PoS validation cache entry into the kernel `pos_header_map`.
-    ///
-    /// Keyed by the 16-byte IPv6 source address of an authenticated peer —
-    /// the SAME fact P1 authenticates. `validated=1` means userspace
-    /// completed cryptographic verification; the kernel then admits that
-    /// source's HyperMesh traffic (subject to TTL). Real aya write under
-    /// `kernel-attach`, no-op otherwise.
-    #[allow(unused_variables)]
-    pub fn update_pos_header_map(
-        &self,
-        src_ip: [u8; 16],
-        validated: bool,
-        algorithm: u8,
-    ) -> Result<()> {
-        #[cfg(feature = "kernel-attach")]
-        {
-            let mut guard = self.bpf.lock();
-            if let Some(ref mut bpf) = *guard {
-                use aya::maps::HashMap as BpfHashMap;
-                if let Some(map) = bpf.map_mut("pos_header_map") {
-                    match BpfHashMap::<_, [u8; 16], [u8; 24]>::try_from(map) {
-                        Ok(mut m) => {
-                            // last_validated is set to the kernel monotonic
-                            // clock at write time; userspace cannot read
-                            // bpf_ktime_get_ns() directly, so we approximate
-                            // with CLOCK_MONOTONIC which shares the same base.
-                            let now_ns = monotonic_now_ns();
-                            let value =
-                                pos_validation_to_bytes(algorithm, validated, now_ns);
-                            m.insert(&src_ip, &value, 0).map_err(|e| {
-                                anyhow!("Failed to write pos_header_map: {}", e)
-                            })?;
-                            tracing::debug!(
-                                "pos_header_map[src] validated={}",
-                                validated
-                            );
-                        }
-                        Err(e) => tracing::warn!("pos_header_map access failed: {}", e),
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Write a matrix-routing forwarding rule into the kernel `routing_map`.
-    ///
-    /// Keyed by the raw 12-byte matrix position (3x f32 LE, exactly as it
-    /// appears in the on-wire MATRIX extension header). The value carries
-    /// the egress ifindex and an active flag driving the XDP_TX delegation
-    /// branch (P5 step 6). Real aya write under `kernel-attach`, no-op
-    /// otherwise.
-    #[allow(unused_variables)]
-    pub fn update_routing_map(
-        &self,
-        position_bytes: [u8; 12],
-        egress_ifindex: u32,
-        active: bool,
-    ) -> Result<()> {
-        #[cfg(feature = "kernel-attach")]
-        {
-            let mut guard = self.bpf.lock();
-            if let Some(ref mut bpf) = *guard {
-                use aya::maps::HashMap as BpfHashMap;
-                if let Some(map) = bpf.map_mut("routing_map") {
-                    match BpfHashMap::<_, [u8; 12], [u8; 8]>::try_from(map) {
-                        Ok(mut m) => {
-                            let mut value = [0u8; 8];
-                            value[0..4].copy_from_slice(&egress_ifindex.to_le_bytes());
-                            value[4..8]
-                                .copy_from_slice(&(active as u32).to_le_bytes());
-                            m.insert(&position_bytes, &value, 0).map_err(|e| {
-                                anyhow!("Failed to write routing_map: {}", e)
-                            })?;
-                            tracing::debug!(
-                                "routing_map[pos] egress_if={} active={}",
-                                egress_ifindex,
-                                active
-                            );
-                        }
-                        Err(e) => tracing::warn!("routing_map access failed: {}", e),
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
     /// Get the interface name this manager is attached to (first attached)
     pub fn interface(&self) -> Option<String> {
         self.attached.read().keys().next().cloned()
@@ -617,62 +428,53 @@ impl XdpManager {
     pub fn policy_manager(&self) -> &PolicyManager {
         &self.policy_manager
     }
+}
 
-    // -------------------------------------------------------------------
-    // Kernel PoS config
-    // -------------------------------------------------------------------
+// -----------------------------------------------------------------------
+// Binding admission lifecycle (ABI v2, programs/hm_binding.h)
+// -----------------------------------------------------------------------
 
-    /// Set kernel-side PoS validation configuration.
-    ///
-    /// With `kernel-attach`: serializes the config to a 24-byte blob and
-    /// writes it to the `pos_config_map` BPF array map at index 0.
-    ///
-    /// Without `kernel-attach`: logs the config and returns Ok.
-    #[allow(unused_variables)]
-    pub fn set_kernel_pos_config(&mut self, config: &KernelPosConfig) -> Result<()> {
-        #[cfg(feature = "kernel-attach")]
-        {
-            let mut guard = self.bpf.lock();
-            if let Some(ref mut bpf) = *guard {
-                use aya::maps::Array;
-
-                if let Some(map) = bpf.map_mut("pos_config_map") {
-                    match Array::<_, [u8; KernelPosConfig::SIZE]>::try_from(map) {
-                        Ok(mut array) => {
-                            let bytes = config.to_bytes();
-                            array
-                                .set(0, &bytes, 0)
-                                .map_err(|e| anyhow!("Failed to write pos_config_map: {}", e))?;
-                            tracing::info!(
-                                "Kernel PoS config synced: ttl={}ns, enabled={}",
-                                config.validation_ttl_ns,
-                                config.enabled
-                            );
-                        }
-                        Err(e) => {
-                            tracing::warn!("Failed to access pos_config_map: {}", e);
-                        }
-                    }
-                }
-            }
+#[cfg(feature = "kernel-attach")]
+type Loaded = Arc<parking_lot::Mutex<Option<aya::Bpf>>>;
+/// Mirrors only bindings this manager wrote and the kernel still holds.
+#[derive(Default)]
+#[cfg_attr(not(feature = "kernel-attach"), allow(dead_code))]
+struct Bindings {
+    att: Option<XdpKernelAttachment>,
+    /// The loaded object: verification and every write go through its descriptors.
+    #[cfg(feature = "kernel-attach")]
+    bpf: Loaded,
+    deadlines: HashMap<BindingKey, Instant>,
+    lost: Option<String>,
+    stop: bool,
+}
+/// Admission, replacement, expiry, revocation and bootstrap accounting on one verified
+/// attachment; every operation first re-verifies that attachment in the kernel.
+#[derive(Default)]
+pub struct BindingGate {
+    table: parking_lot::Mutex<Bindings>,
+    wake: parking_lot::Condvar,
+    timer: parking_lot::Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+impl BindingGate {
+    /// Stop the expiry timer and forget the attachment; operations fail closed until `start`.
+    fn stop(&self) {
+        self.table.lock().stop = true;
+        self.wake.notify_all();
+        if let Some(Err(e)) = self.timer.lock().take().map(|t| t.join()) {
+            tracing::error!("binding expiry timer panicked: {e:?}");
         }
-
-        #[cfg(not(feature = "kernel-attach"))]
-        {
-            tracing::debug!(
-                "kernel-attach not enabled; kernel PoS config stored locally \
-                 (ttl={}ns, enabled={})",
-                config.validation_ttl_ns,
-                config.enabled
-            );
-        }
-
-        Ok(())
+        *self.table.lock() = Bindings::default();
     }
 }
+#[cfg(feature = "kernel-attach")]
+mod kernel;
 
 impl Drop for XdpManager {
     fn drop(&mut self) {
         let _ = self.detach_all();
     }
 }
+#[cfg(test)]
+#[path = "tests/manager.rs"]
+mod tests;

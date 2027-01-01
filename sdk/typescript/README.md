@@ -1,6 +1,6 @@
 # @hypermesh/sdk
 
-TypeScript SDK for the HyperMesh node HTTP REST API.
+TypeScript SDK for the HyperMesh node HTTP REST API. The gateway in this repository (`gateway/src/router.rs`) serves HTTP/3 only and routes `/health`, the dashboard paths and the `/api/v1/{trustchain,blockmatrix,hypermesh,stoq,caesar,catalog,ngauge}` prefixes; it registers no route for the node, blockchain, DNS, network, topology, asset, dashboard, config or domain paths this client requests (`/api/v1/status`, `/api/v1/ping`, `/api/v1/blockchain/...`, `/api/v1/dns/...` and the rest).
 
 ## Installation
 
@@ -50,7 +50,6 @@ const value = await client.config.get("privacy_mode");
 // Domains
 const domains = await client.domain.list();
 await client.domain.register("my-domain", "Public");
-await client.domain.join("other-domain", "optional-token");
 ```
 
 ## Error Handling

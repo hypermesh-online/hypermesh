@@ -19,6 +19,7 @@
 //! signature over `BLAKE3(proof_bytes || nonce)`, carrying the signer's
 //! public key so the grant is cryptographically bound to the grantor.
 
+use crate::types::{AssetId, NetworkId};
 use serde::{Deserialize, Serialize};
 use std::time::SystemTime;
 
@@ -36,7 +37,9 @@ pub struct Owner {
 impl Owner {
     /// Create a new owner from an identity id.
     pub fn new(identity_id: impl Into<String>) -> Self {
-        Self { identity_id: identity_id.into() }
+        Self {
+            identity_id: identity_id.into(),
+        }
     }
 }
 
@@ -68,10 +71,13 @@ pub enum GrantScope {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GrantSig {
     /// Canonical serialized grant bytes that were signed.
+    #[serde(with = "crate::bytes_in_text")]
     pub proof_bytes: Vec<u8>,
     /// FALCON-1024 detached signature over `BLAKE3(proof_bytes || nonce)`.
+    #[serde(with = "crate::bytes_in_text")]
     pub signature: Vec<u8>,
     /// Signer's full FALCON-1024 public key.
+    #[serde(with = "crate::bytes_in_text")]
     pub signer_pubkey: Vec<u8>,
     /// Random nonce to prevent replay.
     pub nonce: [u8; 32],
@@ -224,9 +230,7 @@ impl AuthorizationSet {
             return AuthDecision::Allowed;
         }
         let covered = self.grants.iter().any(|g| {
-            g.grantee == identity_id
-                && !g.is_expired(now)
-                && scope_covers(g.scope, scope)
+            g.grantee == identity_id && !g.is_expired(now) && scope_covers(g.scope, scope)
         });
         if covered {
             AuthDecision::Allowed
@@ -249,6 +253,54 @@ fn scope_covers(held: GrantScope, requested: GrantScope) -> bool {
         }
     }
     rank(held) >= rank(requested)
+}
+
+/// Which way an operation flows between the parties of a bilateral exchange.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum Direction {
+    InitiatorToResponder = 1,
+    ResponderToInitiator = 2,
+}
+impl Direction {
+    /// The opposite direction.
+    pub fn reverse(self) -> Self {
+        match self {
+            Self::InitiatorToResponder => Self::ResponderToInitiator,
+            Self::ResponderToInitiator => Self::InitiatorToResponder,
+        }
+    }
+    /// Stable one-byte code: the explicit discriminant.
+    pub fn code(self) -> u8 {
+        self as u8
+    }
+}
+
+/// Exact authorization triple: unlike [`AuthorizationSet::decide`], matching never widens.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ExactAuthorization {
+    pub network_id: NetworkId,
+    pub asset_id: AssetId,
+    pub scope: GrantScope,
+}
+impl ExactAuthorization {
+    /// Canonical digest (`hm:authz:exact:v1`); the asset id is length-prefixed.
+    pub fn digest(&self) -> [u8; 32] {
+        let id = self.asset_id.0.as_bytes();
+        let mut h = blake3::Hasher::new();
+        h.update(b"hm:authz:exact:v1").update(&self.network_id.0);
+        h.update(&(id.len() as u64).to_le_bytes()).update(id);
+        h.update(&[match self.scope {
+            GrantScope::Read => 0,
+            GrantScope::Use => 1,
+            GrantScope::Transfer => 2,
+        }]);
+        *h.finalize().as_bytes()
+    }
+    /// Token-consumption match: the same triple in the same direction, exactly.
+    pub fn permits(&self, held: Direction, requested: &Self, wanted: Direction) -> bool {
+        self == requested && held == wanted
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -275,7 +327,10 @@ pub struct CapacityProfile {
 impl CapacityProfile {
     /// Total units advertised for `name`, if present.
     pub fn units(&self, name: &str) -> Option<u64> {
-        self.dimensions.iter().find(|d| d.name == name).map(|d| d.total_units)
+        self.dimensions
+            .iter()
+            .find(|d| d.name == name)
+            .map(|d| d.total_units)
     }
 }
 
@@ -284,136 +339,5 @@ impl CapacityProfile {
 // ===========================================================================
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use pqcrypto_falcon::falcon1024;
-    use pqcrypto_traits::sign::{DetachedSignature, PublicKey};
-
-    /// Sign a grant's canonical bytes with a FALCON-1024 secret key, producing
-    /// a well-formed `GrantSig`. Mirrors the `WireSignedProof` recipe.
-    fn sign_grant(
-        grantor: &str,
-        grantee: &str,
-        scope: GrantScope,
-        not_after: Option<SystemTime>,
-        pk: &falcon1024::PublicKey,
-        sk: &falcon1024::SecretKey,
-    ) -> Grant {
-        let proof_bytes = Grant::canonical_bytes(grantor, grantee, scope, not_after);
-        let mut nonce = [0u8; 32];
-        nonce[0] = 7;
-        let digest = Grant::signing_digest(&proof_bytes, &nonce);
-        let sig = falcon1024::detached_sign(&digest, sk);
-        Grant {
-            grantor: grantor.to_string(),
-            grantee: grantee.to_string(),
-            scope,
-            not_after,
-            signature: GrantSig {
-                proof_bytes,
-                signature: sig.as_bytes().to_vec(),
-                signer_pubkey: pk.as_bytes().to_vec(),
-                nonce,
-            },
-        }
-    }
-
-    /// Verify a grant's FALCON signature (the TrustChain-side check, exercised
-    /// here in-test to prove the recipe round-trips).
-    fn verify_grant(grant: &Grant) -> bool {
-        if !grant.proof_bytes_match() {
-            return false;
-        }
-        let pk = match falcon1024::PublicKey::from_bytes(&grant.signature.signer_pubkey) {
-            Ok(pk) => pk,
-            Err(_) => return false,
-        };
-        let sig = match falcon1024::DetachedSignature::from_bytes(&grant.signature.signature) {
-            Ok(s) => s,
-            Err(_) => return false,
-        };
-        let digest = grant.signing_digest_bytes();
-        falcon1024::verify_detached_signature(&sig, &digest, &pk).is_ok()
-    }
-
-    #[test]
-    fn grant_sign_verify_roundtrip() {
-        let (pk, sk) = falcon1024::keypair();
-        let grant = sign_grant("owner-1", "grantee-1", GrantScope::Read, None, &pk, &sk);
-        assert!(verify_grant(&grant), "well-formed grant must verify");
-        assert!(grant.proof_bytes_match(), "proof_bytes must equal canonical bytes");
-    }
-
-    #[test]
-    fn grant_wrong_key_rejected() {
-        // Signer key != grantor's claimed key: sign with sk1 but present pk2.
-        let (_pk1, sk1) = falcon1024::keypair();
-        let (pk2, _sk2) = falcon1024::keypair();
-        let grant = sign_grant("owner-1", "grantee-1", GrantScope::Use, None, &pk2, &sk1);
-        assert!(
-            !verify_grant(&grant),
-            "grant signed by a different key than it presents must be rejected"
-        );
-    }
-
-    #[test]
-    fn grant_tampered_scope_rejected() {
-        let (pk, sk) = falcon1024::keypair();
-        let mut grant = sign_grant("owner-1", "grantee-1", GrantScope::Read, None, &pk, &sk);
-        // Escalate the scope after signing — proof_bytes no longer match.
-        grant.scope = GrantScope::Transfer;
-        assert!(!grant.proof_bytes_match(), "tampered scope breaks binding");
-        assert!(!verify_grant(&grant), "tampered grant must be rejected");
-    }
-
-    #[test]
-    fn owner_allowed_non_grantee_denied() {
-        let now = SystemTime::now();
-        let set = AuthorizationSet::with_owner("owner-1");
-        assert!(set.decide("owner-1", GrantScope::Transfer, now).is_allowed());
-        assert!(
-            matches!(set.decide("stranger", GrantScope::Read, now), AuthDecision::Denied(_)),
-            "test: stranger must be denied"
-        );
-    }
-
-    #[test]
-    fn grantee_allowed_within_scope() {
-        let now = SystemTime::now();
-        let (pk, sk) = falcon1024::keypair();
-        let grant = sign_grant("owner-1", "reader-1", GrantScope::Use, None, &pk, &sk);
-        let set = AuthorizationSet {
-            owners: vec![Owner::new("owner-1")],
-            grants: vec![grant],
-        };
-        // Use grant covers Read and Use, not Transfer.
-        assert!(set.decide("reader-1", GrantScope::Read, now).is_allowed());
-        assert!(set.decide("reader-1", GrantScope::Use, now).is_allowed());
-        assert!(!set.decide("reader-1", GrantScope::Transfer, now).is_allowed());
-    }
-
-    #[test]
-    fn expired_grant_denied() {
-        let past = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000);
-        let now = SystemTime::now();
-        let (pk, sk) = falcon1024::keypair();
-        let grant = sign_grant("owner-1", "reader-1", GrantScope::Read, Some(past), &pk, &sk);
-        let set = AuthorizationSet {
-            owners: vec![Owner::new("owner-1")],
-            grants: vec![grant],
-        };
-        assert!(!set.decide("reader-1", GrantScope::Read, now).is_allowed());
-    }
-
-    #[test]
-    fn capacity_profile_is_descriptive() {
-        let profile = CapacityProfile {
-            dimensions: vec![
-                CapacityDimension { name: "cpu_cores".into(), total_units: 8 },
-                CapacityDimension { name: "storage_bytes".into(), total_units: 1_000_000 },
-            ],
-        };
-        assert_eq!(profile.units("cpu_cores"), Some(8));
-        assert_eq!(profile.units("missing"), None);
-    }
-}
+#[path = "tests/authz.rs"]
+mod tests;

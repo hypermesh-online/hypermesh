@@ -25,6 +25,7 @@ fn compile_ebpf_programs() {
         println!("cargo:warning=eBPF programs directory not found, skipping compilation");
         return;
     }
+    println!("cargo:rerun-if-changed={}", source_dir.display()); // dir scan covers hm_binding.h
 
     // Check for clang availability
     if Command::new("clang").arg("--version").output().is_err() {
@@ -65,7 +66,7 @@ fn compile_ebpf_programs() {
 
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.extension().map_or(true, |e| e != "c") {
+        if path.extension().is_none_or(|e| e != "c") {
             continue;
         }
 

@@ -1,23 +1,23 @@
 [crate]
 name = "HyperMesh SDK"
 id = "hypermesh-sdk"
-description = "Typed Rust client SDK for the HyperMesh daemon IPC API"
-phase = "alpha"
+description = "Rust SDK: write assets, send them into the matrix and control who sees them, through the local node"
+phase = "beta"
 
 [features.working]
 items = [
-    "HyperMeshClient with Unix socket IPC connection and raw_call()",
-    "Node API (status, coordinate, privacy mode, uptime)",
-    "DNS API (resolve, list entries)",
-    "Asset API (list, info, store, fetch)",
-    "Network API (peers, connect)",
-    "Blockchain API (height, block by index, chain validation)",
-    "Topology API (info, neighbors, routing cost, path finding)",
-    "Domain API (register, list, join)",
-    "Dashboard API (deploy, list, info)",
-    "Config API (show, get, set)",
-    "SdkError enum (Connection, Ipc, Rpc, Serialization, Timeout, NotConnected)",
-    "Typed response structs with serde deserialization",
+    # Changed 2026-12-27: beta gate tests/e2e/run.sh on the uncommitted tree over d12a44f2
+    "[integrated] HyperMeshClient — one connection to the node's socket per call, a time limit, and raw_call for commands without a typed call (tests/e2e/run.sh sdk, examples/tour.rs)",
+    "[integrated] Types — publish, get and search; a value that does not fit its type is refused with the reason (tests/e2e/run.sh sdk, examples/vehicle.rs)",
+    "[integrated] Assets — write and read values of a type, store and fetch files, list and find; private or public, on the network or this device only; the reply says which shard went to which cell (tests/e2e/run.sh sdk, examples/vehicle.rs)",
+    "[integrated] Sharing — send for a time, inbox, accept, reject, revoke (tests/e2e/run.sh sdk, examples/vehicle.rs)",
+    "[integrated] Network controls — list peers, drop one, connect to an address and refuse any node but the one expected (tests/e2e/run.sh sdk, examples/vehicle.rs)",
+    "[integrated] Matrix — this node's cell, neighbors, route and path (tests/e2e/run.sh sdk, examples/tour.rs)",
+    "[integrated] Messages, names, domains, dashboards, chain and configuration — every typed call against its real reply (tests/e2e/run.sh sdk, examples/tour.rs)",
+    "[integrated] Guide — docs/guides/SDK.md; its commands were run as written on 2026-12-27",
+    "[integrated] Packages — publish a folder, install, list, versions (tests/e2e/run.sh sdk, examples/tour.rs)",
+    "[integrated] Payments and prices — request, pay, cancel, list, show and prices (tests/e2e/run.sh sdk, examples/tour.rs)",
+    "[integrated] Certificates and names of assets — issue, validate, revoke and held; register_for and find (tests/e2e/run.sh sdk, examples/tour.rs)",
 ]
 
 [features.in_development]
@@ -26,4 +26,5 @@ items = []
 [features.planned]
 items = [
     "Event subscription (streaming daemon events)",
+    "Domain networks — joining one is not offered, because the daemon does not check the invitation",
 ]

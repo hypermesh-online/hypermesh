@@ -22,9 +22,9 @@ use std::time::Duration;
 /// (requirements not met) or `Err` (comprehensive validation failed) — never as
 /// acceptance. It is never a magnitude comparison.
 fn assert_rejected(result: anyhow::Result<bool>, context: &str) {
-    match result {
-        Ok(valid) => assert!(!valid, "{context}: proof must be rejected, not accepted"),
-        Err(_) => {} // comprehensive validation failed — a valid rejection
+    // An error means that comprehensive validation failed, which rejects as well
+    if let Ok(valid) = result {
+        assert!(!valid, "{context}: proof must be rejected, not accepted");
     }
 }
 
@@ -115,9 +115,8 @@ async fn test_malformed_proof_rejection() {
 
     let result = validator.validate(&garbage).await;
     // Malformed bytes either error or are rejected — never accepted.
-    match result {
-        Ok(valid) => assert!(!valid, "Malformed proof must not be accepted"),
-        Err(_) => {}
+    if let Ok(valid) = result {
+        assert!(!valid, "Malformed proof must not be accepted")
     }
 }
 

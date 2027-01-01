@@ -2,13 +2,17 @@
 // Licensed under the Business Source License 1.1.
 // See the LICENSE file in the repository root for full license text.
 
-//! Caesar Ephemeral Value Protocol
+//! Caesar, a payment portal that holds nothing.
 //!
-//! Gold-denominated ephemeral value transfer for HyperMesh. Value exists
-//! only in-flight -- born at ingress, dies at egress. Thermodynamic
-//! consistency: Input = Output + Transit Fees + Demurrage Decay.
+//! One node's owner sends X through a provider of its own, another's receives Y through its own,
+//! and both nodes record the pair as a price of what changed hands: [`exchange`] and [`prices`].
+//! `blockmatrix` keeps them on the node's chain and carries them between nodes.
 //!
-//! **API**: STOQ protocol (HTTP REMOVED)
+//! The other modules are the earlier design, the ephemeral value protocol: value in grams of gold
+//! that is locked at one end, carried in packets and released at the other. No node runs them.
+
+pub mod exchange;
+pub mod prices;
 
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -26,7 +30,6 @@ pub mod storage;
 
 // Legacy banking/cross-chain modules (future sprint update)
 pub mod banking_interop_bridge;
-pub mod cross_chain_bridge;
 #[cfg(feature = "ethereum")]
 pub mod crypto_exchange_providers;
 
@@ -36,7 +39,7 @@ pub mod conservation;
 // STOQ API layer
 pub mod api;
 
-// CLI module (library, no framework deps)
+// Command shapes and printed output
 pub mod cli;
 
 // Core EVP sub-systems

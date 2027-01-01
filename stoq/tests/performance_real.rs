@@ -13,7 +13,7 @@ use stoq::transport::{Connection, Endpoint, StoqTransport, TransportConfig};
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_real_throughput() {
     // Initialize crypto provider
-    if rustls::crypto::ring::default_provider()
+    if rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .is_err()
     {
@@ -25,7 +25,7 @@ async fn test_real_throughput() {
     // Setup server
     let server_config = TransportConfig {
         bind_address: Ipv6Addr::LOCALHOST,
-        port: 19292,
+        port: 0,
         max_concurrent_streams: 1000,
         send_buffer_size: 64 * 1024 * 1024,    // 64MB
         receive_buffer_size: 64 * 1024 * 1024, // 64MB
@@ -38,6 +38,7 @@ async fn test_real_throughput() {
     };
 
     let server = StoqTransport::new(server_config).await.unwrap();
+    let port = server.local_addr().unwrap().port();
     let server_clone = server.clone();
 
     // Start server in background
@@ -75,7 +76,7 @@ async fn test_real_throughput() {
         (64 * 1024, "64KB"),
         (1024 * 1024, "1MB"),
         (10 * 1024 * 1024, "10MB"),
-        (100 * 1024 * 1024, "100MB"),
+        (LARGEST, "100MB"),
     ];
 
     println!("Testing throughput with different data sizes:\n");
@@ -86,7 +87,7 @@ async fn test_real_throughput() {
     println!("{}", "-".repeat(60));
 
     for (size, label) in test_sizes {
-        let endpoint = Endpoint::new(Ipv6Addr::LOCALHOST, 19292);
+        let endpoint = Endpoint::new(Ipv6Addr::LOCALHOST, port);
         let conn = client.connect(&endpoint).await.unwrap();
 
         // Generate test data
@@ -123,7 +124,7 @@ async fn test_real_throughput() {
     println!("\n=== Testing Connection Pooling Performance ===\n");
 
     // Test connection pooling
-    let endpoint = Endpoint::new(Ipv6Addr::LOCALHOST, 19292);
+    let endpoint = Endpoint::new(Ipv6Addr::LOCALHOST, port);
     let _test_data = vec![0xCD; 1024 * 1024]; // 1MB
 
     // First connection (cold)
@@ -196,11 +197,14 @@ async fn test_real_throughput() {
     server.shutdown().await;
 }
 
+/// The largest message this test sends.
+const LARGEST: usize = 100 * 1024 * 1024;
+
 async fn handle_connection(conn: std::sync::Arc<Connection>) {
     while let Ok(mut stream) = conn.accept_stream().await {
         tokio::spawn(async move {
             // Echo server - just receive and discard
-            let _ = stream.receive().await;
+            let _ = stream.receive_limited(LARGEST).await;
         });
     }
 }
@@ -208,7 +212,7 @@ async fn handle_connection(conn: std::sync::Arc<Connection>) {
 #[tokio::test]
 async fn test_adaptive_tier_detection() {
     // Initialize crypto provider
-    if rustls::crypto::ring::default_provider()
+    if rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .is_err()
     {
@@ -217,7 +221,10 @@ async fn test_adaptive_tier_detection() {
 
     println!("\n=== Testing Adaptive Network Tier Detection ===\n");
 
-    let config = TransportConfig::default();
+    let config = TransportConfig {
+        port: 0,
+        ..TransportConfig::default()
+    };
     let _transport = StoqTransport::new(config).await.unwrap();
 
     // Simulate different network conditions

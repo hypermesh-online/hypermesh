@@ -12,8 +12,8 @@ use hypermesh_lib::NodeId;
 
 use crate::streaming::privacy_filter::DifferentialPrivacyFilter;
 use crate::streaming::protocol::{
-    CapacitySnapshot, CongestionSnapshot, EconomicSnapshot, MetricsFrame, MetricsPayload,
-    RoutingSnapshot, VerificationSnapshot,
+    CapacitySnapshot, CongestionSnapshot, EconomicSnapshot, LoadSnapshot, MetricsFrame,
+    MetricsPayload, RoutingSnapshot, VerificationSnapshot,
 };
 use crate::trending::EpochTracker;
 
@@ -65,6 +65,7 @@ struct TypedTimeSeries {
     routing: VecDeque<TimestampedEntry<RoutingSnapshot>>,
     economic: VecDeque<TimestampedEntry<EconomicSnapshot>>,
     verification: VecDeque<TimestampedEntry<VerificationSnapshot>>,
+    load: VecDeque<TimestampedEntry<LoadSnapshot>>,
 }
 
 // ---------------------------------------------------------------------------
@@ -88,6 +89,8 @@ pub struct IngestionStats {
     pub economic_count: u64,
     /// Verification payloads stored.
     pub verification_count: u64,
+    /// Load payloads stored.
+    pub load_count: u64,
 }
 
 // ---------------------------------------------------------------------------
@@ -191,6 +194,15 @@ impl MetricsIngestionPipeline {
                 });
                 Self::trim_deque(&mut self.series.verification, max);
                 self.stats.verification_count += 1;
+            }
+            MetricsPayload::Load(data) => {
+                self.series.load.push_back(TimestampedEntry {
+                    timestamp_us: ts,
+                    source,
+                    data,
+                });
+                Self::trim_deque(&mut self.series.load, max);
+                self.stats.load_count += 1;
             }
         }
     }

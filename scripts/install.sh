@@ -1,38 +1,55 @@
 #!/usr/bin/env bash
-# Install HyperMesh node from GitHub Releases.
-# Usage: curl -sSf https://raw.githubusercontent.com/hypermesh-online/core/main/scripts/install.sh | bash
+# Install a HyperMesh node from GitHub Releases, and on Linux the gateway.
+# Usage: curl -sSf https://raw.githubusercontent.com/hypermesh-online/hypermesh/main/scripts/install.sh | bash
 #
 # Options:
-#   --version <tag>   Install specific version (default: latest)
+#   --version <tag>   Install specific version (default: the newest release, betas included)
 #   --prefix <dir>    Install prefix (default: auto-detected)
 #   --no-systemd      Skip systemd unit installation (Linux only)
-#   --no-verify       Skip SHA-256 verification against release-manifest.json
+#   --no-verify       Install without checking the signature
 #   --target <triple> Force a specific Rust target triple
+#   --archive <file>  Install this archive, with SHA256SUMS and SHA256SUMS.sig beside it, from the
+#                     disk instead of downloading one
+#   --update          Only if there is a newer release: install it and restart what runs. If the node
+#                     then does not answer, put the old one back
+#   --auto-update     Do so by itself from now on, a few times a day (systemd)
 #
-# After install, use `hypermesh update` (Phase J release_feed_subscriber) to
-# upgrade — install.sh is bootstrap-only. Subsequent updates flow through the
-# foundation-signed release feed.
+# It leaves itself in <prefix>/lib/hypermesh, where `hypermesh update` finds it.
 set -euo pipefail
+
+# Whose releases this installs (scripts/release/sign.sh): the root key of a HyperMesh node, and that
+# node's id, by which `hypermesh trustchain verify` checks the post-quantum signature beside it.
+SIGNER="-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE/JGUNqBYglzWREFoetZ7ag7Ow/vt
+1q+Aey9I8bJ1qa4irL7n1Jw2mOo3MF8nLwtL8BqFzCrWEWxfBNfazHKpIw==
+-----END PUBLIC KEY-----"
+SIGNER_NODE="581ffc2a4485904d5e234e169d05b814869a8e54680e3fb1625029fe09e61a0c"
 
 VERSION=""
 PREFIX=""
 INSTALL_SYSTEMD=true
 VERIFY=true
 FORCE_TARGET=""
+FROM_DISK=""
+NAMED=false
+UPDATE=false
+AUTO_UPDATE=false
 GITHUB_ORG="hypermesh-online"
 GITHUB_REPO="hypermesh"
-BINARIES="hypermesh"
 
 # Parse arguments
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --version)    VERSION="$2"; shift 2 ;;
+        --version)    VERSION="$2"; NAMED=true; shift 2 ;;
         --prefix)     PREFIX="$2"; shift 2 ;;
         --no-systemd) INSTALL_SYSTEMD=false; shift ;;
         --no-verify)  VERIFY=false; shift ;;
         --target)     FORCE_TARGET="$2"; shift 2 ;;
+        --archive)    FROM_DISK="$2"; shift 2 ;;
+        --update)     UPDATE=true; shift ;;
+        --auto-update) AUTO_UPDATE=true; shift ;;
         -h|--help)
-            echo "Usage: install.sh [--version <tag>] [--prefix <dir>] [--no-systemd] [--no-verify] [--target <triple>]"
+            echo "Usage: install.sh [--version <tag>] [--prefix <dir>] [--no-systemd] [--no-verify] [--target <triple>] [--archive <file>] [--update] [--auto-update]"
             exit 0 ;;
         *) echo "Unknown option: $1"; exit 1 ;;
     esac
@@ -81,11 +98,21 @@ detect_target() {
     echo "$triple"
 }
 
+if $AUTO_UPDATE && { ! $INSTALL_SYSTEMD || [ "$(id -u)" -ne 0 ]; }; then
+    echo "ERROR: --auto-update needs root and systemd." >&2
+    exit 1
+fi
+
 if [ -n "$FORCE_TARGET" ]; then
     TARGET="$FORCE_TARGET"
 else
     TARGET="$(detect_target)"
 fi
+
+case "$TARGET" in
+    *-linux-*) BINARIES="hypermesh gateway" ;;
+    *)         BINARIES="hypermesh" ;;
+esac
 
 # Pick a sensible default prefix per platform
 if [ -z "$PREFIX" ]; then
@@ -107,12 +134,36 @@ fi
 # ---------------------------------------------------------------------------
 # Determine version
 # ---------------------------------------------------------------------------
-if [ -z "$VERSION" ]; then
+if [ -n "$FROM_DISK" ]; then
+    VERSION=$(basename "$FROM_DISK" "-$TARGET.tar.gz")
+    VERSION=${VERSION#hypermesh-}
+elif [ -z "$VERSION" ]; then
     echo "Fetching latest release..."
-    VERSION=$(curl -sSfL "https://api.github.com/repos/$GITHUB_ORG/$GITHUB_REPO/releases/latest" \
-        | grep '"tag_name"' | head -1 | cut -d'"' -f4)
+    # Not `releases/latest`: that one leaves out betas.
+    VERSION=$(curl -sSfL "https://api.github.com/repos/$GITHUB_ORG/$GITHUB_REPO/releases?per_page=1" \
+        | grep -oE '"tag_name": *"[^"]+"' | head -1 | cut -d'"' -f4) || true
     if [ -z "$VERSION" ]; then
-        echo "ERROR: Could not determine latest version. Use --version to specify." >&2
+        echo "ERROR: Could not determine the newest version. Use --version to specify." >&2
+        exit 1
+    fi
+fi
+
+# A signed release stays signed when it is old. An update never goes back to one.
+newer() { # <version> than <version>. One with a hyphen comes before the one without
+    [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "${1/-/\~}" "${2/-/\~}" | sort -V | tail -1)" = "${1/-/\~}" ]
+}
+if $UPDATE; then
+    present=v$("$PREFIX/bin/hypermesh" --version | cut -d' ' -f2)
+    if ! newer "$VERSION" "$present"; then
+        echo "HyperMesh $present is installed. There is nothing newer."
+        exit 0
+    fi
+    if ! $NAMED && [ "$(cat "$PREFIX/lib/hypermesh/put-back" 2>/dev/null)" = "$VERSION" ]; then
+        echo "HyperMesh $VERSION did not work here before. To try again, name it with --version."
+        exit 0
+    fi
+    if [ "$(id -u)" -ne 0 ] && [ ! -w "$PREFIX/bin/hypermesh" ]; then
+        echo "ERROR: $PREFIX/bin/hypermesh is not yours. Put \`sudo\` before the command." >&2
         exit 1
     fi
 fi
@@ -121,16 +172,22 @@ echo "Installing HyperMesh $VERSION for $TARGET..."
 
 ARCHIVE="hypermesh-${VERSION}-${TARGET}.tar.gz"
 DOWNLOAD_URL="https://github.com/$GITHUB_ORG/$GITHUB_REPO/releases/download/$VERSION/$ARCHIVE"
-MANIFEST_URL="https://github.com/$GITHUB_ORG/$GITHUB_REPO/releases/download/$VERSION/release-manifest.json"
 
 TMPDIR="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR"' EXIT
 
 # ---------------------------------------------------------------------------
-# Download archive
+# Get the archive
 # ---------------------------------------------------------------------------
-echo "Downloading $DOWNLOAD_URL..."
-if ! curl -sSfL "$DOWNLOAD_URL" -o "$TMPDIR/$ARCHIVE"; then
+get() { # <file of the release>
+    if [ -n "$FROM_DISK" ]; then
+        cp "$(dirname "$FROM_DISK")/$1" "$TMPDIR/$1"
+    else
+        curl -sSfL "${DOWNLOAD_URL%/*}/$1" -o "$TMPDIR/$1"
+    fi
+}
+echo "Getting ${FROM_DISK:-$DOWNLOAD_URL}..."
+if ! get "$ARCHIVE"; then
     echo "ERROR: Failed to download $ARCHIVE." >&2
     echo "Check that release $VERSION includes a build for $TARGET at:" >&2
     echo "  https://github.com/$GITHUB_ORG/$GITHUB_REPO/releases/tag/$VERSION" >&2
@@ -138,74 +195,43 @@ if ! curl -sSfL "$DOWNLOAD_URL" -o "$TMPDIR/$ARCHIVE"; then
 fi
 
 # ---------------------------------------------------------------------------
-# SHA-256 verification against release-manifest.json
+# Check that it is what was signed, before anything in it is touched
 # ---------------------------------------------------------------------------
+refuse() {
+    echo "ERROR: $1" >&2
+    echo "Nothing was installed. --no-verify installs it all the same." >&2
+    exit 1
+}
+sha256() {
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
+}
+
+verify() {
+    local file expected
+    command -v openssl >/dev/null 2>&1 || refuse "openssl is needed to check the signature, and is not there."
+    for file in SHA256SUMS SHA256SUMS.sig; do
+        get "$file" || refuse "Release $VERSION is not signed: it has no $file."
+    done
+    printf '%s\n' "$SIGNER" > "$TMPDIR/signer.pem"
+    openssl dgst -sha256 -verify "$TMPDIR/signer.pem" -signature "$TMPDIR/SHA256SUMS.sig" "$TMPDIR/SHA256SUMS" >/dev/null 2>&1 ||
+        refuse "The signature of release $VERSION is not ours."
+    expected=$(awk -v archive="$ARCHIVE" '$2 == archive { print $1 }' "$TMPDIR/SHA256SUMS")
+    [ "$expected" = "$(sha256 "$TMPDIR/$ARCHIVE")" ] || refuse "$ARCHIVE is not the one that was signed."
+    echo "  OK $ARCHIVE is signed by the HyperMesh Foundation"
+}
 if $VERIFY; then
-    echo "Verifying SHA-256 against release-manifest.json..."
-    if curl -sSfL "$MANIFEST_URL" -o "$TMPDIR/release-manifest.json" 2>/dev/null; then
-        # Compute archive hash
-        if command -v sha256sum >/dev/null 2>&1; then
-            ARCHIVE_HASH=$(sha256sum "$TMPDIR/$ARCHIVE" | awk '{print $1}')
-        else
-            ARCHIVE_HASH=$(shasum -a 256 "$TMPDIR/$ARCHIVE" | awk '{print $1}')
-        fi
-
-        # Extract binary, hash it (manifest records the binary hash, not archive)
-        tar xzf "$TMPDIR/$ARCHIVE" -C "$TMPDIR"
-        STAGE_DIR="$TMPDIR/hypermesh-${VERSION}-${TARGET}"
-        if [ ! -d "$STAGE_DIR" ]; then
-            STAGE_DIR="$TMPDIR"
-        fi
-        if command -v sha256sum >/dev/null 2>&1; then
-            BIN_HASH=$(sha256sum "$STAGE_DIR/hypermesh" | awk '{print $1}')
-        else
-            BIN_HASH=$(shasum -a 256 "$STAGE_DIR/hypermesh" | awk '{print $1}')
-        fi
-
-        # Pull expected hash for this target. Prefer python3, fall back to grep+sed.
-        EXPECTED=""
-        if command -v python3 >/dev/null 2>&1; then
-            EXPECTED=$(python3 -c "import json,sys; m=json.load(open('$TMPDIR/release-manifest.json')); print(m.get('binary_hashes',{}).get('$TARGET',''))")
-        else
-            EXPECTED=$(grep -oE "\"$TARGET\"[[:space:]]*:[[:space:]]*\"[0-9a-f]{64}\"" "$TMPDIR/release-manifest.json" | grep -oE '[0-9a-f]{64}' | head -1)
-        fi
-
-        if [ -z "$EXPECTED" ]; then
-            echo "WARNING: No hash entry for $TARGET in release-manifest.json — skipping verification." >&2
-        elif [ "$EXPECTED" != "$BIN_HASH" ]; then
-            echo "ERROR: SHA-256 mismatch for hypermesh binary ($TARGET):" >&2
-            echo "  expected: $EXPECTED" >&2
-            echo "  actual:   $BIN_HASH" >&2
-            exit 1
-        else
-            echo "  OK ($BIN_HASH)"
-        fi
-
-        # Foundation signature check is not done by install.sh. The release_feed
-        # subscriber inside the running daemon validates FALCON-1024 signatures
-        # against the configured foundation pubkey. install.sh only verifies
-        # archive integrity (SHA-256 from the unsigned manifest) so a tampered
-        # archive on the GitHub release page is detected at install time.
-        if grep -q '"signature": ""' "$TMPDIR/release-manifest.json" 2>/dev/null; then
-            echo "  NOTE: release-manifest.json is not yet foundation-signed."
-            echo "        Daemon FALCON-1024 verification will run on first feed poll."
-        fi
-    else
-        echo "WARNING: release-manifest.json not found in release — skipping verification." >&2
-        # Extract anyway (legacy releases may not have a manifest)
-        tar xzf "$TMPDIR/$ARCHIVE" -C "$TMPDIR"
-        STAGE_DIR="$TMPDIR/hypermesh-${VERSION}-${TARGET}"
-        if [ ! -d "$STAGE_DIR" ]; then
-            STAGE_DIR="$TMPDIR"
-        fi
-    fi
-else
-    tar xzf "$TMPDIR/$ARCHIVE" -C "$TMPDIR"
-    STAGE_DIR="$TMPDIR/hypermesh-${VERSION}-${TARGET}"
-    if [ ! -d "$STAGE_DIR" ]; then
-        STAGE_DIR="$TMPDIR"
-    fi
+    echo "Checking the signature..."
+    verify
 fi
+
+tar xzf "$TMPDIR/$ARCHIVE" -C "$TMPDIR"
+STAGE_DIR="$TMPDIR/hypermesh-${VERSION}-${TARGET}"
+for bin in $BINARIES; do
+    if [ ! -f "$STAGE_DIR/$bin" ]; then
+        echo "ERROR: $ARCHIVE holds no $bin." >&2
+        exit 1
+    fi
+done
 
 # ---------------------------------------------------------------------------
 # Install binaries
@@ -219,57 +245,76 @@ if [ ! -w "$PREFIX/bin" ] 2>/dev/null && [ "$(id -u)" -ne 0 ]; then
     fi
 fi
 
-$NEED_SUDO install -d "$PREFIX/bin"
+SYSTEMD_DIR="/etc/systemd/system"
+UNITS="blockmatrix.service gateway.service hypermesh-update.service hypermesh-update.timer"
+answers() { # Does the service's node?
+    local socket=/run/hypermesh/ctl.sock
+    [ -S $socket ] &&
+        HYPERMESH_SOCK=$socket timeout 5 "$PREFIX/bin/hypermesh" --json status 2>/dev/null | grep -q '"uptime_secs"'
+}
+WAS_UP=false
+if $UPDATE; then
+    if answers; then WAS_UP=true; fi
+    before=()
+    keep() { [ ! -e "$1" ] || before+=("$1"); }
+    keep "$PREFIX/lib/hypermesh/install.sh"
+    for file in $BINARIES; do keep "$PREFIX/bin/$file"; done
+    for file in $UNITS; do keep "$SYSTEMD_DIR/$file"; done
+    tar -cPf "$TMPDIR/before.tar" "${before[@]}"
+fi
+
+$NEED_SUDO install -d "$PREFIX/bin" "$PREFIX/lib/hypermesh"
 for bin in $BINARIES; do
-    SRC=""
-    for candidate in "$STAGE_DIR/$bin" "$STAGE_DIR/bin/$bin" "$TMPDIR/$bin"; do
-        if [ -f "$candidate" ]; then
-            SRC="$candidate"
-            break
-        fi
-    done
-    if [ -n "$SRC" ]; then
-        $NEED_SUDO install -m 755 "$SRC" "$PREFIX/bin/$bin"
-        echo "  Installed $bin"
-    else
-        echo "  WARNING: $bin not found in archive"
-    fi
+    $NEED_SUDO install -m 755 "$STAGE_DIR/$bin" "$PREFIX/bin/$bin"
+    echo "  Installed $bin"
 done
+$NEED_SUDO install -m 755 "$STAGE_DIR/install.sh" "$PREFIX/lib/hypermesh/install.sh"
 
 # ---------------------------------------------------------------------------
-# Linux-only: system user, dirs, systemd
+# Linux-only: system user, dirs, settings, systemd
 # ---------------------------------------------------------------------------
 case "$TARGET" in
     *-linux-*)
         if [ "$(id -u)" -eq 0 ]; then
-            echo "Setting up hypermesh user and directories..."
-            id -u hypermesh >/dev/null 2>&1 || \
-                useradd -r -s /usr/sbin/nologin -d /var/lib/hypermesh hypermesh
-            install -d -o hypermesh -g hypermesh \
-                /var/lib/hypermesh/{blockmatrix,trustchain,gateway,catalog,ngauge,caesar}
+            echo "Setting up users and directories..."
+            # Two, so that whoever breaks into one does not have the other's keys.
+            for user in hypermesh hypermesh-gateway; do
+                id -u "$user" >/dev/null 2>&1 ||
+                    useradd -r -U -s /usr/sbin/nologin -d /var/lib/hypermesh "$user"
+            done
+            # Root's, so that neither user can put a link where root expects a folder.
+            install -d -m 755 -o root -g root /var/lib/hypermesh
+            install -d -o hypermesh -g hypermesh /var/lib/hypermesh/blockmatrix
+            install -d -o hypermesh-gateway -g hypermesh-gateway /var/lib/hypermesh/gateway
             install -d -o hypermesh -g hypermesh /var/log/hypermesh
-            install -d -o hypermesh -g hypermesh /etc/hypermesh/certs
+            install -d /etc/hypermesh
+            install -d -m 750 -g hypermesh-gateway /etc/hypermesh/certs
+            if [ ! -e /etc/hypermesh/gateway.toml ]; then
+                install -m 644 "$STAGE_DIR/gateway.toml" /etc/hypermesh/gateway.toml
+            fi
         else
             echo "Not running as root — skipping user/directory creation."
-            echo "  Manually create: hypermesh user, /var/lib/hypermesh, /var/log/hypermesh, /etc/hypermesh"
+            echo "  Manually create: users hypermesh and hypermesh-gateway, /var/lib/hypermesh, /var/log/hypermesh, /etc/hypermesh"
         fi
 
         if $INSTALL_SYSTEMD && [ "$(id -u)" -eq 0 ] && command -v systemctl >/dev/null 2>&1; then
             echo "Installing systemd units..."
-            SYSTEMD_DIR="/etc/systemd/system"
-            for unit in gateway.service trustchain.service blockmatrix.service catalog.service ngauge.service caesar.service; do
-                if [ -f "$STAGE_DIR/systemd/$unit" ]; then
-                    install -m 644 "$STAGE_DIR/systemd/$unit" "$SYSTEMD_DIR/$unit"
-                    echo "  Installed $unit"
-                elif [ -f "$STAGE_DIR/$unit" ]; then
-                    install -m 644 "$STAGE_DIR/$unit" "$SYSTEMD_DIR/$unit"
-                    echo "  Installed $unit"
-                fi
+            for unit in $UNITS; do
+                # The units name /usr/local; the programs may be elsewhere.
+                sed "s|/usr/local|$PREFIX|g" "$STAGE_DIR/systemd/$unit" > "$SYSTEMD_DIR/$unit"
+                echo "  Installed $unit"
             done
             systemctl daemon-reload
+            if $AUTO_UPDATE; then
+                systemctl enable --now hypermesh-update.timer
+            fi
             echo
-            echo "Start services with:"
-            echo "  systemctl enable --now trustchain blockmatrix caesar catalog ngauge gateway"
+            echo "Start the node, a public one, with:"
+            echo "  systemctl enable --now blockmatrix"
+            echo "To let other nodes join through this machine, set stoq_public_endpoint in"
+            echo "/etc/hypermesh/gateway.toml, put a certificate and its key in"
+            echo "/etc/hypermesh/certs/server.crt and server.key, and then:"
+            echo "  systemctl enable --now gateway"
         elif ! $INSTALL_SYSTEMD; then
             echo "Skipping systemd installation (--no-systemd)."
         fi
@@ -280,6 +325,30 @@ case "$TARGET" in
         echo "    $PREFIX/bin/hypermesh"
         ;;
 esac
+
+# ---------------------------------------------------------------------------
+# An update: the new version has to prove itself
+# ---------------------------------------------------------------------------
+if $UPDATE && $WAS_UP; then
+    echo "Restarting..."
+    restart() { systemctl daemon-reload; systemctl restart blockmatrix; systemctl try-restart gateway; }
+    comes_up() { # and stays up for ten seconds, within ninety
+        local since=0
+        for _ in $(seq 90); do
+            sleep 1
+            if answers; then since=$((since + 1)); else since=0; fi
+            [ $since -lt 10 ] || return 0
+        done
+        return 1
+    }
+    if ! { restart && comes_up; }; then
+        tar -xPf "$TMPDIR/before.tar"
+        echo "$VERSION" > "$PREFIX/lib/hypermesh/put-back"
+        restart || true
+        echo "ERROR: The node did not answer with HyperMesh $VERSION. $present is back in its place." >&2
+        exit 1
+    fi
+fi
 
 # ---------------------------------------------------------------------------
 # Done
@@ -295,4 +364,7 @@ case "$TARGET" in
         ;;
 esac
 echo
-echo "Future updates: use \`hypermesh update\` (foundation release feed)."
+if $UPDATE && ! $WAS_UP; then
+    echo "A node that you started yourself goes on with the old version until you start it again."
+fi
+echo "To update: hypermesh update"

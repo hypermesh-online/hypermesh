@@ -89,24 +89,27 @@ public sealed class HyperMeshFfi : IDisposable
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
     private static extern IntPtr hypermesh_config_get(IntPtr client, string key);
 
-    // -- Caesar EVP -----------------------------------------------------
+    // -- Caesar ---------------------------------------------------------
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
-    private static extern IntPtr hypermesh_caesar_wallet(IntPtr client);
-
-    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
-    private static extern IntPtr hypermesh_caesar_balance(IntPtr client);
-
-    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
-    private static extern IntPtr hypermesh_caesar_transactions(IntPtr client, uint limit);
-
-    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
-    private static extern IntPtr hypermesh_caesar_rewards(IntPtr client);
+    private static extern IntPtr hypermesh_caesar_overview(IntPtr client);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-    private static extern IntPtr hypermesh_caesar_route_packet(IntPtr client, string destination, double amount_grams);
+    private static extern IntPtr hypermesh_caesar_request(IntPtr client, string from, string asset, string quantity, string amount, [MarshalAs(UnmanagedType.U1)] bool publish);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+    private static extern IntPtr hypermesh_caesar_pay(IntPtr client, string id);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+    private static extern IntPtr hypermesh_caesar_cancel(IntPtr client, string id);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
-    private static extern IntPtr hypermesh_caesar_governor_params(IntPtr client);
+    private static extern IntPtr hypermesh_caesar_list(IntPtr client);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+    private static extern IntPtr hypermesh_caesar_show(IntPtr client, string id);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+    private static extern IntPtr hypermesh_caesar_prices(IntPtr client, string asset, uint limit);
 
     // -- TrustChain -----------------------------------------------------
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
@@ -337,36 +340,59 @@ public sealed class HyperMeshFfi : IDisposable
     }
 
     // -------------------------------------------------------------------
-    // Caesar EVP
+    // Caesar: payments between nodes (docs/guides/PAYMENTS.md)
     // -------------------------------------------------------------------
 
-    /// <summary>Get the caller's Caesar wallet info.</summary>
-    public JsonDocument CaesarWallet()
-        => InvokeJson(hypermesh_caesar_wallet);
+    /// <summary>Through whom the node pays, and what waits.</summary>
+    public JsonDocument CaesarOverview()
+        => InvokeJson(hypermesh_caesar_overview);
 
-    /// <summary>Get the current Caesar balance.</summary>
-    public JsonDocument CaesarBalance()
-        => InvokeJson(hypermesh_caesar_balance);
-
-    /// <summary>List recent Caesar transactions.</summary>
-    /// <param name="limit">Maximum number of transactions (0 = default).</param>
-    public JsonDocument CaesarTransactions(uint limit = 0)
-        => InvokeJson(c => hypermesh_caesar_transactions(c, limit));
-
-    /// <summary>Get accumulated Caesar rewards.</summary>
-    public JsonDocument CaesarRewards()
-        => InvokeJson(hypermesh_caesar_rewards);
-
-    /// <summary>Route a Caesar EVP packet to a destination.</summary>
-    public JsonDocument CaesarRoutePacket(string destination, double amountGrams)
+    /// <summary>Ask a node to pay. The reply has the request's <c>id</c>.</summary>
+    /// <param name="from">The node that is to pay.</param>
+    /// <param name="asset">What it gets, by the name its prices are kept under.</param>
+    /// <param name="quantity">How much of it, like <c>10 g</c>.</param>
+    /// <param name="amount">What is asked for it, like <c>900 EUR</c>.</param>
+    /// <param name="publish">Let everybody see the price once it is paid.</param>
+    public JsonDocument CaesarRequest(string from, string asset, string quantity, string amount, bool publish = false)
     {
-        ArgumentNullException.ThrowIfNull(destination);
-        return InvokeJson(c => hypermesh_caesar_route_packet(c, destination, amountGrams));
+        ArgumentNullException.ThrowIfNull(from);
+        ArgumentNullException.ThrowIfNull(asset);
+        ArgumentNullException.ThrowIfNull(quantity);
+        ArgumentNullException.ThrowIfNull(amount);
+        return InvokeJson(c => hypermesh_caesar_request(c, from, asset, quantity, amount, publish));
     }
 
-    /// <summary>Get current Caesar Governor parameters.</summary>
-    public JsonDocument CaesarGovernorParams()
-        => InvokeJson(hypermesh_caesar_governor_params);
+    /// <summary>Pay a request. An error does not mean that nothing was paid: see <see cref="CaesarShow"/>.</summary>
+    public JsonDocument CaesarPay(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        return InvokeJson(c => hypermesh_caesar_pay(c, id));
+    }
+
+    /// <summary>Withdraw a request of this node, or decline another's.</summary>
+    public JsonDocument CaesarCancel(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        return InvokeJson(c => hypermesh_caesar_cancel(c, id));
+    }
+
+    /// <summary>Requests and payments, the newest first.</summary>
+    public JsonDocument CaesarList()
+        => InvokeJson(hypermesh_caesar_list);
+
+    /// <summary>One request, and what became of it.</summary>
+    public JsonDocument CaesarShow(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        return InvokeJson(c => hypermesh_caesar_show(c, id));
+    }
+
+    /// <summary>What an asset goes for, and the latest trades (0 = 20).</summary>
+    public JsonDocument CaesarPrices(string asset, uint limit = 0)
+    {
+        ArgumentNullException.ThrowIfNull(asset);
+        return InvokeJson(c => hypermesh_caesar_prices(c, asset, limit));
+    }
 
     // -------------------------------------------------------------------
     // TrustChain

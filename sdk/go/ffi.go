@@ -8,6 +8,7 @@ package hypermesh
 #cgo CFLAGS: -I../../hypermesh-ffi/include
 
 #include <stdlib.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 // Opaque client handle.
@@ -63,15 +64,19 @@ extern char *hypermesh_dashboard_deploy(hypermesh_client_t *client, const char *
 extern char *hypermesh_config_show(hypermesh_client_t *client);
 extern char *hypermesh_config_get(hypermesh_client_t *client, const char *key);
 
-// Caesar EVP.
-extern char *hypermesh_caesar_wallet(hypermesh_client_t *client);
-extern char *hypermesh_caesar_balance(hypermesh_client_t *client);
-extern char *hypermesh_caesar_transactions(hypermesh_client_t *client, uint32_t limit);
-extern char *hypermesh_caesar_rewards(hypermesh_client_t *client);
-extern char *hypermesh_caesar_route_packet(hypermesh_client_t *client,
-                                           const char *destination,
-                                           double amount_grams);
-extern char *hypermesh_caesar_governor_params(hypermesh_client_t *client);
+// Caesar.
+extern char *hypermesh_caesar_overview(hypermesh_client_t *client);
+extern char *hypermesh_caesar_request(hypermesh_client_t *client,
+                                      const char *from,
+                                      const char *asset,
+                                      const char *quantity,
+                                      const char *amount,
+                                      bool publish);
+extern char *hypermesh_caesar_pay(hypermesh_client_t *client, const char *id);
+extern char *hypermesh_caesar_cancel(hypermesh_client_t *client, const char *id);
+extern char *hypermesh_caesar_list(hypermesh_client_t *client);
+extern char *hypermesh_caesar_show(hypermesh_client_t *client, const char *id);
+extern char *hypermesh_caesar_prices(hypermesh_client_t *client, const char *asset, uint32_t limit);
 
 // TrustChain.
 extern char *hypermesh_trustchain_certificates(hypermesh_client_t *client);
@@ -301,38 +306,55 @@ func (c *FFIClient) ConfigGet(key string) (*ConfigValue, error) {
 	return decodeFFI[ConfigValue](c, C.hypermesh_config_get(c.handle, cKey))
 }
 
-// ── Caesar EVP ──────────────────────────────────────────────────────────
+// ── Caesar: payments between nodes (docs/guides/PAYMENTS.md) ───────────
 
-// CaesarWallet returns the caller's Caesar wallet info.
-func (c *FFIClient) CaesarWallet() (*CaesarWalletInfo, error) {
-	return decodeFFI[CaesarWalletInfo](c, C.hypermesh_caesar_wallet(c.handle))
+// CaesarOverview returns through whom the node pays, and what waits.
+func (c *FFIClient) CaesarOverview() (*map[string]any, error) {
+	return decodeFFI[map[string]any](c, C.hypermesh_caesar_overview(c.handle))
 }
 
-// CaesarBalance returns the current Caesar balance.
-func (c *FFIClient) CaesarBalance() (*CaesarBalance, error) {
-	return decodeFFI[CaesarBalance](c, C.hypermesh_caesar_balance(c.handle))
+// CaesarRequest asks the node from to pay amount ("900 EUR") for quantity ("10 g") of asset.
+// The reply has the request's "id".
+func (c *FFIClient) CaesarRequest(from, asset, quantity, amount string, publish bool) (*map[string]any, error) {
+	cFrom, cAsset, cQuantity, cAmount := C.CString(from), C.CString(asset), C.CString(quantity), C.CString(amount)
+	defer C.free(unsafe.Pointer(cFrom))
+	defer C.free(unsafe.Pointer(cAsset))
+	defer C.free(unsafe.Pointer(cQuantity))
+	defer C.free(unsafe.Pointer(cAmount))
+	return decodeFFI[map[string]any](c, C.hypermesh_caesar_request(c.handle, cFrom, cAsset, cQuantity, cAmount, C.bool(publish)))
 }
 
-// CaesarTransactions returns recent Caesar transactions. Pass 0 for default limit.
-func (c *FFIClient) CaesarTransactions(limit uint32) (*CaesarTransactionList, error) {
-	return decodeFFI[CaesarTransactionList](c, C.hypermesh_caesar_transactions(c.handle, C.uint32_t(limit)))
+// CaesarPay pays a request. An error does not mean that nothing was paid: see CaesarShow.
+func (c *FFIClient) CaesarPay(id string) (*map[string]any, error) {
+	cID := C.CString(id)
+	defer C.free(unsafe.Pointer(cID))
+	return decodeFFI[map[string]any](c, C.hypermesh_caesar_pay(c.handle, cID))
 }
 
-// CaesarRewards returns accumulated Caesar reward info.
-func (c *FFIClient) CaesarRewards() (*CaesarRewardInfo, error) {
-	return decodeFFI[CaesarRewardInfo](c, C.hypermesh_caesar_rewards(c.handle))
+// CaesarCancel withdraws a request of this node, or declines another's.
+func (c *FFIClient) CaesarCancel(id string) (*map[string]any, error) {
+	cID := C.CString(id)
+	defer C.free(unsafe.Pointer(cID))
+	return decodeFFI[map[string]any](c, C.hypermesh_caesar_cancel(c.handle, cID))
 }
 
-// CaesarRoutePacket routes an EVP packet to the given destination.
-func (c *FFIClient) CaesarRoutePacket(destination string, amountGrams float64) (*CaesarRouteResult, error) {
-	cDest := C.CString(destination)
-	defer C.free(unsafe.Pointer(cDest))
-	return decodeFFI[CaesarRouteResult](c, C.hypermesh_caesar_route_packet(c.handle, cDest, C.double(amountGrams)))
+// CaesarList returns requests and payments, the newest first.
+func (c *FFIClient) CaesarList() (*map[string]any, error) {
+	return decodeFFI[map[string]any](c, C.hypermesh_caesar_list(c.handle))
 }
 
-// CaesarGovernorParams returns the current Caesar Governor parameters.
-func (c *FFIClient) CaesarGovernorParams() (*CaesarGovernorParams, error) {
-	return decodeFFI[CaesarGovernorParams](c, C.hypermesh_caesar_governor_params(c.handle))
+// CaesarShow returns one request, and what became of it.
+func (c *FFIClient) CaesarShow(id string) (*map[string]any, error) {
+	cID := C.CString(id)
+	defer C.free(unsafe.Pointer(cID))
+	return decodeFFI[map[string]any](c, C.hypermesh_caesar_show(c.handle, cID))
+}
+
+// CaesarPrices returns what asset goes for, and the latest trades (0 = 20).
+func (c *FFIClient) CaesarPrices(asset string, limit uint32) (*map[string]any, error) {
+	cAsset := C.CString(asset)
+	defer C.free(unsafe.Pointer(cAsset))
+	return decodeFFI[map[string]any](c, C.hypermesh_caesar_prices(c.handle, cAsset, C.uint32_t(limit)))
 }
 
 // ── TrustChain ──────────────────────────────────────────────────────────

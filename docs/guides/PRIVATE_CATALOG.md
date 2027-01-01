@@ -1,223 +1,116 @@
 <!-- Copyright © 2026 Hypermesh Foundation. All rights reserved. -->
 
-# Running a Private Catalog
+# Types and Packages in Your Network
 
-This guide covers running a Catalog server within a private HyperMesh network to distribute asset packages (software, configurations, templates) exclusively among your nodes.
+Every node carries a Catalog on its own chain. It holds two things that nodes publish for each other:
 
-## Overview
+- **types**: what an asset is, as a JSON Schema
+- **packages**: folders of files, in versions, with what they need
 
-The Catalog is HyperMesh's asset package manager. It stores, versions, and distributes packages over STOQ. In a private network, the Catalog operates in isolation — packages never leave your network and are never registered with the public HyperMesh catalog.
+There is no Catalog server to run. What a node publishes reaches every connected peer of its network and nobody else, and stays available while the publisher is away, as long as peers have it.
 
-A private Catalog is useful for:
+> Tested between nodes on one machine (`tests/e2e/run.sh`, scenarios `types`, `write` and `package`). The first two also ran between two machines, and a package was installed from `trust.hypermesh.online`. The separate `catalog-server` has no registry behind it and is not needed for any of this. Not there yet: private packages, `tag`, `prune`, and sharing packages between two networks.
 
-- Distributing internal tools and scripts across your devices
-- Sharing configuration templates within a team
-- Versioning and tracking internal asset definitions
-- Maintaining a private registry of validated packages
+## Names
 
-## Default Behavior
+`tool@<node id>` is the package `tool` of that node, everywhere. The bare name `tool` means your own. The same holds for types. A name belongs to the node that publishes it, and only that node can add a version: the entry on its chain is signed with its key.
 
-The Catalog server binds to the IPv6 loopback address by default:
-
-```
-[::1]:9295
-```
-
-This means:
-
-- The local node can access the Catalog directly
-- Private network peers can access it over STOQ (port 9295)
-- No clearnet clients can reach it
-
-If you installed HyperMesh following the [Installation Guide](INSTALL.md), the Catalog is already running. Verify with:
+## Types
 
 ```bash
-sudo systemctl status catalog
+hypermesh catalog publish Car --schema car.schema.json   # publish a type
+hypermesh catalog browse                                 # every type known here, also those of peers
+hypermesh catalog info Car@<node-id>                     # a peer's type, with its schema
+hypermesh asset write Car my-car.json                    # write a value of it
+hypermesh asset read <asset-id>                          # read it, and hear whether it fits
 ```
 
-## Configuration
+The same from Rust: [Writing Assets with the Rust SDK](SDK.md).
 
-The Catalog configuration lives at `/etc/hypermesh/catalog.toml`:
+## Publish a package
 
-```toml
-[server]
-bind = "[::1]:9295"
-
-[storage]
-path = "/var/lib/hypermesh/catalog"
-
-[cache]
-# Maximum cache size in bytes (default: 256MB for private networks)
-max_size = 268435456
-
-[network]
-privacy_mode = "private"
-```
-
-The `privacy_mode = "private"` setting ensures the Catalog only communicates with peers in your private network.
-
-## Publishing Packages
-
-Packages are published to the Catalog via STOQ. Each published package is registered as a blockchain asset with full Proof of State validation.
-
-### Create a package manifest
-
-Create a `package.toml` in your package directory:
+Put a `package.toml` into the folder:
 
 ```toml
 [package]
-name = "my-internal-tool"
+name = "app"
 version = "1.0.0"
-description = "Internal monitoring script"
-asset_type = "Library"
+license = "MIT"
+description = "Counts things"     # optional
+tags = ["counter"]                # optional
 
-[dependencies]
-# Other catalog packages this depends on
-
-[resources]
-# HyperMesh resource requirements for execution
-cpu_cores = 1
-memory_mb = 256
+[dependencies]                    # optional
+tool = "^1.0"                     # another package of yours
+"lib@<node id>" = ">=2, <4"       # one of another node
 ```
-
-### Publish the package
 
 ```bash
-hypermesh catalog publish ./my-internal-tool/
+hypermesh package publish ./app
 ```
 
-This:
+- A package is **public**: whoever learns of it can read it, and a version cannot be changed or taken back. A new version needs a higher number.
+- Files and folders whose name begins with a dot stay out. The reply lists them under `left_out`.
+- A file that seems to hold a private key, an access token or a password in an address stops the publication, with file and line. `--allow-secrets` publishes it all the same. The check knows common kinds only; finding nothing proves nothing.
+- Links are refused, so that nothing from outside the folder gets in. All files together may take 256 MB.
+- What it needs must be known to your node, in versions that go together.
 
-1. Validates the package manifest and contents
-2. Compresses the package (Brotli)
-3. Encrypts the compressed blob (Kyber-1024)
-4. Shards the encrypted data (Reed-Solomon erasure coding)
-5. Registers the package as a blockchain asset with PoS proof
-6. Distributes shards to available nodes in the private network
-
-### List published packages
+## Install a package
 
 ```bash
-hypermesh catalog list
+hypermesh package list                                         # what this node knows of
+hypermesh package info app@<node-id>                           # every version
+hypermesh package install app@<node-id>                        # into ./packages
+hypermesh package install app@<node-id> --version "^1.2" --into /opt/apps
 ```
 
-### Get package details
+This finds versions of the package, and of all that it needs, that go together, fetches them from whichever peers have them, checks every file against the publisher's signed entry, and only then changes the folder:
+
+```
+packages/
+  package.lock
+  3fa9c2d1e07b6a48/      the first 16 characters of the publisher's node id
+    app/
+    tool/
+```
+
+A package finds another of the same publisher at `../<name>`, on every machine. Nothing is run on installation.
+
+`package.lock` names the exact versions. With it, the same versions are installed again, here or on another machine:
 
 ```bash
-hypermesh catalog info my-internal-tool
+hypermesh package install --into <folder with a package.lock>
 ```
 
-This shows the package metadata, version history, shard distribution, and PoS validation status.
+| | |
+|---|---|
+| install again | keeps the versions in `package.lock` |
+| `--update` | takes the newest versions that fit |
+| no `--version` | the newest version, and later ones compatible with it (`^`) |
+| two packages need versions that do not go together | refused, and the message says who wants what |
+| a package folder was changed by hand | refused, nothing is touched. Move the folder away and install again |
 
-## Consuming Packages
+## Whose packages
 
-Other nodes on the private network can query and download packages.
-
-### Search for packages
-
-```bash
-hypermesh catalog search "monitoring"
-```
-
-### Install a package
-
-```bash
-hypermesh catalog install my-internal-tool
-```
-
-The consuming node:
-
-1. Queries the Catalog for the package's shard map (a small instruction set, typically under 1 KB)
-2. Fetches shards from nodes that hold them
-3. Reconstructs the encrypted blob from shards
-4. Decrypts and decompresses the package
-5. Validates the content hash against the blockchain record
-
-This is instruction-based retrieval — the node receives a small set of instructions telling it where to find shards, then pulls them from multiple peers in the mesh.
-
-### Pin a version
-
-```bash
-hypermesh catalog install my-internal-tool@1.0.0
-```
-
-## No Clearnet Access
-
-Private Catalog packages are completely isolated:
-
-- Packages are sharded and stored only on nodes within your private network
-- The shard map is recorded only on your private Network blockchain
-- No queries are made to the public catalog at `catalog.hypermesh.online`
-- No package metadata leaves your network
-
-There is no automatic synchronization between private and public catalogs. A package published to a private Catalog does not exist from the perspective of the public mesh.
-
-## Federation
-
-If you need to share specific packages with another private network, configure federation between the two networks. This does not open your full catalog — only explicitly shared packages cross the bridge.
-
-### Configure federation trust
-
-In `/etc/hypermesh/gateway.toml` on your gateway node:
+In the node's configuration (`~/.hypermesh/config.toml`):
 
 ```toml
-[[federation.peers]]
-address = "[fd98:7654:321b::1]:8444"
-trust_level = "conditional"
-
-[federation.peers.policy]
-# Only share packages tagged with "shared"
-allowed_asset_tags = ["shared"]
-direction = "bidirectional"
+[packages]
+publishers = []                   # only of these nodes; empty: of any
+blocked = ["<node id>"]           # never of these
 ```
 
-### Tag a package for sharing
+It holds for what a package needs too, and is checked before anything is fetched. Restart the node after a change. The default admits any publisher, because every package is asked for with its publisher's id.
 
-```bash
-hypermesh catalog tag my-internal-tool --add shared
-```
+## If something does not work
 
-Once tagged and the federation is active, the other network's gateway can pull the package. Both sides validate Proof of State before completing the transfer.
+- **"which this node does not know"**: connect to the publisher, or to a node that has the package. `hypermesh peer list` shows who is connected. New versions take a few seconds to arrive.
+- **"needs N shards and only M could be found"**: too few of the nodes that have the files are connected.
 
-For full details on federation setup, see the [Private Network Integration](PRIVATE_INTEGRATION.md) guide.
+## Limits
 
-## Storage Management
+A node knows about 1,200 assets of one publisher, and about 9,600 in all. A package takes one for its name and one per version for its files, so this is enough for a team, not for a large public library.
 
-### Check storage usage
+## Next steps
 
-```bash
-hypermesh catalog storage
-```
-
-### Clean up old package versions
-
-```bash
-hypermesh catalog prune --keep-versions 3
-```
-
-This removes shard data for all but the 3 most recent versions of each package. The blockchain records remain (they are immutable), but the actual shard data is garbage-collected.
-
-## Troubleshooting
-
-### Package publish fails with "PoS validation error"
-
-- Ensure your node's Device blockchain is running: `hypermesh status`
-- Check that TrustChain is active: `sudo systemctl status trustchain`
-- Verify the node has valid certificates: `hypermesh certs list`
-
-### Peer cannot find a published package
-
-- Confirm both nodes are on the same private network: `hypermesh status`
-- Check that the Network blockchain is synchronized on both nodes
-- Verify the Catalog service is running on the publishing node
-
-### Shard reconstruction fails
-
-- At least `k` of `n` shards must be available (default: 10 of 14)
-- Check how many nodes are online: `hypermesh status`
-- If nodes have gone offline, wait for them to rejoin or re-publish the package
-
-## Next Steps
-
-- [Setting Up a Private HyperMesh Network](PRIVATE_NETWORK.md) — prerequisite for private Catalog
-- [Private Network Integration](PRIVATE_INTEGRATION.md) — share packages across private networks via federation
+- [Setting Up a Private Network](PRIVATE_NETWORK.md)
+- [Writing Assets with the Rust SDK](SDK.md)

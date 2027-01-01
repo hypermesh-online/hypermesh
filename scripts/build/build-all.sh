@@ -169,7 +169,6 @@ chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1.6", features = ["v4", "serde"] }
 
 # Post-quantum cryptography
-pqcrypto-falcon = "0.3"
 pqcrypto-kyber = "0.8"
 aes-gcm = "0.10"
 EOF

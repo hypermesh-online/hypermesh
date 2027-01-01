@@ -250,60 +250,74 @@ char *hypermesh_blockchain_height(hypermesh_client_t *client);
 // `client` must be a valid pointer returned by `hypermesh_connect`.
 char *hypermesh_blockchain_block(hypermesh_client_t *client, uint64_t index);
 
-// Fetch the caller's Caesar wallet info. Returns JSON.
+// Through whom the node pays, and what waits to be paid. Returns JSON.
 //
 // # Safety
 //
 // `client` must be a valid pointer returned by `hypermesh_connect`.
-char *hypermesh_caesar_wallet(hypermesh_client_t *client);
+char *hypermesh_caesar_overview(hypermesh_client_t *client);
 
-// Fetch the current Caesar balance. Returns JSON.
+// Ask the node `from` to pay. Returns the request as JSON; its `id` names it from then on.
+//
+// `asset` is what it gets, by the name its prices are kept under. `quantity` is like "10 g",
+// `amount` like "900 EUR". With `publish` everybody may see the price once it is paid.
 //
 // # Safety
 //
 // `client` must be a valid pointer returned by `hypermesh_connect`.
-char *hypermesh_caesar_balance(hypermesh_client_t *client);
+// The strings must be valid null-terminated UTF-8.
+char *hypermesh_caesar_request(hypermesh_client_t *client,
+                               const char *from,
+                               const char *asset,
+                               const char *quantity,
+                               const char *amount,
+                               bool publish);
 
-// Fetch recent Caesar transactions. Returns JSON array.
+// Pay the request `id` through the node's payment provider. Returns JSON.
 //
-// `limit` controls the maximum number of transactions returned (0 = default).
+// NULL does not mean that nothing was paid: ask `hypermesh_caesar_show`.
 //
 // # Safety
 //
 // `client` must be a valid pointer returned by `hypermesh_connect`.
-char *hypermesh_caesar_transactions(hypermesh_client_t *client, uint32_t limit);
+// `id` must be a valid null-terminated UTF-8 string.
+char *hypermesh_caesar_pay(hypermesh_client_t *client, const char *id);
 
-// Fetch accumulated Caesar rewards. Returns JSON.
+// Withdraw a request of this node, or decline one of another. Returns JSON.
 //
 // # Safety
 //
 // `client` must be a valid pointer returned by `hypermesh_connect`.
-char *hypermesh_caesar_rewards(hypermesh_client_t *client);
+// `id` must be a valid null-terminated UTF-8 string.
+char *hypermesh_caesar_cancel(hypermesh_client_t *client, const char *id);
 
-// Route a Caesar EVP packet to a destination. Returns JSON result.
-//
-// `destination` is the target node or address.
-// `amount_grams` is the gold-gram equivalent value to send.
+// The node's requests and payments, the newest first. Returns JSON.
 //
 // # Safety
 //
 // `client` must be a valid pointer returned by `hypermesh_connect`.
-// `destination` must be a valid null-terminated UTF-8 string.
-char *hypermesh_caesar_route_packet(hypermesh_client_t *client,
-                                    const char *destination,
-                                    double amount_grams);
+char *hypermesh_caesar_list(hypermesh_client_t *client);
 
-// Fetch the current Caesar Governor parameters. Returns JSON.
+// One request, and what became of it. Returns JSON.
 //
 // # Safety
 //
 // `client` must be a valid pointer returned by `hypermesh_connect`.
-char *hypermesh_caesar_governor_params(hypermesh_client_t *client);
+// `id` must be a valid null-terminated UTF-8 string.
+char *hypermesh_caesar_show(hypermesh_client_t *client, const char *id);
 
-// Browse catalog packages. Returns JSON with paginated results.
+// What `asset` goes for, and the latest `limit` trades that say so (0: 20). Returns JSON.
 //
-// `query` is an optional search filter (may be NULL for unfiltered).
-// `page` is the zero-based page number.
+// # Safety
+//
+// `client` must be a valid pointer returned by `hypermesh_connect`.
+// `asset` must be a valid null-terminated UTF-8 string.
+char *hypermesh_caesar_prices(hypermesh_client_t *client, const char *asset, uint32_t limit);
+
+// The types this node knows, as JSON: up to 1,000 at once.
+//
+// `query` keeps those whose name or description has it (NULL for all).
+// `page` is not used.
 //
 // # Safety
 //
@@ -319,7 +333,7 @@ char *hypermesh_catalog_browse(hypermesh_client_t *client, const char *query, ui
 // `query` must be a valid null-terminated UTF-8 string.
 char *hypermesh_catalog_search(hypermesh_client_t *client, const char *query);
 
-// Get detailed info about a specific catalog package. Returns JSON.
+// Every version of a package, as JSON. `name` is its name, or `name@<node id>` for another node's.
 //
 // # Safety
 //
@@ -327,7 +341,7 @@ char *hypermesh_catalog_search(hypermesh_client_t *client, const char *query);
 // `name` must be a valid null-terminated UTF-8 string.
 char *hypermesh_catalog_package_info(hypermesh_client_t *client, const char *name);
 
-// Fetch catalog registry statistics. Returns JSON.
+// Reserved: no node answers this yet, so it returns NULL with "method not found".
 //
 // # Safety
 //
@@ -422,12 +436,7 @@ int hypermesh_publish(const hypermesh_identity_t *identity,
 // `wire_proof` must point to `wire_len` readable bytes.
 int hypermesh_verify_proof(const uint8_t *wire_proof, uintptr_t wire_len);
 
-// Return the FALCON-1024 detached signature length in bytes (PQClean: 1280).
-//
-// PQClean is authoritative for the concrete sizes:
-// - signature: 1280 bytes (this function)
-// - public key: 1793 bytes
-// - secret key: 2305 bytes
+// Return the largest length of a FALCON-1024 signature in bytes: 1280.
 //
 // A consumer sizing a buffer for the FALCON signature inside a
 // [`WireSignedProof`] should use this rather than a hardcoded constant.
@@ -440,7 +449,7 @@ uintptr_t hypermesh_falcon_signature_max_len(void);
 // `client` must be a valid pointer returned by `hypermesh_connect`.
 char *hypermesh_dashboard_list(hypermesh_client_t *client);
 
-// Deploy a dashboard from the given path. Returns result as JSON.
+// Deploy the folder at `path`, which holds a `dashboard.toml`. Returns its hash and block as JSON.
 //
 // # Safety
 //
@@ -485,41 +494,6 @@ char *hypermesh_domain_list(hypermesh_client_t *client);
 // `client` must be a valid pointer returned by `hypermesh_connect`.
 // `name` and `privacy` must be valid null-terminated UTF-8 strings.
 char *hypermesh_domain_register(hypermesh_client_t *client, const char *name, const char *privacy);
-
-// Fetch current node capacity metrics. Returns JSON.
-//
-// # Safety
-//
-// `client` must be a valid pointer returned by `hypermesh_connect`.
-char *hypermesh_ngauge_capacity(hypermesh_client_t *client);
-
-// Fetch current traffic statistics. Returns JSON.
-//
-// # Safety
-//
-// `client` must be a valid pointer returned by `hypermesh_connect`.
-char *hypermesh_ngauge_traffic(hypermesh_client_t *client);
-
-// Fetch marketplace resource pool info. Returns JSON.
-//
-// # Safety
-//
-// `client` must be a valid pointer returned by `hypermesh_connect`.
-char *hypermesh_ngauge_marketplace(hypermesh_client_t *client);
-
-// Fetch detailed node-level metrics. Returns JSON.
-//
-// # Safety
-//
-// `client` must be a valid pointer returned by `hypermesh_connect`.
-char *hypermesh_ngauge_node_metrics(hypermesh_client_t *client);
-
-// Fetch active resource leases. Returns JSON array.
-//
-// # Safety
-//
-// `client` must be a valid pointer returned by `hypermesh_connect`.
-char *hypermesh_ngauge_leases(hypermesh_client_t *client);
 
 // Generate a fresh post-quantum identity (FALCON-1024 + Kyber-1024).
 //
@@ -645,6 +619,41 @@ int hypermesh_signed_proof_verify(const uint8_t *wire, uintptr_t wire_len);
 // `client` must be a valid pointer returned by `hypermesh_connect`.
 char *hypermesh_peers(hypermesh_client_t *client);
 
+// Fetch current node capacity metrics. Returns JSON.
+//
+// # Safety
+//
+// `client` must be a valid pointer returned by `hypermesh_connect`.
+char *hypermesh_ngauge_capacity(hypermesh_client_t *client);
+
+// Fetch current traffic statistics. Returns JSON.
+//
+// # Safety
+//
+// `client` must be a valid pointer returned by `hypermesh_connect`.
+char *hypermesh_ngauge_traffic(hypermesh_client_t *client);
+
+// Reserved: no node answers this yet, so it returns NULL with "method not found".
+//
+// # Safety
+//
+// `client` must be a valid pointer returned by `hypermesh_connect`.
+char *hypermesh_ngauge_marketplace(hypermesh_client_t *client);
+
+// Reserved: no node answers this yet, so it returns NULL with "method not found".
+//
+// # Safety
+//
+// `client` must be a valid pointer returned by `hypermesh_connect`.
+char *hypermesh_ngauge_node_metrics(hypermesh_client_t *client);
+
+// Reserved: no node answers this yet, so it returns NULL with "method not found".
+//
+// # Safety
+//
+// `client` must be a valid pointer returned by `hypermesh_connect`.
+char *hypermesh_ngauge_leases(hypermesh_client_t *client);
+
 // Fetch the current node status as a JSON string.
 //
 // # Safety
@@ -659,27 +668,26 @@ char *hypermesh_status(hypermesh_client_t *client);
 // `client` must be a valid pointer returned by `hypermesh_connect`.
 char *hypermesh_topology_info(hypermesh_client_t *client);
 
-// List all TrustChain certificates. Returns JSON array.
+// The certificates this node issued and those it holds. Returns JSON.
 //
 // # Safety
 //
 // `client` must be a valid pointer returned by `hypermesh_connect`.
 char *hypermesh_trustchain_certificates(hypermesh_client_t *client);
 
-// Issue a new certificate for the given subject and scope. Returns JSON.
+// Get a certificate for an asset from its owner. Returns JSON.
 //
-// `subject` is the entity name (e.g. node ID or domain).
-// `scope` is the certificate scope (e.g. "device", "network").
+// `owner` is the owner's node ID; if it is empty, the node looks it up.
 //
 // # Safety
 //
 // `client` must be a valid pointer returned by `hypermesh_connect`.
-// `subject` and `scope` must be valid null-terminated UTF-8 strings.
+// `asset_id` and `owner` must be valid null-terminated UTF-8 strings.
 char *hypermesh_trustchain_issue(hypermesh_client_t *client,
-                                 const char *subject,
-                                 const char *scope);
+                                 const char *asset_id,
+                                 const char *owner);
 
-// Validate a PEM-encoded certificate. Returns JSON validation result.
+// Ask the issuer of a certificate (PEM) whether it stands. Returns JSON.
 //
 // # Safety
 //
@@ -687,7 +695,7 @@ char *hypermesh_trustchain_issue(hypermesh_client_t *client,
 // `cert_pem` must be a valid null-terminated UTF-8 string.
 char *hypermesh_trustchain_validate(hypermesh_client_t *client, const char *cert_pem);
 
-// Revoke a certificate by its ID. Returns JSON result.
+// Revoke a certificate this node issued, by its serial number. Returns JSON.
 //
 // # Safety
 //
@@ -695,7 +703,7 @@ char *hypermesh_trustchain_validate(hypermesh_client_t *client, const char *cert
 // `cert_id` must be a valid null-terminated UTF-8 string.
 char *hypermesh_trustchain_revoke(hypermesh_client_t *client, const char *cert_id);
 
-// List TrustChain DNS zones. Returns JSON array.
+// The names registered on this node. Returns JSON.
 //
 // # Safety
 //
@@ -704,9 +712,9 @@ char *hypermesh_trustchain_dns_zones(hypermesh_client_t *client);
 
 // Connect to a running HyperMesh daemon.
 //
-// `socket_path` may be `NULL` to use the default 3-tier fallback
-// (`$HYPERMESH_SOCK` / `$XDG_RUNTIME_DIR/hypermesh/ctl.sock` /
-// `~/.hypermesh/ctl.sock`).
+// `socket_path` may be `NULL` to look where the `hypermesh` command does
+// (`$HYPERMESH_SOCK`, `$XDG_RUNTIME_DIR/hypermesh/ctl.sock`,
+// `~/.hypermesh/ctl.sock`, or else the service's `/run/hypermesh/ctl.sock`).
 //
 // Returns an opaque pointer the caller must eventually pass to
 // `hypermesh_disconnect`, or `NULL` on error.
