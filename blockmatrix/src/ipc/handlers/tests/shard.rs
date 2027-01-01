@@ -89,7 +89,7 @@ async fn test_reannounce_gate_allows_onchain_content_bound_shard() {
     register_sharded_asset(&state, shard_id).await;
 
     assert!(
-        reannounce_authorized(&state, &ContentHash(shard_id)).await,
+        is_public(&state, &ContentHash(shard_id)).await,
         "an on-chain, content-bound shard must be re-announce-authorized",
     );
 }
@@ -105,7 +105,7 @@ async fn test_reannounce_gate_rejects_unbound_shard() {
     // A shard with no registered, content-bound asset on our chain.
     let orphan_shard = [0xEEu8; 32];
     assert!(
-        !reannounce_authorized(&state, &ContentHash(orphan_shard)).await,
+        !is_public(&state, &ContentHash(orphan_shard)).await,
         "a shard not content-bound on our chain must NOT be re-announced",
     );
 }

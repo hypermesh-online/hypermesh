@@ -285,13 +285,15 @@ impl AssetPipeline {
                 tracing::debug!("Stage 5: Encrypt (whole blob)");
                 if self.config.encryption.quantum_resistant {
                     let keypair = self.encryptor.generate_keypair()?;
-                    let (result, stats) = self
-                        .encryptor
-                        .encrypt(&compressed_data, &keypair.public_key)?;
+                    // Whoever keeps a shard sees its size.
+                    let compressed_size = compressed_data.len();
+                    let mut padded = compressed_data;
+                    padded.resize(padded_size(compressed_size), 0);
+                    let (result, stats) = self.encryptor.encrypt(&padded, &keypair.public_key)?;
                     let dk = DecryptionKey::Kyber {
                         ciphertext_kem: result.ciphertext_kem,
                         nonce: result.nonce,
-                        original_size: result.original_size,
+                        original_size: compressed_size,
                         secret_key: keypair.secret_key,
                     };
                     (result.encrypted_data, dk, stats)
@@ -321,7 +323,13 @@ impl AssetPipeline {
         // size warrants different parameters, we use adaptive RS (R14).
         let (shards, sharding_stats) = if self.config.stages_enabled.sharding {
             tracing::debug!("Stage 6: Shard");
-            let adaptive_config = ShardingConfig::adaptive_for_size(original_size as u64);
+            // The number of shards tells their keepers no more than their size does.
+            let size = if encrypt {
+                encrypted_blob.len()
+            } else {
+                original_size
+            };
+            let adaptive_config = ShardingConfig::adaptive_for_size(size as u64);
             let use_adaptive = self.config.sharding.data_shards
                 == ShardingConfig::default().data_shards
                 && self.config.sharding.parity_shards == ShardingConfig::default().parity_shards;
@@ -425,6 +433,20 @@ impl AssetPipeline {
     pub fn config(&self) -> &PipelineConfig {
         &self.config
     }
+}
+
+/// What the cipher adds to what it encrypts.
+const TAG: usize = 16;
+/// Four shards of one block on disk each: nothing smaller takes less room there.
+const SMALLEST: usize = 16 * 1024;
+
+/// The size that `size` bytes are padded to before they are encrypted, so that all but a few
+/// leading digits of it are hidden. It adds no more than an eighth (the scheme is Padmé).
+fn padded_size(size: usize) -> usize {
+    let sealed = (size + TAG).max(SMALLEST);
+    let digits = sealed.ilog2();
+    let hidden = digits - (digits.ilog2() + 1);
+    sealed.next_multiple_of(1 << hidden) - TAG
 }
 
 #[cfg(test)]

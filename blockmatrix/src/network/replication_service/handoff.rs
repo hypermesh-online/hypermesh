@@ -38,6 +38,7 @@ use hypermesh_lib::{ContentHash, MatrixPosition, NetworkId, NodeId};
 use ngauge::{Sharder, SwarmAnalytics};
 
 use crate::blockchain::block::StoragePointer;
+use crate::blockchain::present::is_public;
 use crate::blockchain::NodeBlockchain;
 use crate::matrix::coordinate::MatrixCoordinate;
 use crate::network::consumer_provider::ConsumerProviderManager;
@@ -390,7 +391,8 @@ impl ChainHeadObserver {
 /// The `snapshot` locates the head entry `(block_index, entry_ix)`; the block is
 /// materialized from `chain` and the entry's [`StoragePointer`] is inspected.
 /// Returns the shard hashes iff the pointer is [`StoragePointer::Sharded`],
-/// otherwise `None` (genesis / registration entries carry no shard set).
+/// otherwise `None` (genesis / registration entries carry no shard set). Only
+/// those of a public asset are for the swarm.
 async fn head_shard_set(
     chain: &NodeBlockchain,
     snapshot: &crate::blockchain::asset_index::AssetChainIndex,
@@ -400,7 +402,9 @@ async fn head_shard_set(
     let block = chain.get_block(head.block_index).await?;
     let entry = block.entries.get(head.entry_ix)?;
     match &entry.storage_pointer {
-        StoragePointer::Sharded { shard_hashes, .. } => Some(shard_hashes.clone()),
+        StoragePointer::Sharded { shard_hashes, .. } if is_public(entry) => {
+            Some(shard_hashes.clone())
+        }
         _ => None,
     }
 }

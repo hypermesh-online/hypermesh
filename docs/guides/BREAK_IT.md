@@ -32,7 +32,7 @@ What none of the eight covers counts as well, if it breaks one of the [eight rul
 ## What is known already
 
 - Nothing checks traffic in the kernel yet, and a network has no rules of its own to join (rules 7 and 8).
-- Anonymous mode hides little: peers see the node id and address, and keep the pieces of what it stores. Of a private asset they see that it exists, its size, its time and its owner, and whoever asks for its pieces gets them, encrypted.
+- Anonymous mode hides little: peers see the node id and address, and keep the pieces of what it stores. Of a private asset they are told nothing. In every mode a node that keeps pieces of one sees from which node they came, when, and who gets them while the owner is away, and whoever knows the hash of a piece gets it, encrypted.
 - Certificates are signed with ECDSA, which a large quantum computer would break. Links and stored files do not depend on them.
 - Messages have no forward secrecy: whoever gets a node's identity can read the messages it kept.
 - Whoever could read an asset once may have kept a copy.

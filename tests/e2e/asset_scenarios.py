@@ -108,13 +108,12 @@ def write(gate):
     check("writing it again adds nothing", again.get("already_stored") and again["asset_id"] == public["asset_id"], again)
 
     check("b learns of the public car", wait(lambda: b.knows(public["asset_id"]), 10))
-    check("b learns of the private one", wait(lambda: b.knows(private["asset_id"]), 10))
+    time.sleep(3)  # Two rounds of what nodes tell each other.
+    check("b does not learn of the private one", not b.knows(private["asset_id"]))
     check("b does not learn of the device's own", not b.knows(device["asset_id"]))
     seen = {x["asset_id"]: [x["category"], x["type"], x["privacy"], x["scope"]] for x in b.ask("asset", "list")["assets"]}
     want = ["Application", f"Car@{ident_a}", "public", "network"]
     check("b sees that the public one is a Car", seen[public["asset_id"]] == want, seen[public["asset_id"]])
-    want = ["Storage", None, "private", "network"]
-    check("b does not see what the private one is", seen[private["asset_id"]] == want, seen[private["asset_id"]])
     mine = {x["asset_id"]: x["scope"] for x in a.ask("asset", "list")["assets"]}
     check("a lists the device's own as such", mine[device["asset_id"]] == "device", mine[device["asset_id"]])
 
@@ -124,7 +123,7 @@ def write(gate):
     printed = b.ask("fetch", public["asset_id"])
     check("`fetch` without a file prints the asset, and only that", printed.get("payload") == car, printed)
     refused = json.dumps(b.ask("asset", "read", private["asset_id"]))
-    check("b cannot read the private one yet", "is private" in refused and ident_a in refused, refused)
+    check("b cannot read the private one, and does not hear whose it is", "is not known to this node" in refused and ident_a not in refused, refused)
     refused = json.dumps(a.ask("share", "send", device["asset_id"], "--with", ident_b))
     check("a cannot share the device's own", "not on the network" in refused, refused)
 
@@ -150,7 +149,7 @@ def peers(gate):
     gone = a.ask("peer", "disconnect", ident_b)
     check("a disconnects from b", gone.get("was_connected") is True, gone)
     check("both see it", wait(lambda: a.peers() == 0 and b.peers() == 0, 5), f"a={a.peers()} b={b.peers()}")
-    secret, want = gate.store(a, 20_000, alone=True)
+    secret, want = gate.store(a, 20_000, alone=True, privacy="public")
     quiet = [(a.peers(), b.peers()) for _ in range(16) if not time.sleep(0.5)]
     check("b, which keeps dialling, is not let in", set(quiet) == {(0, 0)}, set(quiet))
     refused = json.dumps(b.ask("peer", "connect", at["a"]))

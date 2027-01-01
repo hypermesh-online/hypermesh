@@ -37,8 +37,18 @@ const TRANSFER_WITHIN: Duration = Duration::from_secs(300);
 pub(crate) struct Source {
     pub(crate) peer: String,
     pub(crate) connection: Arc<stoq::Connection>,
-    /// It does not have the shard, but passes it on, by way of so many reflectors more.
-    pub(crate) passes_on: Option<u8>,
+    pub(crate) route: Route,
+}
+
+/// How a peer comes by a shard.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Route {
+    /// It has the shard.
+    Direct,
+    /// It passes it on from any peer that has it, by way of so many reflectors more.
+    Anybody { further: u8 },
+    /// It passes it on from `node`, in the same way.
+    To { node: String, further: u8 },
 }
 /// Where to get each of some shards.
 pub(crate) type Sources = HashMap<ContentHash, Vec<Source>>;
@@ -61,24 +71,26 @@ impl NetworkManager {
         reflectors: u8,
     ) -> Sources {
         let ask = |source: Source| ask_whats_here(source, shards);
-        let peers = self.linked_sources(asker, None).await.into_iter();
+        let peers = self.linked_sources(asker, Route::Direct).await;
+        let peers = peers.into_iter();
         let mut found = gather(shards, peers.map(ask), ANSWERS_WITHIN).await;
         let missing = shards.iter().filter(|shard| !found.contains_key(shard));
         let missing: Vec<_> = missing.take(SHARDS).copied().collect();
         if let (Some(further), false) = (reflectors.checked_sub(1), missing.is_empty()) {
             let ask = |source: Source| ask_for_others(source, &missing, further);
-            let peers = self.linked_sources(asker, Some(further)).await.into_iter();
+            let passing_on = Route::Anybody { further };
+            let peers = self.linked_sources(asker, passing_on).await.into_iter();
             found.extend(gather(&missing, peers.map(ask), others_within(further)).await);
         }
         found
     }
 
-    async fn linked_sources(&self, asker: Option<&str>, passes_on: Option<u8>) -> Vec<Source> {
+    async fn linked_sources(&self, asker: Option<&str>, route: Route) -> Vec<Source> {
         let linked = self.linked_peers().await.into_iter();
         let source = |(node, connection): (NetworkNode, _)| Source {
             peer: node.node_id,
             connection,
-            passes_on,
+            route: route.clone(),
         };
         let others = linked.filter(|(node, _)| Some(node.node_id.as_str()) != asker);
         others.map(source).collect()
@@ -165,9 +177,18 @@ pub(crate) async fn get_from(sources: &[Source], shard: ContentHash) -> Result<F
 
 async fn request(source: &Source, shard: ContentHash) -> Result<FoundShard> {
     let (peer, connection) = (&source.peer, &source.connection);
-    let reply = if let Some(further) = source.passes_on {
+    let wish = match source.route.clone() {
+        Route::Direct => None,
+        Route::Anybody { further } => Some((None, further)),
+        Route::To { node, further } => Some((Some(node), further)),
+    };
+    let reply = if let Some((from, further)) = wish {
         let shard = shard.0;
-        let wish = Wish::Get { shard, further };
+        let wish = Wish::Get {
+            shard,
+            from,
+            further,
+        };
         wish.put_to(connection, TRANSFER_WITHIN).await?
     } else {
         ask(connection, 0x02, &shard.0, TRANSFER_WITHIN).await? // SHARD_FETCH
@@ -189,7 +210,11 @@ async fn request(source: &Source, shard: ContentHash) -> Result<FoundShard> {
 }
 
 impl Wish {
-    async fn put_to(&self, connection: &stoq::Connection, limit: Duration) -> Result<bytes::Bytes> {
+    pub(super) async fn put_to(
+        &self,
+        connection: &stoq::Connection,
+        limit: Duration,
+    ) -> Result<bytes::Bytes> {
         ask(
             connection,
             PASSING_ON_TAG,

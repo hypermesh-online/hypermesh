@@ -154,6 +154,7 @@ pub(super) struct Stored {
     placements: Vec<Placed>,
     distributed: Distributed,
     /// How many linked nodes know of it by now. Others hear of it from them, or from this node.
+    /// Nobody is told of a private asset.
     known_by: usize,
     /// That others may not find it, although it was stored.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -232,10 +233,12 @@ pub(super) async fn put(state: &DaemonState, asset: NewAsset) -> Result<Stored, 
     })
 }
 
-/// Tell the linked peers of an asset. Returns how many know of it, and why others may not find it.
+/// Tell the linked peers of a public asset. Returns how many know of it, and why others may not
+/// find it. Of a private one only those hear whom it is shared with.
 async fn tell(state: &DaemonState, hash: &[u8; 32], controls: Controls) -> (usize, Option<String>) {
     let network = state.network.as_ref();
-    let Some(network) = network.filter(|_| controls.scope == BlockchainScope::Network) else {
+    let for_all = !controls.is_private() && controls.scope == BlockchainScope::Network;
+    let Some(network) = network.filter(|_| for_all) else {
         return (0, None);
     };
     let known_by = network.tell_of(&state.blockchain, hash).await;

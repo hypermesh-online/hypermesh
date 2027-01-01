@@ -114,6 +114,7 @@ fn write_owner_map(
         shard_hashes: vec!["0".repeat(64), "1".repeat(64)],
         key_envelope,
         key_owner: None,
+        kept_by: Vec::new(),
         shard_count: 2,
         original_size: 100,
         shard_metadata: vec![

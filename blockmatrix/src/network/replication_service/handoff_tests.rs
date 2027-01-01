@@ -38,7 +38,12 @@ async fn daemon_observer_mirrors_a_hosted_version_from_chain() {
 
     let mut handler = RequestHandler::new();
     crate::ipc::handlers::store::register(&mut handler, &state);
-    let request = RpcRequest::new("store", serde_json::json!({ "name": "version.bin" }));
+    let secret = serde_json::json!({ "name": "secret.bin", "privacy": "private" });
+    let secret = RpcRequest::new("store", secret);
+    let (secret, _) = handler.carry(secret, b"nobody's business".to_vec()).await;
+    let secret = secret.result.expect("test: a private asset is stored");
+    let public = serde_json::json!({ "name": "version.bin", "privacy": "public" });
+    let request = RpcRequest::new("store", public);
     let (resp, _) = handler.carry(request, data.clone()).await;
     assert!(resp.error.is_none(), "store must succeed: {:?}", resp.error);
     let result = resp.result.expect("test: store result present");
@@ -84,6 +89,11 @@ async fn daemon_observer_mirrors_a_hosted_version_from_chain() {
     assert!(
         seeded.iter().any(|a| a[..] == asset_hash),
         "the hosted version's asset head must be seeded from the chain",
+    );
+    let secret = secret["asset_id"].as_str().expect("test: asset id");
+    assert!(
+        seeded.iter().all(|a| hex::encode(a) != secret),
+        "a private asset is not for the swarm",
     );
 
     // (3a) The shard set is registered in the LIVE ShardLocationIndex.

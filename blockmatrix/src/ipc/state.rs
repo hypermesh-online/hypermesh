@@ -247,6 +247,22 @@ impl DaemonState {
         }
     }
 
+    /// File what the owner of a shared asset says about it. Without that the asset can be read, but
+    /// is not listed.
+    pub async fn file_record(
+        &self,
+        owner: &str,
+        asset_id: &str,
+        record: Option<crate::blockchain::PresentedAssetChain>,
+    ) {
+        let (Some(network), Some(record)) = (&self.network, record) else {
+            return;
+        };
+        if let Err(e) = network.file_record(owner, asset_id, record).await {
+            tracing::warn!("The record of asset {asset_id} is not filed: {e:#}");
+        }
+    }
+
     /// The shard maps and shards this node stored or accepted.
     pub fn shard_files(&self) -> crate::sharing::shard_files::ShardFiles {
         crate::sharing::shard_files::ShardFiles::in_data_dir(&self.data_dir)

@@ -13,6 +13,7 @@ use hypermesh_lib::ContentHash;
 use super::super::block::{BlockAssetEntry, StoragePointer};
 use super::super::chain::NodeBlockchain;
 use super::super::lineage::AssetLineage;
+use super::super::present::is_public;
 
 impl NodeBlockchain {
     /// Whether an adopted received chain for `asset_hash` is SHADOWED by this
@@ -98,23 +99,21 @@ impl NodeBlockchain {
         self.received_chains.read().await.bytes_held()
     }
 
-    /// The entry of a received chain that lists `shard_id`, if any.
+    /// The entry of a received chain of a public asset that lists `shard_id`, if any.
     pub async fn received_entry_for_shard(&self, shard_id: &[u8; 32]) -> Option<BlockAssetEntry> {
-        let lists_it = |entry: &&BlockAssetEntry| match &entry.storage_pointer {
-            StoragePointer::Sharded { shard_hashes, .. } => shard_hashes.contains(shard_id),
-            _ => false,
-        };
+        let lists_it = |entry: &&BlockAssetEntry| entry.lists_shard(shard_id) && is_public(entry);
         let store = self.received_chains.read().await;
         let mut entries = store.asset_hashes().flat_map(|asset| store.entries(asset));
         entries.find(lists_it).cloned()
     }
 
-    /// Those of `shards` that a received chain lists.
+    /// Those of `shards` that a received chain of a public asset lists.
     pub async fn received_shards(&self, shards: &[ContentHash]) -> HashSet<ContentHash> {
         let wanted: HashSet<_> = shards.iter().collect();
         let store = self.received_chains.read().await;
         let entries = store.asset_hashes().flat_map(|asset| store.entries(asset));
-        let listed = entries.filter_map(|entry| match &entry.storage_pointer {
+        let public = entries.filter(|entry| is_public(entry));
+        let listed = public.filter_map(|entry| match &entry.storage_pointer {
             StoragePointer::Sharded { shard_hashes, .. } => Some(shard_hashes),
             _ => None,
         });

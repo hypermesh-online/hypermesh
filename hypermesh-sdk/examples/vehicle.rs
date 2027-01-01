@@ -124,7 +124,7 @@ async fn public(a: &Node, b: &Node) -> Result<()> {
     )
 }
 
-/// A private asset: peers learn that it exists; reading it takes a key.
+/// A private asset: no peer learns that it exists until it is shared with that peer.
 async fn private(a: &Node, b: &Node) -> Result<()> {
     println!("a writes a private vehicle");
     let car = vehicle("WVWZZZ1JZXW000002");
@@ -133,7 +133,7 @@ async fn private(a: &Node, b: &Node) -> Result<()> {
         .asset()
         .write("Vehicle", &car, Controls::private())
         .await?;
-    show("b learns of it", b.learns_of(&stored).await?)?;
+    show("b does not learn of it", !b.learns_of(&stored).await?)?;
     show("b cannot read it", b.read(&stored).await.is_err())?;
 
     let hour = Some(Duration::from_secs(3600));

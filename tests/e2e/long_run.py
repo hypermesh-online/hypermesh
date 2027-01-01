@@ -28,6 +28,7 @@ from vms import Vms  # noqa: E402
 class LongRun:
     def __init__(self, gate, args):
         self.gate, self.args, self.assets, self.faults, self.rounds = gate, args, [], 0, 0
+        self.private = set()
         self.nodes = [gate.node("a", ["none"]), gate.node("b", ["a"]), gate.node("c", ["a", "b"])]
         self.samples = open(args.work / "samples.jsonl", "w")
         self.first = {}
@@ -54,6 +55,7 @@ class LongRun:
         self.rounds += 1
         asset, want = self.gate.store(owner, random.randrange(20_000, 400_000))
         self.assets.append((owner, other, asset, want))
+        self.private.add(asset)
         said = owner.cli("share", "send", asset, "--with", other.ok("status")["node_id"])
         invite = wait(lambda: [i for i in other.ok("share.inbox")["invites"] if i["asset_id"] == asset], 10)
         if check(f"{other.name} is invited to it", invite, said.strip().splitlines()[-1:]):
@@ -104,8 +106,9 @@ class LongRun:
         check(f"every owner still has its assets, {len(self.assets)} in all", not lost, lost[:3])
         shut = [asset for _, other, asset, want in self.assets if not other.fetches(asset, want, "end")[0]]
         check("whoever they were shared with still opens them", not shut, shut[:3])
-        unknown = {n.name: sum(not n.knows(asset) for *_, asset, _ in self.assets) for n in self.nodes}
-        check("every node knows every asset", not any(unknown.values()), unknown)
+        wrong = {n.name: sum(n.knows(asset) != (asset not in self.private or n in (owner, other)) for owner, other, asset, _ in self.assets)
+                 for n in self.nodes}
+        check("every node knows what is public or shared with it, and of nothing else", not any(wrong.values()), wrong)
         for what, factor in (("rss_kb", 2), ("files", 1.5), ("threads", 1.5)):
             check(f"a's {what} did not grow {factor}-fold", self.last[what] < factor * self.first["a"][what],
                   f"{self.first['a'][what]} -> {self.last[what]}")

@@ -16,7 +16,7 @@ HyperMesh 0.2.0-beta.1, 31 December 2026. **There is no release yet.** The build
 
 ## Completeness
 
-Eight rules say what HyperMesh is; the [README](../README.md#what-it-is) shows them. A rule holds only if programs that do what a user does show it, on every change. [`tests/e2e/run.sh`](../tests/e2e/run.sh) starts real nodes as separate programs, in 45 scenarios, in a private and in a public network: 1,805 of 1,805 checks. An unoptimised build passes them on two processor cores as well, and on GitHub on every change.
+Eight rules say what HyperMesh is; the [README](../README.md#what-it-is) shows them. A rule holds only if programs that do what a user does show it, on every change. [`tests/e2e/run.sh`](../tests/e2e/run.sh) starts real nodes as separate programs, in 46 scenarios, in a private and in a public network: 1,848 of 1,848 checks. An unoptimised build passes them on two processor cores as well, and on GitHub on every change.
 
 | Checks | About |
 |---|---|
@@ -42,7 +42,7 @@ Please [break it](guides/BREAK_IT.md).
 
 ## Access
 
-A key opens an asset for whom the owner named, for as long as the owner said, and not after it is revoked. A node without permission is refused the content and the next version. That a private asset exists it does learn, with its owner, its size, its time and a fingerprint of its content, but not its name. What nobody is to learn of stays on your device with `--scope device`. A certificate for an asset comes from its owner only. On the machine itself, only root and the user who runs the node can speak to it or read its folder.
+A key opens an asset for whom the owner named, for as long as the owner said, and not after it is revoked. A node without permission is refused the content, the next version, and the knowledge that the asset exists. Scenario `unseen` looks for its id in every list, file and log of three other nodes that keep its pieces. What such a keeper does see: sealed pieces, their size rounded up, when they came and from which node, and who gets them when the owner is away. With `--scope device` no piece leaves your machine. A certificate for an asset comes from its owner only. On the machine itself, only root and the user who runs the node can speak to it or read its folder.
 
 What cannot be taken back: a copy somebody made while they were allowed to read. The end of a key they already hold is kept by their own program, so somebody who changes that program can keep the key.
 

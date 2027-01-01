@@ -11,11 +11,13 @@ use tracing::info;
 
 use super::grants::{Grant, Grants};
 use super::key_custody::KeyCustody;
-use super::key_exchange::{KeyGrant, KeyReply, KeyRequest, PendingKey};
+use super::key_exchange::{Handed, KeyGrant, KeyReply, KeyRequest, PendingKey};
 use super::lent_keys::LentKeys;
 use super::shard_files::ShardFiles;
+use super::shard_holders::ShardHolders;
 use super::shard_map::ShardMap;
 use crate::assets::pipeline::DecryptionKey;
+use crate::blockchain::PresentedAssetChain;
 use crate::network::receipt::for_others;
 use hypermesh_lib::Why;
 
@@ -31,6 +33,7 @@ pub struct Answer {
 pub struct KeyDesk {
     keys: KeyCustody,
     maps: ShardFiles,
+    holders: ShardHolders,
     grants: Grants,
     lent: LentKeys,
 }
@@ -40,6 +43,7 @@ impl KeyDesk {
         Self {
             keys: KeyCustody::new(data_dir, node_id),
             maps: ShardFiles::in_data_dir(data_dir),
+            holders: ShardHolders::in_data_dir(data_dir),
             grants: Grants::in_data_dir(data_dir),
             lent: LentKeys::in_data_dir(data_dir),
         }
@@ -60,9 +64,16 @@ impl KeyDesk {
         self.grants.list(asset_id)
     }
 
-    /// Answer `peer`, which proved to hold `peer_pubkey` when it connected.
-    pub fn answer(&self, request: &KeyRequest, peer: &str, peer_pubkey: &[u8]) -> KeyReply {
-        match self.grant(request, peer, peer_pubkey) {
+    /// Answer `peer`, which proved to hold `peer_pubkey` when it connected. If it may have the
+    /// key, it gets the asset's `record` too.
+    pub fn answer(
+        &self,
+        request: &KeyRequest,
+        record: Option<PresentedAssetChain>,
+        peer: &str,
+        peer_pubkey: &[u8],
+    ) -> KeyReply {
+        match self.grant(request, record, peer, peer_pubkey) {
             Ok(grant) => {
                 info!("Handed {peer} the key to asset {}", request.asset_id);
                 KeyReply::Granted(grant)
@@ -77,7 +88,13 @@ impl KeyDesk {
         }
     }
 
-    fn grant(&self, request: &KeyRequest, peer: &str, peer_pubkey: &[u8]) -> Result<KeyGrant> {
+    fn grant(
+        &self,
+        request: &KeyRequest,
+        record: Option<PresentedAssetChain>,
+        peer: &str,
+        peer_pubkey: &[u8],
+    ) -> Result<KeyGrant> {
         ensure!(request.recipient == peer, "a node can only ask for itself");
         // The same answer for an asset that does not exist: which ones do is
         // not the asker's business.
@@ -95,7 +112,14 @@ impl KeyDesk {
         let Some(envelope) = &map.key_envelope else {
             bail!("the asset has no key");
         };
-        KeyGrant::issue(&us, request, &self.keys.open(envelope)?, valid_secs)
+        let kept = self.holders.load(&request.asset_id)?;
+        let kept = kept.into_iter().flat_map(|kept| kept.shards);
+        let handed = Handed {
+            key: self.keys.open(envelope)?,
+            record,
+            kept_by: kept.map(|shard| shard.holder).collect(),
+        };
+        KeyGrant::issue(&us, request, &handed, valid_secs)
     }
 
     /// The key to the asset `map` describes, or `None` if it needs none.
@@ -116,12 +140,18 @@ impl KeyDesk {
         if let Some(lent) = self.lent.get(&map.asset_id, now()) {
             return self.keys.open(&lent).map(Some);
         }
-        self.borrow(owner, &map.asset_id, ask).await.map(Some)
+        let handed = self.borrow(owner, &map.asset_id, ask).await?;
+        let kept_by = handed.kept_by;
+        self.maps.save_map(&ShardMap {
+            kept_by,
+            ..map.clone()
+        })?;
+        Ok(Some(handed.key))
     }
 
     /// Ask `owner` for the key to its asset, and keep it for as long as it is
     /// valid. `ask` carries the request to the owner.
-    pub async fn borrow<F, Fut>(&self, owner: &str, asset_id: &str, ask: F) -> Result<DecryptionKey>
+    pub async fn borrow<F, Fut>(&self, owner: &str, asset_id: &str, ask: F) -> Result<Handed>
     where
         F: FnOnce(KeyRequest) -> Fut,
         Fut: Future<Output = Result<Answer>>,
@@ -137,10 +167,11 @@ impl KeyDesk {
                 return Err(Why::Refused.says(said));
             }
         };
-        let key = pending.open(&grant, &answer.owner_pubkey)?;
+        let handed = pending.open(&grant, &answer.owner_pubkey)?;
         let expires_at = now().saturating_add(grant.valid_secs);
-        self.lent.put(asset_id, self.keys.seal(&key)?, expires_at)?;
-        Ok(key)
+        let key = self.keys.seal(&handed.key)?;
+        self.lent.put(asset_id, key, expires_at)?;
+        Ok(handed)
     }
 
     /// Delete lent keys as they expire, until the node stops.

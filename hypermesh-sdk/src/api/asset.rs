@@ -29,7 +29,7 @@ pub enum Privacy {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Scope {
-    /// Connected peers learn that it exists, and hold its shards.
+    /// Connected peers hold its shards. They learn that it exists if it is public.
     Network,
     /// It stays on this device.
     Device,
@@ -90,7 +90,8 @@ pub struct Stored {
     /// Where in the matrix its shards went. This node keeps all of them too.
     pub placements: Vec<Placement>,
     pub distributed: Distributed,
-    /// How many linked nodes know of it by now. Until one does, nobody else can find it.
+    /// How many linked nodes know of it by now. Until one does, nobody else can find it. Nobody is
+    /// told of a private asset.
     #[serde(default)]
     pub known_by: usize,
     /// That others may not find it, although it was stored: no other node knows of it yet, or

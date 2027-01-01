@@ -59,6 +59,10 @@ pub struct ShardMap {
     /// shared with this one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_owner: Option<String>,
+    /// Who keeps each shard besides the owner, of an asset that another node shared with this one.
+    /// The owner says so when it hands over the key.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept_by: Vec<Option<String>>,
     /// Number of shards.
     pub shard_count: usize,
     /// Pre-pipeline original size in bytes; 0 in a map read from the chain,
@@ -78,6 +82,7 @@ impl ShardMap {
             shard_hashes: processed.shards.iter().map(hash).collect(),
             key_envelope,
             key_owner: None,
+            kept_by: Vec::new(),
             shard_count: processed.shards.len(),
             original_size: processed.stats.original_size,
             shard_metadata: processed
@@ -118,6 +123,7 @@ impl ShardMap {
             shard_hashes,
             key_envelope: None,
             key_owner: None,
+            kept_by: Vec::new(),
             shard_count: total,
             original_size: 0,
         })
@@ -164,6 +170,7 @@ mod tests {
             shard_hashes: vec!["0".repeat(64)],
             key_envelope: None,
             key_owner: None,
+            kept_by: Vec::new(),
             shard_count: 1,
             original_size: 10,
             shard_metadata: sample_metadata(1),
@@ -197,6 +204,7 @@ mod tests {
             shard_hashes: vec!["1".repeat(64)],
             key_envelope: Some(envelope),
             key_owner: None,
+            kept_by: Vec::new(),
             shard_count: 1,
             original_size: 5,
             shard_metadata: sample_metadata(1),
@@ -247,6 +255,7 @@ mod tests {
             shard_hashes: (0..14).map(|i| format!("{i:064x}")).collect(),
             key_envelope: None,
             key_owner: None,
+            kept_by: Vec::new(),
             shard_count: 14,
             original_size: 1_073_741_824, // 1 GiB — instruction size must not scale with asset size.
             shard_metadata: sample_metadata(14),

@@ -440,7 +440,9 @@ async fn accept(state: &DaemonState, invite: &ShareInvite) -> anyhow::Result<Sha
         // Always a new key: one we still hold may be for another encryption of
         // the same asset.
         let ask = |request| state.ask_owner(request);
-        state.key_desk().borrow(owner, &map.asset_id, ask).await?;
+        let handed = state.key_desk().borrow(owner, &map.asset_id, ask).await?;
+        map.kept_by = handed.kept_by;
+        state.file_record(owner, &map.asset_id, handed.record).await;
     }
     files.save_map(&map)?;
     Ok(map)

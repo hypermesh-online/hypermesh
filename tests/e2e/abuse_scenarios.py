@@ -151,7 +151,7 @@ def greedy(gate):
     check("and nothing larger than a message may be", said[0].startswith("message of 3 MB") and "Accepted" not in said[0], said[0])
     grown, kept = (resident(a) - before) // 1_000_000, sum(f.stat().st_size for f in (a.home / "data").rglob("*") if f.is_file()) // 1_000_000
     check("a has not grown much by it", grown < 150 and kept < 100, f"{grown} MB of memory, {kept} MB on disk")
-    asset, _ = gate.store(b, 36_000)
+    asset, _ = gate.store(b, 36_000, privacy="public")
     check("a learns of b's asset all the same", wait(lambda: a.knows(asset), 10))
     ident_a = a.ok("status")["node_id"]
     b.rpc("message.send", {"recipient": ident_a, "body": "is there room?"})

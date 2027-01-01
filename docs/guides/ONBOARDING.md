@@ -57,7 +57,7 @@ hypermesh fetch <asset-id> -o copy.txt
 
 | | Who can read it | What others see |
 |---|---|---|
-| `--privacy private` | You, and those you share it with. It is encrypted before it leaves your machine | That it is there, its size, when it was stored, and that it is yours |
+| `--privacy private` | You, and those you share it with. It is encrypted before it leaves your machine | Nothing. The nodes that keep its pieces see sealed pieces that came from you, and not what they are of |
 | `--privacy public` | Everybody | Everything |
 | `--scope device` | Nobody else learns of it, and no pieces leave your machine | Nothing |
 

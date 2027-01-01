@@ -189,10 +189,10 @@ class Gate:
             up = check("both nodes report a connected peer", seen, f"a={a.peers()} b={b.peers()}")
         return a, b, up
 
-    def store(self, node, size, alone=False):
+    def store(self, node, size, alone=False, **controls):
         path = node.home / f"{size}.bin"
         path.write_bytes(os.urandom(size))
-        reply = node.put(path)
+        reply = node.put(path, **controls)
         asset = reply.get("result", {}).get("asset_id", "")
         spread = reply.get("result", {}).get("distributed") or {}
         check(f"store {size} bytes on {node.name}", asset, reply.get("error") or "")

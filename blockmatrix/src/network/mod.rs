@@ -38,6 +38,7 @@ pub mod gossip;
 pub mod hash_bucket;
 pub mod in_hand;
 pub mod keeping;
+mod kept_shards;
 pub mod lending;
 pub mod load;
 pub mod locality;

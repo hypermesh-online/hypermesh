@@ -100,8 +100,8 @@ async fn write(
     Ok(reply)
 }
 
-/// Peers see what type a public asset has. Of a private one they see only that
-/// it exists, as for a stored file.
+/// Peers see what type a public asset has. The record of a private one, which
+/// only those it is shared with get, says no more than that of a stored file.
 fn visible_category(asset: &WrittenAsset, controls: Controls) -> Result<AssetCategory, RpcError> {
     if controls.is_private() {
         return Ok(AssetCategory::BaseSystem(BaseSystemType::Storage));

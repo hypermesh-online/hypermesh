@@ -3,6 +3,7 @@
 
 //! Shard IPC handlers — local lookup and network fetch fallback.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use anyhow::Context;
@@ -14,7 +15,9 @@ use crate::ipc::handler::RequestHandler;
 use crate::ipc::protocol::{RpcError, INVALID_PARAMS};
 use crate::ipc::state::DaemonState;
 use crate::network::passing_on::REFLECTORS;
-use crate::network::shard_search::{get_from, Sources};
+use crate::network::shard_search::{get_from, FoundShard, Sources};
+use crate::network::NetworkManager;
+use crate::sharing::shard_map::ShardMap;
 use hypermesh_lib::{ContentHash, Why};
 
 /// Shards of an asset arrive side by side, and only one of them is to register it.
@@ -58,7 +61,12 @@ async fn handle_shard_fetch(
         .map_err(|_| rpc_err(INVALID_PARAMS, "shard_id must be 32 bytes"))?;
 
     let shard = ContentHash(shard_id_bytes);
-    let shard = ShardSources::of(state, vec![shard]).obtain(shard).await;
+    let sources = if is_public(state, &shard).await {
+        ShardSources::anybody(state, vec![shard])
+    } else {
+        ShardSources::only_here(state)
+    };
+    let shard = sources.obtain(shard).await;
     let shard = shard.map_err(|e| Why::NotFound.says(format!("{e:#}")))?;
     let mut reply = serde_json::json!({
         "source": if shard.peer.is_some() { "network" } else { "local" },
@@ -79,20 +87,109 @@ pub(super) struct ObtainedShard {
     announce_targets: usize,
 }
 
-/// Where the shards of an asset are: here, or with peers, which are asked once for all of them.
+/// Where the shards of an asset are, if they are not here.
+enum Elsewhere {
+    /// With peers, which are asked once for all of them.
+    Anybody {
+        shards: Vec<ContentHash>,
+        peers: OnceCell<Sources>,
+    },
+    /// Of a private asset: with the nodes its map names. Nobody else is to hear of them.
+    Keepers {
+        asset_id: String,
+        /// The node that shared it with this one.
+        owner: Option<String>,
+        keepers: HashMap<ContentHash, String>,
+    },
+}
+
+/// Where the shards of an asset are: here, or elsewhere.
 pub(super) struct ShardSources<'a> {
     state: &'a DaemonState,
-    shards: Vec<ContentHash>,
-    peers: OnceCell<Sources>,
+    elsewhere: Elsewhere,
 }
 
 impl<'a> ShardSources<'a> {
-    pub(super) fn of(state: &'a DaemonState, shards: Vec<ContentHash>) -> Self {
-        Self {
-            state,
-            shards,
-            peers: OnceCell::new(),
+    /// Those of the asset `map` describes.
+    pub(super) fn of(state: &'a DaemonState, map: &ShardMap) -> anyhow::Result<Self> {
+        let shards = map.shard_ids()?;
+        if map.is_cleartext() {
+            return Ok(Self::anybody(state, shards));
         }
+        let kept_by = match &map.key_owner {
+            Some(_) => map.kept_by.clone(),
+            // It is this node's own.
+            None => {
+                let kept = state.shard_holders().load(&map.asset_id)?.into_iter();
+                let kept = kept.flat_map(|kept| kept.shards);
+                kept.map(|shard| shard.holder).collect()
+            }
+        };
+        let kept = shards.into_iter().zip(kept_by);
+        let elsewhere = Elsewhere::Keepers {
+            asset_id: map.asset_id.clone(),
+            owner: map.key_owner.clone(),
+            keepers: kept
+                .filter_map(|(id, keeper)| Some((id, keeper?)))
+                .collect(),
+        };
+        Ok(Self { state, elsewhere })
+    }
+
+    /// Shards that everybody may hear of.
+    fn anybody(state: &'a DaemonState, shards: Vec<ContentHash>) -> Self {
+        let peers = OnceCell::new();
+        let elsewhere = Elsewhere::Anybody { shards, peers };
+        Self { state, elsewhere }
+    }
+
+    /// Nobody is asked.
+    fn only_here(state: &'a DaemonState) -> Self {
+        let elsewhere = Elsewhere::Keepers {
+            asset_id: String::new(),
+            owner: None,
+            keepers: HashMap::new(),
+        };
+        Self { state, elsewhere }
+    }
+
+    async fn find(
+        &self,
+        network: &NetworkManager,
+        shard: ContentHash,
+    ) -> anyhow::Result<FoundShard> {
+        match &self.elsewhere {
+            Elsewhere::Anybody { shards, peers } => {
+                let peers = peers.get_or_init(|| network.who_has(shards, None, REFLECTORS));
+                let having = peers.await.get(&shard).map_or(&[][..], Vec::as_slice);
+                get_from(having, shard).await
+            }
+            Elsewhere::Keepers { owner, keepers, .. } => {
+                let keepers = owner.iter().chain(keepers.get(&shard));
+                let keepers: Vec<&str> = keepers.map(String::as_str).collect();
+                network.get_kept(shard, &keepers, REFLECTORS).await
+            }
+        }
+    }
+
+    /// Keep what was fetched, so that it need not be fetched again. Returns how many peers were
+    /// told that it is here.
+    async fn keep(
+        &self,
+        network: &Arc<NetworkManager>,
+        shard: &ContentHash,
+        found: &mut FoundShard,
+    ) -> usize {
+        let Elsewhere::Keepers { asset_id, .. } = &self.elsewhere else {
+            let registration = found.registration.take();
+            return seed_fetched_shard(self.state, network, shard, &found.data, registration).await;
+        };
+        // With the asset's own files. In the store of shards it would be there for peers.
+        let files = self.state.shard_files();
+        if let Err(e) = files.save_shard(asset_id, shard, &found.data) {
+            debug!("Fetched shard {} is not kept: {e:#}", hex::encode(shard.0));
+        }
+        0
     }
 
     /// Get one of the shards from the local store, or from a connected peer.
@@ -110,13 +207,9 @@ impl<'a> ShardSources<'a> {
             format!("shard {name} not found locally or on network")
         };
         let network = state.network.as_ref().with_context(not_found)?;
-        let peers = self
-            .peers
-            .get_or_init(|| network.who_has(&self.shards, None, REFLECTORS));
-        let having = peers.await.get(&shard).map_or(&[][..], Vec::as_slice);
-        let found = get_from(having, shard).await.with_context(not_found)?;
-        let announce_targets =
-            seed_fetched_shard(state, network, &shard, &found.data, found.registration).await;
+        let found = self.find(network, shard).await;
+        let mut found = found.with_context(not_found)?;
+        let announce_targets = self.keep(network, &shard, &mut found).await;
         Ok(ObtainedShard {
             data: found.data,
             peer: Some(hypermesh_lib::shorten(&found.peer, 8).to_string()),
@@ -147,7 +240,7 @@ impl<'a> ShardSources<'a> {
 /// re-announcing, this re-validates the delivered entry (zero-trust) and, when
 /// it covers THIS shard, re-anchors it as a FRESH block on our own chain via
 /// [`revalidate_and_register`] — which is what flips
-/// [`reannounce_authorized`] to true so we legitimately become a mirror.
+/// [`is_public`] to true so we legitimately become a mirror.
 async fn seed_fetched_shard(
     state: &DaemonState,
     network: &Arc<crate::network::NetworkManager>,
@@ -168,7 +261,7 @@ async fn seed_fetched_shard(
 
     // P1 signed-to-content gate on the become-provider path: only advertise as
     // a provider for shards of assets registered + content-bound on our chain.
-    if !reannounce_authorized(state, content_hash).await {
+    if !is_public(state, content_hash).await {
         debug!(
             "Fetched shard {} cached but NOT re-announced (no content-bound asset on our chain)",
             hex::encode(&content_hash.0[..8]),
@@ -198,15 +291,11 @@ async fn seed_fetched_shard(
     crate::network::consumer_provider::broadcast_announcement(&payload, &conns).await
 }
 
-/// P1 signed-to-content gate for the become-provider re-announce.
-///
-/// Returns `true` only when the shard belongs to an asset registered +
-/// content-bound on THIS node's chain (`blockchain.authorizes_shard`). This is
-/// the same on-chain anchor the serve path enforces
-/// (`peer_connection::authorize_shard_fetch`), factored out so the gate can be
-/// tested independently of the network layer.
-async fn reannounce_authorized(state: &DaemonState, content_hash: &ContentHash) -> bool {
-    state.blockchain.authorizes_shard(&content_hash.0).await
+/// Whether this node knows `shard` as one of a public asset. Only such a shard is looked for with
+/// all peers, and only of such a one they are told that it is here.
+async fn is_public(state: &DaemonState, shard: &ContentHash) -> bool {
+    let registration = state.blockchain.registration_for_shard(&shard.0).await;
+    registration.is_some()
 }
 
 /// A6.6 SECURITY-LOAD-BEARING: re-validate a peer-delivered registration and,

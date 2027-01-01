@@ -15,6 +15,7 @@ async fn asset_denied_fetch_leaves_demand_unchanged() {
         authenticated_peers: &peers,
         network_id: "net-1",
         blockchain: &chain,
+        shard_store: &crate::network::shard_store::ShardStore::new(),
         swarm_demand_tracker: &tracker,
     };
     assert!(!prepare_shard_fetch(&request(), "same-node", "A", &ctx).await);
@@ -33,6 +34,22 @@ async fn valid_current_fetch_records_exactly_one() {
     fixture.register("A").await;
     assert!(prepare_shard_fetch(&request(), "same-node", "A", &fixture.context()).await);
     fixture.assert_one().await;
+}
+
+#[tokio::test]
+async fn a_shard_kept_for_a_peer_is_given_and_not_counted() {
+    let fixture = Fixture::new();
+    fixture.register("A").await;
+    let kept =
+        fixture
+            .store
+            .store_for_peer(hypermesh_lib::ContentHash([7; 32]), b"sealed", "owner");
+    kept.expect("test: room");
+    assert!(prepare_shard_fetch(&request(), "same-node", "A", &fixture.context()).await);
+    assert!(
+        fixture.tracker.snapshot().await.is_empty(),
+        "others would hear of it"
+    );
 }
 
 #[derive(Clone, Copy)]

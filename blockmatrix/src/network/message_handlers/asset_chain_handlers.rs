@@ -44,6 +44,7 @@
 use anyhow::{anyhow, Result};
 use tracing::{debug, info, warn};
 
+use crate::blockchain::present::is_public;
 use crate::blockchain::{NodeBlockchain, PresentedAssetChain};
 
 use super::super::asset_chain_wire::{decode_presented_asset_chain, encode_presented_asset_chain};
@@ -89,6 +90,10 @@ async fn adopt(data: &[u8], peer_node_id: &str, blockchain: &NodeBlockchain) -> 
         anyhow!(why)
     };
     let chain = decode_presented_asset_chain(data).map_err(|e| refuse(e.to_string()))?;
+    // Of anything else this node should not have been told.
+    if !chain.entries.iter().all(is_public) {
+        return Err(refuse("the asset is not public".into()));
+    }
     // The ONE gate: internal lineage, every signer's FALCON envelope, the
     // already-on-spine refusal and the bounded received store — all of it inside
     // `accept_asset_chain`, none of it restated here.

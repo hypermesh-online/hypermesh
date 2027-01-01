@@ -6,6 +6,7 @@
 
 use super::NodeBlockchain;
 use crate::blockchain::asset_index::{AssetChainIndex, AssetEntryLocator};
+use crate::blockchain::present::is_public;
 
 impl NodeBlockchain {
     /// Per-asset shard authorization anchor (F6).
@@ -27,15 +28,17 @@ impl NodeBlockchain {
     /// exactly the `StoragePointer::Sharded` shard hashes of exactly the
     /// blocks the chain holds.
     ///
-    /// An asset received from a peer counts too: its lineage and every signer
-    /// were verified on arrival. That is what keeps an asset available from
-    /// the nodes holding its shards while its owner is away.
+    /// A public asset received from a peer counts too: its lineage and every
+    /// signer were verified on arrival. That is what keeps an asset available
+    /// from the nodes holding its shards while its owner is away. Of a private
+    /// one those nodes know nothing but the shards they keep.
     pub async fn authorizes_shard(&self, shard_id: &[u8; 32]) -> bool {
         self.asset_index.read().await.authorizes_shard(shard_id)
             || self.received_entry_for_shard(shard_id).await.is_some()
     }
 
-    /// Return the content-bound registration entry that authorizes `shard_id`.
+    /// Return the content-bound registration entry that authorizes `shard_id`,
+    /// unless it is that of a private asset, which no peer may see.
     ///
     /// A6.6: when this node SERVES a shard, it also serves that ONE asset's
     /// registration so the fetcher can re-anchor it on its own chain (torrent
@@ -66,10 +69,11 @@ impl NodeBlockchain {
             .await
             .locator_for_shard(shard_id)
             .cloned();
-        match locator {
+        let entry = match locator {
             Some(locator) => self.entry_at(&locator).await,
             None => self.received_entry_for_shard(shard_id).await,
-        }
+        };
+        entry.filter(is_public)
     }
 
     /// Resolve a locator produced by the [`AssetChainIndex`] to the entry it

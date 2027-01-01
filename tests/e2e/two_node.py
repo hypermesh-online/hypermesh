@@ -40,6 +40,7 @@ homes    two people behind home routers link once both dial, and one gives the o
 parted   a peer the user disconnects from is not counted on; one that is briefly away is
 crowd    an asset is found with the one of many peers that has it
 through  a node linked to nobody but a reflector opens what the others stored, also through two of them
+unseen   nobody without permission learns that a private asset exists; whom it is shared with opens it
 secret   the id of a private asset does not tell what it is
 load     nodes tell their peers how busy they are; a full one is not asked to keep more; a gateway shows it
 certificate  a node gets, checks and loses a certificate for another's asset; the log, the names
@@ -83,6 +84,7 @@ from package_scenario import package  # noqa: E402
 from payment_scenario import payment  # noqa: E402
 from rekey_scenario import rekey  # noqa: E402
 from through_scenario import through  # noqa: E402
+from unseen_scenario import unseen  # noqa: E402
 from web_scenario import web  # noqa: E402
 
 
@@ -208,7 +210,8 @@ def keys(gate):
     ok, detail = c.fetches(asset, want, "unshared")
     check("a refuses the key to c, which it did not share with", not ok and "not shared" in detail, detail)
     (maps / f"{asset}.json").unlink()
-    check("c knows of the file, and not what it is called", wait(lambda: called(c) == [None], 5), called(c))
+    time.sleep(3)  # Two rounds of what nodes tell each other.
+    check("c does not know that there is such a file", called(c) == [], called(c))
 
     text = a.cli("share", "revoke", asset, "--with", ident_b)
     check("a revokes the share", '"revoked": true' in text, text.strip().splitlines()[-1:])
@@ -225,7 +228,7 @@ def sync(gate):
     if not up:
         return
     ident_b = b.ok("status")["node_id"]
-    asset, _ = gate.store(a, 36_000)
+    asset, _ = gate.store(a, 36_000, privacy="public")
     stored = time.time()
     # What a does with b, and what it records for itself, is not c's business.
     a.rpc("message.send", {"recipient": ident_b, "body": "for-b-only"})
@@ -249,7 +252,9 @@ def absent(gate):
     if not up:
         return
     asset, want = gate.store(a, 36_000)
-    check("b learns of the asset", wait(lambda: b.knows(asset), 10))
+    public = gate.mode == "public"
+    if public:
+        check("b learns of the asset", wait(lambda: b.knows(asset), 10))
     c = gate.node("c", ["a", "b"])
     check("node c starts", c.start())
     check("c is linked to a and b", wait(lambda: c.peers() >= 2, 10), c.peers())
@@ -262,7 +267,7 @@ def absent(gate):
     check("b stops", b.stop())
     check("b restarts", b.start())
     check("c is linked to b again", wait(lambda: b.peers() >= 1 and c.peers() >= 1, 20), f"b={b.peers()} c={c.peers()}")
-    check("b still knows the asset", b.knows(asset))
+    check("b knows the asset if it is public, and not that it keeps shards of a private one", b.knows(asset) == public)
     check("c fetches it from b while a is away", *c.fetches(asset, want, "absent"))
     later(b, c, gate.store(b, 20_000), gate.store(b, 21_000)[0])
 
@@ -315,7 +320,7 @@ def crash(gate):
         return
     c = gate.node("c", ["b"])
     check("c starts and is linked to b", c.start() and wait(lambda: c.peers() == 1, 10), c.peers())
-    asset, _ = gate.store(a, 36_000)
+    asset, _ = gate.store(a, 36_000, privacy="public")
     # Looks often: b dies as soon as it has acknowledged the asset, before it could save it later.
     told = lambda: f"has the chain of asset {asset}" in a.log.read_text(errors="replace")
     known = wait(told, 10, 0.01)
@@ -372,7 +377,7 @@ def offline(gate):
 
 
 SCENARIOS = {scenario.__name__: scenario for scenario in (
-    startup, transport, silent, hostile, garbled, odd, greedy, stalled, slow, lossy, anonymous, share, keys, sync, absent, restart, crash, offline, clients, types, write, peers, sdk, library, gateway, backends, limits, web, lend, leaving, gone, departed, parted, homes, crowd, secret, load, certificate, rekey, mistakes, full, package, payment, storm, through)}
+    startup, transport, silent, hostile, garbled, odd, greedy, stalled, slow, lossy, anonymous, share, keys, sync, absent, restart, crash, offline, clients, types, write, peers, sdk, library, gateway, backends, limits, web, lend, leaving, gone, departed, parted, homes, crowd, secret, load, certificate, rekey, mistakes, full, package, payment, storm, through, unseen)}
 
 
 def main():

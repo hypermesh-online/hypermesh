@@ -99,6 +99,13 @@ impl ShardStore {
         forgotten.len()
     }
 
+    /// Whether a shard is kept for a peer.
+    pub(crate) fn is_lent(&self, id: &ContentHash) -> bool {
+        let shelf = self.shelf.read();
+        let entry = shelf.entries.get(id);
+        entry.is_some_and(|entry| !entry.lent_to.is_empty())
+    }
+
     /// Whether a shard is here, for whomever, and its file too.
     pub(crate) fn holds(&self, id: &ContentHash) -> bool {
         self.is_there(&self.shelf.read(), id)

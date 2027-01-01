@@ -7,6 +7,9 @@
 //! the reflector finds too few of them there. It asks the reflector for the others, which gets them
 //! from its peers and hands them on without keeping them. Installed nodes are reflectors too, so
 //! there may be two on the way, and no more.
+//!
+//! Of a private asset it has not heard, and does not look for its shards. Whoever may open one
+//! knows which node keeps them, and has the reflector get them from there.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -21,13 +24,13 @@ use tokio::time::Instant;
 use tracing::debug;
 
 use super::in_hand::InHand;
-use super::shard_search::{get_from, Source, Sources};
+use super::shard_search::{get_from, Route, Source, Sources};
 use super::shard_transport::build_enveloped_response;
 use super::NetworkManager;
 use crate::blockchain::NodeBlockchain;
 
-/// `[PASSING_ON_TAG][Wish]` in bincode. The answer to `Which` is a `Vec<bool>`, that to `Get` is
-/// the one to a shard request.
+/// `[PASSING_ON_TAG][Wish]` in bincode. The answer to `Which` is a `Vec<bool>`, that to `Reaches` a
+/// `bool`, and that to `Get` is the one to a shard request.
 pub(crate) const PASSING_ON_TAG: u8 = 0x5B;
 
 /// No asset has more shards.
@@ -50,8 +53,14 @@ pub(crate) enum Wish {
     /// Which of these shards can you get from a peer of yours, or by way of so many reflectors
     /// `further`?
     Which { shards: Vec<[u8; 32]>, further: u8 },
-    /// Get me this one, which you said you can.
-    Get { shard: [u8; 32], further: u8 },
+    /// Are you linked to this node, or a peer of yours by way of so many reflectors `further`?
+    Reaches { node: String, further: u8 },
+    /// Get me this one, which you said you can: from this node, or else from any.
+    Get {
+        shard: [u8; 32],
+        from: Option<String>,
+        further: u8,
+    },
 }
 
 pub struct PassingOn {
@@ -80,7 +89,23 @@ impl PassingOn {
                 let answer = self.which(&shards, peer, further).await?;
                 Ok(bincode::serialize(&answer)?)
             }
-            Wish::Get { shard, further } => self.get(ContentHash(shard), peer, further).await,
+            Wish::Reaches { node, further } => {
+                ensure!(further < REFLECTORS, "more reflectors than may be asked");
+                let reached = !self.ways_to(&node, peer, further).await?.is_empty();
+                Ok(bincode::serialize(&reached)?)
+            }
+            Wish::Get {
+                shard,
+                from,
+                further,
+            } => {
+                ensure!(further < REFLECTORS, "more reflectors than may be asked");
+                let shard = ContentHash(shard);
+                match from {
+                    Some(node) => self.get_kept(shard, &node, peer, further).await,
+                    None => self.get(shard, peer, further).await,
+                }
+            }
         }
     }
 
@@ -113,6 +138,38 @@ impl PassingOn {
         Ok(build_enveloped_response(&shard, &found.data, chain).await)
     }
 
+    /// Get a shard from `node`, which keeps it. Of what asset it is this node does not know.
+    async fn get_kept(
+        &self,
+        shard: ContentHash,
+        node: &str,
+        asker: &str,
+        further: u8,
+    ) -> Result<Vec<u8>> {
+        let found = get_from(&self.ways_to(node, asker, further).await?, shard).await?;
+        Ok(build_enveloped_response(&shard, &found.data, None).await)
+    }
+
+    /// The node itself, if it is linked. Otherwise the peers that reach it.
+    async fn ways_to(&self, node: &str, asker: &str, further: u8) -> Result<Vec<Source>> {
+        let linked = self.network.linked_peers().await.into_iter();
+        let itself = linked.filter(|(peer, _)| peer.node_id == node && node != asker);
+        let itself: Vec<_> = itself
+            .map(|(peer, connection)| Source {
+                peer: peer.node_id,
+                connection,
+                route: Route::Direct,
+            })
+            .collect();
+        match further.checked_sub(1) {
+            Some(further) if itself.is_empty() => {
+                let _turn = self.searches.acquire().await?;
+                Ok(self.network.who_reaches(node, Some(asker), further).await)
+            }
+            _ => Ok(itself),
+        }
+    }
+
     /// Who is known to have `shard`, or to get it by way of fewer than `further` reflectors, is
     /// still linked, and is not `asker`. Without that limit a wish could go round in a circle.
     fn known(&self, shard: &ContentHash, asker: &str, further: u8) -> Vec<Source> {
@@ -124,7 +181,12 @@ impl PassingOn {
             return Vec::new();
         };
         let usable = |source: &&Source| {
-            let near_enough = source.passes_on.is_none_or(|more| more < further);
+            let near_enough = match source.route {
+                Route::Direct => true,
+                Route::Anybody { further: more } | Route::To { further: more, .. } => {
+                    more < further
+                }
+            };
             near_enough && source.peer != asker && source.connection.is_active()
         };
         sources.iter().filter(usable).cloned().collect()

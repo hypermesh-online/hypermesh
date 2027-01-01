@@ -21,21 +21,21 @@ async fn no_wish_goes_round_in_a_circle() {
     let node = PassingOn::new(network, chain);
     let shard = ContentHash([1; 32]);
     let cases = [
-        (None, [true, true]),
-        (Some(0), [false, true]),
-        (Some(1), [false, false]),
+        (Route::Direct, [true, true]),
+        (Route::Anybody { further: 0 }, [false, true]),
+        (Route::Anybody { further: 1 }, [false, false]),
     ];
-    for (passes_on, usable) in cases {
+    for (route, usable) in cases {
         let (peer, connection) = ("peer".to_string(), connection.clone());
         let source = Source {
             peer,
             connection,
-            passes_on,
+            route: route.clone(),
         };
         node.remember(&[shard], Sources::from([(shard, vec![source])]));
         for (further, usable) in (0..REFLECTORS).zip(usable) {
             let known = node.known(&shard, "r", further);
-            assert_eq!(!known.is_empty(), usable, "{passes_on:?}, {further}");
+            assert_eq!(!known.is_empty(), usable, "{route:?}, {further}");
             let itself = node.known(&shard, "peer", further);
             assert!(itself.is_empty(), "nobody gets it from itself");
         }
@@ -52,4 +52,25 @@ async fn it_looks_only_for_what_it_told_its_peers_of() {
     assert!(node.found.lock().is_empty(), "and has not asked anybody");
     assert!(asked(&node, vec![OWN; SHARDS + 1], 0).await.is_err());
     assert!(asked(&node, vec![OWN], REFLECTORS).await.is_err());
+}
+
+#[tokio::test]
+async fn it_reaches_the_nodes_it_is_linked_to() {
+    let near = presenter().await;
+    let _keeper = link_to("keeper", &near, "net").await;
+    let (network, chain) = near.node();
+    let node = PassingOn::new(network, chain);
+    for (asker, wanted, reached) in [
+        ("r", "keeper", true),
+        ("r", "somebody else", false),
+        ("keeper", "keeper", false),
+    ] {
+        let wish = Wish::Reaches {
+            node: wanted.into(),
+            further: 0,
+        };
+        let answer = node.grant(wish, asker).await.expect("test: an answer");
+        let answer: bool = bincode::deserialize(&answer).expect("test: a bool");
+        assert_eq!(answer, reached, "{asker} asks for {wanted}");
+    }
 }

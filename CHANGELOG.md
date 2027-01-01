@@ -13,6 +13,13 @@ here records a change, not a verified capability: what holds is in the README's 
 
 ### Added
 
+- A private asset is private: nobody learns that it exists but whom its owner shares it with. Until now
+  every linked peer got its record, and only the content was sealed. A node now shows, announces and
+  looks for nothing that is not public. Whoever an asset is shared with gets its record and the list of
+  who keeps its pieces from the owner, sealed with the key, and asks only those nodes; a reflector on
+  the way sees sealed bytes. Before they are sealed, private files are padded, so that their pieces do
+  not tell their size. Older programs cannot open what is shared this way; scenario `unseen`
+  (2027-01-01)
 - A node on a slow machine is no longer turned away by its gateway with `Remote reset: 0x0`: the answer
   counts, also when it comes before the node has finished asking (2026-12-30)
 - The released programs are loaded at another address each time, as they should have been: the builds

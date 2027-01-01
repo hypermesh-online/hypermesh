@@ -20,7 +20,7 @@ use blockmatrix::identity::FalconIdentity;
 use blockmatrix::network::shard_store::ShardStore;
 use blockmatrix::sharing::inbox::InboxStore;
 use blockmatrix::sharing::invite::ShareInvite;
-use blockmatrix::sharing::key_exchange::{KeyGrant, PendingKey};
+use blockmatrix::sharing::key_exchange::{Handed, KeyGrant, PendingKey};
 use blockmatrix::sharing::key_wrap::{unwrap_key, wrap_key_for_recipient};
 use hypermesh_lib::ContentHash;
 
@@ -135,8 +135,12 @@ async fn test_full_share_lifecycle() {
     let pending = PendingKey::create(&bob, &received.sender_node_id, &received.asset_id)
         .expect("test: request");
     assert!(pending.request().is_signed_by(&bob.public_key));
-    let grant =
-        KeyGrant::issue(&alice, pending.request(), &decryption_key, 60).expect("test: grant");
+    let handed = Handed {
+        key: decryption_key,
+        record: None,
+        kept_by: Vec::new(),
+    };
+    let grant = KeyGrant::issue(&alice, pending.request(), &handed, 60).expect("test: grant");
     let unwrapped_key = pending
         .open(&grant, &alice.public_key)
         .expect("test: open grant");
@@ -144,7 +148,7 @@ async fn test_full_share_lifecycle() {
     // 9. Bob fetches shards and reconstructs the asset
     let all_shards: Vec<Vec<Shard>> = shard_sets.iter().map(|s| s.shards.clone()).collect();
     let reconstructed = pipeline
-        .reconstruct_segmented(&manifest, &unwrapped_key, &all_shards)
+        .reconstruct_segmented(&manifest, &unwrapped_key.key, &all_shards)
         .expect("test: reconstruct_segmented");
 
     // 10. Verify data integrity
@@ -329,8 +333,12 @@ async fn test_multi_node_share_and_fetch() {
     // Recipient asks the sharer for the key
     let pending = PendingKey::create(&recipient, &invite.sender_node_id, &invite.asset_id)
         .expect("test: request");
-    let grant =
-        KeyGrant::issue(&node_a, pending.request(), &decryption_key, 60).expect("test: grant");
+    let handed = Handed {
+        key: decryption_key,
+        record: None,
+        kept_by: Vec::new(),
+    };
+    let grant = KeyGrant::issue(&node_a, pending.request(), &handed, 60).expect("test: grant");
     let unwrapped = pending
         .open(&grant, &node_a.public_key)
         .expect("test: open grant");
@@ -360,7 +368,7 @@ async fn test_multi_node_share_and_fetch() {
 
     // Reconstruct
     let reconstructed = pipeline
-        .reconstruct_segmented(&manifest, &unwrapped, &fetched_sets)
+        .reconstruct_segmented(&manifest, &unwrapped.key, &fetched_sets)
         .expect("test: reconstruct");
 
     assert_eq!(reconstructed, data, "Multi-node reconstruction must match");

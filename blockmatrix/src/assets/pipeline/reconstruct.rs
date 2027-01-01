@@ -102,15 +102,17 @@ impl AssetPipeline {
                 nonce,
                 original_size,
                 secret_key,
-            } => self.encryptor.decrypt(
-                &KyberEncryptionResult {
+            } => {
+                let sealed = KyberEncryptionResult {
                     ciphertext_kem: ciphertext_kem.clone(),
                     encrypted_data: blob,
                     nonce: nonce.clone(),
                     original_size: *original_size,
-                },
-                secret_key,
-            ),
+                };
+                let mut opened = self.encryptor.decrypt(&sealed, secret_key)?;
+                opened.truncate(*original_size); // The rest is padding.
+                Ok(opened)
+            }
             DecryptionKey::Aes(key) => self.encryptor.decrypt_aes(
                 &EncryptedData {
                     ciphertext: blob,

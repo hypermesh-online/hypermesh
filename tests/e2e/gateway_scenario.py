@@ -102,10 +102,11 @@ def gateway(gate):
     check("b starts knowing only the gateway", b.start(), b.log.read_text(errors="replace")[-300:])
     check("b is connected to a", wait(lambda: [p["node_id"] for p in b.ask("peer", "list")["peers"]] == [ident], 8))
     check("on a's network", b.ok("status")["network_id"] == "beta-gate", b.ok("status"))
-    asset, _ = gate.store(a, 20_000)
+    asset, _ = gate.store(a, 20_000, privacy="public")
     check("b learns of a's assets", wait(lambda: b.knows(asset), 10))
-    asset, want = gate.store(b, 20_000)
+    asset, _ = gate.store(b, 20_000, privacy="public")
     check("a learns of b's", wait(lambda: a.knows(asset), 10))
+    asset, want = gate.store(b, 21_000)
     b.ask("share", "send", asset, "--with", ident)
     invites = wait(lambda: a.ok("share.inbox")["invites"], 5)
     a.rpc("share.accept", {"invite_id": invites[0]["invite_id"]}) if invites else None

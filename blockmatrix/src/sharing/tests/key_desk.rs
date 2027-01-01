@@ -30,6 +30,7 @@ fn map(key_envelope: Option<super::super::key_wrap::KeyEnvelope>) -> ShardMap {
         shard_hashes: Vec::new(),
         key_envelope,
         key_owner: None,
+        kept_by: Vec::new(),
         shard_count: 0,
         original_size: 0,
         shard_metadata: Vec::new(),
@@ -51,7 +52,9 @@ fn owner() -> Node {
 
 /// What `owner` answers when `peer` is connected to it.
 async fn answered(owner: &Node, peer: &FalconIdentity, request: KeyRequest) -> Result<Answer> {
-    let reply = owner.desk.answer(&request, &peer.node_id, &peer.public_key);
+    let reply = owner
+        .desk
+        .answer(&request, None, &peer.node_id, &peer.public_key);
     Ok(Answer {
         reply,
         owner_pubkey: owner.identity.public_key.clone(),
@@ -98,7 +101,9 @@ async fn a_key_is_handed_only_to_the_node_it_was_shared_with() {
         .allow(ASSET, &us.identity.node_id, 60)
         .expect("test: allow");
     let granted = |request: &KeyRequest, peer: &FalconIdentity| {
-        let reply = owner.desk.answer(request, &peer.node_id, &peer.public_key);
+        let reply = owner
+            .desk
+            .answer(request, None, &peer.node_id, &peer.public_key);
         matches!(reply, KeyReply::Granted(_))
     };
     let request = |from: &Node, to: &str| {

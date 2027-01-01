@@ -42,7 +42,7 @@ target/debug/examples/vehicle ~/hm-try/a.sock ~/hm-try/b.sock '[::1]:9302'
 
 1. Node a publishes a type `Vehicle`, a JSON Schema. A value that does not fit is refused.
 2. Node a writes a public vehicle. The reply says which shard went to which cell of the matrix. Node b learns of the asset, reads it, and finds that it fits its type.
-3. Node a writes a private vehicle. Node b learns that it exists but cannot read it, until a shares it for an hour and b accepts. Then a revokes the share.
+3. Node a writes a private vehicle. Node b does not learn that it exists, until a shares it for an hour and b accepts. Then a revokes the share.
 4. Node a writes a vehicle for its own device. None of its shards leave, and b never hears of it.
 5. Node a drops b and writes another public vehicle. Node b learns of it only once a has connected to it again.
 
@@ -91,19 +91,19 @@ Privacy and scope are chosen per asset and do not depend on each other.
 | Controls | Peers learn that it exists | Peers can read it |
 |---|---|---|
 | `Controls::public()` | yes | yes |
-| `Controls::private()` | yes | those it is shared with, while their key is valid |
+| `Controls::private()` | those it is shared with | those it is shared with, while their key is valid |
 | `Controls::public().on_this_device()` | no | no |
 | `Controls::private().on_this_device()` | no | no |
-| `Controls::default()` | yes | private on a private node, public on any other |
+| `Controls::default()` | as private on a private node, as public on any other | the same |
 
 Good to know:
 
-- What a peer sees of a private asset is when it was stored, where its shards are and which node recorded it. It does not see its type, name or contents.
+- Peers do not learn that a private asset exists. A node that keeps shards of one sees sealed pieces, their size, when they came and from which node, and who gets them when the owner is away. Whoever it is shared with gets its key, its record and the list of who keeps its shards from the owner.
 - The controls are fixed when the asset is written. Writing the same content again changes nothing, whatever the controls; `Stored::already_stored` says so.
 - A type you publish is visible to every connected peer.
 - A type's full name is `name@<node id of its publisher>`. The bare name means your own type, or one that every node has.
 - Without a connected peer the shards stay on this node, and `placements` is empty.
-- `known_by` is how many connected nodes know of the asset when the call returns. If it is 0, nobody else finds it until this node has told one: `warning` says so.
+- `known_by` is how many connected nodes know of the asset when the call returns. If it is 0, nobody else finds it until this node has told one: `warning` says so. Nobody is told of a private asset, so there it is always 0, without a warning.
 
 ## Data that changes
 

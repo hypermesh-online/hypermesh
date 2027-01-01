@@ -27,6 +27,7 @@ pub(super) struct Fixture {
     pub peers: AuthenticatedPeers,
     pub tracker: crate::network::SwarmDemandTracker,
     pub chain: crate::blockchain::node_chain::NodeBlockchain,
+    pub store: crate::network::shard_store::ShardStore,
 }
 impl Fixture {
     pub fn new() -> Self {
@@ -34,6 +35,7 @@ impl Fixture {
             peers: peer_auth::new_authenticated_peers(),
             tracker: crate::network::SwarmDemandTracker::new(),
             chain: crate::blockchain::node_chain::NodeBlockchain::new(coordinate()),
+            store: crate::network::shard_store::ShardStore::new(),
         }
     }
     pub fn context(&self) -> super::super::fetch::FetchContext<'_> {
@@ -41,6 +43,7 @@ impl Fixture {
             authenticated_peers: &self.peers,
             network_id: "net-1",
             blockchain: &self.chain,
+            shard_store: &self.store,
             swarm_demand_tracker: &self.tracker,
         }
     }

@@ -184,6 +184,14 @@ impl BlockAssetEntry {
         self.state_proof.asset_seq
     }
 
+    /// Whether `shard` is one of the asset's.
+    pub fn lists_shard(&self, shard: &[u8; 32]) -> bool {
+        match &self.storage_pointer {
+            StoragePointer::Sharded { shard_hashes, .. } => shard_hashes.contains(shard),
+            _ => false,
+        }
+    }
+
     /// S3.2 — does this entry claim to be its asset's FIRST entry?
     pub fn is_asset_genesis(&self) -> bool {
         self.state_proof.is_asset_genesis()

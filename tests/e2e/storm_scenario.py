@@ -5,6 +5,7 @@ What a node has said is done must be so afterwards. STORM_SEED repeats a run as 
 sets its length, STORM_LOSS how many of 256 packets are lost, STORM_DISK the megabytes of d's disk (0: this one)."""
 import base64
 import hashlib
+import json
 import os
 import random
 import re
@@ -202,9 +203,11 @@ def afterwards(storm, dice, small):
                 and (n.name, asset) not in invited | shared]
     check("and what was sent to a node that was away has arrived", storm.sent and wait(lambda: not on_the_way(), 90, 2),
           f"{len(on_the_way())} of {len(storm.sent)} have not {on_the_way()[:2]}")
-    leaked = [(n.name, k["asset"]) for k in storm.kept[-60:] if not k["public"] for n in nodes
-              if n is not k["owner"] and (n.name, k["asset"]) not in shared and storm.fetch(n, k)]
-    check("and nothing private opens for anybody else", not leaked, leaked[:3])
+    others = [(n, k) for k in storm.kept if not k["public"] for n in nodes if n is not k["owner"] and (n.name, k["asset"]) not in shared]
+    lists = {n.name: json.dumps(n.ok("asset.list")) for n in nodes}
+    leaked = [(n.name, k["asset"]) for n, k in others if k["asset"] in lists[n.name]]
+    leaked += [(n.name, k["asset"]) for n, k in others[-180:] if storm.fetch(n, k)]
+    check("and nobody else knows of anything private, or opens it", others and not leaked, leaked[:3])
 
 
 def storm(gate):

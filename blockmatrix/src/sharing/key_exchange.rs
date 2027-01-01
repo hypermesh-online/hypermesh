@@ -5,8 +5,12 @@
 //!
 //! ```text
 //! recipient -> owner   KeyRequest   an ML-KEM-1024 key made for this exchange
-//! owner -> recipient   KeyGrant     the asset key sealed to it, and for how long
+//! owner -> recipient   KeyGrant     the asset key and record sealed to it, and for how long
 //! ```
+//!
+//! With the key come the asset's record, which is what the owner's chain says
+//! about it, and who keeps which of its shards. Nobody else is told any of that,
+//! so the recipient goes straight to those nodes and need not ask around.
 //!
 //! Each side signs with its FALCON-1024 identity, and each signature covers
 //! the asset, both nodes and the one-time key. The recipient destroys that
@@ -21,6 +25,7 @@ use hypermesh_lib::NodeSigner;
 use serde::{Deserialize, Serialize};
 
 use crate::assets::pipeline::DecryptionKey;
+use crate::blockchain::PresentedAssetChain;
 use crate::identity::FalconIdentity;
 
 /// A node asks the owner of an asset for its key.
@@ -47,6 +52,14 @@ pub struct KeyGrant {
     sealed_key: Vec<u8>,
     #[serde(with = "crate::text_bytes")]
     signature: Vec<u8>,
+}
+
+/// What a [`KeyGrant`] holds.
+pub struct Handed {
+    pub key: DecryptionKey,
+    pub record: Option<PresentedAssetChain>,
+    /// The node that keeps each shard besides the owner, in the order of the shard map.
+    pub kept_by: Vec<Option<String>>,
 }
 
 /// What the owner answers.
@@ -85,7 +98,7 @@ impl PendingKey {
     }
 
     /// Open the grant. This consumes the one-time key, whatever comes of it.
-    pub fn open(self, grant: &KeyGrant, owner_pubkey: &[u8]) -> Result<DecryptionKey> {
+    pub fn open(self, grant: &KeyGrant, owner_pubkey: &[u8]) -> Result<Handed> {
         let request = self.request.digest();
         ensure!(
             is_signed(owner_pubkey, &grant.digest(&request), &grant.signature),
@@ -98,7 +111,14 @@ impl PendingKey {
         let opened = cipher(shared.as_ref(), &request)
             .decrypt(&Nonce::default(), payload(&grant.sealed_key, &request))
             .map_err(|_| anyhow!("the grant was not made for this request"))?;
-        bincode::deserialize(&opened).context("read the asset key")
+        let (key, record, kept_by): (_, Vec<u8>, _) =
+            bincode::deserialize(&opened).context("read the asset key")?;
+        let record = serde_json::from_slice(&record).context("read the asset's record")?;
+        Ok(Handed {
+            key,
+            record,
+            kept_by,
+        })
     }
 }
 
@@ -122,23 +142,24 @@ impl KeyRequest {
 }
 
 impl KeyGrant {
-    /// Seal `key` to the one-time key in `request`.
+    /// Seal what is `handed` over to the one-time key in `request`.
     pub fn issue(
         us: &FalconIdentity,
         request: &KeyRequest,
-        key: &DecryptionKey,
+        handed: &Handed,
         valid_secs: u64,
     ) -> Result<Self> {
+        // The record is JSON, as on disk and wherever else it travels.
+        let record = serde_json::to_vec(&handed.record)?;
+        let contents = (&handed.key, record, &handed.kept_by);
+        let contents = bincode::serialize(&contents)?;
         let one_time_key = EncapsulationKey::new(&ML_KEM_1024, &request.one_time_key)
             .map_err(|_| anyhow!("the request carries no usable one-time key"))?;
         let (kem_ciphertext, shared) = one_time_key.encapsulate().context("seal the asset key")?;
         let request = request.digest();
         // The shared secret is new for every grant, so one nonce is enough.
         let sealed_key = cipher(shared.as_ref(), &request)
-            .encrypt(
-                &Nonce::default(),
-                payload(&bincode::serialize(key)?, &request),
-            )
+            .encrypt(&Nonce::default(), payload(&contents, &request))
             .map_err(|_| anyhow!("seal the asset key"))?;
         let mut grant = Self {
             valid_secs,

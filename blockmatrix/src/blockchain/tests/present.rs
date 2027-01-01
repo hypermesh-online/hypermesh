@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::assets::core::{
-    ApplicationDomain, AssetData, AssetRegistration, BaseSystemType, NetworkScope,
+    ApplicationDomain, AssetData, AssetRegistration, BaseSystemType, NetworkScope, NodeFingerprint,
 };
 use crate::identity::FalconIdentity;
 use crate::matrix::coordinate::MatrixCoordinate;
@@ -74,6 +74,26 @@ async fn only_what_was_meant_for_others_is_presented() {
         let presented = chain.presentable_chain(&[n; 32], &us).await;
         assert_eq!(presented.is_some(), shown, "{what}");
     }
+}
+
+#[tokio::test]
+async fn a_private_asset_is_shown_to_nobody_and_handed_over_by_its_owner_only() {
+    let (ours, us) = node();
+    let (theirs, them) = node();
+    let mut private = entry(7, &us, sharded(), application());
+    private.registration.network_scope = NetworkScope::Private(NodeFingerprint([1; 32]));
+    ours.add_block(vec![private]).await.expect("test: add");
+    assert!(ours.presentable_chain(&[7; 32], &us).await.is_none());
+    assert!(ours.registration_for_shard(&[9; 32]).await.is_none());
+
+    let handed = ours.private_chain(&[7; 32], &us).await;
+    let accepted = theirs.accept_asset_chain(handed.expect("test: the record"));
+    accepted.await.expect("test: accepted");
+    assert!(theirs.received_asset_head(&[7; 32]).await.is_some());
+    // Whom it was shared with says nothing of it to others.
+    assert!(theirs.presentable_chain(&[7; 32], &them).await.is_none());
+    assert!(theirs.private_chain(&[7; 32], &them).await.is_none());
+    assert!(!theirs.authorizes_shard(&[9; 32]).await);
 }
 
 #[tokio::test]

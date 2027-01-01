@@ -315,3 +315,19 @@ async fn test_private_asset_encrypts_shards() {
         .expect("test: reconstruct private");
     assert_eq!(reconstructed, data);
 }
+
+#[test]
+fn a_padded_size_gives_little_of_the_size_away() {
+    for small in [0, 1, 900, SMALLEST - TAG] {
+        assert_eq!(padded_size(small) + TAG, SMALLEST, "{small}");
+    }
+    for size in [20_000, 36_000, 1_000_003, 123_456_789] {
+        let padded = padded_size(size);
+        assert!(
+            padded >= size && padded <= size + size / 8,
+            "{size}: {padded}"
+        );
+        assert_eq!(padded_size(padded), padded, "{size}");
+    }
+    assert_eq!(padded_size(1_000_003), padded_size(1_001_000));
+}

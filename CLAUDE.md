@@ -38,11 +38,11 @@
 
 ### **GitHub Organization**: [hypermesh-online](https://github.com/hypermesh-online)
 
-Working / total tracked features per `crate-status.toml` (2026-12-31; 115 working entries marked [integrated] come from the beta gate `tests/e2e/run.sh`, the rest are component level; regenerate with `./scripts/sync-status.sh`):
+Working / total tracked features per `crate-status.toml` (2027-01-01; 116 working entries marked [integrated] come from the beta gate `tests/e2e/run.sh`, the rest are component level; regenerate with `./scripts/sync-status.sh`):
 
 | Component | Repository | Status | Critical Gap |
 |-----------|------------|--------|--------------|
-| **BlockMatrix** | `/blockmatrix` | ⚡ **51% (117/228)** | Cross-network transfers not end to end |
+| **BlockMatrix** | `/blockmatrix` | ⚡ **52% (118/229)** | Cross-network transfers not end to end |
 | **Caesar** | `/caesar` | ⚡ **18% (6/33)** | Payments and prices work between nodes with the sandbox or a program of the owner's; no ready-made provider for a bank or card processor; the earlier packet protocol is used by no node |
 | **Caesar-SDK** | `/caesar-sdk` | ⚡ **67% (4/6)** | No real provider built or tried; the earlier ingress and egress traits are used by no node |
 | **Catalog** | `/catalog` | ⚡ **21% (8/39)** | Types and packages live in every node; no private packages; the separate `catalog-server` has no registry attached |
@@ -564,7 +564,7 @@ Every node carries a Catalog on its own chain (`node/src/types.rs`): it writes t
 - ❌ **HTTP/REST APIs**: REMOVED from the node - node-to-node traffic runs through STOQ; the gateway and `trustchain-http3-server` still serve HTTP/3 for browsers and SDK clients
 - ❌ **Lua VM Integration**: REMOVED - Remote execution on HyperMesh nodes only
 
-**Current Phase**: Beta, before its release; 269 of 825 tracked features working (2026-12-31), 4,346 Rust test functions in the 14 workspace crates (counted, not a pass result)
+**Current Phase**: Beta, before its release; 270 of 826 tracked features working (2027-01-01), 4,351 Rust test functions in the 14 workspace crates (counted, not a pass result)
 **Next Milestone**: `v0.2.0-beta.1`, by `docs/RELEASING.md`
 
 **Critical Understanding**:

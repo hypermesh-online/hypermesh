@@ -44,9 +44,8 @@ def reasons(a, b, note):
     wrong = {method: answer for method, answer in said.items() if code_of(answer) != NOT_FOUND}
     check("what a node does not know is an error with a code of its own", not wrong, wrong)
     asset = a.ask("store", str(note), "--privacy", "private").get("asset_id", "")
-    wait(lambda: "entries" in b.ok("asset.info", {"asset_id": asset}), 10)
     said = b.rpc("fetch", {"asset_id": asset})
-    check("what its owner has to share first has another", code_of(said) == REFUSED, said)
+    check("so is somebody else's private asset", code_of(said) == NOT_FOUND, said)
     said = {"message.send": a.rpc("message.send", {"recipient": "ab" * 32, "body": "hello"}),
             "network.connect": a.rpc("network.connect", {"address": "[::1]:9"})}
     a.rpc("network.disconnect", {"address": "[::1]:9"})
@@ -171,7 +170,7 @@ def full(gate):
     check("a's status says that b lists no more of them", number > 20 and listed[0].get("node_id") == ident_b and "keeps no more for you" in listed[0]["why"], (number, listed))
     late = a.home / "late.txt"
     late.write_text("one too many")
-    stored = a.ask("store", str(late))
+    stored = a.ask("store", str(late), "--privacy", "public")
     check("and so does the next `store`", "no longer list all of your assets" in (stored.get("warning") or ""), stored)
     ident_a = a.ok("status")["node_id"]
     first, last = (b.rpc("catalog.get", {"type": f"long-{which}@{ident_a}"}) for which in (0, number))

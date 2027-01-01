@@ -137,7 +137,7 @@ def secret(gate):
         path.write_bytes(guess)
         stored[node] = node.put(path, privacy=privacy).get("result", {})
     ours, theirs = stored[a]["asset_id"], stored[b]["asset_id"]
-    check("b learns of a's private asset", wait(lambda: b.knows(ours), 10))
+    check("a learns of b's public one, and b not of a's private one", wait(lambda: a.knows(theirs), 10) and not b.knows(ours))
     check("its id is not what the same content has as a public asset", ours != theirs, (ours, theirs))
     again = a.put(a.home / "guessed.txt", privacy="private").get("result", {})
     check("a finds it again when it stores the same", again.get("already_stored") and again["asset_id"] == ours, again)

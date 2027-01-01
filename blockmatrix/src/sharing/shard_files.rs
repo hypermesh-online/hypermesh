@@ -15,7 +15,7 @@ use super::key_wrap::KeyEnvelope;
 use super::shard_map::ShardMap;
 use crate::assets::pipeline::ProcessedAsset;
 use crate::persistence::replace_file;
-use hypermesh_lib::Why;
+use hypermesh_lib::{ContentHash, Why};
 
 /// The shard maps and shards of one data directory.
 #[derive(Debug, Clone)]
@@ -52,6 +52,11 @@ impl ShardFiles {
         }
         self.save_map(&map)?;
         Ok(map)
+    }
+
+    /// Keep a shard that was fetched, beside the map of the asset it is of.
+    pub fn save_shard(&self, asset_id: &str, shard: &ContentHash, data: &[u8]) -> Result<()> {
+        replace_file(&self.shard_path(asset_id, &hex::encode(shard.0))?, data)
     }
 
     /// Write a map alone, for an asset whose shards are held by peers.

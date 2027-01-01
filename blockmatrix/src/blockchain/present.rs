@@ -4,8 +4,11 @@
 //! Which of this node's assets its peers learn about.
 //!
 //! Nodes share no chain: each presents its own assets' chains, and a peer
-//! verifies and files them ([`super::accept`]). What stays here is anything
-//! that only concerns this node.
+//! verifies and files them ([`super::accept`]).
+//!
+//! Nothing is for others unless it [is public](is_public). The nodes that an
+//! owner shares a private asset with get its chain from the owner, together
+//! with its key (`network::asset_keys`).
 
 use super::accept::PresentedAssetChain;
 use super::block::{BlockAssetEntry, StoragePointer};
@@ -56,12 +59,32 @@ impl NodeBlockchain {
         own
     }
 
-    /// The chain of `asset_hash` as peers may see it, or `None` if it stays here.
-    ///
-    /// An asset on our own chain is presented only if `node_id` authored its
-    /// newest entry: a registration copied from the node we fetched from is
-    /// for that node to present.
+    /// The chain of `asset_hash` as all peers may see it, or `None` if it stays here.
     pub async fn presentable_chain(
+        &self,
+        asset_hash: &[u8; 32],
+        node_id: &str,
+    ) -> Option<PresentedAssetChain> {
+        let chain = self.whole_chain(asset_hash, node_id).await?;
+        let shown = |entry| is_shareable(entry) && is_public(entry);
+        chain.entries.iter().all(shown).then_some(chain)
+    }
+
+    /// The chain of a private asset of this node's, for those it is shared with.
+    pub async fn private_chain(
+        &self,
+        asset_hash: &[u8; 32],
+        node_id: &str,
+    ) -> Option<PresentedAssetChain> {
+        let chain = self.whole_chain(asset_hash, node_id).await?;
+        let ours = chain.head().is_some_and(|head| author(head) == node_id);
+        (ours && chain.entries.iter().all(is_shareable)).then_some(chain)
+    }
+
+    /// An asset on our own chain counts only if `node_id` authored its newest
+    /// entry: a registration copied from the node we fetched from is for that
+    /// node to present.
+    async fn whole_chain(
         &self,
         asset_hash: &[u8; 32],
         node_id: &str,
@@ -76,8 +99,7 @@ impl NodeBlockchain {
         let whole = entries
             .first()
             .is_some_and(BlockAssetEntry::is_asset_genesis);
-        let shown = whole && entries.iter().all(is_shareable);
-        shown.then(|| PresentedAssetChain::new(*asset_hash, entries))
+        whole.then(|| PresentedAssetChain::new(*asset_hash, entries))
     }
 }
 
@@ -86,7 +108,16 @@ pub fn author(entry: &BlockAssetEntry) -> &str {
     &entry.state_proof.stake_proof.stake_holder_id
 }
 
-/// Whether peers may see `entry`.
+/// Whether everybody may know of `entry`: it was stored as public, or published. This is the one
+/// rule that lets a node show an asset, name its shards to others, or look for them with others.
+/// Of anything else nobody is told that it exists, but for whom its owner shares it with.
+pub fn is_public(entry: &BlockAssetEntry) -> bool {
+    let registration = &entry.registration;
+    registration.network_scope == NetworkScope::Global || is_published(registration)
+}
+
+/// Whether `entry` may leave this node at all: to everybody if it [is public](is_public), and
+/// otherwise to whom it is shared with.
 ///
 /// - Sharded: the asset was stored to be distributed.
 /// - Genesis: the registration is the data. Shown for application assets, but
